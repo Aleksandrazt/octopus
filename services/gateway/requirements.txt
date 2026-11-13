@@ -1,3 +1,7 @@
 pytest
 ruff
 pre-commit
+fastapi
+uvicorn
+pydantic
+httpx

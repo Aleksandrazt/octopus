@@ -1,0 +1,58 @@
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: ./services/gateway/Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - ./services/gateway/.env
+
+  development:
+    build:
+      context: .
+      dockerfile: ./services/development/Dockerfile
+    env_file:
+      - ./services/development/.env
+
+  workflow:
+    build:
+      context: .
+      dockerfile: ./services/workflow/Dockerfile
+    env_file:
+      - ./services/workflow/.env
+
+  publications:
+    build:
+      context: .
+      dockerfile: ./services/publications/Dockerfile
+    env_file:
+      - ./services/publications/.env
+
+  diary:
+    build:
+      context: .
+      dockerfile: ./services/diary/Dockerfile
+    env_file:
+      - ./services/diary/.env
+
+  wishlist:
+    build:
+      context: .
+      dockerfile: ./services/wishlist/Dockerfile
+    env_file:
+      - ./services/wishlist/.env
+
+  credentials:
+    build:
+      context: .
+      dockerfile: ./services/credentials/Dockerfile
+    env_file:
+      - ./services/credentials/.env
+
+  execution-worker:
+    build:
+      context: .
+      dockerfile: ./services/execution-worker/Dockerfile
+    env_file:
+      - ./services/execution-worker/.env
