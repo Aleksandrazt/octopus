@@ -1,58 +1,92 @@
 services:
-  gateway:
-    build:
-      context: .
-      dockerfile: ./services/gateway/Dockerfile
-    ports:
-      - "127.0.0.1:8000:8000"
-    env_file:
-      - ./services/gateway/.env
+    #питоновские сервисы
+    gateway:
+        build:
+            context: .
+            dockerfile: ./services/gateway/Dockerfile
+        ports:
+            - "127.0.0.1:8000:8000"
+        env_file:
+            - ./services/gateway/.env
 
-  development:
-    build:
-      context: .
-      dockerfile: ./services/development/Dockerfile
-    env_file:
-      - ./services/development/.env
+    development:
+        build:
+            context: .
+            dockerfile: ./services/development/Dockerfile
+        env_file:
+            - ./services/development/.env
 
-  workflow:
-    build:
-      context: .
-      dockerfile: ./services/workflow/Dockerfile
-    env_file:
-      - ./services/workflow/.env
+    workflow:
+        build:
+            context: .
+            dockerfile: ./services/workflow/Dockerfile
+        env_file:
+            - ./services/workflow/.env
 
-  publications:
-    build:
-      context: .
-      dockerfile: ./services/publications/Dockerfile
-    env_file:
-      - ./services/publications/.env
+    publications:
+        build:
+            context: .
+            dockerfile: ./services/publications/Dockerfile
+        env_file:
+            - ./services/publications/.env
 
-  diary:
-    build:
-      context: .
-      dockerfile: ./services/diary/Dockerfile
-    env_file:
-      - ./services/diary/.env
+    diary:
+        build:
+            context: .
+            dockerfile: ./services/diary/Dockerfile
+        env_file:
+            - ./services/diary/.env
 
-  wishlist:
-    build:
-      context: .
-      dockerfile: ./services/wishlist/Dockerfile
-    env_file:
-      - ./services/wishlist/.env
+    wishlist:
+        build:
+            context: .
+            dockerfile: ./services/wishlist/Dockerfile
+        env_file:
+            - ./services/wishlist/.env
 
-  credentials:
-    build:
-      context: .
-      dockerfile: ./services/credentials/Dockerfile
-    env_file:
-      - ./services/credentials/.env
+    credentials:
+        build:
+            context: .
+            dockerfile: ./services/credentials/Dockerfile
+        env_file:
+            - ./services/credentials/.env
 
-  execution-worker:
-    build:
-      context: .
-      dockerfile: ./services/execution-worker/Dockerfile
-    env_file:
-      - ./services/execution-worker/.env
+    execution-worker:
+        build:
+            context: .
+            dockerfile: ./services/execution-worker/Dockerfile
+        env_file:
+            - ./services/execution-worker/.env
+
+    # go сервисы
+    notifications:
+        build:
+            context: .
+            dockerfile: ./services/notifications/Dockerfile
+        env_file:
+            - ./services/notifications/.env
+        healthcheck:
+            test:
+                - CMD-SHELL
+                - "wget -q -O /dev/null http://127.0.0.1:$${PORT}/health || exit 1"
+            interval: 10s
+            timeout: 3s
+            retries: 3
+            start_period: 5s
+        stop_grace_period: 15s
+
+    task-manager:
+        build:
+            context: .
+            dockerfile: ./services/task-manager/Dockerfile
+        env_file:
+            - ./services/task-manager/.env
+        healthcheck:
+            test:
+                - CMD-SHELL
+                - "wget -q -O /dev/null http://127.0.0.1:$${PORT}/health || exit 1"
+            interval: 10s
+            timeout: 3s
+            retries: 3
+            start_period: 5s
+        stop_grace_period: 15s

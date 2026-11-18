@@ -18,6 +18,8 @@ class Service(str, Enum):
     WISHLIST = "wishlist"
     CREDENTIALS = "credentials"
     EXECUTION_WORKER = "execution-worker"
+    TASK_MANAGER = "task-manager"
+    NOTIFICATIONS = "notifications"
 
 
 SERVICE_URLS = {service: env[f"{service.name}_URL"] for service in Service}
