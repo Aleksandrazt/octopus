@@ -12,7 +12,8 @@ repos:
     rev: v0.13.2
     hooks:
       - id: ruff
-        args: [--fix]
-        files: ^services/.*\.py$
+        args: [--fix, --config, pyproject.toml]
+        files: ^(services|tests)/.*\.py$
       - id: ruff-format
-        files: ^services/.*\.py$
+        args: [--config, pyproject.toml]
+        files: ^(services|tests)/.*\.py$

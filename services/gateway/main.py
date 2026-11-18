@@ -5,6 +5,7 @@
 import asyncio
 
 from fastapi import FastAPI, HTTPException
+
 from services.common.constant.response import HealthResponse
 from services.gateway.utilit.constant import Service
 from services.gateway.utilit.service_health import get_health
