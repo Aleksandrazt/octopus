@@ -2,11 +2,11 @@
 Константы, используемые в сервисах
 """
 
-from enum import Enum
+from enum import StrEnum
 from os import environ as env
 
 
-class Service(str, Enum):
+class Service(StrEnum):
     """
     Сервисы
     """

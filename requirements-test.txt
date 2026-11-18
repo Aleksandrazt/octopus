@@ -1,0 +1,6 @@
+fastapi
+pydantic
+httpx
+pytest
+pytest-cov
+httpx2

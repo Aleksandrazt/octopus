@@ -8,6 +8,16 @@ services:
             - "127.0.0.1:8000:8000"
         env_file:
             - ./services/gateway/.env
+        healthcheck:
+            test:
+                - CMD
+                - python
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
+            interval: 10s
+            timeout: 3s
+            retries: 3
+            start_period: 5s
 
     development:
         build:
@@ -15,6 +25,16 @@ services:
             dockerfile: ./services/development/Dockerfile
         env_file:
             - ./services/development/.env
+        healthcheck:
+            test:
+                - CMD
+                - python
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
+            interval: 10s
+            timeout: 3s
+            retries: 3
+            start_period: 5s
 
     workflow:
         build:
@@ -22,6 +42,16 @@ services:
             dockerfile: ./services/workflow/Dockerfile
         env_file:
             - ./services/workflow/.env
+        healthcheck:
+            test:
+                - CMD
+                - python
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
+            interval: 10s
+            timeout: 3s
+            retries: 3
+            start_period: 5s
 
     publications:
         build:
@@ -29,6 +59,16 @@ services:
             dockerfile: ./services/publications/Dockerfile
         env_file:
             - ./services/publications/.env
+        healthcheck:
+            test:
+                - CMD
+                - python
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
+            interval: 10s
+            timeout: 3s
+            retries: 3
+            start_period: 5s
 
     diary:
         build:
@@ -36,6 +76,16 @@ services:
             dockerfile: ./services/diary/Dockerfile
         env_file:
             - ./services/diary/.env
+        healthcheck:
+            test:
+                - CMD
+                - python
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
+            interval: 10s
+            timeout: 3s
+            retries: 3
+            start_period: 5s
 
     wishlist:
         build:
@@ -43,6 +93,16 @@ services:
             dockerfile: ./services/wishlist/Dockerfile
         env_file:
             - ./services/wishlist/.env
+        healthcheck:
+            test:
+                - CMD
+                - python
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
+            interval: 10s
+            timeout: 3s
+            retries: 3
+            start_period: 5s
 
     credentials:
         build:
@@ -50,6 +110,16 @@ services:
             dockerfile: ./services/credentials/Dockerfile
         env_file:
             - ./services/credentials/.env
+        healthcheck:
+            test:
+                - CMD
+                - python
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
+            interval: 10s
+            timeout: 3s
+            retries: 3
+            start_period: 5s
 
     execution-worker:
         build:
@@ -57,6 +127,16 @@ services:
             dockerfile: ./services/execution-worker/Dockerfile
         env_file:
             - ./services/execution-worker/.env
+        healthcheck:
+            test:
+                - CMD
+                - python
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
+            interval: 10s
+            timeout: 3s
+            retries: 3
+            start_period: 5s
 
     # go сервисы
     notifications:

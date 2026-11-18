@@ -7,22 +7,16 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
-	"os/signal"
-	"syscall"
 	"time"
 )
 
-// Run запускает HTTP-сервер и ожидает ошибки или сигнала остановки.
+// Run запускает HTTP-сервер и ожидает ошибки или отмены контекста.
 // При остановке сервер даёт активным запросам до 10 секунд на завершение.
-func Run(serviceName, port string, handler http.Handler) error {
-	ctx, stop := signal.NotifyContext(
-		context.Background(),
-		os.Interrupt,
-		syscall.SIGTERM,
-	)
-	defer stop()
-
+func Run(
+	ctx context.Context,
+	serviceName, port string,
+	handler http.Handler,
+) error {
 	server := &http.Server{
 		Addr:              ":" + port,
 		Handler:           handler,
@@ -44,8 +38,7 @@ func Run(serviceName, port string, handler http.Handler) error {
 		return fmt.Errorf("serve HTTP: %w", err)
 
 	case <-ctx.Done():
-		// Повторный Ctrl+C сможет завершить процесс немедленно.
-		stop()
+		// Вызывающий код запросил остановку сервера.
 	}
 
 	log.Printf("%s shutting down", serviceName)

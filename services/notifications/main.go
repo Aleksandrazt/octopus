@@ -3,9 +3,12 @@ package main
 import (
 	"conductor/common-go/health"
 	"conductor/common-go/httpserver"
+	"context"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 )
 
 const serviceName = "notifications"
@@ -19,6 +22,12 @@ func main() {
 }
 
 func run() error {
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
+	defer stop()
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = defaultPort
@@ -27,5 +36,5 @@ func run() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc(health.Path, health.Handler(serviceName))
 
-	return httpserver.Run(serviceName, port, mux)
+	return httpserver.Run(ctx, serviceName, port, mux)
 }

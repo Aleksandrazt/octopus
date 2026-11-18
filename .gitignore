@@ -21,3 +21,12 @@ Thumbs.db
 
 # Personal console cheat sheet
 /CONSOLE.local.md
+
+# Test coverage
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Go coverage
+coverage.out
