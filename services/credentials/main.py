@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+
 from services.common.constant.response import HealthResponse
 
 app = FastAPI()

@@ -3,6 +3,7 @@ HTTP-клиент для проверки состояния сервисов.
 """
 
 import httpx
+
 from services.common.constant.response import HealthResponse
 
 from .constant import SERVICE_URLS, Service

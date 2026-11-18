@@ -4,3 +4,4 @@ httpx
 pytest
 pytest-cov
 httpx2
+ruff==0.13.2

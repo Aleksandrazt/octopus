@@ -95,9 +95,7 @@ def test_check_all_services(gateway_app, monkeypatch):
         response = client.get("/check_all_services")
 
     assert response.status_code == 200
-    assert response.json() == {
-        name: {"status": "ok"} for name in expected_services | {"gateway"}
-    }
+    assert response.json() == {name: {"status": "ok"} for name in expected_services | {"gateway"}}
 
     assert sorted(called_services) == sorted(expected_services)
 
@@ -128,14 +126,10 @@ def test_gateway_dependency_responses(
     target_service = constants.Service.DEVELOPMENT
 
     # Задаём адреса явно: модуль мог быть импортирован раньше.
-    test_urls = {
-        service: f"http://{service.value}.test" for service in constants.Service
-    }
+    test_urls = {service: f"http://{service.value}.test" for service in constants.Service}
     monkeypatch.setattr(health_module, "SERVICE_URLS", test_urls)
 
-    services_by_host = {
-        f"{service.value}.test": service for service in constants.Service
-    }
+    services_by_host = {f"{service.value}.test": service for service in constants.Service}
 
     def handle_request(request):
         assert request.method == "GET"
