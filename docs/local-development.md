@@ -28,14 +28,22 @@ foreach ($service in $services) {
         Copy-Item -LiteralPath "$path.example" -Destination $path
     }
 }
+
+if (-not (Test-Path -LiteralPath infrastructure/.env)) {
+    Copy-Item -LiteralPath infrastructure/.env.example -Destination infrastructure/.env
+}
 ```
 
 Compose читает настройки каждого сервиса из его `.env`. В шаблоне Gateway указаны адреса сервисов внутри сети Compose. Если у тебя уже есть `services/gateway/.env`, добавь из `.env.example` недостающие ключи с суффиксом `_URL` перед запуском.
 
+Перед первым запуском задай собственный `POSTGRES_PASSWORD` в `infrastructure/.env`.
+Остальные настройки шаблона: `POSTGRES_DB=conductor`, `POSTGRES_USER=conductor_admin`.
+Локальные `.env` исключены из Git; реальные пароли не должны попадать в `.env.example`.
+
 Порты Go-сервисов и соответствующие настройки Gateway:
 
 | Сервис | Настройка в его `.env` | Настройка в `services/gateway/.env` |
-|---|---|---|
+| --- | --- | --- |
 | Task Manager | `PORT=8080` | `TASK_MANAGER_URL=http://task-manager:8080` |
 | Notifications | `PORT=8081` | `NOTIFICATIONS_URL=http://notifications:8081` |
 
@@ -51,7 +59,8 @@ docker compose up -d --build --wait
 docker compose ps -a
 ```
 
-У всех десяти контейнеров ожидается состояние `healthy`.
+У всех двенадцати контейнеров ожидается состояние `healthy`: десять приложений,
+PostgreSQL и Redis.
 Go-образы собираются в два этапа вместе с локальным модулем `services/common_go`;
 готовый бинарник работает под непривилегированным пользователем.
 
@@ -79,10 +88,102 @@ Invoke-RestMethod -Uri 'http://127.0.0.1:8000/check_all_services' |
 Gateway сравнивает имя в ответе с запрошенным сервисом: ответ Diary не может подтвердить
 работоспособность Development даже при `status=ok`.
 
-Docker healthcheck проверяет локальный `/health` каждого контейнера: у Python через
+Docker healthcheck приложений проверяет локальный `/health`: у Python через
 `urllib.request`, у Go через `wget`. Он подтверждает доступность HTTP-процесса.
 Сводная проверка Gateway дополнительно проверяет сетевую доступность и формат ответов зависимостей.
-Готовность бизнес-сценариев, PostgreSQL и Redis эти проверки пока не подтверждают.
+PostgreSQL и Redis имеют отдельные Docker healthcheck и не включены в `/check_all_services`.
+Готовность бизнес-сценариев и подключения приложений к хранилищам эти проверки не подтверждают.
+
+## PostgreSQL и Redis
+
+| Компонент | Образ | Адрес внутри Compose | Постоянное хранилище |
+| --- | --- | --- | --- |
+| PostgreSQL | `postgres:18-alpine` | `postgres:5432` | `postgres_data:/var/lib/postgresql` |
+| Redis | `redis:8.4-alpine` | `redis:6379` | `redis_data:/data` |
+
+Порты хранилищ на хост не публикуются. Команды ниже выполняются через `docker compose exec`.
+Приложения пока не подключены к хранилищам; отдельные роли, схемы сервисов и миграции
+будут добавляться при реализации сценариев. `conductor_admin` — административная роль,
+созданная при инициализации PostgreSQL, а не учётная запись для приложений.
+
+Для отдельного запуска и диагностики:
+
+```powershell
+docker compose up -d --wait postgres redis
+docker compose ps postgres redis
+docker compose logs --tail 100 postgres redis
+```
+
+PostgreSQL healthcheck использует `pg_isready`: он проверяет, принимает ли сервер
+подключения, но не подтверждает пароль и права приложения. Redis healthcheck ожидает
+ответ `PONG` на `PING`.
+
+Redis сохраняет операции в журнал AOF (`appendonly yes`) с синхронизацией
+`appendfsync everysec`. При аварии возможна потеря примерно последней секунды записей.
+Политика `noeviction` запрещает вытеснение ключей при достижении лимита памяти;
+сам лимит `maxmemory` сейчас не задан.
+
+### Проверка PostgreSQL
+
+Открой SQL-консоль (если изменены имя пользователя или БД, подставь свои значения):
+
+```powershell
+docker compose exec postgres psql -U conductor_admin -d conductor
+```
+
+Выполни в `psql`:
+
+```sql
+SELECT current_database(), current_user;
+
+CREATE SCHEMA IF NOT EXISTS infra_smoke;
+CREATE TABLE IF NOT EXISTS infra_smoke.persistence_check (
+    id integer PRIMARY KEY,
+    note text NOT NULL
+);
+INSERT INTO infra_smoke.persistence_check (id, note)
+VALUES (1, 'postgres survives container recreation')
+ON CONFLICT (id) DO UPDATE SET note = EXCLUDED.note;
+
+SELECT * FROM infra_smoke.persistence_check;
+```
+
+Для выхода введи `\q`. Схема `infra_smoke` содержит только данные ручной проверки.
+
+### Проверка Redis Streams
+
+В PowerShell:
+
+```powershell
+docker compose exec redis redis-cli PING
+docker compose exec redis redis-cli XADD conductor:infra-smoke '*' message hello
+docker compose exec redis redis-cli XRANGE conductor:infra-smoke - +
+```
+
+Ожидаются `PONG`, идентификатор созданного сообщения и сообщение с полем `message=hello`.
+Повторный `XADD` добавляет новое сообщение.
+
+### Проверка сохранности данных
+
+После записи тестовых данных пересоздай только контейнеры хранилищ:
+
+```powershell
+docker compose up -d --force-recreate --wait postgres redis
+docker compose exec postgres psql -U conductor_admin -d conductor -c 'SELECT * FROM infra_smoke.persistence_check;'
+docker compose exec redis redis-cli XRANGE conductor:infra-smoke - +
+```
+
+Данные должны сохраниться: именованные volumes существуют независимо от контейнеров.
+Это ручная проверка; автоматических интеграционных тестов хранилищ пока нет.
+Volumes обеспечивают сохранность при пересоздании контейнеров, но не заменяют резервные копии.
+
+Обычный `docker compose down` сохраняет volumes. **`docker compose down -v` удаляет
+volumes проекта вместе с данными**, поэтому для повседневной остановки он не используется.
+
+Переменные `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` применяются при
+инициализации пустого хранилища. Изменение `.env` не меняет существующего пользователя,
+базу и пароль. В PostgreSQL 18 volume монтируется в `/var/lib/postgresql`;
+при смене основной версии требуется отдельно планировать обновление данных.
 
 ## Логи, обновление и остановка
 
@@ -193,4 +294,7 @@ foreach ($service in 'task-manager', 'notifications') {
 
 Локальные тесты не заменяют запуск собранного стенда. После изменений Dockerfile,
 Compose или адресов сервисов повтори `docker compose up -d --build --wait` и запрос
-к `/check_all_services`. CI для тестов и линтеров будет настраиваться отдельным этапом.
+к `/check_all_services`. При изменениях хранилищ повтори также SQL-проверку,
+проверку Redis Streams и сохранности данных из раздела выше.
+GitHub Actions в `.github/workflows/ci.yml` запускает Python-тесты, Ruff и Go-проверки;
+запуск Docker-стенда и интеграционные тесты хранилищ в CI пока не входят.

@@ -28,3 +28,4 @@ repos:
     rev: v0.24.1
     hooks:
       - id: markdownlint-cli2-docker
+        args: [--fix]
