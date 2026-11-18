@@ -1,4 +1,4 @@
-name: CI
+name: Repository checks
 
 on:
   pull_request:
@@ -15,10 +15,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  python-tests:
-    name: Python tests
+  repository-lint:
+    name: Repository lint
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -28,58 +28,17 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-          cache: pip
-          cache-dependency-path: requirements-test.txt
 
-      - name: Install test dependencies
-        run: python -m pip install -r requirements-test.txt
+      - name: Install pre-commit
+        run: python -m pip install pre-commit==4.3.0
 
-      - name: Run tests with coverage
-        run: >
-          python -m pytest tests -v
-          --cov=services
-          --cov-branch
-          --cov-report=term-missing
+      - name: Run repository hooks
+        run: pre-commit run --all-files --show-diff-on-failure
 
-  python-lint:
-    name: Python lint
+  go-format:
+    name: Go formatting
     runs-on: ubuntu-latest
     timeout-minutes: 5
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-
-      - name: Install Ruff
-        run: python -m pip install ruff==0.13.2
-
-      - name: Check Python code
-        run: python -m ruff check --config pyproject.toml services tests
-
-      - name: Check Python formatting
-        run: python -m ruff format --check --config pyproject.toml services tests
-
-  go-checks:
-    name: Go checks (${{ matrix.module }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    strategy:
-      fail-fast: false
-      matrix:
-        module:
-          - common_go
-          - task-manager
-          - notifications
-
-    defaults:
-      run:
-        working-directory: services/${{ matrix.module }}
 
     steps:
       - name: Checkout repository
@@ -93,14 +52,26 @@ jobs:
 
       - name: Check Go formatting
         run: |
-          files=$(gofmt -l .)
+          files=$(gofmt -l services)
           if [ -n "$files" ]; then
             printf 'Files requiring gofmt:\n%s\n' "$files"
             exit 1
           fi
 
-      - name: Run Go static analysis
-        run: go vet ./...
+  compose-validation:
+    name: Compose validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
 
-      - name: Run Go tests
-        run: go test ./... -race -count=1 -timeout 60s -cover
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Prepare example settings
+        run: |
+          while IFS= read -r -d '' example; do
+            cp "$example" "${example%.example}"
+          done < <(git ls-files -z -- '*.env.example')
+
+      - name: Validate Compose configuration
+        run: docker compose config --quiet

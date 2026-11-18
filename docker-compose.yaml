@@ -170,3 +170,45 @@ services:
             retries: 3
             start_period: 5s
         stop_grace_period: 15s
+
+    # хранилища
+    postgres:
+        image: postgres:18-alpine
+        env_file:
+            - ./infrastructure/.env
+        volumes:
+            - postgres_data:/var/lib/postgresql
+        healthcheck:
+            test:
+                - CMD-SHELL
+                - 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"'
+            interval: 10s
+            timeout: 3s
+            retries: 5
+            start_period: 10s
+        stop_grace_period: 30s
+    redis:
+        image: redis:8.4-alpine
+        command:
+            - redis-server
+            - --appendonly
+            - "yes"
+            - --appendfsync
+            - everysec
+            - --maxmemory-policy
+            - noeviction
+        volumes:
+            - redis_data:/data
+        healthcheck:
+            test:
+                - CMD-SHELL
+                - 'test "$$(redis-cli ping)" = PONG'
+            interval: 10s
+            timeout: 3s
+            retries: 5
+            start_period: 5s
+        stop_grace_period: 30s
+
+volumes:
+    postgres_data:
+    redis_data:
