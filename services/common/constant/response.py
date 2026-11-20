@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from services.common.constant.enums import Status
+
 
 class HealthResponse(BaseModel):
     """
@@ -14,3 +16,12 @@ class HealthResponse(BaseModel):
 
     status: Literal["ok"]
     service: str
+
+
+class OperationStatus(BaseModel):
+    """
+    Статус выполнения
+    """
+
+    status: Status
+    error: int | str | None = None

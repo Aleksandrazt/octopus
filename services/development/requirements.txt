@@ -4,3 +4,7 @@ pre-commit
 fastapi
 uvicorn
 pydantic
+sqlalchemy
+alembic
+psycopg[binary]
+python-dotenv
