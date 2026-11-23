@@ -5,27 +5,18 @@
 import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from os import environ
 from typing import Annotated
 
 import httpx
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI
 
 from services.common.constant.enums import Status
 from services.common.schemas.response import HealthResponse, OperationStatus
+from services.gateway.dependencies import GatewayDependencies, get_dependencies
+from services.gateway.development import router as development_router
 from services.gateway.utils.constant import Service
 from services.gateway.utils.service_health import get_health
-
-
-@dataclass(frozen=True)
-class GatewayDependencies:
-    """
-    HTTP-клиент и адреса сервисов на время работы Gateway
-    """
-
-    client: httpx.AsyncClient
-    urls: dict[Service, str]
 
 
 @asynccontextmanager
@@ -39,14 +30,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         yield
 
 
-async def get_dependencies(request: Request) -> GatewayDependencies:
-    """
-    Получить зависимости текущего приложения Gateway
-    """
-    return request.app.state.dependencies
-
-
 app = FastAPI(lifespan=lifespan)
+app.include_router(development_router)
 
 
 @app.get("/health")

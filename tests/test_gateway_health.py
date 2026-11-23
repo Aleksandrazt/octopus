@@ -116,3 +116,69 @@ async def test_gateway_dependency_responses(gateway_client, failure, error):
         expected["development"] = {"status": "error", "error": error}
     assert response.json() == expected
     assert visited == {service.value for service in Service}
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body", "status"),
+    [
+        ("POST", "/projects", {"name": "Project"}, 201),
+        ("GET", "/projects", None, 200),
+        ("GET", "/projects/00000000-0000-0000-0000-000000000001", None, 404),
+        ("PATCH", "/projects/00000000-0000-0000-0000-000000000001", {"name": None}, 422),
+        ("POST", "/projects/bulk-delete", ["00000000-0000-0000-0000-000000000001"], 200),
+    ],
+)
+async def test_gateway_forwards_project_routes(gateway_client, method, path, body, status):
+    """
+    Передать путь, параметры и тело в Development и сохранить его ответ
+    """
+    from json import loads
+
+    params = (
+        [("sort_by", "created_at"), ("cursor", "value==")]
+        if path == "/projects" and method == "GET"
+        else []
+    )
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        """
+        Проверить запрос, отправленный в Development
+        """
+        assert request.method == method
+        assert request.url.host == "development.test"
+        assert request.url.path == path
+        assert request.url.params.multi_items() == params
+        if body is not None:
+            assert request.headers["content-type"] == "application/json"
+            assert loads(request.content) == body
+        else:
+            assert request.content == b""
+        return httpx.Response(status, json={"from": "development"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle_request)) as upstream:
+        app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
+        response = await gateway_client.request(method, path, params=params, json=body)
+    assert response.status_code == status
+    assert response.headers["content-type"] == "application/json"
+    assert response.json() == {"from": "development"}
+
+
+@pytest.mark.parametrize(
+    ("failure", "status"),
+    [(httpx.ConnectError("offline"), 503), (httpx.ReadTimeout("timed out"), 504)],
+)
+async def test_gateway_handles_development_transport_failure(gateway_client, failure, status):
+    """
+    Различить недоступность и таймаут Development
+    """
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        """
+        Воспроизвести сбой соединения с Development
+        """
+        raise failure
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle_request)) as upstream:
+        app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
+        response = await gateway_client.get("/projects")
+    assert response.status_code == status

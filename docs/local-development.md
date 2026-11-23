@@ -131,11 +131,52 @@ Development подключается к PostgreSQL при запуске Alembic
 
 ### API проектов Development
 
-- `POST /projects` создаёт проект и возвращает его UUID с кодом `201`.
-- `GET /projects/{project_id}` читает проект, `PATCH /projects/{project_id}` изменяет переданные поля.
-- `POST /projects/bulk-delete` принимает массив UUID.
-- `GET /projects` возвращает `items` и `next_cursor`. При запросе следующей страницы
-  передай `cursor=next_cursor` с теми же фильтрами и сортировкой.
+Запросы отправляй в Gateway по адресу `http://127.0.0.1:8000`.
+
+| Метод и путь | Результат |
+| --- | --- |
+| `POST /projects` | Создаёт проект и возвращает UUID с кодом `201` |
+| `GET /projects/{project_id}` | Возвращает проект или `404` |
+| `PATCH /projects/{project_id}` | Обновляет переданные поля или возвращает `404` |
+| `POST /projects/bulk-delete` | Удаляет существующие проекты из массива UUID |
+| `GET /projects` | Возвращает страницу `{items, next_cursor}` |
+
+Для создания нужны `name` и абсолютный `local_path`.
+Дополнительно можно указать `description`, `repository` и `default_branch` (по умолчанию `main`).
+При обновлении пропущенные поля сохраняют значения. `null` очищает `description` или `repository`.
+
+Список принимает точные фильтры `name` и `default_branch`, сортировку
+`sort_by=name` или `sort_by=created_at` и направление `direction=asc` или `desc`.
+По умолчанию записи отсортированы по UUID, размер страницы — 20, допустимый `limit` — 1–100.
+Для следующей страницы передай значение `next_cursor` в параметре `cursor`
+и сохрани фильтры и сортировку. Некорректный курсор возвращает `400`.
+Gateway передаёт статус Development. При сбое соединения возвращает `503`, при таймауте — `504`.
+
+Для сквозной проверки в Compose запусти PostgreSQL, Development и Gateway.
+Роль и схема Development уже должны быть подготовлены по инструкции выше.
+
+```powershell
+docker compose up -d --build --wait postgres development gateway
+
+$base = 'http://127.0.0.1:8000/projects'
+$project = @{
+    name = 'Compose smoke test'
+    local_path = 'C:\Code\smoke-project'
+    default_branch = 'release/smoke'
+} | ConvertTo-Json
+$projectId = Invoke-RestMethod -Method Post -Uri $base -ContentType 'application/json' -Body $project
+
+docker compose restart development
+docker compose up -d --wait development
+
+Invoke-RestMethod -Uri "$base/$projectId"
+Invoke-RestMethod -Uri "${base}?default_branch=release%2Fsmoke&sort_by=created_at&direction=desc"
+$ids = ConvertTo-Json -InputObject @($projectId) -Compress
+Invoke-RestMethod -Method Post -Uri "$base/bulk-delete" -ContentType 'application/json' -Body $ids
+```
+
+После перезапуска ожидается тот же UUID, имя и значение `default_branch`.
+Последняя команда удаляет созданный для проверки проект.
 
 В Python CI интеграционные тесты Development применяют миграции к отдельному
 PostgreSQL. Для локального запуска этих тестов задай `DB_*` тестовой базы и выполни:
@@ -277,10 +318,10 @@ py -3.13 -m venv .venv
 Start-Process .\htmlcov\index.html
 ```
 
-Тесты проверяют `/health`, маршрутизацию, агрегацию Gateway, сетевые ошибки,
-таймауты, неверные ответы и несовпадение имени сервиса. Контейнеры для них не нужны:
-FastAPI вызывается через `TestClient`, а сеть Gateway заменяется `httpx.MockTransport`.
-`httpx` используется самим Gateway, `httpx2` — тестовым клиентом Starlette.
+Тесты вызывают FastAPI через `httpx.ASGITransport`. Для проверок Gateway
+`httpx.MockTransport` подменяет сеть и воспроизводит ответы, сбои и таймауты.
+Тесты миграций, CRUD и курсорной пагинации на реальной базе запускаются с
+`CONDUCTOR_TEST_POSTGRES=1` и настройками `DB_*` тестового PostgreSQL.
 
 ## Go-тесты
 
