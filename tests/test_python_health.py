@@ -1,26 +1,33 @@
+from contextlib import AsyncExitStack
 from importlib import import_module
 
+import httpx
 import pytest
-from fastapi.testclient import TestClient
+
+from services.gateway.utils.constant import Service
+
+pytestmark = pytest.mark.anyio
 
 SERVICES = [
-    ("services.development.main", "development"),
-    ("services.workflow.main", "workflow"),
-    ("services.publications.main", "publications"),
-    ("services.diary.main", "diary"),
-    ("services.wishlist.main", "wishlist"),
-    ("services.credentials.main", "credentials"),
-    ("services.execution-worker.main", "execution-worker"),
+    (f"services.{service.value}.main", service.value)
+    for service in Service
+    if service not in {Service.TASK_MANAGER, Service.NOTIFICATIONS}
 ]
 
 
 @pytest.mark.parametrize(("module_path", "service_name"), SERVICES)
-def test_health(module_path, service_name):
-    """Сервис возвращает успешный ответ со своим именем."""
+async def test_health(module_path, service_name, development_settings):
+    """
+    Сервис возвращает успешный ответ со своим именем
+    """
     module = import_module(module_path)
 
-    with TestClient(module.app) as client:
-        response = client.get("/health")
+    async with AsyncExitStack() as stack:
+        await stack.enter_async_context(module.app.router.lifespan_context(module.app))
+        client = await stack.enter_async_context(
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=module.app), base_url="http://test")
+        )
+        response = await client.get("/health")
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/json"
@@ -35,11 +42,33 @@ def test_health(module_path, service_name):
     ("method", "path", "status"),
     [("POST", "/health", 405), ("GET", "/missing-route", 404)],
 )
-def test_health_routing(module_path, service_name, method, path, status):
-    """Приложение отклоняет неподдерживаемые методы и неизвестные маршруты."""
-    with TestClient(import_module(module_path).app) as client:
-        response = client.request(method, path)
+async def test_health_routing(
+    module_path, service_name, method, path, status, development_settings
+):
+    """
+    Приложение отклоняет неподдерживаемые методы и неизвестные маршруты
+    """
+    app = import_module(module_path).app
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.request(method, path)
 
     assert response.status_code == status
     if status == 405:
         assert "GET" in response.headers["allow"]
+
+
+@pytest.fixture
+def development_settings(monkeypatch):
+    """
+    Передать настройки для создания движка при старте без соединения с базой
+    """
+    for name, value in {
+        "DB_HOST": "127.0.0.1",
+        "DB_PORT": "5432",
+        "DB_NAME": "development_test",
+        "DB_USER": "development",
+        "DB_PASSWORD": "test",
+    }.items():
+        monkeypatch.setenv(name, value)

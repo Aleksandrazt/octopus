@@ -1,6 +1,19 @@
+x-python-service: &python-service
+    healthcheck:
+        test:
+            - CMD
+            - python
+            - -c
+            - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
+        interval: 10s
+        timeout: 3s
+        retries: 3
+        start_period: 5s
+
 services:
     #питоновские сервисы
     gateway:
+        <<: *python-service
         build:
             context: .
             dockerfile: ./services/gateway/Dockerfile
@@ -8,135 +21,65 @@ services:
             - "127.0.0.1:8000:8000"
         env_file:
             - ./services/gateway/.env
-        healthcheck:
-            test:
-                - CMD
-                - python
-                - -c
-                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
-            interval: 10s
-            timeout: 3s
-            retries: 3
-            start_period: 5s
 
     development:
+        <<: *python-service
         build:
             context: .
             dockerfile: ./services/development/Dockerfile
         env_file:
             - ./services/development/.env
-        healthcheck:
-            test:
-                - CMD
-                - python
-                - -c
-                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
-            interval: 10s
-            timeout: 3s
-            retries: 3
-            start_period: 5s
+        depends_on:
+            postgres:
+                condition: service_healthy
 
     workflow:
+        <<: *python-service
         build:
             context: .
             dockerfile: ./services/workflow/Dockerfile
         env_file:
             - ./services/workflow/.env
-        healthcheck:
-            test:
-                - CMD
-                - python
-                - -c
-                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
-            interval: 10s
-            timeout: 3s
-            retries: 3
-            start_period: 5s
 
     publications:
+        <<: *python-service
         build:
             context: .
             dockerfile: ./services/publications/Dockerfile
         env_file:
             - ./services/publications/.env
-        healthcheck:
-            test:
-                - CMD
-                - python
-                - -c
-                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
-            interval: 10s
-            timeout: 3s
-            retries: 3
-            start_period: 5s
 
     diary:
+        <<: *python-service
         build:
             context: .
             dockerfile: ./services/diary/Dockerfile
         env_file:
             - ./services/diary/.env
-        healthcheck:
-            test:
-                - CMD
-                - python
-                - -c
-                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
-            interval: 10s
-            timeout: 3s
-            retries: 3
-            start_period: 5s
 
     wishlist:
+        <<: *python-service
         build:
             context: .
             dockerfile: ./services/wishlist/Dockerfile
         env_file:
             - ./services/wishlist/.env
-        healthcheck:
-            test:
-                - CMD
-                - python
-                - -c
-                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
-            interval: 10s
-            timeout: 3s
-            retries: 3
-            start_period: 5s
 
     credentials:
+        <<: *python-service
         build:
             context: .
             dockerfile: ./services/credentials/Dockerfile
         env_file:
             - ./services/credentials/.env
-        healthcheck:
-            test:
-                - CMD
-                - python
-                - -c
-                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
-            interval: 10s
-            timeout: 3s
-            retries: 3
-            start_period: 5s
 
     execution-worker:
+        <<: *python-service
         build:
             context: .
             dockerfile: ./services/execution-worker/Dockerfile
         env_file:
             - ./services/execution-worker/.env
-        healthcheck:
-            test:
-                - CMD
-                - python
-                - -c
-                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"
-            interval: 10s
-            timeout: 3s
-            retries: 3
-            start_period: 5s
 
     # go сервисы
     notifications:
@@ -176,6 +119,8 @@ services:
         image: postgres:18-alpine
         env_file:
             - ./infrastructure/.env
+        ports:
+            - "127.0.0.1:15432:5432"
         volumes:
             - postgres_data:/var/lib/postgresql
         healthcheck:

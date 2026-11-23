@@ -14,7 +14,7 @@ class HealthResponse(BaseModel):
     Ответ на запрос проверки состояния сервиса
     """
 
-    status: Literal["ok"]
+    status: Literal[Status.OK]
     service: str
 
 

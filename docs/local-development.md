@@ -51,6 +51,22 @@ Compose читает настройки каждого сервиса из ег�
 `notifications` разрешаются внутри сети Compose. Порты сервисов на хост не публикуются;
 общая точка входа доступна только локально на `127.0.0.1:8000`.
 
+Один раз для каждой новой базы подготовь роль и схему Development. Заполни `DB_*`
+в `services/development/.env`, затем открой SQL-консоль администратора:
+
+```powershell
+docker compose up -d --wait postgres
+docker compose exec postgres psql -U conductor_admin -d conductor
+```
+
+Если роли `development` ещё нет, создай её командой `CREATE ROLE development LOGIN;`
+и задай пароль через `\password development`. Укажи тот же пароль в `DB_PASSWORD`.
+Затем создай схему и выйди из `psql` командой `\q`:
+
+```sql
+CREATE SCHEMA IF NOT EXISTS development AUTHORIZATION development;
+```
+
 Проверь конфигурацию, собери образы и дождись готовности контейнеров:
 
 ```powershell
@@ -58,6 +74,11 @@ docker compose config --quiet
 docker compose up -d --build --wait
 docker compose ps -a
 ```
+
+Compose запускает Development после готовности PostgreSQL. При каждом запуске
+контейнер выполняет `alembic upgrade head`, затем запускает API. Alembic хранит
+текущую ревизию в `development.alembic_version`. При ошибке миграции контейнер
+завершается. Вывод команды доступен через `docker compose logs development`.
 
 У всех двенадцати контейнеров ожидается состояние `healthy`: десять приложений,
 PostgreSQL и Redis.
@@ -67,7 +88,7 @@ Go-образы собираются в два этапа вместе с лок
 ## Проверка состояния
 
 - `GET http://127.0.0.1:8000/health` проверяет сам Gateway.
-- `GET http://127.0.0.1:8000/check_all_services` возвращает статусы всех десяти сервисов: Gateway, семи Python-сервисов и двух Go-сервисов. При недоступности или таймауте зависимости шлюз возвращает `503`; при ошибочном HTTP-ответе, невалидном теле или несовпадении имени сервиса — `502`. При ошибке возвращается ответ с `detail`, а не частичная сводка.
+- `GET http://127.0.0.1:8000/check_all_services` возвращает сводку по Gateway, семи Python-сервисам и двум Go-сервисам. При сбое зависимости Gateway возвращает `200` со статусом `error` и причиной для этого сервиса. Остальные результаты остаются в ответе.
 
 ```powershell
 Invoke-RestMethod -Uri 'http://127.0.0.1:8000/check_all_services' |
@@ -101,10 +122,28 @@ PostgreSQL и Redis имеют отдельные Docker healthcheck и не в�
 | PostgreSQL | `postgres:18-alpine` | `postgres:5432` | `postgres_data:/var/lib/postgresql` |
 | Redis | `redis:8.4-alpine` | `redis:6379` | `redis_data:/data` |
 
-Порты хранилищ на хост не публикуются. Команды ниже выполняются через `docker compose exec`.
-Приложения пока не подключены к хранилищам; отдельные роли, схемы сервисов и миграции
-будут добавляться при реализации сценариев. `conductor_admin` — административная роль,
-созданная при инициализации PostgreSQL, а не учётная запись для приложений.
+PostgreSQL доступен с хоста по `127.0.0.1:15432`. Для DBeaver используй имя базы,
+пользователя и пароль из `DB_NAME`, `DB_USER` и `DB_PASSWORD` в
+`services/development/.env`. Сервисы в Compose подключаются по `postgres:5432`.
+Команды проверки Redis выполняются через `docker compose exec`.
+Development подключается к PostgreSQL при запуске Alembic. `conductor_admin` —
+административная роль, созданная при инициализации PostgreSQL.
+
+### API проектов Development
+
+- `POST /projects` создаёт проект и возвращает его UUID с кодом `201`.
+- `GET /projects/{project_id}` читает проект, `PATCH /projects/{project_id}` изменяет переданные поля.
+- `POST /projects/bulk-delete` принимает массив UUID.
+- `GET /projects` возвращает `items` и `next_cursor`. При запросе следующей страницы
+  передай `cursor=next_cursor` с теми же фильтрами и сортировкой.
+
+В Python CI интеграционные тесты Development применяют миграции к отдельному
+PostgreSQL. Для локального запуска этих тестов задай `DB_*` тестовой базы и выполни:
+
+```powershell
+$env:CONDUCTOR_TEST_POSTGRES = "1"
+python -m pytest tests
+```
 
 Для отдельного запуска и диагностики:
 

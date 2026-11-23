@@ -1,0 +1,42 @@
+"""
+Операции с проектами в PostgreSQL
+"""
+
+from uuid import UUID
+
+from sqlalchemy import Select
+
+from services.common.db.repository import Repository, SortOrder
+from services.development.models.project import Project
+from services.development.schema.project import (
+    CreateProject,
+    ProjectFilter,
+    ProjectSort,
+    UpdateProject,
+)
+
+
+class ProjectRepository(Repository[Project, UUID, CreateProject, UpdateProject, ProjectFilter]):
+    """
+    Репозиторий проектов сервиса Development
+    """
+
+    table = Project
+
+    def sort_order(self, sort: ProjectSort) -> SortOrder:
+        """
+        Выбрать колонку проекта и направление сортировки
+        """
+        return SortOrder(getattr(self.table, sort.field.value), sort.direction == "desc")
+
+    def _apply_filters(
+        self, statement: Select[tuple[Project]], filters: ProjectFilter
+    ) -> Select[tuple[Project]]:
+        """
+        Добавить точные совпадения по указанным полям проекта
+        """
+        if filters.name is not None:
+            statement = statement.where(self.table.name == filters.name)
+        if filters.default_branch is not None:
+            statement = statement.where(self.table.default_branch == filters.default_branch)
+        return statement

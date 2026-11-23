@@ -1,7 +1,4 @@
-pytest
-ruff
-pre-commit
-fastapi
-uvicorn
-pydantic
-httpx
+fastapi==0.163.2
+uvicorn==0.54.0
+pydantic==2.14.3
+httpx==0.28.1

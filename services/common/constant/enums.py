@@ -2,13 +2,13 @@
 Перечисления доступные везде
 """
 
-from enum import Enum
+from enum import StrEnum
 
 
-class Status(Enum):
+class Status(StrEnum):
     """
     Возможные статусы
     """
 
-    ok = "ok"
-    error = "error"
+    OK = "ok"
+    ERROR = "error"
