@@ -3,10 +3,8 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -16,22 +14,20 @@ import (
 
 // main запускает сервис управления задачами
 func main() {
-	app.Launch("task-manager", run)
+	app.Launch("task-manager", func(ctx context.Context) error {
+		cfg, err := loadConfig()
+		if err != nil {
+			return err
+		}
+		return run(ctx, cfg)
+	})
 }
 
 // run управляет ресурсами диспетчера до завершения всех потребителей
-func run(parent context.Context) error {
+func run(parent context.Context, cfg config) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	address := os.Getenv("REDIS_ADDR")
-	if address == "" {
-		address = "redis:6379"
-	}
-	urls := os.Getenv("WORKER_URLS")
-	if urls == "" {
-		urls = "http://execution-worker:8000"
-	}
-	client := redis.NewClient(&redis.Options{Addr: address})
+	client := redis.NewClient(&redis.Options{Addr: cfg.redisAddress})
 	defer client.Close()
 	host, err := os.Hostname()
 	if err != nil {
@@ -40,18 +36,9 @@ func run(parent context.Context) error {
 	var group sync.WaitGroup
 	httpClient := &http.Client{Timeout: 15 * time.Second}
 	defer httpClient.CloseIdleConnections()
-	seen := map[string]bool{}
-	for _, url := range strings.Split(urls, ",") {
-		url = strings.TrimSpace(url)
-		if url == "" || seen[url] {
-			continue
-		}
-		seen[url] = true
+	for _, url := range cfg.workerURLs {
 		repo := &queueRepository{client: client, consumer: host + "/" + url, cursor: "0-0"}
 		group.Go(func() { dispatch(ctx, repo, httpWorker{httpClient, url}) })
-	}
-	if len(seen) == 0 {
-		return fmt.Errorf("список воркеров пуст")
 	}
 	err = app.Run(ctx, "task-manager", "8080")
 	cancel()

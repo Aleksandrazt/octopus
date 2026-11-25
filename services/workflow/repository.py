@@ -1,61 +1,86 @@
 """
-Хранение запусков и исходящих команд Workflow
+Хранение команд Workflow в открытой транзакции
 """
 
+from enum import Enum, auto
 from uuid import UUID
 
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.common.db.engine import DatabaseEngine
 from services.common.schemas.task import Task
-from services.workflow.models import Run
+from services.workflow.models import TaskRecord
 
 
-class RunRepository:
+class Publication(Enum):
     """
-    Выполняет операции с запусками через пул PostgreSQL
+    Наличие команды в журнале и состояние доставки
     """
 
-    def __init__(self, engine: DatabaseEngine):
+    MISSING = auto()
+    PENDING = auto()
+    PUBLISHED = auto()
+
+
+class TaskRepository:
+    """
+    Работает с журналом исходящих команд
+    """
+
+    def __init__(self, session: AsyncSession):
         """
-        Сохраняет пул транзакций
+        Принимает открытую сессию
         """
-        self.engine = engine
+        self.db = session
 
     async def save(self, task: Task) -> bool:
         """
-        Атомарно регистрирует запуск и проверяет повтор по UUID
+        Регистрирует самостоятельную команду с проверкой повторного запроса
         """
-        async with self.engine.transaction() as db:
-            await db.execute(
-                insert(Run)
-                .values(id=task.id, payload=task.model_dump(mode="json"))
-                .on_conflict_do_nothing(index_elements=[Run.id])
-            )
-            stored = (await db.scalars(select(Run.payload).where(Run.id == task.id))).one()
-            return Task.model_validate(stored) == task
+        payload = task.model_dump(mode="json")
+        await self.db.execute(
+            insert(TaskRecord).values(id=task.id, payload=payload).on_conflict_do_nothing()
+        )
+        # У ранних команд в сообщении также сохранялся статус
+        stored = await self.db.scalar(select(TaskRecord.payload).where(TaskRecord.id == task.id))
+        return Task.model_validate(stored) == task
 
-    async def published(self, task_id: UUID) -> bool | None:
+    def add_step(self, task: Task, run_id: UUID, step: str) -> None:
         """
-        Читает признак доставки сохранённой команды
+        Записывает команду шага вместе с прогрессом запуска
         """
-        async with self.engine.transaction() as db:
-            return await db.scalar(select(Run.published).where(Run.id == task_id))
-
-    async def deliver(self, enqueue) -> None:
-        """
-        Блокирует исходящие команды до успешной публикации
-        """
-        async with self.engine.transaction() as db:
-            pending = (
-                select(Run.payload)
-                .where(~Run.published)
-                .order_by(Run.created_at)
-                .limit(32)
-                .with_for_update(skip_locked=True)
+        self.db.add(
+            TaskRecord(
+                id=task.id, payload=task.model_dump(mode="json"), run_id=run_id, step_name=step
             )
-            for payload in await db.scalars(pending):
-                task = Task.model_validate(payload)
-                await enqueue(task)
-                await db.execute(update(Run).where(Run.id == task.id).values(published=True))
+        )
+
+    async def publication(self, task_id: UUID) -> Publication:
+        """
+        Читает состояние доставки команды
+        """
+        value = await self.db.scalar(select(TaskRecord.published).where(TaskRecord.id == task_id))
+        if value is None:
+            return Publication.MISSING
+        return Publication.PUBLISHED if value else Publication.PENDING
+
+    async def pending(self) -> list[Task]:
+        """
+        Выбирает команды для идемпотентной публикации
+        """
+        payloads = await self.db.scalars(
+            select(TaskRecord.payload)
+            .where(~TaskRecord.published)
+            .order_by(TaskRecord.created_at, TaskRecord.id)
+            .limit(32)
+        )
+        return [Task.model_validate(payload) for payload in payloads]
+
+    async def mark_published(self, task_id: UUID) -> None:
+        """
+        Фиксирует успешную доставку
+        """
+        await self.db.execute(
+            update(TaskRecord).where(TaskRecord.id == task_id).values(published=True)
+        )

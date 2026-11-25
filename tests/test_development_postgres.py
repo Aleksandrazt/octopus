@@ -12,8 +12,9 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
 
+from services.common.db.config import database_url
 from services.common.db.repository import PageKey
-from services.development.db.engine import DevelopmentEngine, database_url
+from services.development.db.engine import create_development_engine
 from services.development.db.repository import ProjectRepository
 from services.development.main import app
 from services.development.schema.project import (
@@ -61,7 +62,7 @@ async def test_project_api_crud_and_restart(migrated_postgres):
                     "/projects", json={"name": "API test", "local_path": "/work"}
                 )
                 assert response.status_code == 201
-                project_id = response.json()
+                project_id = response.json()["id"]
             async with app.router.lifespan_context(app):
                 url = f"/projects/{project_id}"
                 first = await client.get(url)
@@ -85,7 +86,7 @@ async def test_project_api_crud_and_restart(migrated_postgres):
                     "/projects/bulk-delete", json=[project_id, project_id, str(uuid4())]
                 )
                 assert deleted.status_code == 200
-                assert deleted.headers["X-Deleted-Count"] == "1"
+                assert deleted.json() == {"deleted": 1}
                 assert (await client.get(url)).status_code == 404
         finally:
             if project_id is not None:
@@ -120,7 +121,7 @@ async def test_project_api_keyset(migrated_postgres, sort_by, direction):
                     json={"name": name, "local_path": "/work", "default_branch": branch},
                 )
                 assert response.status_code == 201
-                created.append((await client.get(f"/projects/{response.json()}")).json())
+                created.append((await client.get(f"/projects/{response.json()['id']}")).json())
             params = {"limit": 1, "default_branch": branch, "direction": direction}
             if sort_by is not None:
                 params["sort_by"] = sort_by
@@ -162,7 +163,7 @@ async def test_repository_rollback_and_tied_keys(migrated_postgres):
     """
     Проверить откат, одинаковое время создания и операции репозитория
     """
-    engine = DevelopmentEngine()
+    engine = create_development_engine()
     branch = f"test/{uuid4()}"
     name = f"Same name {uuid4()}"
     ids = []

@@ -35,7 +35,7 @@ async def forward_request(
         status_code=upstream.status_code,
         headers={
             name: upstream.headers[name]
-            for name in ("content-type", "location", "x-deleted-count")
+            for name in ("content-type", "location")
             if name in upstream.headers
         },
     )

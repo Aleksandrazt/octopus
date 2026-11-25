@@ -2,17 +2,15 @@
 Маршруты проектов Development в Gateway
 """
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Request, Response
 
-from services.gateway.dependencies import GatewayDependencies, get_dependencies
+from services.gateway.dependencies import Dependencies
 from services.gateway.proxy import forward_request
 from services.gateway.utils.constant import Service
 
 router = APIRouter(prefix="/projects", tags=["Development"])
-Dependencies = Annotated[GatewayDependencies, Depends(get_dependencies)]
 
 
 @router.get("")

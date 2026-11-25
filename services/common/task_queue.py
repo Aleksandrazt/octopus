@@ -9,7 +9,7 @@ from redis.asyncio import Redis
 
 from services.common.constant.enums import TaskStatus
 from services.common.queue_contract import KEY_PREFIX, STREAM
-from services.common.schemas.task import Task
+from services.common.schemas.task import Task, TaskState
 
 PUBLISH = """
 if redis.call('EXISTS', KEYS[1]) == 0 then
@@ -51,11 +51,11 @@ class TaskQueueRepository:
             str(task.id),
         )
 
-    async def state(self, task_id: UUID) -> dict:
+    async def state(self, task_id: UUID) -> TaskState | None:
         """
         Загружает состояние задачи и декодирует результат
         """
         data = await self.client.hgetall(self.key(task_id))
         if "result" in data:
             data["result"] = json.loads(data["result"])
-        return data
+        return TaskState(id=task_id, **data) if data else None

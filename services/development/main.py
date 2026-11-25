@@ -7,17 +7,19 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 
 from services.common.constant.enums import Status
-from services.common.errors import http_error
 from services.common.health import health_router
 from services.common.schemas.response import OperationStatus
 from services.development.cursor import InvalidProjectCursor
-from services.development.db.engine import DevelopmentEngine
+from services.development.db.engine import create_development_engine
 from services.development.db.repository import ProjectRepository
 from services.development.schema.project import (
+    CreatedProject,
     CreateProject,
+    DeletedProjects,
     ProjectListQuery,
     ProjectPage,
     ReadProject,
@@ -31,7 +33,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
     Освободить пул соединений при остановке приложения
     """
-    engine = DevelopmentEngine()
+    engine = create_development_engine()
     app.state.project_service = ProjectService(engine, ProjectRepository)
     try:
         yield
@@ -55,11 +57,11 @@ app.include_router(health_router("development"))
 
 
 @app.post("/projects", status_code=201)
-async def create(record: CreateProject, service: ProjectServiceDependency) -> UUID:
+async def create(record: CreateProject, service: ProjectServiceDependency) -> CreatedProject:
     """
     Создать новый проект
     """
-    return await service.create(record)
+    return CreatedProject(id=await service.create(record))
 
 
 @app.patch("/projects/{project_id}")
@@ -75,15 +77,11 @@ async def update(
 
 
 @app.post("/projects/bulk-delete")
-async def delete_mass(
-    ids: list[UUID], response: Response, service: ProjectServiceDependency
-) -> OperationStatus:
+async def delete_mass(ids: list[UUID], service: ProjectServiceDependency) -> DeletedProjects:
     """
     Массовое удаление проектов
     """
-    deleted = await service.delete_many(ids)
-    response.headers["X-Deleted-Count"] = str(deleted)
-    return OperationStatus(status=Status.OK)
+    return DeletedProjects(deleted=await service.delete_many(ids))
 
 
 @app.get("/projects/{project_id}")
@@ -97,8 +95,15 @@ async def read(project_id: UUID, service: ProjectServiceDependency) -> ReadProje
     return project
 
 
+@app.exception_handler(InvalidProjectCursor)
+async def invalid_cursor(request: Request, exc: InvalidProjectCursor) -> JSONResponse:
+    """
+    Возвращает причину отклонения курсора списка проектов
+    """
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+
 @app.get("/projects")
-@http_error((InvalidProjectCursor,), 400, None)
 async def get_list(
     query: Annotated[ProjectListQuery, Query()], service: ProjectServiceDependency
 ) -> ProjectPage:

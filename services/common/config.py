@@ -3,26 +3,8 @@
 """
 
 import os
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from sqlalchemy import URL
-
-
-def database_url() -> "URL":
-    """
-    Собрать URL подключения из переменных окружения сервиса
-    """
-    from sqlalchemy import URL
-
-    return URL.create(
-        drivername="postgresql+psycopg",
-        username=os.environ["DB_USER"],
-        password=os.environ["DB_PASSWORD"],
-        host=os.environ["DB_HOST"],
-        port=int(os.environ.get("DB_PORT", "5432")),
-        database=os.environ["DB_NAME"],
-    )
+from collections.abc import Iterable
+from enum import StrEnum
 
 
 def redis_url() -> str:
@@ -32,7 +14,7 @@ def redis_url() -> str:
     return os.environ.get("REDIS_URL", "redis://redis:6379")
 
 
-def service_urls(services) -> dict:
+def service_urls[S: StrEnum](services: Iterable[S]) -> dict[S, str]:
     """
     Загружает настроенные адреса сервисов
     """

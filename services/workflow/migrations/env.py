@@ -5,7 +5,7 @@
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-from services.common.config import database_url
+from services.common.db.config import database_url
 from services.workflow.models import Base
 
 config = context.config
@@ -35,7 +35,10 @@ def run_migrations_online() -> None:
     """
     Выполнить миграции в PostgreSQL
     """
-    engine = create_engine(database_url(), poolclass=pool.NullPool)
+    # Явная схема workflow должна сохраняться при отражении внешних ключей
+    engine = create_engine(
+        database_url(), poolclass=pool.NullPool, connect_args={"options": "-csearch_path=public"}
+    )
 
     try:
         with engine.connect() as connection:

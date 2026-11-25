@@ -86,6 +86,27 @@ Invoke-RestMethod $taskUrl
 Для сквозного теста укажи адрес Gateway стенда в `QUEUE_TEST_GATEWAY_URL` и запусти
 `python -m pytest tests/test_task_queue.py`. Тест создаёт две задачи на этом стенде.
 
+### Линейный сценарий
+
+`PUT /runs/{run_id}` принимает UUID запуска и список шагов. Пример тела запроса:
+
+```json
+{"steps":[
+  {"id":"first","type":"echo","input":{"text":"привет"}},
+  {"id":"second","type":"echo","input_from":"first"}
+]}
+```
+
+Шаги выполняются по порядку. Для каждого укажи ровно одно из полей `input` и
+`input_from`. Ссылка может указывать на любой более ранний шаг этого запуска.
+Workflow передаёт весь JSON-объект результата. Ошибка обработчика или несовместимый
+тип результата завершают запуск со статусом `failed`.
+
+`GET /runs/{run_id}` возвращает состояние, имя текущего или последнего шага,
+его `task_id`, результаты завершённых шагов в `completed` и причину ошибки.
+Повторная отправка того же определения с тем же UUID сохраняет прогресс. При
+изменении определения для занятого UUID Gateway возвращает `409`.
+
 Проверь конфигурацию, собери образы и дождись готовности контейнеров:
 
 ```powershell
@@ -154,10 +175,10 @@ Development подключается к PostgreSQL при запуске Alembic
 
 | Метод и путь | Результат |
 | --- | --- |
-| `POST /projects` | Создаёт проект и возвращает UUID с кодом `201` |
+| `POST /projects` | Создаёт проект и возвращает объект `{"id":"<uuid>"}` с кодом `201` |
 | `GET /projects/{project_id}` | Возвращает проект или `404` |
 | `PATCH /projects/{project_id}` | Обновляет переданные поля или возвращает `404` |
-| `POST /projects/bulk-delete` | Удаляет существующие проекты из массива UUID |
+| `POST /projects/bulk-delete` | Возвращает количество удалённых проектов в теле `{"deleted": N}` |
 | `GET /projects` | Возвращает страницу `{items, next_cursor}` |
 
 Для создания нужны `name` и абсолютный `local_path`.
@@ -183,7 +204,7 @@ $project = @{
     local_path = 'C:\Code\smoke-project'
     default_branch = 'release/smoke'
 } | ConvertTo-Json
-$projectId = Invoke-RestMethod -Method Post -Uri $base -ContentType 'application/json' -Body $project
+$projectId = (Invoke-RestMethod -Method Post -Uri $base -ContentType 'application/json' -Body $project).id
 
 docker compose restart development
 docker compose up -d --wait development

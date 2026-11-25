@@ -1,11 +1,11 @@
 """
-Модель одношагового запуска Workflow
+Таблицы команд и запусков Workflow
 """
 
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, Index, func, text
+from sqlalchemy import DateTime, ForeignKey, Index, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -16,7 +16,7 @@ class Base(DeclarativeBase):
     """
 
 
-class Run(Base):
+class TaskRecord(Base):
     """
     Команда запуска и отметка о публикации в Redis
     """
@@ -24,9 +24,29 @@ class Run(Base):
     __tablename__ = "tasks"
     __table_args__ = (
         Index("tasks_pending", "created_at", postgresql_where=text("NOT published")),
+        UniqueConstraint("run_id", "step_name", name="task_per_run_step"),
         {"schema": "workflow"},
     )
     id: Mapped[UUID] = mapped_column(primary_key=True)
     payload: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     published: Mapped[bool] = mapped_column(server_default=text("false"))
+    run_id: Mapped[UUID | None] = mapped_column(ForeignKey("workflow.scenarios.id"))
+    step_name: Mapped[str | None]
+
+
+class ScenarioRun(Base):
+    """
+    Определение запуска и прогресс последнего атомарного перехода
+    """
+
+    __tablename__ = "scenarios"
+    __table_args__ = (
+        Index("scenarios_active", "checked_at", postgresql_where=text("active")),
+        {"schema": "workflow"},
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    definition: Mapped[dict] = mapped_column(JSONB)
+    progress: Mapped[dict] = mapped_column(JSONB)
+    active: Mapped[bool]
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -2,6 +2,7 @@
 Контракт фоновой задачи
 """
 
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, JsonValue
@@ -11,7 +12,7 @@ from services.common.constant.enums import TaskStatus
 
 class TaskInput(BaseModel):
     """
-    Описывает сообщение фоновой задачи
+    Параметры создания задачи
     """
 
     type: str = Field(min_length=1)
@@ -20,7 +21,7 @@ class TaskInput(BaseModel):
 
 class Task(TaskInput):
     """
-    Команда на выполнение одного шага
+    Команда воркеру с идентификатором и аргументами
     """
 
     id: UUID
@@ -43,3 +44,21 @@ class TaskState(AcceptedTask):
     result: JsonValue = None
     error: str | None = None
     attempts: int = 0
+
+
+class TaskSuccess(BaseModel):
+    """
+    Результат успешного исполнения команды
+    """
+
+    status: Literal[TaskStatus.SUCCEEDED] = TaskStatus.SUCCEEDED
+    result: JsonValue
+
+
+class TaskFailure(BaseModel):
+    """
+    Причина отказа при исполнении команды
+    """
+
+    status: Literal[TaskStatus.FAILED] = TaskStatus.FAILED
+    error: str

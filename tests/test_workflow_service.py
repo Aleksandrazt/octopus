@@ -3,40 +3,38 @@
 """
 
 import asyncio
-from contextlib import suppress
-from unittest.mock import AsyncMock
+from contextlib import asynccontextmanager, suppress
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import httpx
 import pytest
 
 from services.common.scheduling import LoopHealth, periodically
+from services.common.schemas.task import TaskState
 from services.workflow.main import app, get_service
-from services.workflow.service import WorkflowService
+from services.workflow.scenario import Scenario, ScenarioState
+from services.workflow.service import StateUnavailable, TaskConflict, TaskMissing, WorkflowService
 
 pytestmark = pytest.mark.anyio
 
 
-async def test_workflow_with_injected_storage():
+async def test_workflow_domain_error_responses():
     """
-    Проверяет регистрацию и чтение задачи без соединений с хранилищами
+    Проверяет преобразование доменных ошибок в HTTP-ответы
     """
-    runs, queue = AsyncMock(), AsyncMock()
-    app.dependency_overrides[get_service] = lambda: WorkflowService(runs, queue)
+    service = AsyncMock(spec=WorkflowService)
+    app.dependency_overrides[get_service] = lambda: service
     path = f"/tasks/{uuid4()}"
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
-            runs.save.return_value = False
+            service.submit.side_effect = TaskConflict
             assert (await client.put(path, json={"type": "echo", "input": {}})).status_code == 409
-            queue.state.return_value = {}
-            runs.published.return_value = False
-            assert (await client.get(path)).json()["status"] == "queued"
-            runs.published.return_value = None
-            assert (await client.get(path)).status_code == 404
-            runs.published.return_value = True
-            assert (await client.get(path)).status_code == 503
+            for error, code in [(TaskMissing, 404), (StateUnavailable, 503)]:
+                service.state.side_effect = error
+                assert (await client.get(path)).status_code == code
     finally:
         app.dependency_overrides.pop(get_service)
 
@@ -50,20 +48,19 @@ async def test_publisher_recovers_from_unexpected_error():
     failed = asyncio.Event()
     resume = asyncio.Event()
 
-    @periodically(interval=0.001)
     async def operation():
         """
-        Имитирует один сбой и последующее восстановление
+        Имитирует три последовательных сбоя и последующее восстановление
         """
-        if not failed.is_set():
-            failed.set()
+        if monitor.failures < 3:
+            if monitor.failures == 2:
+                failed.set()
             raise ValueError("Ошибка данных")
         await resume.wait()
         recovered.set()
 
-    publisher = asyncio.create_task(operation(monitor=monitor))
-    app.state.monitor = monitor
-    app.state.publisher = publisher
+    publisher = asyncio.create_task(periodically(operation, monitor, interval=0.001))
+    app.state.loops = [(publisher, monitor)]
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -77,3 +74,61 @@ async def test_publisher_recovers_from_unexpected_error():
         publisher.cancel()
         with suppress(asyncio.CancelledError):
             await publisher
+
+
+@pytest.mark.parametrize(
+    "published,missing,changed",
+    [(False, True, False), (True, True, True), (True, False, False), (True, False, True)],
+)
+async def test_step_snapshot(monkeypatch, published, missing, changed):
+    """
+    Проверяет границу транзакции и переходы при потере состояния или смене шага
+    """
+    open_transaction = False
+
+    @asynccontextmanager
+    async def transaction():
+        """
+        Отмечает время жизни транзакции
+        """
+        nonlocal open_transaction
+        open_transaction = True
+        try:
+            yield Mock()
+        finally:
+            open_transaction = False
+
+    scenario = Scenario(
+        steps=[
+            {"id": "a", "type": "echo", "input": {}},
+            {"id": "b", "type": "echo", "input_from": "a"},
+        ]
+    )
+    task_id = uuid4()
+    state = ScenarioState(run_id=uuid4(), step="a", task_id=task_id)
+
+    async def read_queue(key):
+        """
+        Имитирует чтение результата с проверкой отсутствия транзакции
+        """
+        assert not open_transaction and key == task_id
+        return None if missing else TaskState(id=key, status="succeeded", result={})
+
+    scenarios = AsyncMock()
+    scenarios.pending.return_value = [(scenario, state, published)]
+    scenarios.replace.return_value = changed
+    tasks = Mock()
+    monkeypatch.setattr("services.workflow.service.ScenarioRepository", lambda db: scenarios)
+    monkeypatch.setattr("services.workflow.service.TaskRepository", lambda db: tasks)
+    service = WorkflowService(Mock(transaction=transaction), Mock(state=read_queue))
+    await service.advance()
+    if missing and not published:
+        scenarios.replace.assert_not_awaited()
+        return
+    scenarios.replace.assert_awaited_once_with(task_id, state)
+    if missing:
+        assert state.status == "failed" and state.error
+    if changed and not missing:
+        tasks.add_step.assert_called_once()
+    else:
+        tasks.add_step.assert_not_called()

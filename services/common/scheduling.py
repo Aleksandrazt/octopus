@@ -1,50 +1,42 @@
 """
-Периодическое выполнение фоновых операций
+Независимое периодическое выполнение фоновых операций
 """
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from functools import wraps
 
 
 @dataclass
 class LoopHealth:
     """
-    Состояние последней попытки фоновой операции
+    Счётчик последовательных ошибок фоновой операции
     """
 
-    healthy: bool = True
+    failures: int = 0
 
-
-def periodically(interval: float):
-    """
-    Повторяет фоновую операцию с паузой и журналированием временных ошибок
-    """
-
-    def decorate(operation):
+    @property
+    def healthy(self) -> bool:
         """
-        Оборачивает один цикл работы фонового обработчика
+        Допускает две временные ошибки подряд
         """
+        return self.failures < 3
 
-        @wraps(operation)
-        async def wrapped(*args, monitor: LoopHealth | None = None, **kwargs):
-            """
-            Запускает операцию до отмены фоновой задачи
-            """
-            while True:
-                try:
-                    await operation(*args, **kwargs)
-                    if monitor:
-                        monitor.healthy = True
-                except Exception:
-                    if monitor:
-                        monitor.healthy = False
-                    logging.getLogger(operation.__module__).exception(
-                        "Ошибка фоновой операции %s", operation.__name__
-                    )
-                await asyncio.sleep(interval)
 
-        return wrapped
-
-    return decorate
+async def periodically(
+    operation: Callable[[], Awaitable[None]], monitor: LoopHealth, interval: float = 1
+) -> None:
+    """
+    Повторяет операцию до отмены и сбрасывает счётчик при восстановлении
+    """
+    while True:
+        try:
+            await operation()
+            monitor.failures = 0
+        except Exception:
+            monitor.failures += 1
+            logging.getLogger(operation.__module__).exception(
+                "Ошибка операции %s", operation.__name__
+            )
+        await asyncio.sleep(interval)

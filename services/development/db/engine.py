@@ -4,11 +4,11 @@
 
 from sqlalchemy import URL
 
-from services.common.config import database_url as database_url
+from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 
 
-def DevelopmentEngine(url: URL | None = None) -> DatabaseEngine:
+def create_development_engine(url: URL | None = None) -> DatabaseEngine:
     """
     Создаёт движок с настройками Development
     """
