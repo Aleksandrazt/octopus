@@ -3,7 +3,6 @@
 """
 
 from enum import StrEnum
-from os import environ as env
 
 
 class Service(StrEnum):
@@ -20,6 +19,3 @@ class Service(StrEnum):
     EXECUTION_WORKER = "execution-worker"
     TASK_MANAGER = "task-manager"
     NOTIFICATIONS = "notifications"
-
-
-SERVICE_URLS = {service: env[f"{service.name}_URL"] for service in Service}

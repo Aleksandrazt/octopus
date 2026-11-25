@@ -1,6 +1,6 @@
-pytest
-ruff
-pre-commit
-fastapi
-uvicorn
-pydantic
+fastapi==0.163.2
+uvicorn==0.54.0
+pydantic==2.14.3
+sqlalchemy[asyncio]==2.1.9
+alembic==1.20.1
+psycopg[binary]==3.3.9

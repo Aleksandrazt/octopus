@@ -1,45 +1,47 @@
-from importlib import import_module
+"""
+Проверки маршрутов и агрегации состояния Gateway
+"""
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
+
+from services.gateway.main import GatewayDependencies, app, get_dependencies
+from services.gateway.utils.constant import Service
+
+pytestmark = pytest.mark.anyio
 
 
 @pytest.fixture
-def gateway_app(monkeypatch):
-    """Задаёт тестовые адреса и загружает приложение Gateway."""
-    service_names = [
-        "DEVELOPMENT",
-        "WORKFLOW",
-        "PUBLICATIONS",
-        "DIARY",
-        "WISHLIST",
-        "CREDENTIALS",
-        "EXECUTION_WORKER",
-        "TASK_MANAGER",
-        "NOTIFICATIONS",
-    ]
+async def gateway_client(monkeypatch):
+    """
+    Запустить Gateway с тестовыми адресами
+    """
+    for service in Service:
+        monkeypatch.setenv(f"{service.name}_URL", f"http://{service.value}.test")
 
-    for name in service_names:
-        monkeypatch.setenv(
-            f"{name}_URL",
-            f"http://{name.lower().replace('_', '-')}.test",
-        )
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://gateway.test"
+        ) as client,
+    ):
+        dependencies = app.state.dependencies
+        assert not dependencies.client.is_closed
+        assert dependencies.urls[Service.DEVELOPMENT] == "http://development.test"
+        try:
+            yield client
+        finally:
+            app.dependency_overrides.clear()
+    assert dependencies.client.is_closed
 
-    return import_module("services.gateway.main").app
 
-
-def test_gateway_health(gateway_app):
-    """Gateway возвращает успешный ответ со своим именем."""
-    with TestClient(gateway_app) as client:
-        response = client.get("/health")
-
+async def test_gateway_health(gateway_client):
+    """
+    Gateway возвращает успешный ответ со своим именем
+    """
+    response = await gateway_client.get("/health")
     assert response.status_code == 200
-    assert response.headers["content-type"] == "application/json"
-    assert response.json() == {
-        "status": "ok",
-        "service": "gateway",
-    }
+    assert response.json() == {"status": "ok", "service": "gateway"}
 
 
 @pytest.mark.parametrize(
@@ -50,163 +52,133 @@ def test_gateway_health(gateway_app):
         ("GET", "/missing-route", 404),
     ],
 )
-def test_gateway_routing(gateway_app, method, path, status):
-    """Gateway отклоняет запросы вне объявленного контракта маршрутов."""
-    with TestClient(gateway_app) as client:
-        response = client.request(method, path)
-
+async def test_gateway_routing(gateway_client, method, path, status):
+    """
+    Gateway отклоняет запросы вне объявленного контракта
+    """
+    response = await gateway_client.request(method, path)
     assert response.status_code == status
     if status == 405:
         assert "GET" in response.headers["allow"]
 
 
-def test_check_all_services(gateway_app, monkeypatch):
-    """Gateway собирает статусы всех сервисов в единый ответ."""
-    gateway_module = import_module("services.gateway.main")
+@pytest.mark.parametrize(
+    ("failure", "error"),
+    [
+        (None, None),
+        (httpx.ConnectError("Test connection failure"), "development is unavailable"),
+        (httpx.ReadTimeout("Test timeout"), "development is unavailable"),
+        (httpx.Response(500), "development returned an error"),
+        (httpx.Response(200, content=b"not json"), "Invalid response from development"),
+        (httpx.Response(200, json={"status": "ok"}), "Invalid response from development"),
+        (
+            httpx.Response(200, json={"status": "broken", "service": "development"}),
+            "Invalid response from development",
+        ),
+        (
+            httpx.Response(200, json={"status": "ok", "service": "diary"}),
+            "Invalid response from development",
+        ),
+    ],
+)
+async def test_gateway_dependency_responses(gateway_client, failure, error):
+    """
+    Сбой одной зависимости сохраняет результаты остальных сервисов
+    """
+    visited = set()
 
-    called_services = []
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        """
+        Вернуть заданный результат для Development и здоровый ответ для остальных
+        """
+        assert request.method == "GET"
+        assert request.url.path == "/health"
+        service = request.url.host.removesuffix(".test")
+        visited.add(service)
+        if service == Service.DEVELOPMENT:
+            if isinstance(failure, Exception):
+                raise failure
+            if failure is not None:
+                return failure
+        return httpx.Response(200, json={"status": "ok", "service": service})
 
-    async def fake_get_health(service):
-        called_services.append(service.value)
-        return gateway_module.HealthResponse(
-            status="ok",
-            service=service.value,
-        )
-
-    monkeypatch.setattr(
-        gateway_module,
-        "get_health",
-        fake_get_health,
-    )
-
-    expected_services = {
-        "development",
-        "workflow",
-        "publications",
-        "diary",
-        "wishlist",
-        "credentials",
-        "execution-worker",
-        "task-manager",
-        "notifications",
-    }
-
-    with TestClient(gateway_app) as client:
-        response = client.get("/check_all_services")
-
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle_request)) as upstream:
+        dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
+        if failure is None:
+            app.state.dependencies = dependencies
+        else:
+            app.dependency_overrides[get_dependencies] = lambda: dependencies
+        response = await gateway_client.get("/check_all_services")
     assert response.status_code == 200
-    assert response.json() == {name: {"status": "ok"} for name in expected_services | {"gateway"}}
-
-    assert sorted(called_services) == sorted(expected_services)
+    expected = {service.value: {"status": "ok"} for service in Service}
+    expected["gateway"] = {"status": "ok"}
+    if error is not None:
+        expected["development"] = {"status": "error", "error": error}
+    assert response.json() == expected
+    assert visited == {service.value for service in Service}
 
 
 @pytest.mark.parametrize(
-    ("scenario", "expected_status"),
+    ("method", "path", "body", "status"),
     [
-        ("ok", 200),
-        ("connection_error", 503),
-        ("timeout", 503),
-        ("http_error", 502),
-        ("invalid_json", 502),
-        ("invalid_schema", 502),
-        ("invalid_status", 502),
-        ("wrong_service", 502),
+        ("POST", "/projects", {"name": "Project"}, 201),
+        ("GET", "/projects", None, 200),
+        ("GET", "/projects/00000000-0000-0000-0000-000000000001", None, 404),
+        ("PATCH", "/projects/00000000-0000-0000-0000-000000000001", {"name": None}, 422),
+        ("POST", "/projects/bulk-delete", ["00000000-0000-0000-0000-000000000001"], 200),
     ],
 )
-def test_gateway_dependency_responses(
-    gateway_app,
-    monkeypatch,
-    scenario,
-    expected_status,
-):
-    """Gateway обрабатывает ответы и отказы зависимого сервиса."""
-    health_module = import_module("services.gateway.utilit.service_health")
-    constants = import_module("services.gateway.utilit.constant")
+async def test_gateway_forwards_project_routes(gateway_client, method, path, body, status):
+    """
+    Передать путь, параметры и тело в Development и сохранить его ответ
+    """
+    from json import loads
 
-    target_service = constants.Service.DEVELOPMENT
-
-    # Задаём адреса явно: модуль мог быть импортирован раньше.
-    test_urls = {service: f"http://{service.value}.test" for service in constants.Service}
-    monkeypatch.setattr(health_module, "SERVICE_URLS", test_urls)
-
-    services_by_host = {f"{service.value}.test": service for service in constants.Service}
-
-    def handle_request(request):
-        assert request.method == "GET"
-        assert request.url.path == "/health"
-
-        service = services_by_host[request.url.host]
-
-        if service == target_service:
-            if scenario == "connection_error":
-                raise httpx.ConnectError(
-                    "Test connection failure",
-                    request=request,
-                )
-
-            if scenario == "timeout":
-                raise httpx.ReadTimeout(
-                    "Test timeout",
-                    request=request,
-                )
-
-            if scenario == "http_error":
-                return httpx.Response(500)
-
-            if scenario == "invalid_json":
-                return httpx.Response(200, content=b"not json")
-
-            if scenario == "invalid_schema":
-                return httpx.Response(200, json={"status": "ok"})
-
-            if scenario == "invalid_status":
-                return httpx.Response(
-                    200,
-                    json={"status": "broken", "service": service.value},
-                )
-
-            if scenario == "wrong_service":
-                return httpx.Response(
-                    200,
-                    json={"status": "ok", "service": "diary"},
-                )
-
-        return httpx.Response(
-            200,
-            json={"status": "ok", "service": service.value},
-        )
-
-    original_client = httpx.AsyncClient
-
-    def make_client(*args, **kwargs):
-        kwargs["transport"] = httpx.MockTransport(handle_request)
-        return original_client(*args, **kwargs)
-
-    monkeypatch.setattr(
-        health_module.httpx,
-        "AsyncClient",
-        make_client,
+    params = (
+        [("sort_by", "created_at"), ("cursor", "value==")]
+        if path == "/projects" and method == "GET"
+        else []
     )
 
-    with TestClient(gateway_app) as client:
-        response = client.get("/check_all_services")
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        """
+        Проверить запрос, отправленный в Development
+        """
+        assert request.method == method
+        assert request.url.host == "development.test"
+        assert request.url.path == path
+        assert request.url.params.multi_items() == params
+        if body is not None:
+            assert request.headers["content-type"] == "application/json"
+            assert loads(request.content) == body
+        else:
+            assert request.content == b""
+        return httpx.Response(status, json={"from": "development"})
 
-    assert response.status_code == expected_status
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle_request)) as upstream:
+        app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
+        response = await gateway_client.request(method, path, params=params, json=body)
+    assert response.status_code == status
+    assert response.headers["content-type"] == "application/json"
+    assert response.json() == {"from": "development"}
 
-    if scenario == "ok":
-        expected = {service.value: {"status": "ok"} for service in constants.Service}
-        expected["gateway"] = {"status": "ok"}
-        assert response.json() == expected
-    else:
-        expected_detail = {
-            "connection_error": "development is unavailable",
-            "timeout": "development is unavailable",
-            "http_error": "development returned an error",
-            "invalid_json": "Invalid response from development",
-            "invalid_schema": "Invalid response from development",
-            "invalid_status": "Invalid response from development",
-            "wrong_service": "Invalid response from development",
-        }
-        assert response.json() == {
-            "detail": expected_detail[scenario],
-        }
+
+@pytest.mark.parametrize(
+    ("failure", "status"),
+    [(httpx.ConnectError("offline"), 503), (httpx.ReadTimeout("timed out"), 504)],
+)
+async def test_gateway_handles_development_transport_failure(gateway_client, failure, status):
+    """
+    Различить недоступность и таймаут Development
+    """
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        """
+        Воспроизвести сбой соединения с Development
+        """
+        raise failure
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle_request)) as upstream:
+        app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
+        response = await gateway_client.get("/projects")
+    assert response.status_code == status

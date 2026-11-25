@@ -3,5 +3,6 @@ WORKDIR /app
 COPY services/workflow/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY services/common ./services/common
-COPY services/workflow/main.py ./main.py
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+COPY services/workflow ./services/workflow
+USER 10001:10001
+CMD ["uvicorn", "services.workflow.main:app", "--host", "0.0.0.0", "--port", "8000"]
