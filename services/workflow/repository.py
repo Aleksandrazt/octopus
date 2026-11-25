@@ -43,8 +43,9 @@ class TaskRepository:
             insert(TaskRecord).values(id=task.id, payload=payload).on_conflict_do_nothing()
         )
         # У ранних команд в сообщении также сохранялся статус
-        stored = await self.db.scalar(select(TaskRecord.payload).where(TaskRecord.id == task.id))
-        return Task.model_validate(stored) == task
+        command = TaskRecord.payload.delete_path(["status"])
+        comparison = select(command == payload).where(TaskRecord.id == task.id)
+        return (await self.db.execute(comparison)).scalar_one()
 
     def add_step(self, task: Task, run_id: UUID, step: str) -> None:
         """

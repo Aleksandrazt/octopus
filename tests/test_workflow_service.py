@@ -12,11 +12,33 @@ import pytest
 
 from services.common.scheduling import LoopHealth, periodically
 from services.common.schemas.task import TaskState
+from services.common.task_queue import TaskQueueRepository
 from services.workflow.main import app, get_service
 from services.workflow.scenario import Scenario, ScenarioState
 from services.workflow.service import StateUnavailable, TaskConflict, TaskMissing, WorkflowService
 
 pytestmark = pytest.mark.anyio
+
+
+async def test_corrupt_result_does_not_block_next_run(monkeypatch):
+    """
+    Завершает повреждённый шаг ошибкой и сохраняет следующий результат в той же порции
+    """
+    scenario = Scenario(steps=[{"id": "a", "type": "echo", "input": {}}])
+    first, second = [ScenarioState(run_id=uuid4(), step="a", task_id=uuid4()) for _ in range(2)]
+    scenarios = AsyncMock()
+    scenarios.pending.return_value = [(scenario, first, True), (scenario, second, True)]
+    monkeypatch.setattr("services.workflow.service.ScenarioRepository", lambda db: scenarios)
+    redis = AsyncMock()
+    redis.hgetall.side_effect = [
+        {"status": "succeeded", "result": "{"},
+        {"status": "succeeded", "result": '{"ok":true}'},
+    ]
+    engine = Mock(transaction=Mock(return_value=AsyncMock()))
+    await WorkflowService(engine, TaskQueueRepository(redis)).advance()
+    assert scenarios.replace.await_count == 2
+    assert first.status == "failed" and first.error
+    assert second.status == "succeeded" and second.completed["a"].result == {"ok": True}
 
 
 async def test_workflow_domain_error_responses():

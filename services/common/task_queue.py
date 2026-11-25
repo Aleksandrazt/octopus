@@ -5,6 +5,7 @@
 import json
 from uuid import UUID
 
+from pydantic import ValidationError
 from redis.asyncio import Redis
 
 from services.common.constant.enums import TaskStatus
@@ -56,6 +57,13 @@ class TaskQueueRepository:
         Загружает состояние задачи и декодирует результат
         """
         data = await self.client.hgetall(self.key(task_id))
-        if "result" in data:
-            data["result"] = json.loads(data["result"])
-        return TaskState(id=task_id, **data) if data else None
+        if not data:
+            return None
+        try:
+            if "result" in data:
+                data["result"] = json.loads(data["result"])
+            return TaskState(id=task_id, **data)
+        except (json.JSONDecodeError, ValidationError):
+            return TaskState(
+                id=task_id, status=TaskStatus.FAILED, error="Повреждены данные задачи в Redis"
+            )

@@ -72,6 +72,26 @@ CREATE SCHEMA IF NOT EXISTS development AUTHORIZATION development;
 `\password workflow` и выполни `CREATE SCHEMA workflow AUTHORIZATION workflow;`.
 При запуске контейнер Workflow выполняет версионные миграции Alembic от имени этой роли.
 
+Проверь конфигурацию, собери образы и дождись готовности контейнеров:
+
+```powershell
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps -a
+```
+
+Compose запускает Development после готовности PostgreSQL. При каждом запуске
+контейнер выполняет `alembic upgrade head`, затем запускает API. Alembic хранит
+текущую ревизию в `development.alembic_version`. При ошибке миграции контейнер
+завершается. Вывод команды доступен через `docker compose logs development`.
+
+У всех двенадцати контейнеров ожидается состояние `healthy`: десять приложений,
+PostgreSQL и Redis.
+Go-образы собираются в два этапа вместе с локальным модулем `services/common_go`;
+готовый бинарник работает под непривилегированным пользователем.
+
+## Фоновые задачи через Gateway
+
 После запуска отправь одношаговый сценарий через Gateway и прочитай его состояние:
 
 ```powershell
@@ -81,7 +101,11 @@ Invoke-RestMethod $taskUrl -Method Put -ContentType application/json -Body '{"ty
 Invoke-RestMethod $taskUrl
 ```
 
-Повтор команды с тем же UUID и аргументами безопасен. В `WORKER_URLS`
+При первом и повторном запросе с одинаковой командой Gateway возвращает `202`.
+При изменении команды для того же UUID ответ — `409`. Аргументы сравниваются как
+PostgreSQL JSONB: порядок ключей объекта произвольный, а `true` и `1` различаются.
+После `202` задача может ещё ожидать исполнения. Повтори GET, чтобы увидеть
+`succeeded` с полем `result` или `failed` с полем `error`. В `WORKER_URLS`
 можно перечислить адреса нескольких исполнителей через запятую.
 Для сквозного теста укажи адрес Gateway стенда в `QUEUE_TEST_GATEWAY_URL` и запусти
 `python -m pytest tests/test_task_queue.py`. Тест создаёт две задачи на этом стенде.
@@ -106,24 +130,6 @@ Workflow передаёт весь JSON-объект результата. Ош�
 его `task_id`, результаты завершённых шагов в `completed` и причину ошибки.
 Повторная отправка того же определения с тем же UUID сохраняет прогресс. При
 изменении определения для занятого UUID Gateway возвращает `409`.
-
-Проверь конфигурацию, собери образы и дождись готовности контейнеров:
-
-```powershell
-docker compose config --quiet
-docker compose up -d --build --wait
-docker compose ps -a
-```
-
-Compose запускает Development после готовности PostgreSQL. При каждом запуске
-контейнер выполняет `alembic upgrade head`, затем запускает API. Alembic хранит
-текущую ревизию в `development.alembic_version`. При ошибке миграции контейнер
-завершается. Вывод команды доступен через `docker compose logs development`.
-
-У всех двенадцати контейнеров ожидается состояние `healthy`: десять приложений,
-PostgreSQL и Redis.
-Go-образы собираются в два этапа вместе с локальным модулем `services/common_go`;
-готовый бинарник работает под непривилегированным пользователем.
 
 ## Проверка состояния
 
@@ -294,7 +300,7 @@ docker compose exec redis redis-cli XRANGE conductor:infra-smoke - +
 ```
 
 Данные должны сохраниться: именованные volumes существуют независимо от контейнеров.
-Это ручная проверка; автоматических интеграционных тестов хранилищ пока нет.
+Сохранность данных при пересоздании контейнеров проверяется вручную.
 Volumes обеспечивают сохранность при пересоздании контейнеров, но не заменяют резервные копии.
 
 Обычный `docker compose down` сохраняет volumes. **`docker compose down -v` удаляет
@@ -406,8 +412,8 @@ foreach ($service in 'task-manager', 'notifications') {
 }
 ```
 
-У сервисов пока нет собственных тестовых файлов, поэтому `[no test files]` ожидаем:
-эта команда проверяет сборку. Процент покрытия `common_go` не включает точки входа сервисов.
+Task Manager проверяет предел повторных доставок и обработку ошибок ответа Worker.
+Для Notifications ожидается `[no test files]`. Процент покрытия `common_go` не включает точки входа сервисов.
 Отчёты `.coverage`, `htmlcov` и `coverage.out` являются локальными результатами и исключены из Git.
 
 ## Объём проверок
@@ -416,5 +422,14 @@ foreach ($service in 'task-manager', 'notifications') {
 Compose или адресов сервисов повтори `docker compose up -d --build --wait` и запрос
 к `/check_all_services`. При изменениях хранилищ повтори также SQL-проверку,
 проверку Redis Streams и сохранности данных из раздела выше.
-GitHub Actions в `.github/workflows/ci.yml` запускает Python-тесты, Ruff и Go-проверки;
-запуск Docker-стенда и интеграционные тесты хранилищ в CI пока не входят.
+Общий CI проверяет pre-commit, форматирование Go и Compose. Python CI запускает
+тесты с PostgreSQL и проверяет сгенерированный контракт очереди. Go CI запускает
+`go vet` и тесты с `-race`. Для полного локального прогона включи проверки
+PostgreSQL и укажи адрес Gateway отдельного тестового стенда:
+
+```powershell
+# DB_* должны указывать на тестовую базу
+$env:CONDUCTOR_TEST_POSTGRES = '1'
+$env:QUEUE_TEST_GATEWAY_URL = 'http://127.0.0.1:8000'
+.\.venv\Scripts\python.exe -m pytest tests -q
+```

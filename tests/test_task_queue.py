@@ -22,6 +22,8 @@ def test_task_delivery(kind, status):
     with httpx.Client(base_url=os.environ["QUEUE_TEST_GATEWAY_URL"]) as client:
         assert client.put(path, json=body).status_code == 202
         assert client.put(path, json=body).status_code == 202
+        changed = {"type": kind, "input": {**arguments, "nested": [1, 1, None]}}
+        assert client.put(path, json=changed).status_code == 409
         assert client.put(path, json={"type": "other", "input": {}}).status_code == 409
         deadline = time.monotonic() + 30
         while True:
