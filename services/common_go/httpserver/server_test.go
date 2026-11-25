@@ -1,3 +1,4 @@
+// Пакет httpserver_test проверяет запуск и остановку HTTP-сервера
 package httpserver_test
 
 import (
@@ -14,6 +15,7 @@ import (
 	"conductor/common-go/httpserver"
 )
 
+// TestRunReturnsErrorWhenPortIsBusy проверяет ошибку запуска на занятом порту
 func TestRunReturnsErrorWhenPortIsBusy(t *testing.T) {
 	// Просим ОС выделить свободный порт и оставляем его занятым.
 	listener, err := net.Listen("tcp", ":0")
@@ -46,15 +48,19 @@ func TestRunReturnsErrorWhenPortIsBusy(t *testing.T) {
 	}
 }
 
-// Проверяем реальный запрос: отмена контекста не должна оборвать обработчик.
+// TestRunWaitsForActiveRequest проверяет завершение активного запроса при остановке
 func TestRunWaitsForActiveRequest(t *testing.T) {
+	// testShutdownWithActiveRequest запускает остановку сервера во время активного запроса
 	testShutdownWithActiveRequest(t, false)
 }
 
+// TestRunForcesCloseAfterShutdownTimeout проверяет принудительное закрытие соединения по тайм-ауту
 func TestRunForcesCloseAfterShutdownTimeout(t *testing.T) {
+	// testShutdownWithActiveRequest запускает остановку сервера во время активного запроса
 	testShutdownWithActiveRequest(t, true)
 }
 
+// testShutdownWithActiveRequest запускает остановку сервера во время активного запроса
 func testShutdownWithActiveRequest(t *testing.T, forceClose bool) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -182,6 +188,8 @@ func testShutdownWithActiveRequest(t *testing.T, forceClose bool) {
 		t.Fatal("server did not stop after request completed")
 	}
 }
+
+// TestRunStopsWhenContextIsCanceled проверяет остановку после отмены контекста
 func TestRunStopsWhenContextIsCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

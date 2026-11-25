@@ -164,7 +164,7 @@ async def test_project_service_with_injected_repository(project):
     repository.get = AsyncMock(side_effect=[project, None])
     repository.update = AsyncMock(side_effect=[project, None])
     repository.delete_many = AsyncMock(return_value=1)
-    repository.fetch_page = AsyncMock(return_value=[project])
+    repository.project_page = AsyncMock(return_value=[project])
     factory = Mock(return_value=repository)
     service = ProjectService(Mock(transaction=transaction), factory)
     record = CreateProject(name=project.name, local_path=project.local_path)
@@ -180,5 +180,5 @@ async def test_project_service_with_injected_repository(project):
     assert page.next_cursor is None
     repository.create.assert_awaited_once_with(record)
     repository.delete_many.assert_awaited_once_with([project.id_])
-    assert repository.fetch_page.await_args.kwargs["limit"] == 2
+    assert repository.project_page.await_args.kwargs["limit"] == 2
     assert all(call.args == (session,) for call in factory.call_args_list)

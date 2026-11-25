@@ -6,17 +6,16 @@ from datetime import datetime
 from enum import StrEnum
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import (
+    MISSING,
     AfterValidator,
     AwareDatetime,
     BaseModel,
     ConfigDict,
-    Field,
     StringConstraints,
-    field_validator,
 )
-from pydantic.json_schema import SkipJsonSchema
 
 from services.common.schemas.schema import BaseObject, CursorPagination
 
@@ -56,18 +55,12 @@ class UpdateProject(BaseModel):
     Контракт для изменения
     """
 
-    name: ProjectName | SkipJsonSchema[None] = Field(default_factory=lambda: None)
-    local_path: ProjectPath | SkipJsonSchema[None] = Field(default_factory=lambda: None)
+    # MISSING означает пропуск поля PATCH и исключается из JSON и схемы ответа
+    name: ProjectName | MISSING = MISSING
+    local_path: ProjectPath | MISSING = MISSING
     description: str | None = None
     repository: str | None = None
-    default_branch: ProjectBranch | SkipJsonSchema[None] = Field(default_factory=lambda: None)
-
-    @field_validator("name", "local_path", "default_branch")
-    @classmethod
-    def validate_required_value(cls, value: str | None) -> str:
-        if value is None:
-            raise ValueError("Укажите значение или пропустите поле")
-        return value
+    default_branch: ProjectBranch | MISSING = MISSING
 
 
 class ProjectFilter(BaseModel):
@@ -140,3 +133,19 @@ class ProjectPage(BaseModel):
 
     items: list[ReadProject]
     next_cursor: str | None
+
+
+class CreatedProject(BaseModel):
+    """
+    Идентификатор созданного проекта
+    """
+
+    id: UUID
+
+
+class DeletedProjects(BaseModel):
+    """
+    Количество удалённых проектов
+    """
+
+    deleted: int

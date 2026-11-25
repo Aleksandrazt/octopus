@@ -12,3 +12,14 @@ class Status(StrEnum):
 
     OK = "ok"
     ERROR = "error"
+
+
+class TaskStatus(StrEnum):
+    """
+    Состояние фоновой задачи
+    """
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"

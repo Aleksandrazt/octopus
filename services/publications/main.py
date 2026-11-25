@@ -1,10 +1,12 @@
+"""
+Сервис публикаций
+"""
+
 from fastapi import FastAPI
 
-from services.common.schemas.response import HealthResponse
+from services.common.health import health_router
 
 app = FastAPI()
 
 
-@app.get("/health")
-async def health() -> HealthResponse:
-    return HealthResponse(status="ok", service="publications")
+app.include_router(health_router("publications"))

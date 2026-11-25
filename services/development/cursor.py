@@ -6,8 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, TypeAdapter
 
-from services.common.db.repository import PageKey
 from services.common.schemas.cursor import decode_cursor, encode_cursor
+from services.common.schemas.page import PageKey
 from services.development.schema.project import ProjectSort, ReadProject
 
 

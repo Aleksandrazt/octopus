@@ -9,7 +9,6 @@ from services.common.constant.enums import Status
 from services.common.schemas.response import HealthResponse, OperationStatus
 
 from .constant import Service
-from .helper import parse_json_response
 
 
 async def get_health(client: httpx.AsyncClient, service: Service, url: str) -> OperationStatus:
@@ -20,7 +19,7 @@ async def get_health(client: httpx.AsyncClient, service: Service, url: str) -> O
     try:
         response = await client.get(f"{url.rstrip('/')}/health")
         response.raise_for_status()
-        result = parse_json_response(HealthResponse, response)
+        result = HealthResponse.model_validate_json(response.content)
     except httpx.RequestError:
         return OperationStatus(status=Status.ERROR, error=f"{service} is unavailable")
     except httpx.HTTPStatusError:

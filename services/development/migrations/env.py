@@ -7,7 +7,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-from services.development.db.engine import database_url
+from services.common.db.config import database_url
 from services.development.models.project import Base
 
 config = context.config

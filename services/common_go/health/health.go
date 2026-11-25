@@ -1,4 +1,4 @@
-// Package health предоставляет HTTP-проверку состояния сервисов.
+// Пакет health предоставляет HTTP-проверку состояния сервисов
 package health
 
 import (
@@ -7,15 +7,18 @@ import (
 	"net/http"
 )
 
+// Path задаёт адрес проверки состояния
 const Path = "/health"
 
-// Response описывает ответ проверки состояния сервиса.
+// Response описывает ответ проверки состояния сервиса
 type Response struct {
-	Status  string `json:"status"`
+	// Status содержит состояние сервиса
+	Status string `json:"status"`
+	// Service содержит имя проверяемого сервиса
 	Service string `json:"service"`
 }
 
-// Handler возвращает функцию-обработчик для обработки health запросов
+// Handler возвращает обработчик проверки состояния сервиса
 func Handler(serviceName string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -36,7 +39,7 @@ func Handler(serviceName string) http.HandlerFunc {
 		}
 
 		if err := json.NewEncoder(w).Encode(response); err != nil {
-			log.Printf("write health response: %v", err)
+			log.Printf("Ошибка записи ответа проверки состояния: %v", err)
 		}
 	}
 }

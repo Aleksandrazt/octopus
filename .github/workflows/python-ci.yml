@@ -5,6 +5,7 @@ on:
         branches: [main]
         paths:
             - "**/*.py"
+            - "services/common_go/task/contract.go"
             - "**/requirements*.txt"
             - "**/pyproject.toml"
             - "**/ruff.toml"
@@ -16,6 +17,7 @@ on:
         branches: [main]
         paths:
             - "**/*.py"
+            - "services/common_go/task/contract.go"
             - "**/requirements*.txt"
             - "**/pyproject.toml"
             - "**/ruff.toml"
@@ -72,6 +74,9 @@ jobs:
 
             - name: Install test dependencies
               run: python -m pip install -r requirements-test.txt
+
+            - name: Check generated queue contract
+              run: python -m services.common_go.task.generate --check
 
             - name: Run tests with coverage
               run: >

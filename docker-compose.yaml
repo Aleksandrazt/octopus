@@ -40,6 +40,11 @@ services:
             dockerfile: ./services/workflow/Dockerfile
         env_file:
             - ./services/workflow/.env
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
 
     publications:
         <<: *python-service
@@ -104,6 +109,11 @@ services:
             dockerfile: ./services/task-manager/Dockerfile
         env_file:
             - ./services/task-manager/.env
+        depends_on:
+            redis:
+                condition: service_healthy
+            execution-worker:
+                condition: service_healthy
         healthcheck:
             test:
                 - CMD-SHELL

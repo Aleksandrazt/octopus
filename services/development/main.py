@@ -8,14 +8,18 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 
 from services.common.constant.enums import Status
-from services.common.schemas.response import HealthResponse, OperationStatus
+from services.common.health import health_router
+from services.common.schemas.response import OperationStatus
 from services.development.cursor import InvalidProjectCursor
-from services.development.db.engine import DevelopmentEngine
+from services.development.db.engine import create_development_engine
 from services.development.db.repository import ProjectRepository
 from services.development.schema.project import (
+    CreatedProject,
     CreateProject,
+    DeletedProjects,
     ProjectListQuery,
     ProjectPage,
     ReadProject,
@@ -29,7 +33,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
     Освободить пул соединений при остановке приложения
     """
-    engine = DevelopmentEngine()
+    engine = create_development_engine()
     app.state.project_service = ProjectService(engine, ProjectRepository)
     try:
         yield
@@ -49,20 +53,15 @@ ProjectServiceDependency = Annotated[ProjectService, Depends(get_project_service
 app = FastAPI(lifespan=lifespan)
 
 
-@app.get("/health")
-async def health() -> HealthResponse:
-    """
-    Проверка что сервис работает
-    """
-    return HealthResponse(status="ok", service="development")
+app.include_router(health_router("development"))
 
 
 @app.post("/projects", status_code=201)
-async def create(record: CreateProject, service: ProjectServiceDependency) -> UUID:
+async def create(record: CreateProject, service: ProjectServiceDependency) -> CreatedProject:
     """
     Создать новый проект
     """
-    return await service.create(record)
+    return CreatedProject(id=await service.create(record))
 
 
 @app.patch("/projects/{project_id}")
@@ -78,12 +77,11 @@ async def update(
 
 
 @app.post("/projects/bulk-delete")
-async def delete_mass(ids: list[UUID], service: ProjectServiceDependency) -> OperationStatus:
+async def delete_mass(ids: list[UUID], service: ProjectServiceDependency) -> DeletedProjects:
     """
     Массовое удаление проектов
     """
-    await service.delete_many(ids)
-    return OperationStatus(status=Status.OK)
+    return DeletedProjects(deleted=await service.delete_many(ids))
 
 
 @app.get("/projects/{project_id}")
@@ -97,6 +95,14 @@ async def read(project_id: UUID, service: ProjectServiceDependency) -> ReadProje
     return project
 
 
+@app.exception_handler(InvalidProjectCursor)
+async def invalid_cursor(request: Request, exc: InvalidProjectCursor) -> JSONResponse:
+    """
+    Возвращает причину отклонения курсора списка проектов
+    """
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+
 @app.get("/projects")
 async def get_list(
     query: Annotated[ProjectListQuery, Query()], service: ProjectServiceDependency
@@ -104,7 +110,4 @@ async def get_list(
     """
     Получить страницу проектов с фильтрами и сортировкой
     """
-    try:
-        return await service.fetch_page(query)
-    except InvalidProjectCursor as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return await service.fetch_page(query)

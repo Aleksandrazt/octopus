@@ -67,6 +67,11 @@ docker compose exec postgres psql -U conductor_admin -d conductor
 CREATE SCHEMA IF NOT EXISTS development AUTHORIZATION development;
 ```
 
+Для Workflow заполни `DB_*` в `services/workflow/.env`. В той же базе создай
+роль `workflow` командой `CREATE ROLE workflow LOGIN;`, задай пароль через
+`\password workflow` и выполни `CREATE SCHEMA workflow AUTHORIZATION workflow;`.
+При запуске контейнер Workflow выполняет версионные миграции Alembic от имени этой роли.
+
 Проверь конфигурацию, собери образы и дождись готовности контейнеров:
 
 ```powershell
@@ -84,6 +89,47 @@ Compose запускает Development после готовности PostgreSQ
 PostgreSQL и Redis.
 Go-образы собираются в два этапа вместе с локальным модулем `services/common_go`;
 готовый бинарник работает под непривилегированным пользователем.
+
+## Фоновые задачи через Gateway
+
+После запуска отправь одношаговый сценарий через Gateway и прочитай его состояние:
+
+```powershell
+$taskId = [guid]::NewGuid()
+$taskUrl = "http://127.0.0.1:8000/tasks/$taskId"
+Invoke-RestMethod $taskUrl -Method Put -ContentType application/json -Body '{"type":"echo","input":{"text":"hello"}}'
+Invoke-RestMethod $taskUrl
+```
+
+При первом и повторном запросе с одинаковой командой Gateway возвращает `202`.
+При изменении команды для того же UUID ответ — `409`. Аргументы сравниваются как
+PostgreSQL JSONB: порядок ключей объекта произвольный, а `true` и `1` различаются.
+После `202` задача может ещё ожидать исполнения. Повтори GET, чтобы увидеть
+`succeeded` с полем `result` или `failed` с полем `error`. В `WORKER_URLS`
+можно перечислить адреса нескольких исполнителей через запятую.
+Для сквозного теста укажи адрес Gateway стенда в `QUEUE_TEST_GATEWAY_URL` и запусти
+`python -m pytest tests/test_task_queue.py`. Тест создаёт две задачи на этом стенде.
+
+### Линейный сценарий
+
+`PUT /runs/{run_id}` принимает UUID запуска и список шагов. Пример тела запроса:
+
+```json
+{"steps":[
+  {"id":"first","type":"echo","input":{"text":"привет"}},
+  {"id":"second","type":"echo","input_from":"first"}
+]}
+```
+
+Шаги выполняются по порядку. Для каждого укажи ровно одно из полей `input` и
+`input_from`. Ссылка может указывать на любой более ранний шаг этого запуска.
+Workflow передаёт весь JSON-объект результата. Ошибка обработчика или несовместимый
+тип результата завершают запуск со статусом `failed`.
+
+`GET /runs/{run_id}` возвращает состояние, имя текущего или последнего шага,
+его `task_id`, результаты завершённых шагов в `completed` и причину ошибки.
+Повторная отправка того же определения с тем же UUID сохраняет прогресс. При
+изменении определения для занятого UUID Gateway возвращает `409`.
 
 ## Проверка состояния
 
@@ -135,10 +181,10 @@ Development подключается к PostgreSQL при запуске Alembic
 
 | Метод и путь | Результат |
 | --- | --- |
-| `POST /projects` | Создаёт проект и возвращает UUID с кодом `201` |
+| `POST /projects` | Создаёт проект и возвращает объект `{"id":"<uuid>"}` с кодом `201` |
 | `GET /projects/{project_id}` | Возвращает проект или `404` |
 | `PATCH /projects/{project_id}` | Обновляет переданные поля или возвращает `404` |
-| `POST /projects/bulk-delete` | Удаляет существующие проекты из массива UUID |
+| `POST /projects/bulk-delete` | Возвращает количество удалённых проектов в теле `{"deleted": N}` |
 | `GET /projects` | Возвращает страницу `{items, next_cursor}` |
 
 Для создания нужны `name` и абсолютный `local_path`.
@@ -164,7 +210,7 @@ $project = @{
     local_path = 'C:\Code\smoke-project'
     default_branch = 'release/smoke'
 } | ConvertTo-Json
-$projectId = Invoke-RestMethod -Method Post -Uri $base -ContentType 'application/json' -Body $project
+$projectId = (Invoke-RestMethod -Method Post -Uri $base -ContentType 'application/json' -Body $project).id
 
 docker compose restart development
 docker compose up -d --wait development
@@ -254,7 +300,7 @@ docker compose exec redis redis-cli XRANGE conductor:infra-smoke - +
 ```
 
 Данные должны сохраниться: именованные volumes существуют независимо от контейнеров.
-Это ручная проверка; автоматических интеграционных тестов хранилищ пока нет.
+Сохранность данных при пересоздании контейнеров проверяется вручную.
 Volumes обеспечивают сохранность при пересоздании контейнеров, но не заменяют резервные копии.
 
 Обычный `docker compose down` сохраняет volumes. **`docker compose down -v` удаляет
@@ -366,8 +412,8 @@ foreach ($service in 'task-manager', 'notifications') {
 }
 ```
 
-У сервисов пока нет собственных тестовых файлов, поэтому `[no test files]` ожидаем:
-эта команда проверяет сборку. Процент покрытия `common_go` не включает точки входа сервисов.
+Task Manager проверяет предел повторных доставок и обработку ошибок ответа Worker.
+Для Notifications ожидается `[no test files]`. Процент покрытия `common_go` не включает точки входа сервисов.
 Отчёты `.coverage`, `htmlcov` и `coverage.out` являются локальными результатами и исключены из Git.
 
 ## Объём проверок
@@ -376,5 +422,14 @@ foreach ($service in 'task-manager', 'notifications') {
 Compose или адресов сервисов повтори `docker compose up -d --build --wait` и запрос
 к `/check_all_services`. При изменениях хранилищ повтори также SQL-проверку,
 проверку Redis Streams и сохранности данных из раздела выше.
-GitHub Actions в `.github/workflows/ci.yml` запускает Python-тесты, Ruff и Go-проверки;
-запуск Docker-стенда и интеграционные тесты хранилищ в CI пока не входят.
+Общий CI проверяет pre-commit, форматирование Go и Compose. Python CI запускает
+тесты с PostgreSQL и проверяет сгенерированный контракт очереди. Go CI запускает
+`go vet` и тесты с `-race`. Для полного локального прогона включи проверки
+PostgreSQL и укажи адрес Gateway отдельного тестового стенда:
+
+```powershell
+# DB_* должны указывать на тестовую базу
+$env:CONDUCTOR_TEST_POSTGRES = '1'
+$env:QUEUE_TEST_GATEWAY_URL = 'http://127.0.0.1:8000'
+.\.venv\Scripts\python.exe -m pytest tests -q
+```
