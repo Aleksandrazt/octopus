@@ -85,6 +85,7 @@ async def test_project_api_crud_and_restart(migrated_postgres):
                     "/projects/bulk-delete", json=[project_id, project_id, str(uuid4())]
                 )
                 assert deleted.status_code == 200
+                assert deleted.headers["X-Deleted-Count"] == "1"
                 assert (await client.get(url)).status_code == 404
         finally:
             if project_id is not None:

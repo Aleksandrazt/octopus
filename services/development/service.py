@@ -3,13 +3,16 @@
 """
 
 from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
+from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.common.db.engine import DatabaseEngine
+from services.common.db.repository import SortOrder
+from services.common.schemas.page import PageKey
 from services.development.cursor import ProjectCursor
-from services.development.db.repository import ProjectRepository
+from services.development.models.project import Project
 from services.development.schema.project import (
     CreateProject,
     ProjectFilter,
@@ -21,6 +24,67 @@ from services.development.schema.project import (
 )
 
 
+class Transactions(Protocol):
+    """
+    Источник транзакций для сервиса проектов
+    """
+
+    def transaction(self) -> AbstractAsyncContextManager[AsyncSession]:
+        """
+        Открывает транзакцию
+        """
+        ...
+
+
+class Projects(Protocol):
+    """
+    Операции хранения для сценариев Development
+    """
+
+    async def create(self, record: CreateProject) -> Project:
+        """
+        Создаёт проект
+        """
+        ...
+
+    async def get(self, record_id: UUID) -> Project | None:
+        """
+        Читает проект
+        """
+        ...
+
+    async def update(self, record_id: UUID, record: UpdateProject) -> Project | None:
+        """
+        Обновляет проект
+        """
+        ...
+
+    async def delete_many(self, record_ids: list[UUID]) -> int:
+        """
+        Удаляет проекты и возвращает количество
+        """
+        ...
+
+    def sort_order(self, sort: ProjectSort) -> SortOrder:
+        """
+        Выбирает порядок сортировки
+        """
+        ...
+
+    async def fetch_page(
+        self,
+        *,
+        after: PageKey[UUID] | None,
+        limit: int,
+        filters: ProjectFilter,
+        sort: SortOrder | None,
+    ) -> list[Project]:
+        """
+        Читает страницу по заданным критериям
+        """
+        ...
+
+
 class ProjectService:
     """
     Управление проектами и границами их транзакций
@@ -28,8 +92,8 @@ class ProjectService:
 
     def __init__(
         self,
-        engine: DatabaseEngine,
-        repository_factory: Callable[[AsyncSession], ProjectRepository],
+        engine: Transactions,
+        repository_factory: Callable[[AsyncSession], Projects],
     ) -> None:
         """
         Сохранить движок для открытия транзакций

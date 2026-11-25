@@ -67,6 +67,25 @@ docker compose exec postgres psql -U conductor_admin -d conductor
 CREATE SCHEMA IF NOT EXISTS development AUTHORIZATION development;
 ```
 
+Для Workflow заполни `DB_*` в `services/workflow/.env`. В той же базе создай
+роль `workflow` командой `CREATE ROLE workflow LOGIN;`, задай пароль через
+`\password workflow` и выполни `CREATE SCHEMA workflow AUTHORIZATION workflow;`.
+При запуске контейнер Workflow выполняет версионные миграции Alembic от имени этой роли.
+
+После запуска отправь одношаговый сценарий через Gateway и прочитай его состояние:
+
+```powershell
+$taskId = [guid]::NewGuid()
+$taskUrl = "http://127.0.0.1:8000/tasks/$taskId"
+Invoke-RestMethod $taskUrl -Method Put -ContentType application/json -Body '{"type":"echo","input":{"text":"hello"}}'
+Invoke-RestMethod $taskUrl
+```
+
+Повтор команды с тем же UUID и аргументами безопасен. В `WORKER_URLS`
+можно перечислить адреса нескольких исполнителей через запятую.
+Для сквозного теста укажи адрес Gateway стенда в `QUEUE_TEST_GATEWAY_URL` и запусти
+`python -m pytest tests/test_task_queue.py`. Тест создаёт две задачи на этом стенде.
+
 Проверь конфигурацию, собери образы и дождись готовности контейнеров:
 
 ```powershell

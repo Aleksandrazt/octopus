@@ -7,10 +7,12 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 
 from services.common.constant.enums import Status
-from services.common.schemas.response import HealthResponse, OperationStatus
+from services.common.errors import http_error
+from services.common.health import health_router
+from services.common.schemas.response import OperationStatus
 from services.development.cursor import InvalidProjectCursor
 from services.development.db.engine import DevelopmentEngine
 from services.development.db.repository import ProjectRepository
@@ -49,12 +51,7 @@ ProjectServiceDependency = Annotated[ProjectService, Depends(get_project_service
 app = FastAPI(lifespan=lifespan)
 
 
-@app.get("/health")
-async def health() -> HealthResponse:
-    """
-    Проверка что сервис работает
-    """
-    return HealthResponse(status="ok", service="development")
+app.include_router(health_router("development"))
 
 
 @app.post("/projects", status_code=201)
@@ -78,11 +75,14 @@ async def update(
 
 
 @app.post("/projects/bulk-delete")
-async def delete_mass(ids: list[UUID], service: ProjectServiceDependency) -> OperationStatus:
+async def delete_mass(
+    ids: list[UUID], response: Response, service: ProjectServiceDependency
+) -> OperationStatus:
     """
     Массовое удаление проектов
     """
-    await service.delete_many(ids)
+    deleted = await service.delete_many(ids)
+    response.headers["X-Deleted-Count"] = str(deleted)
     return OperationStatus(status=Status.OK)
 
 
@@ -98,13 +98,11 @@ async def read(project_id: UUID, service: ProjectServiceDependency) -> ReadProje
 
 
 @app.get("/projects")
+@http_error((InvalidProjectCursor,), 400, None)
 async def get_list(
     query: Annotated[ProjectListQuery, Query()], service: ProjectServiceDependency
 ) -> ProjectPage:
     """
     Получить страницу проектов с фильтрами и сортировкой
     """
-    try:
-        return await service.fetch_page(query)
-    except InvalidProjectCursor as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return await service.fetch_page(query)

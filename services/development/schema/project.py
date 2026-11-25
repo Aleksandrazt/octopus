@@ -56,6 +56,7 @@ class UpdateProject(BaseModel):
     Контракт для изменения
     """
 
+    # Пропуск поля сохраняет значение при PATCH, явный null отклоняется валидатором
     name: ProjectName | SkipJsonSchema[None] = Field(default_factory=lambda: None)
     local_path: ProjectPath | SkipJsonSchema[None] = Field(default_factory=lambda: None)
     description: str | None = None
@@ -65,6 +66,9 @@ class UpdateProject(BaseModel):
     @field_validator("name", "local_path", "default_branch")
     @classmethod
     def validate_required_value(cls, value: str | None) -> str:
+        """
+        Проверяет значение обязательного поля проекта
+        """
         if value is None:
             raise ValueError("Укажите значение или пропустите поле")
         return value

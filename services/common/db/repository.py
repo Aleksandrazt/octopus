@@ -10,15 +10,7 @@ from sqlalchemy import Select, delete, inspect, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
-
-@dataclass(frozen=True)
-class PageKey[IdT]:
-    """
-    Значения последней записи предыдущей страницы
-    """
-
-    id: IdT
-    value: object | None = None
+from services.common.schemas.page import PageKey as PageKey
 
 
 @dataclass(frozen=True)

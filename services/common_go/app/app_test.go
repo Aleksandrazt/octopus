@@ -1,3 +1,4 @@
+// Пакет app проверяет запуск сервиса с заданной конфигурацией
 package app
 
 import (
@@ -8,6 +9,7 @@ import (
 	"time"
 )
 
+// TestRunSelectsConfiguredPort проверяет выбор порта из конфигурации
 func TestRunSelectsConfiguredPort(t *testing.T) {
 	listener, err := net.Listen("tcp", ":0")
 	if err != nil {

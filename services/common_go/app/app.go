@@ -1,23 +1,30 @@
-// Package app связывает запуск сервиса с HTTP-сервером и системными сигналами.
+// Пакет app связывает запуск сервиса с HTTP-сервером и системными сигналами
 package app
 
 import (
-	"conductor/common-go/health"
-	"conductor/common-go/httpserver"
 	"context"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+
+	"conductor/common-go/health"
+	"conductor/common-go/httpserver"
 )
 
 // Main запускает сервис и завершает процесс при ошибке.
 func Main(name, defaultPort string) {
+	Launch(name, func(ctx context.Context) error { return Run(ctx, name, defaultPort) })
+}
+
+// Launch обслуживает сигналы до завершения сервиса
+func Launch(name string, run func(context.Context) error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := Run(ctx, name, defaultPort); err != nil {
-		log.Printf("%s failed: %v", name, err)
+	err := run(ctx)
+	stop()
+	if err != nil {
+		log.Printf("Ошибка сервиса %s: %v", name, err)
 		os.Exit(1)
 	}
 }

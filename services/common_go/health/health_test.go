@@ -1,3 +1,4 @@
+// Пакет health_test проверяет HTTP-обработчик состояния
 package health_test
 
 import (
@@ -10,6 +11,7 @@ import (
 	"conductor/common-go/health"
 )
 
+// TestHandlerGET проверяет успешный ответ на запрос GET
 func TestHandlerGET(t *testing.T) {
 	for _, serviceName := range []string{"task-manager", "notifications"} {
 		t.Run(serviceName, func(t *testing.T) {
@@ -42,6 +44,7 @@ func TestHandlerGET(t *testing.T) {
 	}
 }
 
+// TestHandlerRejectsUnsupportedMethods проверяет отказ для неподдерживаемых методов
 func TestHandlerRejectsUnsupportedMethods(t *testing.T) {
 	for _, method := range []string{
 		http.MethodPost,
@@ -71,11 +74,13 @@ type failingWriter struct {
 	writeCalled bool
 }
 
+// Write имитирует сбой при записи тела HTTP-ответа
 func (w *failingWriter) Write(_ []byte) (int, error) {
 	w.writeCalled = true
 	return 0, errors.New("test write failure")
 }
 
+// TestHandlerWriteError проверяет обработку ошибки записи ответа
 func TestHandlerWriteError(t *testing.T) {
 	writer := &failingWriter{
 		ResponseRecorder: httptest.NewRecorder(),

@@ -1,3 +1,7 @@
+"""
+Тесты HTTP-проверок состояния Python-сервисов
+"""
+
 from contextlib import AsyncExitStack
 from importlib import import_module
 

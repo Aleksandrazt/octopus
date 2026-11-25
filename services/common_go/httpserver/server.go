@@ -1,4 +1,4 @@
-// Package httpserver предоставляет запуск и плавную остановку HTTP-сервера.
+// Пакет httpserver предоставляет запуск и плавную остановку HTTP-сервера
 package httpserver
 
 import (
@@ -29,7 +29,7 @@ func Run(
 	serverErr := make(chan error, 1)
 
 	go func() {
-		log.Printf("%s starting on port %s", serviceName, port)
+		log.Printf("%s запускается на порту %s", serviceName, port)
 		serverErr <- server.ListenAndServe()
 	}()
 
@@ -41,7 +41,7 @@ func Run(
 		// Вызывающий код запросил остановку сервера.
 	}
 
-	log.Printf("%s shutting down", serviceName)
+	log.Printf("%s завершает работу", serviceName)
 
 	shutdownCtx, cancel := context.WithTimeout(
 		context.Background(),
@@ -53,7 +53,7 @@ func Run(
 		// Время ожидания истекло или произошла другая ошибка:
 		// принудительно закрываем оставшиеся соединения.
 		if closeErr := server.Close(); closeErr != nil {
-			log.Printf("close HTTP server: %v", closeErr)
+			log.Printf("Ошибка закрытия HTTP-сервера: %v", closeErr)
 		}
 		return fmt.Errorf("shutdown HTTP server: %w", err)
 	}
