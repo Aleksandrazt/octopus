@@ -8,7 +8,7 @@ from typing import Annotated
 import httpx
 from fastapi import Depends, Request
 
-from services.gateway.utils.constant import Service
+from services.gateway.service_name import Service
 
 
 @dataclass(frozen=True)

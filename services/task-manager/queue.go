@@ -48,11 +48,14 @@ func runTask(ctx context.Context, repo taskQueue, executor worker, item *deliver
 		return repo.finish(ctx, item, outcome{Status: task.StatusFailed, Error: "Исчерпаны попытки доставки"})
 	}
 	result, err := executor.execute(ctx, item.task)
-	if err != nil {
-		if ctx.Err() != nil || attempt < maxAttempts {
-			return err
-		}
-		result = outcome{Status: task.StatusFailed, Error: fmt.Sprintf("Ошибка воркера после %d попыток: %v", attempt, err)}
+	if err == nil {
+		return repo.finish(ctx, item, result)
 	}
-	return repo.finish(ctx, item, result)
+	if ctx.Err() != nil || attempt < maxAttempts {
+		return err
+	}
+	return repo.finish(ctx, item, outcome{
+		Status: task.StatusFailed,
+		Error:  fmt.Sprintf("Ошибка воркера после %d попыток: %v", attempt, err),
+	})
 }

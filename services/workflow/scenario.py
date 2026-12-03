@@ -2,6 +2,7 @@
 Определение линейного сценария и переходы между шагами
 """
 
+from dataclasses import dataclass, field
 from typing import Self
 from uuid import UUID, uuid4
 
@@ -76,15 +77,17 @@ class AcceptedRun(BaseModel):
     run_id: UUID
 
 
-class ScenarioState(AcceptedRun):
+@dataclass
+class ScenarioState:
     """
-    Прогресс запуска и результаты шагов в PostgreSQL
+    Доменное состояние запуска и его переходы
     """
 
-    status: TaskStatus = TaskStatus.RUNNING
+    run_id: UUID
     step: str
     task_id: UUID | None
-    completed: dict[str, StepOutcome] = Field(default_factory=dict)
+    status: TaskStatus = TaskStatus.RUNNING
+    completed: dict[str, StepOutcome] = field(default_factory=dict)
     error: str | None = None
 
     def schedule(self, scenario: Scenario) -> Task | None:

@@ -7,7 +7,7 @@ import pytest
 
 from services.gateway.dependencies import GatewayDependencies, get_dependencies
 from services.gateway.main import app
-from services.gateway.utils.constant import Service
+from services.gateway.service_name import Service
 
 pytestmark = pytest.mark.anyio
 

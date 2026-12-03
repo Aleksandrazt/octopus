@@ -7,8 +7,7 @@ from pydantic import ValidationError
 
 from services.common.constant.enums import Status
 from services.common.schemas.response import HealthResponse, OperationStatus
-
-from .constant import Service
+from services.gateway.service_name import Service
 
 
 async def get_health(client: httpx.AsyncClient, service: Service, url: str) -> OperationStatus:

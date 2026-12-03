@@ -5,7 +5,7 @@
 from datetime import datetime
 from enum import StrEnum
 from pathlib import PurePosixPath, PureWindowsPath
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 from uuid import UUID
 
 from pydantic import (
@@ -78,7 +78,7 @@ class ProjectSortField(StrEnum):
     """
 
     NAME = "name", str
-    CREATED_AT = "created_at", AwareDatetime
+    CREATED_AT = "created_at", cast(type, AwareDatetime)
 
     value_type: type
 

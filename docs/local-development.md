@@ -21,7 +21,7 @@ Set-Location F:\Code\conductor
 
 ```powershell
 $services = 'gateway', 'development', 'workflow', 'publications', 'diary',
-            'wishlist', 'credentials', 'execution-worker', 'task-manager', 'notifications'
+            'wishlist', 'credentials', 'execution_worker', 'task-manager', 'notifications'
 foreach ($service in $services) {
     $path = "services/$service/.env"
     if (-not (Test-Path -LiteralPath $path)) {
@@ -35,6 +35,10 @@ if (-not (Test-Path -LiteralPath infrastructure/.env)) {
 ```
 
 Compose читает настройки каждого сервиса из его `.env`. В шаблоне Gateway указаны адреса сервисов внутри сети Compose. Если у тебя уже есть `services/gateway/.env`, добавь из `.env.example` недостающие ключи с суффиксом `_URL` перед запуском.
+
+Если настройки Worker остались в прежнем каталоге `services/execution-worker`,
+перенеси их значения в `services/execution_worker/.env`. Имя сервиса в Compose
+по-прежнему `execution-worker`.
 
 Перед первым запуском задай собственный `POSTGRES_PASSWORD` в `infrastructure/.env`.
 Остальные настройки шаблона: `POSTGRES_DB=conductor`, `POSTGRES_USER=conductor_admin`.
@@ -130,6 +134,112 @@ Workflow передаёт весь JSON-объект результата. Ош�
 его `task_id`, результаты завершённых шагов в `completed` и причину ошибки.
 Повторная отправка того же определения с тем же UUID сохраняет прогресс. При
 изменении определения для занятого UUID Gateway возвращает `409`.
+
+## Просмотр Git-репозитория проекта
+
+Подключи один доверенный локальный репозиторий к Worker. Для связанного рабочего
+дерева Git также должны быть доступны пути к метаданным из файла `.git`.
+Создай локальный файл `compose.git.local.yaml`:
+
+```yaml
+services:
+    execution-worker:
+        environment:
+            GIT_PROJECT_PATH: ${GIT_PROJECT_PATH:?Укажи абсолютный путь к репозиторию}
+        volumes:
+            - type: bind
+              source: ${GIT_PROJECT_PATH:?Укажи абсолютный путь к репозиторию}
+              target: /git-project
+              read_only: true
+              bind:
+                  create_host_path: false
+```
+
+Укажи в `GIT_PROJECT_PATH` тот же абсолютный путь, который записан в
+`local_path` проекта. Перед запуском подготовь роли и схемы PostgreSQL
+по инструкции выше.
+
+Для Windows-репозитория правила обработки окончаний строк должны быть доступны
+в контейнере. Если `core.autocrlf` задан только в глобальной конфигурации Git
+на хосте, задай то же значение в локальной конфигурации репозитория или
+зафиксируй правила проекта в `.gitattributes`.
+
+```powershell
+$env:GIT_PROJECT_PATH = 'F:/Code/git-example'
+docker compose -f docker-compose.yaml -f compose.git.local.yaml up -d --build --wait
+```
+
+Отправь `PUT /tasks/{task_id}` через Gateway с новым UUID задачи и телом:
+
+```json
+{
+  "type": "git_status",
+  "input": {"project_id": "f27a2ed5-d06a-4f29-b962-c4e12c9f8526"}
+}
+```
+
+Читай результат через `GET /tasks/{task_id}`. Поле `branch` содержит текущую ветку
+или `null` при detached HEAD. Поле `dirty` учитывает изменения в индексе,
+рабочем дереве и неотслеживаемые файлы. Незакоммиченные изменения внутри
+подмодулей пропускаются.
+
+Для просмотра изменений отправь на тот же маршрут новую задачу с типом
+`git_diff` и тем же `input.project_id`. Результат содержит текст diff для
+индекса (`staged`) и рабочего дерева (`unstaged`), а также список путей
+неотслеживаемых файлов (`untracked`). Флаги `truncated.staged`,
+`truncated.unstaged` и `truncated.untracked` показывают, какой вывод Git
+превысил лимит 64 КиБ. В списке остаются только целые пути.
+
+Для просмотра истории отправь задачу с типом `git_log`. В `input` передай
+`project_id` и при необходимости `limit`, целое число от 1 до 100, по умолчанию
+20. В `result.commits` приходят хеш, время автора, имя автора и тема каждого
+коммита из истории `HEAD`. Поле `result.truncated` показывает, что вывод
+достиг лимита числа коммитов или 64 КиБ и часть истории пропущена.
+
+### Ветки, сравнение и stash
+
+Во всех задачах укажи `input.project_id`. Для разницы между ветками или
+коммитами добавь к `git_diff` пару `from_ref` и `to_ref`.
+
+| Тип задачи | Дополнительные поля `input` | Результат |
+| --- | --- | --- |
+| `git_branches` | Без дополнительных полей | Локальные и известные Git удалённые ветки, хеши и признак текущей ветки |
+| `git_branches` | `base` | Кандидаты на удаление, слитые в указанную локальную ветку |
+| `git_stashes` | Без дополнительных полей | Номера, хеши и описания записей stash |
+| `git_stashes` | `index` | Diff выбранной записи stash |
+| `git_merge_state` | Без дополнительных полей | Конфликтующие файлы и признак готовности к ручному коммиту |
+
+### Операции записи
+
+Для доверенного репозитория добавь `GIT_ALLOW_WRITE: "1"` в окружение Worker
+в локальном файле Compose и замени `read_only: true` на `read_only: false`.
+Для каждой операции отправляй отдельную задачу `git_write` с новым UUID задачи.
+В `input` передавай UUID проекта, `confirmed: true`, действие `action` и его аргументы.
+
+| `action` | Дополнительные поля `input` | Действие |
+| --- | --- | --- |
+| `branch_create` | `branch`, необязательный `start_ref` с умолчанием `HEAD` | Создать локальную ветку |
+| `switch` | `branch` | Переключить локальную ветку при чистом рабочем дереве |
+| `branch_delete` | `branch`, `base`, `expected_hash` из списка кандидатов | Удалить слитую локальную ветку через `git branch -d` |
+| `fetch` | Без дополнительных полей | Получить обновления с настроенного remote |
+| `pull` | `expected_branch` из свежего статуса | Обновить чистую текущую ветку через `git pull --ff-only` |
+| `merge` | Исходная `branch` и целевая `expected_branch` | Начать слияние с остановкой перед ручным коммитом |
+| `merge_abort` | Без дополнительных полей | Отменить незавершённое слияние |
+| `stash_create` | Необязательные `message` и `include_untracked` | Сохранить изменения, по умолчанию только отслеживаемые |
+| `stash_apply`, `stash_pop`, `stash_drop` | `index` и `expected_hash` из списка stash | Применить, применить с удалением или удалить запись |
+
+При конфликте смотри `result.outcome` и `result.state.files`. Для слияния после
+ручного разрешения и добавления файлов в индекс проверь `git_merge_state`.
+Если `ready_for_commit` истинно, заверши слияние вручную.
+
+`main` и `master` защищены от удаления. Другие защищённые ветки укажи через
+`GIT_PROTECTED_BRANCHES` списком через запятую. Для записи используй один Worker
+на репозиторий и дождись завершения задачи перед изменением репозитория на хосте.
+Worker резервирует UUID операции в `.git/conductor-operations` перед записью.
+Если ответ потерян, проверь состояние Git перед отправкой новой задачи.
+Для приватного remote передай Worker отдельные учётные данные. Для SSH также
+настрой проверку ключа сервера. Интерактивный ввод пароля в фоновой задаче
+недоступен.
 
 ## Проверка состояния
 

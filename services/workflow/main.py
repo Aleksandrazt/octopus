@@ -21,8 +21,16 @@ from services.common.health import health_router
 from services.common.scheduling import LoopHealth, periodically
 from services.common.schemas.task import AcceptedTask, TaskInput, TaskState
 from services.common.task_queue import TaskQueueRepository
-from services.workflow.scenario import AcceptedRun, Scenario, ScenarioState
-from services.workflow.service import StateUnavailable, TaskConflict, TaskMissing, WorkflowService
+from services.workflow.repository import TaskRepository
+from services.workflow.responses import RunResponse
+from services.workflow.scenario import AcceptedRun, Scenario
+from services.workflow.scenario_repository import ScenarioRepository
+from services.workflow.service import (
+    StateUnavailable,
+    WorkflowConflict,
+    WorkflowRecordMissing,
+    WorkflowService,
+)
 
 
 @asynccontextmanager
@@ -33,7 +41,9 @@ async def lifespan(app: FastAPI):
     engine = DatabaseEngine(database_url())
     try:
         async with Redis.from_url(redis_url(), decode_responses=True) as redis:
-            service = app.state.service = WorkflowService(engine, TaskQueueRepository(redis))
+            service = app.state.service = WorkflowService(
+                engine, TaskQueueRepository(redis), TaskRepository, ScenarioRepository
+            )
             loops = []
             for operation in (service.publish, service.advance):
                 monitor = LoopHealth()
@@ -62,16 +72,16 @@ def get_service(request: Request) -> WorkflowService:
 Dependency = Annotated[WorkflowService, Depends(get_service)]
 
 
-@app.exception_handler(TaskConflict)
-async def conflict(request: Request, exc: TaskConflict):
+@app.exception_handler(WorkflowConflict)
+async def conflict(request: Request, exc: WorkflowConflict):
     """
     Возвращает конфликт идентификатора
     """
     return JSONResponse({"detail": "UUID уже занят"}, status_code=409)
 
 
-@app.exception_handler(TaskMissing)
-async def missing(request: Request, exc: TaskMissing):
+@app.exception_handler(WorkflowRecordMissing)
+async def missing(request: Request, exc: WorkflowRecordMissing):
     """
     Сообщает об отсутствующей задаче или запуске
     """
@@ -97,11 +107,11 @@ async def start_run(run_id: UUID, scenario: Scenario, service: Dependency) -> Ac
 
 @app.get("/runs/{run_id}")
 @http_error((OperationalError,), 503, "Хранилище запусков недоступно")
-async def read_run(run_id: UUID, service: Dependency) -> ScenarioState:
+async def read_run(run_id: UUID, service: Dependency) -> RunResponse:
     """
     Возвращает прогресс сценария и результаты завершённых шагов
     """
-    return await service.read_run(run_id)
+    return RunResponse.model_validate(await service.read_run(run_id))
 
 
 @app.put("/tasks/{task_id}", status_code=202)

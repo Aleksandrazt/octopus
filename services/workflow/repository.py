@@ -2,7 +2,6 @@
 Хранение команд Workflow в открытой транзакции
 """
 
-from enum import Enum, auto
 from uuid import UUID
 
 from sqlalchemy import select, update
@@ -10,17 +9,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.common.schemas.task import Task
+from services.workflow.contracts import Publication
 from services.workflow.models import TaskRecord
-
-
-class Publication(Enum):
-    """
-    Наличие команды в журнале и состояние доставки
-    """
-
-    MISSING = auto()
-    PENDING = auto()
-    PUBLISHED = auto()
 
 
 class TaskRepository:

@@ -45,9 +45,7 @@ class ProjectRepository(Repository[Project, UUID, CreateProject, UpdateProject, 
         """
         return SortOrder(getattr(self.table, sort.field.value), sort.direction == "desc")
 
-    def _apply_filters(
-        self, statement: Select[tuple[Project]], filters: ProjectFilter
-    ) -> Select[tuple[Project]]:
+    def _apply_filters(self, statement: Select[Project], filters: ProjectFilter) -> Select[Project]:
         """
         Добавить точные совпадения по указанным полям проекта
         """

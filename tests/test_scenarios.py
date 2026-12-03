@@ -28,18 +28,22 @@ def test_invalid_step(last):
     Отклоняет неоднозначные аргументы, повтор имени и ссылки вперёд
     """
     with pytest.raises(ValidationError):
-        Scenario(steps=[{"id": "first", "type": "echo", "input": {}}, {"type": "echo", **last}])
+        Scenario.model_validate(
+            {"steps": [{"id": "first", "type": "echo", "input": {}}, {"type": "echo", **last}]}
+        )
 
 
 def test_scalar_result_fails_before_scheduling():
     """
     Завершает сценарий при попытке передать скаляр в аргументы команды
     """
-    scenario = Scenario(
-        steps=[
-            {"type": "echo", "id": "a", "input": {}},
-            {"type": "echo", "id": "b", "input_from": "a"},
-        ]
+    scenario = Scenario.model_validate(
+        {
+            "steps": [
+                {"type": "echo", "id": "a", "input": {}},
+                {"type": "echo", "id": "b", "input_from": "a"},
+            ]
+        }
     )
     state = ScenarioState(
         run_id=uuid4(),

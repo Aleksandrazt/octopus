@@ -3,6 +3,8 @@
 """
 
 import json
+from collections.abc import Awaitable
+from typing import cast
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -42,7 +44,8 @@ class TaskQueueRepository:
         """
         Атомарно публикует команду и создаёт её состояние
         """
-        await self.client.eval(
+        # Команды Redis используют общие сигнатуры для синхронного и асинхронного клиента.
+        pending = self.client.eval(
             PUBLISH,
             2,
             self.key(task.id),
@@ -51,18 +54,19 @@ class TaskQueueRepository:
             TaskStatus.QUEUED,
             str(task.id),
         )
+        await cast(Awaitable[object], pending)
 
     async def state(self, task_id: UUID) -> TaskState | None:
         """
         Загружает состояние задачи и декодирует результат
         """
-        data = await self.client.hgetall(self.key(task_id))
+        data = await cast(Awaitable[dict[str, str]], self.client.hgetall(self.key(task_id)))
         if not data:
             return None
         try:
             if "result" in data:
                 data["result"] = json.loads(data["result"])
-            return TaskState(id=task_id, **data)
+            return TaskState.model_validate({**data, "id": task_id})
         except (json.JSONDecodeError, ValidationError):
             return TaskState(
                 id=task_id, status=TaskStatus.FAILED, error="Повреждены данные задачи в Redis"

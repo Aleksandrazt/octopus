@@ -2,7 +2,6 @@
 Точка входа в приложение Gateway
 """
 
-import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -10,13 +9,11 @@ import httpx
 from fastapi import FastAPI
 
 from services.common.config import service_urls
-from services.common.constant.enums import Status
 from services.common.health import health_router
-from services.common.schemas.response import OperationStatus
-from services.gateway.dependencies import Dependencies, GatewayDependencies
+from services.gateway.dependencies import GatewayDependencies
 from services.gateway.routes import router
-from services.gateway.utils.constant import Service
-from services.gateway.utils.service_health import get_health
+from services.gateway.service_name import Service
+from services.gateway.services_health import router as services_health_router
 
 
 @asynccontextmanager
@@ -32,23 +29,5 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(router)
+app.include_router(services_health_router)
 app.include_router(health_router("gateway"))
-
-
-@app.get("/check_all_services", response_model_exclude_none=True)
-async def check_all_services(
-    dependencies: Dependencies,
-) -> dict[str, OperationStatus]:
-    """
-    Проверка состояния всех сервисов
-    """
-    statuses = await asyncio.gather(
-        *(
-            get_health(dependencies.client, service, dependencies.urls[service])
-            for service in dependencies.urls
-        )
-    )
-    return {
-        "gateway": OperationStatus(status=Status.OK),
-        **dict(zip(dependencies.urls, statuses, strict=True)),
-    }

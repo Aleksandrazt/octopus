@@ -82,9 +82,9 @@ services:
         <<: *python-service
         build:
             context: .
-            dockerfile: ./services/execution-worker/Dockerfile
+            dockerfile: ./services/execution_worker/Dockerfile
         env_file:
-            - ./services/execution-worker/.env
+            - ./services/execution_worker/.env
 
     # go сервисы
     notifications:

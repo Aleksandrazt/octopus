@@ -8,12 +8,12 @@ from importlib import import_module
 import httpx
 import pytest
 
-from services.gateway.utils.constant import Service
+from services.gateway.service_name import Service
 
 pytestmark = pytest.mark.anyio
 
 SERVICES = [
-    (f"services.{service.value}.main", service.value)
+    (f"services.{service.value.replace('-', '_')}.main", service.value)
     for service in Service
     if service not in {Service.TASK_MANAGER, Service.NOTIFICATIONS}
 ]

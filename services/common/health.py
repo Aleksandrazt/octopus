@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 from fastapi import APIRouter, HTTPException, Request
 
+from services.common.constant.enums import Status
 from services.common.schemas.response import HealthResponse
 
 
@@ -22,6 +23,6 @@ def health_router(name: str, ready: Callable[[Request], bool] | None = None) -> 
         """
         if ready and not ready(request):
             raise HTTPException(503, "Фоновая обработка недоступна")
-        return HealthResponse(status="ok", service=name)
+        return HealthResponse(status=Status.OK, service=name)
 
     return router
