@@ -7,7 +7,7 @@ from fastapi import HTTPException, Request, Response
 
 from services.common.errors import http_error
 from services.gateway.dependencies import GatewayDependencies
-from services.gateway.utils.constant import Service
+from services.gateway.service_name import Service
 
 
 @http_error((httpx.RequestError,), 503, "Сервис недоступен")
@@ -26,7 +26,7 @@ async def forward_request(
     upstream = await dependencies.client.request(
         request.method,
         url,
-        params=request.query_params.multi_items(),
+        params=tuple(request.query_params.multi_items()),
         content=await request.body(),
         headers=headers,
     )

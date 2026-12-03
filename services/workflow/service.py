@@ -2,16 +2,34 @@
 Сценарии регистрации, публикации и исполнения команд Workflow
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
 from services.common.constant.enums import TaskStatus
-from services.common.db.engine import DatabaseEngine
+from services.common.db.transactions import Transactions
 from services.common.schemas.task import AcceptedTask, Task, TaskInput, TaskState
-from services.workflow.repository import Publication, TaskRepository
+from services.workflow.contracts import Publication, Runs, Tasks
 from services.workflow.scenario import AcceptedRun, Scenario, ScenarioState
-from services.workflow.scenario_repository import ScenarioRepository
+
+
+class WorkflowConflict(Exception):
+    """
+    Идентификатор уже закреплён за другой командой
+    """
+
+
+class WorkflowRecordMissing(Exception):
+    """
+    Задача или запуск с таким идентификатором отсутствует
+    """
+
+
+class StateUnavailable(Exception):
+    """
+    Состояние опубликованной команды недоступно
+    """
 
 
 class Queue(Protocol):
@@ -33,21 +51,23 @@ class Queue(Protocol):
 
 
 @dataclass
-class WorkflowService:
+class WorkflowService[Session]:
     """
     Управляет транзакциями команд и сценариев
     """
 
-    engine: DatabaseEngine
+    engine: Transactions[Session]
     queue: Queue
+    task_repository: Callable[[Session], Tasks]
+    scenario_repository: Callable[[Session], Runs]
 
     async def submit(self, task_id: UUID, body: TaskInput) -> AcceptedTask:
         """
         Регистрирует самостоятельную команду
         """
         async with self.engine.transaction() as db:
-            if not await TaskRepository(db).save(Task(id=task_id, **body.model_dump())):
-                raise TaskConflict
+            if not await self.task_repository(db).save(Task(id=task_id, **body.model_dump())):
+                raise WorkflowConflict
         return AcceptedTask(id=task_id)
 
     async def state(self, task_id: UUID) -> TaskState:
@@ -55,9 +75,9 @@ class WorkflowService:
         Возвращает прогресс задачи с учётом состояния доставки
         """
         async with self.engine.transaction() as db:
-            delivery = await TaskRepository(db).publication(task_id)
+            delivery = await self.task_repository(db).publication(task_id)
         if delivery is Publication.MISSING:
-            raise TaskMissing
+            raise WorkflowRecordMissing
         state = await self.queue.state(task_id)
         if state is not None:
             return state
@@ -73,11 +93,11 @@ class WorkflowService:
         task = state.schedule(scenario)
         assert task is not None  # Первый шаг по схеме всегда содержит явный input
         async with self.engine.transaction() as db:
-            runs = ScenarioRepository(db)
+            runs = self.scenario_repository(db)
             if await runs.insert(scenario, state):
-                TaskRepository(db).add_step(task, run_id, state.step)
+                self.task_repository(db).add_step(task, run_id, state.step)
             elif not await runs.matches(run_id, scenario):
-                raise TaskConflict
+                raise WorkflowConflict
         return AcceptedRun(run_id=run_id)
 
     async def read_run(self, run_id: UUID) -> ScenarioState:
@@ -85,9 +105,9 @@ class WorkflowService:
         Читает сохранённый прогресс сценария
         """
         async with self.engine.transaction() as db:
-            state = await ScenarioRepository(db).get(run_id)
+            state = await self.scenario_repository(db).get(run_id)
         if state is None:
-            raise TaskMissing
+            raise WorkflowRecordMissing
         return state
 
     async def publish(self) -> None:
@@ -95,18 +115,18 @@ class WorkflowService:
         Публикует порцию команд вне транзакции PostgreSQL
         """
         async with self.engine.transaction() as db:
-            tasks = await TaskRepository(db).pending()
+            tasks = await self.task_repository(db).pending()
         for task in tasks:
             await self.queue.enqueue(task)
             async with self.engine.transaction() as db:
-                await TaskRepository(db).mark_published(task.id)
+                await self.task_repository(db).mark_published(task.id)
 
     async def advance(self) -> None:
         """
         Проверяет результаты вне транзакции и применяет переход к актуальному шагу
         """
         async with self.engine.transaction() as db:
-            snapshots = await ScenarioRepository(db).pending()
+            snapshots = await self.scenario_repository(db).claim_pending()
         for scenario, state, published in snapshots:
             expected = state.task_id
             assert expected is not None  # У активного запуска всегда есть назначенный шаг
@@ -121,24 +141,6 @@ class WorkflowService:
                 continue
             task = state.advance(scenario, outcome)
             async with self.engine.transaction() as db:
-                changed = await ScenarioRepository(db).replace(expected, state)
+                changed = await self.scenario_repository(db).replace(expected, state)
                 if changed and task is not None:
-                    TaskRepository(db).add_step(task, state.run_id, state.step)
-
-
-class TaskConflict(Exception):
-    """
-    Идентификатор уже закреплён за другой командой
-    """
-
-
-class TaskMissing(Exception):
-    """
-    Запуск с таким идентификатором отсутствует
-    """
-
-
-class StateUnavailable(Exception):
-    """
-    Состояние опубликованной команды недоступно
-    """
+                    self.task_repository(db).add_step(task, state.run_id, state.step)

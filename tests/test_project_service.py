@@ -20,6 +20,7 @@ from services.development.schema.project import (
     ProjectFilter,
     ProjectListQuery,
     ProjectSort,
+    ProjectSortField,
     ReadProject,
     UpdateProject,
 )
@@ -81,8 +82,8 @@ def test_cursor_rejects_bad_payloads(project):
     """
     Отклонить повреждённое значение и курсор другой сортировки
     """
-    ascending = ProjectSort(field="created_at")
-    descending = ProjectSort(field="created_at", direction="desc")
+    ascending = ProjectSort(field=ProjectSortField.CREATED_AT)
+    descending = ProjectSort(field=ProjectSortField.CREATED_AT, direction="desc")
     with pytest.raises(InvalidProjectCursor, match="Некорректный курсор"):
         ProjectCursor.decode("broken!", ascending)
     with pytest.raises(InvalidProjectCursor, match="не соответствует"):
@@ -91,7 +92,7 @@ def test_cursor_rejects_bad_payloads(project):
         token = encode_cursor(ProjectCursor(id=project.id_, sort=ascending, value=invalid))
         with pytest.raises(InvalidProjectCursor, match="Некорректный курсор"):
             ProjectCursor.decode(token, ascending)
-    by_name = ProjectSort(field="name")
+    by_name = ProjectSort(field=ProjectSortField.NAME)
     token = encode_cursor(ProjectCursor(id=project.id_, sort=by_name, value="broken\x00name"))
     with pytest.raises(InvalidProjectCursor, match="Некорректный курсор"):
         ProjectCursor.decode(token, by_name)

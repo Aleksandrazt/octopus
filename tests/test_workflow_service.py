@@ -10,32 +10,58 @@ from uuid import uuid4
 import httpx
 import pytest
 
+from services.common.constant.enums import TaskStatus
 from services.common.scheduling import LoopHealth, periodically
 from services.common.schemas.task import TaskState
 from services.common.task_queue import TaskQueueRepository
 from services.workflow.main import app, get_service
+from services.workflow.responses import RunResponse
 from services.workflow.scenario import Scenario, ScenarioState
-from services.workflow.service import StateUnavailable, TaskConflict, TaskMissing, WorkflowService
+from services.workflow.scenario_repository import StoredProgress
+from services.workflow.service import (
+    StateUnavailable,
+    WorkflowConflict,
+    WorkflowRecordMissing,
+    WorkflowService,
+)
 
 pytestmark = pytest.mark.anyio
 
 
-async def test_corrupt_result_does_not_block_next_run(monkeypatch):
+async def test_existing_progress_decodes_and_keeps_wire_shape():
+    """
+    Проверяет совместимость JSONB и HTTP со снимком, созданным до разделения моделей
+    """
+    snapshot = {
+        "run_id": str(uuid4()),
+        "status": "running",
+        "step": "next",
+        "task_id": str(uuid4()),
+        "completed": {"first": {"task_id": str(uuid4()), "result": {"value": True}}},
+        "error": None,
+    }
+    state = StoredProgress.model_validate(snapshot).to_domain()
+    assert StoredProgress.model_validate(state).model_dump(mode="json") == snapshot
+    assert RunResponse.model_validate(state).model_dump(mode="json") == snapshot
+
+
+async def test_corrupt_result_does_not_block_next_run():
     """
     Завершает повреждённый шаг ошибкой и сохраняет следующий результат в той же порции
     """
-    scenario = Scenario(steps=[{"id": "a", "type": "echo", "input": {}}])
+    scenario = Scenario.model_validate({"steps": [{"id": "a", "type": "echo", "input": {}}]})
     first, second = [ScenarioState(run_id=uuid4(), step="a", task_id=uuid4()) for _ in range(2)]
     scenarios = AsyncMock()
-    scenarios.pending.return_value = [(scenario, first, True), (scenario, second, True)]
-    monkeypatch.setattr("services.workflow.service.ScenarioRepository", lambda db: scenarios)
+    scenarios.claim_pending.return_value = [(scenario, first, True), (scenario, second, True)]
     redis = AsyncMock()
     redis.hgetall.side_effect = [
         {"status": "succeeded", "result": "{"},
         {"status": "succeeded", "result": '{"ok":true}'},
     ]
     engine = Mock(transaction=Mock(return_value=AsyncMock()))
-    await WorkflowService(engine, TaskQueueRepository(redis)).advance()
+    await WorkflowService(
+        engine, TaskQueueRepository(redis), Mock(), lambda db: scenarios
+    ).advance()
     assert scenarios.replace.await_count == 2
     assert first.status == "failed" and first.error
     assert second.status == "succeeded" and second.completed["a"].result == {"ok": True}
@@ -52,9 +78,9 @@ async def test_workflow_domain_error_responses():
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
-            service.submit.side_effect = TaskConflict
+            service.submit.side_effect = WorkflowConflict
             assert (await client.put(path, json={"type": "echo", "input": {}})).status_code == 409
-            for error, code in [(TaskMissing, 404), (StateUnavailable, 503)]:
+            for error, code in [(WorkflowRecordMissing, 404), (StateUnavailable, 503)]:
                 service.state.side_effect = error
                 assert (await client.get(path)).status_code == code
     finally:
@@ -102,7 +128,7 @@ async def test_publisher_recovers_from_unexpected_error():
     "published,missing,changed",
     [(False, True, False), (True, True, True), (True, False, False), (True, False, True)],
 )
-async def test_step_snapshot(monkeypatch, published, missing, changed):
+async def test_step_snapshot(published, missing, changed):
     """
     Проверяет границу транзакции и переходы при потере состояния или смене шага
     """
@@ -120,11 +146,13 @@ async def test_step_snapshot(monkeypatch, published, missing, changed):
         finally:
             open_transaction = False
 
-    scenario = Scenario(
-        steps=[
-            {"id": "a", "type": "echo", "input": {}},
-            {"id": "b", "type": "echo", "input_from": "a"},
-        ]
+    scenario = Scenario.model_validate(
+        {
+            "steps": [
+                {"id": "a", "type": "echo", "input": {}},
+                {"id": "b", "type": "echo", "input_from": "a"},
+            ]
+        }
     )
     task_id = uuid4()
     state = ScenarioState(run_id=uuid4(), step="a", task_id=task_id)
@@ -134,15 +162,18 @@ async def test_step_snapshot(monkeypatch, published, missing, changed):
         Имитирует чтение результата с проверкой отсутствия транзакции
         """
         assert not open_transaction and key == task_id
-        return None if missing else TaskState(id=key, status="succeeded", result={})
+        return None if missing else TaskState(id=key, status=TaskStatus.SUCCEEDED, result={})
 
     scenarios = AsyncMock()
-    scenarios.pending.return_value = [(scenario, state, published)]
+    scenarios.claim_pending.return_value = [(scenario, state, published)]
     scenarios.replace.return_value = changed
     tasks = Mock()
-    monkeypatch.setattr("services.workflow.service.ScenarioRepository", lambda db: scenarios)
-    monkeypatch.setattr("services.workflow.service.TaskRepository", lambda db: tasks)
-    service = WorkflowService(Mock(transaction=transaction), Mock(state=read_queue))
+    service = WorkflowService(
+        Mock(transaction=transaction),
+        Mock(state=read_queue),
+        lambda db: tasks,
+        lambda db: scenarios,
+    )
     await service.advance()
     if missing and not published:
         scenarios.replace.assert_not_awaited()

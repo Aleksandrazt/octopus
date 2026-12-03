@@ -2,12 +2,13 @@
 Сценарии управления проектами Development
 """
 
-from collections.abc import Callable, Sequence
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from services.common.db.transactions import Transactions
 from services.common.schemas.page import PageKey
 from services.development.cursor import ProjectCursor
 from services.development.schema.project import (
@@ -19,18 +20,6 @@ from services.development.schema.project import (
     ReadProject,
     UpdateProject,
 )
-
-
-class Transactions[Session](Protocol):
-    """
-    Источник транзакций для сервиса проектов
-    """
-
-    def transaction(self) -> AbstractAsyncContextManager[Session]:
-        """
-        Открывает транзакцию
-        """
-        ...
 
 
 class ProjectData(Protocol):
@@ -107,35 +96,43 @@ class ProjectService[Session]:
         self._engine = engine
         self._repository_factory = repository_factory
 
+    @asynccontextmanager
+    async def _repository(self) -> AsyncIterator[Projects]:
+        """
+        Открывает репозиторий в границах транзакции
+        """
+        async with self._engine.transaction() as session:
+            yield self._repository_factory(session)
+
     async def create(self, record: CreateProject) -> UUID:
         """
         Сохранить проект и вернуть его UUID
         """
-        async with self._engine.transaction() as session:
-            project = await self._repository_factory(session).create(record)
+        async with self._repository() as repository:
+            project = await repository.create(record)
             return project.id_
 
     async def get(self, project_id: UUID) -> ReadProject | None:
         """
         Прочитать проект по UUID
         """
-        async with self._engine.transaction() as session:
-            project = await self._repository_factory(session).get(project_id)
+        async with self._repository() as repository:
+            project = await repository.get(project_id)
             return ReadProject.model_validate(project) if project is not None else None
 
     async def update(self, project_id: UUID, record: UpdateProject) -> bool:
         """
         Обновить проект и сообщить, существовал ли он
         """
-        async with self._engine.transaction() as session:
-            return await self._repository_factory(session).update(project_id, record) is not None
+        async with self._repository() as repository:
+            return await repository.update(project_id, record) is not None
 
     async def delete_many(self, project_ids: list[UUID]) -> int:
         """
         Удалить существующие проекты и вернуть их количество
         """
-        async with self._engine.transaction() as session:
-            return await self._repository_factory(session).delete_many(project_ids)
+        async with self._repository() as repository:
+            return await repository.delete_many(project_ids)
 
     async def fetch_page(self, query: ProjectListQuery) -> ProjectPage:
         """
@@ -146,8 +143,7 @@ class ProjectService[Session]:
             sort = ProjectSort(field=query.sort_by, direction=query.direction)
         after = ProjectCursor.decode(query.cursor, sort) if query.cursor else None
         filters = ProjectFilter(name=query.name, default_branch=query.default_branch)
-        async with self._engine.transaction() as session:
-            repository = self._repository_factory(session)
+        async with self._repository() as repository:
             projects = await repository.project_page(
                 after=after,
                 limit=query.limit + 1,

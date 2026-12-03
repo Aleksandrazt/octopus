@@ -8,16 +8,16 @@ from fastapi import APIRouter, Request, Response
 
 from services.gateway.dependencies import Dependencies
 from services.gateway.proxy import forward_request
-from services.gateway.utils.constant import Service
+from services.gateway.service_name import Service
 
 router = APIRouter(prefix="/projects", tags=["Development"])
 
 
 @router.get("")
-@router.post("", status_code=201)
+@router.post("", status_code=201, response_description="Проект создан в Development")
 async def projects(request: Request, dependencies: Dependencies) -> Response:
     """
-    Получить список проектов или создать проект
+    Передаёт запрос и возвращает фактический статус Development
     """
     return await forward_request(request, dependencies, "/projects", Service.DEVELOPMENT)
 

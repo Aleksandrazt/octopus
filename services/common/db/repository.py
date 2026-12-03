@@ -10,7 +10,7 @@ from sqlalchemy import Select, delete, inspect, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
-from services.common.schemas.page import PageKey as PageKey
+from services.common.schemas.page import PageKey
 
 
 @dataclass(frozen=True)
@@ -79,9 +79,7 @@ class Repository[EntityT, IdT, CreateT: BaseModel, UpdateT: BaseModel, FilterT: 
             statement = self._apply_sort(statement, sort, after)
         return list(await self._session.scalars(statement))
 
-    def _apply_filters(
-        self, statement: Select[tuple[EntityT]], filters: FilterT
-    ) -> Select[tuple[EntityT]]:
+    def _apply_filters(self, statement: Select[EntityT], filters: FilterT) -> Select[EntityT]:
         """
         Вернуть запрос с условиями фильтрации, заданными наследником
         """
@@ -89,10 +87,10 @@ class Repository[EntityT, IdT, CreateT: BaseModel, UpdateT: BaseModel, FilterT: 
 
     def _apply_sort(
         self,
-        statement: Select[tuple[EntityT]],
+        statement: Select[EntityT],
         sort: SortOrder,
         after: PageKey[IdT] | None,
-    ) -> Select[tuple[EntityT]]:
+    ) -> Select[EntityT]:
         """
         Отсортировать по выбранной колонке и первичному ключу, затем применить курсор
         """

@@ -2,13 +2,14 @@
 Точка входа в сервис разработки
 """
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.common.constant.enums import Status
 from services.common.health import health_router
@@ -25,7 +26,7 @@ from services.development.schema.project import (
     ReadProject,
     UpdateProject,
 )
-from services.development.service import ProjectService
+from services.development.service import Projects, ProjectService
 
 
 @asynccontextmanager
@@ -34,7 +35,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     Освободить пул соединений при остановке приложения
     """
     engine = create_development_engine()
-    app.state.project_service = ProjectService(engine, ProjectRepository)
+    # На экземплярах ORM поля Mapped возвращают значения, описанные в контракте Projects.
+    repository_factory = cast(Callable[[AsyncSession], Projects], ProjectRepository)
+    app.state.project_service = ProjectService(engine, repository_factory)
     try:
         yield
     finally:
