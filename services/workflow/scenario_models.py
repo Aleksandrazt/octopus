@@ -1,0 +1,103 @@
+"""
+Модели определения сценария и результатов шагов
+"""
+
+from typing import Self
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+
+
+class Command(BaseModel):
+    """
+    Имя шага и тип его обработчика
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1)
+    type: str = Field(min_length=1)
+
+
+class Action(Command):
+    """
+    Команда с явно заданными аргументами для ветки обработки ошибки
+    """
+
+    input: dict[str, JsonValue]
+
+
+class ErrorStep(Action):
+    """
+    Шаг диагностики с необязательной паузой перед решением пользователя
+    """
+
+    on_cancel: Action | None = None
+
+
+class Step(Command):
+    """
+    Основной шаг с необязательным обработчиком ошибки
+    """
+
+    on_error: ErrorStep | None = None
+
+
+class LiteralStep(Step):
+    """
+    Шаг с явно заданными аргументами
+    """
+
+    input: dict[str, JsonValue]
+
+
+class ResultStep(Step):
+    """
+    Шаг с аргументами из результата предыдущего шага
+    """
+
+    input_from: str
+
+
+class Scenario(BaseModel):
+    """
+    Упорядоченный список шагов с проверенными ссылками на результаты
+    """
+
+    steps: list[LiteralStep | ResultStep] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_order(self) -> Self:
+        """
+        Проверяет уникальность имён и доступность источников результата
+        """
+        seen = set()
+        names = set()
+        for step in self.steps:
+            handler = step.on_error
+            for command in (step, handler, handler.on_cancel if handler else None):
+                if command is None:
+                    continue
+                if command.id in names:
+                    raise ValueError(f"Повтор имени шага {command.id}")
+                names.add(command.id)
+            if isinstance(step, ResultStep) and step.input_from not in seen:
+                raise ValueError(f"Шаг {step.id} ссылается на недоступный результат")
+            seen.add(step.id)
+        return self
+
+
+class StepOutcome(BaseModel):
+    """
+    Сохранённый исход завершённого шага
+    """
+
+    task_id: UUID
+    result: JsonValue
+
+
+class AcceptedRun(BaseModel):
+    """
+    Идентификатор принятого сценария
+    """
+
+    run_id: UUID

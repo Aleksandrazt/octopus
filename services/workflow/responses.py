@@ -4,9 +4,9 @@
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from services.common.constant.enums import TaskStatus
+from services.workflow.run_types import Decision, PauseReason, RunStatus
 
 
 class StepResponse(BaseModel):
@@ -26,8 +26,14 @@ class RunResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
     run_id: UUID
-    status: TaskStatus
+    status: RunStatus
     step: str
     task_id: UUID | None
     completed: dict[str, StepResponse]
     error: str | None
+    decision: Decision | None = Field(default=None, exclude_if=lambda value: value is None)
+    step_index: int
+    pause: PauseReason | None = Field(default=None, exclude_if=lambda value: value is None)
+    pause_data: dict[str, JsonValue] | None = Field(
+        default=None, serialization_alias="merge", exclude_if=lambda value: value is None
+    )

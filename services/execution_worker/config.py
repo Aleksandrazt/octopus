@@ -6,6 +6,9 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+DEFAULT_DEVELOPMENT_URL = "http://development:8000"
+PROTECTED_BRANCHES = frozenset({"main", "master"})
+
 
 @dataclass(frozen=True)
 class WorkerConfig:
@@ -14,9 +17,9 @@ class WorkerConfig:
     """
 
     project_path: str | None = None
-    development_url: str = "http://development:8000"
+    development_url: str = DEFAULT_DEVELOPMENT_URL
     allow_write: bool = False
-    protected_branches: frozenset[str] = frozenset({"main", "master"})
+    protected_branches: frozenset[str] = PROTECTED_BRANCHES
     mount: Path = Path("/git-project")
 
     @classmethod
@@ -24,10 +27,14 @@ class WorkerConfig:
         """
         Загружает параметры процесса и добавляет защищённые ветки
         """
-        names = os.getenv("GIT_PROTECTED_BRANCHES", "").split(",")
+        names = {
+            name
+            for raw in os.getenv("GIT_PROTECTED_BRANCHES", "").split(",")
+            if (name := raw.strip())
+        }
         return cls(
             project_path=os.getenv("GIT_PROJECT_PATH"),
-            development_url=os.getenv("DEVELOPMENT_URL", "http://development:8000"),
+            development_url=os.getenv("DEVELOPMENT_URL", DEFAULT_DEVELOPMENT_URL),
             allow_write=os.getenv("GIT_ALLOW_WRITE") == "1",
-            protected_branches=frozenset({"main", "master", *(name.strip() for name in names)}),
+            protected_branches=PROTECTED_BRANCHES | names,
         )

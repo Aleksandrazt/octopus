@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Запуск Workflow</title>
+  <style>
+    body { margin: 0; background: #f3f5f8; color: #202938; font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 42rem; margin: 4rem auto; padding: 2rem; background: white; border-radius: 1rem; }
+    h1, h2, p { margin: 0 0 1rem; }
+    h2 { font-size: 1.125rem; }
+    code, li { overflow-wrap: anywhere; }
+    ul { padding-left: 1.5rem; }
+    .actions { display: flex; gap: .75rem; flex-wrap: wrap; }
+    button { font: inherit; cursor: pointer; border: 1px solid #56637b; border-radius: .5rem;
+             background: white; color: #202938; padding: .55rem .9rem; }
+    button[value=resolved] { background: #204bbb; color: white; border-color: #204bbb; }
+    button:disabled { cursor: wait; opacity: .65; }
+    #message { margin-top: 1rem; color: #8a211e; }
+    @media (max-width: 48rem) { main { margin: 1rem; padding: 1.25rem; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Запуск Workflow</h1>
+    <p><code id="run-id"></code></p>
+    <p id="status" role="status">Загрузка</p>
+    <p id="reason" hidden></p>
+    <p id="branches" hidden></p>
+    <section id="diagnosis" hidden>
+      <h2>Конфликтующие файлы</h2>
+      <ul id="files"></ul>
+      <p id="truncated" hidden>Список файлов обрезан.</p>
+    </section>
+    <section id="decision" hidden>
+      <p id="decision-help"></p>
+      <div class="actions">
+        <button type="button" value="resolved">Проверить завершение</button>
+        <button type="button" value="cancel">Отменить слияние</button>
+      </div>
+    </section>
+    <p id="message" role="alert" hidden></p>
+    <button id="reload" type="button">Обновить</button>
+  </main>
+  <script>
+    const element = id => document.getElementById(id);
+    const runId = location.pathname.split("/").at(-1);
+    const url = "/runs/" + encodeURIComponent(runId);
+    const resolveButton = document.querySelector("button[value=resolved]");
+    const cancelButton = document.querySelector("button[value=cancel]");
+    const buttons = [resolveButton, cancelButton];
+    const statuses = {
+      running: "Выполняется", waiting_for_input: "Ожидает решения",
+      succeeded: "Завершён", recovered: "Ошибка обработана", failed: "Ошибка", cancelled: "Отменён"
+    };
+    let timer;
+    let busy = false;
+
+    element("run-id").textContent = runId;
+
+    function showText(id, text) {
+      const node = element(id);
+      node.textContent = text || "";
+      node.hidden = !text;
+    }
+
+    function render(run) {
+      element("status").textContent = statuses[run.status] || run.status;
+      showText("reason", run.error);
+      showText("branches", run.merge && `${run.merge.source_branch} → ${run.merge.target_branch}`);
+      const diagnosis = Object.values(run.completed).find(step => Array.isArray(step.result?.conflicts));
+      const files = (diagnosis?.result.conflicts ?? []).map(path => {
+        const item = document.createElement("li");
+        item.textContent = path;
+        return item;
+      });
+      element("files").replaceChildren(...files);
+      element("files").hidden = files.length === 0;
+      element("truncated").hidden = !diagnosis?.result.truncated;
+      element("diagnosis").hidden = files.length === 0 && !diagnosis?.result.truncated;
+      element("decision").hidden = run.status !== "waiting_for_input";
+      const merge = run.pause === "merge_conflict" || run.merge;
+      element("decision-help").textContent = merge
+        ? "Разрешите конфликт и завершите слияние в Git. Затем запустите проверку или отмените слияние."
+        : "Подтвердите завершение ручного действия или отмените запуск.";
+      resolveButton.textContent = merge ? "Проверить завершение" : "Подтвердить завершение";
+      cancelButton.textContent = merge ? "Отменить слияние" : "Отменить запуск";
+      if (run.status === "running") timer = setTimeout(() => update(), 1800);
+    }
+
+    async function update(decision) {
+      if (busy) return;
+      clearTimeout(timer);
+      busy = true;
+      for (const button of buttons) button.disabled = true;
+      element("reload").disabled = true;
+      showText("message", "");
+      try {
+        const response = decision
+          ? await fetch(url + "/decision", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ decision })
+            })
+          : await fetch(url, { cache: "no-store" });
+        const body = await response.json().catch(() => null);
+        if (!response.ok) {
+          if (decision && response.status === 409) {
+            const latest = await fetch(url, { cache: "no-store" });
+            const current = await latest.json().catch(() => null);
+            if (latest.ok && current) render(current);
+          }
+          throw new Error(typeof body?.detail === "string"
+            ? body.detail : `Запрос не выполнен (HTTP ${response.status})`);
+        }
+        if (!body) throw new Error("Сервис вернул ответ в неожиданном формате");
+        render(body);
+      } catch (error) {
+        showText("message", error.message || "Не удалось обновить запуск");
+      } finally {
+        busy = false;
+        for (const button of buttons) button.disabled = false;
+        element("reload").disabled = false;
+      }
+    }
+
+    for (const button of buttons) button.addEventListener("click", () => update(button.value));
+    element("reload").addEventListener("click", () => update());
+    update();
+  </script>
+</body>
+</html>

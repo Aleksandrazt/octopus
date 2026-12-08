@@ -4,41 +4,15 @@
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.common.constant.enums import TaskStatus
 from services.workflow.models import ScenarioRun, TaskRecord
-from services.workflow.scenario import Scenario, ScenarioState, StepOutcome
-
-
-class StoredProgress(BaseModel):
-    """
-    Стабильное представление прогресса в JSONB
-    """
-
-    model_config = ConfigDict(from_attributes=True)
-    run_id: UUID
-    status: TaskStatus = TaskStatus.RUNNING
-    step: str
-    task_id: UUID | None
-    completed: dict[str, StepOutcome] = Field(default_factory=dict)
-    error: str | None = None
-
-    def to_domain(self) -> ScenarioState:
-        """
-        Восстанавливает доменное состояние из сохранённых полей
-        """
-        return ScenarioState(
-            run_id=self.run_id,
-            status=self.status,
-            step=self.step,
-            task_id=self.task_id,
-            completed=self.completed,
-            error=self.error,
-        )
+from services.workflow.progress import StoredProgress
+from services.workflow.run_types import RunStatus
+from services.workflow.scenario import ScenarioState
+from services.workflow.scenario_models import Scenario
 
 
 class ScenarioRepository:
@@ -58,7 +32,7 @@ class ScenarioRepository:
         """
         stmt = insert(ScenarioRun).values(
             id=state.run_id,
-            definition=scenario.model_dump(mode="json"),
+            definition=scenario.model_dump(mode="json", exclude_none=True),
             progress=StoredProgress.model_validate(state).model_dump(mode="json"),
             active=True,
         )
@@ -73,9 +47,9 @@ class ScenarioRepository:
         """
         return (
             await self.db.scalar(
-                select(ScenarioRun.definition == scenario.model_dump(mode="json")).where(
-                    ScenarioRun.id == run_id
-                )
+                select(
+                    ScenarioRun.definition == scenario.model_dump(mode="json", exclude_none=True)
+                ).where(ScenarioRun.id == run_id)
             )
             is True
         )
@@ -84,8 +58,18 @@ class ScenarioRepository:
         """
         Читает прогресс по идентификатору запуска
         """
+        record = await self.snapshot(run_id)
+        return record[1] if record else None
+
+    async def snapshot(self, run_id: UUID) -> tuple[Scenario, ScenarioState] | None:
+        """
+        Читает определение и снимок без блокировки запуска
+        """
         row = await self.db.get(ScenarioRun, run_id)
-        return StoredProgress.model_validate(row.progress).to_domain() if row else None
+        if row is None:
+            return None
+        scenario = Scenario.model_validate(row.definition)
+        return scenario, StoredProgress.model_validate(row.progress).to_domain(scenario)
 
     async def claim_pending(self) -> list[tuple[Scenario, ScenarioState, bool]]:
         """
@@ -106,16 +90,18 @@ class ScenarioRepository:
         snapshots = []
         for row, published in rows:
             row.checked_at = func.now()
-            snapshots.append(
-                (
-                    Scenario.model_validate(row.definition),
-                    StoredProgress.model_validate(row.progress).to_domain(),
-                    published,
-                )
-            )
+            scenario = Scenario.model_validate(row.definition)
+            state = StoredProgress.model_validate(row.progress).to_domain(scenario)
+            snapshots.append((scenario, state, published))
         return snapshots
 
-    async def replace(self, expected_task: UUID, state: ScenarioState) -> bool:
+    async def replace(
+        self,
+        expected_task: UUID,
+        state: ScenarioState,
+        *,
+        expected_status: RunStatus = RunStatus.RUNNING,
+    ) -> bool:
         """
         Записывает переход только для актуального назначения
         """
@@ -123,12 +109,12 @@ class ScenarioRepository:
             update(ScenarioRun)
             .where(
                 ScenarioRun.id == state.run_id,
-                ScenarioRun.active,
+                ScenarioRun.progress["status"].astext == expected_status.value,
                 ScenarioRun.progress["task_id"].astext == str(expected_task),
             )
             .values(
                 progress=StoredProgress.model_validate(state).model_dump(mode="json"),
-                active=state.status == TaskStatus.RUNNING,
+                active=state.status == RunStatus.RUNNING,
             )
         )
         return await self.db.scalar(stmt.returning(ScenarioRun.id)) is not None

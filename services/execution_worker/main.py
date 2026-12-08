@@ -3,6 +3,7 @@ HTTP-интерфейс выполнения фоновых задач
 """
 
 import logging
+from functools import partial
 from uuid import UUID
 
 from fastapi import FastAPI
@@ -12,19 +13,26 @@ from services.common.schemas.task import Task, TaskFailure, TaskSuccess
 
 from .config import WorkerConfig
 from .git_cli import GitOperationError
-from .git_read import git_branches, git_diff, git_log, git_merge_state, git_stashes, git_status
+from .git_read import (
+    git_branches,
+    git_diff,
+    git_log,
+    git_merge_state,
+    git_stashes,
+    git_status,
+    git_verify_merge,
+)
 from .git_write import git_write
 from .projects import DevelopmentProjectResolver, ProjectResolver
 
 logger = logging.getLogger(__name__)
-GIT_HANDLERS = {
+READ_HANDLERS = {
     "git_status": git_status,
     "git_diff": git_diff,
     "git_log": git_log,
-    "git_branches": git_branches,
     "git_stashes": git_stashes,
     "git_merge_state": git_merge_state,
-    "git_write": git_write,
+    "git_verify_merge": git_verify_merge,
 }
 
 
@@ -46,6 +54,11 @@ def create_app(config: WorkerConfig, resolver: ProjectResolver) -> FastAPI:
     Создаёт Worker с внедряемым источником путей проектов
     """
     app = FastAPI()
+    handlers = {
+        **READ_HANDLERS,
+        "git_branches": partial(git_branches, config=config),
+        "git_write": partial(git_write, config=config),
+    }
 
     @app.post("/execute")
     def execute(task: Task) -> TaskSuccess | TaskFailure:
@@ -54,13 +67,13 @@ def create_app(config: WorkerConfig, resolver: ProjectResolver) -> FastAPI:
         """
         if task.type == "echo":
             return TaskSuccess(result=task.input)
-        if (handler := GIT_HANDLERS.get(task.type)) is None:
+        if (handler := handlers.get(task.type)) is None:
             return TaskFailure(error="Неизвестный тип задачи")
         try:
             repository = resolver.resolve(project_id(task))
             if not (repository / ".git").exists():
                 raise GitOperationError("Не удалось прочитать подключённый Git-репозиторий")
-            return TaskSuccess(result=handler(task, repository, config))
+            return TaskSuccess(result=handler(task, repository))
         except GitOperationError as exc:
             return TaskFailure(error=str(exc))
         except Exception:

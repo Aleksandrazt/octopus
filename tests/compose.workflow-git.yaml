@@ -1,0 +1,10 @@
+services:
+    execution-worker:
+        user: "${WORKFLOW_GIT_USER:-10001:10001}"
+        environment:
+            GIT_PROJECT_PATH: /test-repository
+            GIT_ALLOW_WRITE: "1"
+        volumes:
+            - type: bind
+              source: ${WORKFLOW_GIT_FIXTURE:?Set WORKFLOW_GIT_FIXTURE}
+              target: /git-project

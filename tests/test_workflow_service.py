@@ -4,6 +4,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
+from dataclasses import fields
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
@@ -14,16 +15,23 @@ from services.common.constant.enums import TaskStatus
 from services.common.scheduling import LoopHealth, periodically
 from services.common.schemas.task import TaskState
 from services.common.task_queue import TaskQueueRepository
-from services.workflow.main import app, get_service
-from services.workflow.responses import RunResponse
-from services.workflow.scenario import Scenario, ScenarioState
-from services.workflow.scenario_repository import StoredProgress
-from services.workflow.service import (
+from services.workflow.errors import (
+    DecisionConflict,
     StateUnavailable,
+    VerificationRejected,
+    VerificationUnavailable,
     WorkflowConflict,
     WorkflowRecordMissing,
-    WorkflowService,
 )
+from services.workflow.git_policy import GitMergeVerifier, GitWriteOutcome
+from services.workflow.main import app, get_service
+from services.workflow.progress import StoredProgress
+from services.workflow.responses import RunResponse
+from services.workflow.run_types import PauseReason, RunStatus
+from services.workflow.scenario import ScenarioState
+from services.workflow.scenario_models import Scenario
+from services.workflow.service import WorkflowService
+from services.workflow.verification import QueuedVerification
 
 pytestmark = pytest.mark.anyio
 
@@ -40,9 +48,23 @@ async def test_existing_progress_decodes_and_keeps_wire_shape():
         "completed": {"first": {"task_id": str(uuid4()), "result": {"value": True}}},
         "error": None,
     }
-    state = StoredProgress.model_validate(snapshot).to_domain()
+    scenario = Scenario.model_validate(
+        {
+            "steps": [
+                {"id": "first", "type": "echo", "input": {}},
+                {"id": "next", "type": "echo", "input_from": "first"},
+            ]
+        }
+    )
+    state = StoredProgress.model_validate(snapshot).to_domain(scenario)
+    snapshot["step_index"] = 1
     assert StoredProgress.model_validate(state).model_dump(mode="json") == snapshot
     assert RunResponse.model_validate(state).model_dump(mode="json") == snapshot
+    assert (
+        {field.name for field in fields(ScenarioState)}
+        == set(StoredProgress.model_fields)
+        == set(RunResponse.model_fields)
+    )
 
 
 async def test_corrupt_result_does_not_block_next_run():
@@ -65,6 +87,232 @@ async def test_corrupt_result_does_not_block_next_run():
     assert scenarios.replace.await_count == 2
     assert first.status == "failed" and first.error
     assert second.status == "succeeded" and second.completed["a"].result == {"ok": True}
+
+
+async def test_merge_conflict_schedules_handler_once_across_restart():
+    """
+    Восстанавливает снимок после перезапуска и отклоняет повтор конфликтного перехода
+    """
+    scenario = Scenario.model_validate(
+        {
+            "steps": [
+                {
+                    "id": "merge",
+                    "type": "git_write",
+                    "input": {"action": "merge"},
+                    "on_error": {"id": "inspect", "type": "git_merge_state", "input": {}},
+                },
+                {"id": "normal", "type": "echo", "input_from": "merge"},
+            ]
+        }
+    )
+    merge_id = uuid4()
+    initial = ScenarioState(run_id=uuid4(), step="merge", task_id=merge_id)
+    initial_snapshot = StoredProgress.model_validate(initial).model_dump(mode="json")
+    stored = initial_snapshot
+
+    async def replace(expected, state):
+        """
+        Сохраняет снимок только для назначенной команды
+        """
+        nonlocal stored
+        if stored["task_id"] != str(expected):
+            return False
+        stored = StoredProgress.model_validate(state).model_dump(mode="json")
+        return True
+
+    scenarios = AsyncMock()
+    scenarios.replace.side_effect = replace
+    engine = Mock(transaction=Mock(return_value=AsyncMock()))
+    tasks = Mock()
+    queue = AsyncMock()
+    queue.state.return_value = TaskState(
+        id=merge_id, status=TaskStatus.SUCCEEDED, result={"action": "merge", "outcome": "conflict"}
+    )
+    scenarios.claim_pending.return_value = [(scenario, initial, True)]
+    classifiers = {"git_write": GitWriteOutcome()}
+    await WorkflowService(
+        engine, queue, lambda db: tasks, lambda db: scenarios, classifiers
+    ).advance()
+    handler, run_id, step = tasks.add_step.call_args.args
+    assert (handler.type, run_id, step) == ("git_merge_state", initial.run_id, "inspect")
+    assert stored["status"] == "running" and stored["error"] == "Конфликт слияния Git"
+
+    restarted = WorkflowService(engine, queue, lambda db: tasks, lambda db: scenarios, classifiers)
+    stale = StoredProgress.model_validate(initial_snapshot).to_domain(scenario)
+    restored = StoredProgress.model_validate(stored).to_domain(scenario)
+    scenarios.claim_pending.return_value = [(scenario, stale, True), (scenario, restored, True)]
+    queue.state.side_effect = [
+        queue.state.return_value,
+        TaskState(id=handler.id, status=TaskStatus.SUCCEEDED, result={"conflicts": ["file.txt"]}),
+    ]
+    await restarted.advance()
+
+    tasks.add_step.assert_called_once()
+    assert stored["status"] == "recovered" and stored["error"] == "Конфликт слияния Git"
+    assert stored["completed"] == {
+        "inspect": {"task_id": str(handler.id), "result": {"conflicts": ["file.txt"]}}
+    }
+
+
+@pytest.mark.parametrize(
+    "decision", ["cancel", "resolved", "missing_evidence", "concurrent_cancel"]
+)
+async def test_decision_after_restoring_pause(decision):
+    """
+    Сохраняет диагностику при паузе и принимает только одно решение после восстановления
+    """
+    scenario = Scenario.model_validate(
+        {
+            "steps": [
+                {
+                    "id": "merge",
+                    "type": "git_write",
+                    "input": {"action": "merge"},
+                    "on_error": {
+                        "id": "inspect",
+                        "type": "git_merge_state",
+                        "input": {},
+                        "on_cancel": {"id": "abort", "type": "git_write", "input": {}},
+                    },
+                }
+            ]
+        }
+    )
+    merge_id = uuid4()
+    state = ScenarioState(run_id=uuid4(), step="merge", task_id=merge_id)
+    merge_outcome = TaskState(
+        id=merge_id,
+        status="succeeded",
+        result={
+            "action": "merge",
+            "outcome": "conflict",
+            "merge": {
+                "project_id": str(uuid4()),
+                "source_branch": "source",
+                "target_branch": "target",
+                "source_commit": "a" * 40,
+                "target_commit": "b" * 40,
+            },
+        },
+    )
+    classifier = GitWriteOutcome()
+    if decision == "missing_evidence":
+        merge_outcome = TaskState(id=merge_id, status="failed", error="Истекло время ожидания Git")
+    failure = classifier.classify({"action": "merge"}, merge_outcome)
+    diagnose = state.advance(scenario, merge_outcome, failure)
+    assert diagnose is not None
+    assert (
+        state.advance(
+            scenario,
+            TaskState(id=diagnose.id, status="succeeded", result={"conflicts": ["file.txt"]}),
+        )
+        is None
+    )
+    assert state.status == RunStatus.WAITING_FOR_INPUT
+    stored = StoredProgress.model_validate(state).model_dump(mode="json")
+
+    async def snapshot(run_id):
+        """
+        Восстанавливает снимок при каждом запросе решения
+        """
+        assert run_id == state.run_id
+        return scenario, StoredProgress.model_validate(stored).to_domain(scenario)
+
+    async def replace(expected, updated, *, expected_status):
+        """
+        Записывает новое состояние после проверки ожидавшей команды
+        """
+        nonlocal stored
+        if stored["status"] != expected_status or stored["task_id"] != str(expected):
+            return False
+        stored = StoredProgress.model_validate(updated).model_dump(mode="json")
+        return True
+
+    async def get(run_id):
+        """
+        Возвращает состояние, записанное конкурирующим решением
+        """
+        return (await snapshot(run_id))[1]
+
+    tasks = Mock()
+    runs = Mock(snapshot=snapshot, replace=replace, get=get)
+    open_transaction = False
+
+    @asynccontextmanager
+    async def transaction():
+        """
+        Отмечает транзакцию, чтобы обнаружить сетевой вызов под блокировкой
+        """
+        nonlocal open_transaction
+        open_transaction = True
+        try:
+            yield Mock()
+        finally:
+            open_transaction = False
+
+    async def queue_result(task_id):
+        """
+        Имитирует ответы Worker через Redis и проверяет границу транзакции
+        """
+        assert not open_transaction
+        if decision == "concurrent_cancel":
+            await service.decide(state.run_id, "cancel")
+            return TaskState(id=task_id, status="succeeded", result={"verified": True})
+        return TaskState(id=task_id, status=next_status, result=next_result, error=next_error)
+
+    queue = Mock(enqueue=AsyncMock(), state=queue_result)
+    verifier = GitMergeVerifier(QueuedVerification(queue, 1))
+    service = WorkflowService(
+        Mock(transaction=transaction),
+        queue,
+        lambda db: tasks,
+        lambda db: runs,
+        {"git_write": classifier},
+        {PauseReason.MERGE_CONFLICT: verifier},
+    )
+    if decision == "missing_evidence":
+        assert stored["pause"] == "merge_conflict"
+        with pytest.raises(VerificationUnavailable, match="данные исходного слияния"):
+            await service.decide(state.run_id, "resolved")
+        # Старые снимки также не пропускают проверку независимо от текста ошибки
+        stored.pop("pause")
+        with pytest.raises(VerificationUnavailable, match="данные исходного слияния"):
+            await service.decide(state.run_id, "resolved")
+        queue.enqueue.assert_not_awaited()
+        assert stored["status"] == "waiting_for_input"
+        return
+
+    if decision == "concurrent_cancel":
+        with pytest.raises(DecisionConflict):
+            await service.decide(state.run_id, "resolved")
+        assert stored["decision"] == "cancel"
+        tasks.add_step.assert_called_once()
+        return
+
+    if decision == "resolved":
+        next_status, next_result, next_error = "failed", None, "Проект не найден"
+        with pytest.raises(VerificationUnavailable, match="Проект не найден"):
+            await service.decide(state.run_id, decision)
+        next_status, next_result, next_error = "succeeded", {"verified": False}, None
+        with pytest.raises(VerificationRejected):
+            await service.decide(state.run_id, decision)
+        assert stored["status"] == "waiting_for_input"
+        next_result = {"verified": True}
+    accepted = await service.decide(state.run_id, decision)
+    assert await service.decide(state.run_id, decision) == accepted
+    with pytest.raises(DecisionConflict):
+        await service.decide(state.run_id, "resolved" if decision == "cancel" else "cancel")
+    assert accepted.completed["inspect"].result == {"conflicts": ["file.txt"]}
+    if decision == "cancel":
+        tasks.add_step.assert_called_once()
+        task, run_id, step = tasks.add_step.call_args.args
+        assert (accepted.task_id, run_id, step) == (task.id, state.run_id, "abort")
+        accepted.advance(scenario, TaskState(id=task.id, status="succeeded", result={}))
+        assert accepted.status == "cancelled"
+    else:
+        tasks.add_step.assert_not_called()
+        assert accepted.status == "recovered"
 
 
 async def test_workflow_domain_error_responses():

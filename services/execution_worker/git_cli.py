@@ -13,8 +13,9 @@ from time import monotonic
 
 from pydantic import JsonValue
 
+from services.common.timeouts import git_command_timeout
+
 OUTPUT_LIMIT = 64 * 1024
-COMMAND_TIMEOUT = 8
 
 
 class GitOperationError(Exception):
@@ -27,7 +28,7 @@ def git_deadline() -> float:
     """
     Возвращает общий срок выполнения Git-команд одной задачи
     """
-    return monotonic() + COMMAND_TIMEOUT
+    return monotonic() + git_command_timeout()
 
 
 def output_records(output: bytes, separator: str) -> list[str]:
