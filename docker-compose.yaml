@@ -10,10 +10,21 @@ x-python-service: &python-service
         retries: 3
         start_period: 5s
 
+x-worker-timeouts: &worker-timeouts
+    DEVELOPMENT_LOOKUP_SECONDS: "${DEVELOPMENT_LOOKUP_SECONDS:-3}"
+    GIT_COMMAND_SECONDS: "${GIT_COMMAND_SECONDS:-8}"
+    WORKER_RESPONSE_MARGIN_SECONDS: "${WORKER_RESPONSE_MARGIN_SECONDS:-4}"
+
+x-verification-timeouts: &verification-timeouts
+    <<: *worker-timeouts
+    VERIFICATION_QUEUE_SECONDS: "${VERIFICATION_QUEUE_SECONDS:-15}"
+    DECISION_RESPONSE_MARGIN_SECONDS: "${DECISION_RESPONSE_MARGIN_SECONDS:-2}"
+
 services:
     #питоновские сервисы
     gateway:
         <<: *python-service
+        environment: *verification-timeouts
         build:
             context: .
             dockerfile: ./services/gateway/Dockerfile
@@ -35,6 +46,7 @@ services:
 
     workflow:
         <<: *python-service
+        environment: *verification-timeouts
         build:
             context: .
             dockerfile: ./services/workflow/Dockerfile
@@ -80,6 +92,7 @@ services:
 
     execution-worker:
         <<: *python-service
+        environment: *worker-timeouts
         build:
             context: .
             dockerfile: ./services/execution_worker/Dockerfile
@@ -104,6 +117,7 @@ services:
         stop_grace_period: 15s
 
     task-manager:
+        environment: *worker-timeouts
         build:
             context: .
             dockerfile: ./services/task-manager/Dockerfile

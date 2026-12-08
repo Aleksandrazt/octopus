@@ -10,7 +10,10 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from services.workflow.scenario import Scenario, ScenarioState, StepOutcome
+from services.common.schemas.task import TaskState
+from services.workflow.git_policy import GitWriteOutcome
+from services.workflow.scenario import ScenarioState
+from services.workflow.scenario_models import Scenario, StepOutcome
 
 
 @pytest.mark.parametrize(
@@ -47,12 +50,36 @@ def test_scalar_result_fails_before_scheduling():
     )
     state = ScenarioState(
         run_id=uuid4(),
-        step="a",
+        step="b",
+        step_index=1,
         task_id=uuid4(),
         completed={"a": StepOutcome(task_id=uuid4(), result=7)},
     )
     assert state.schedule(scenario) is None
     assert state.status == "failed" and state.step == "b" and state.task_id is None
+
+
+def test_merge_conflict_without_handler_fails():
+    """
+    Останавливает основной сценарий при конфликте слияния без обработчика ошибки
+    """
+    scenario = Scenario.model_validate(
+        {
+            "steps": [
+                {"id": "merge", "type": "git_write", "input": {"action": "merge"}},
+                {"id": "next", "type": "echo", "input": {}},
+            ]
+        }
+    )
+    task_id = uuid4()
+    state = ScenarioState(run_id=uuid4(), step="merge", task_id=task_id)
+    outcome = TaskState(
+        id=task_id, status="succeeded", result={"action": "merge", "outcome": "conflict"}
+    )
+    failure = GitWriteOutcome().classify({"action": "merge"}, outcome)
+    assert state.advance(scenario, outcome, failure) is None
+    assert state.status == "failed" and state.error == "Конфликт слияния Git"
+    assert state.step == "merge" and state.completed == {}
 
 
 @pytest.mark.skipif(not os.getenv("QUEUE_TEST_GATEWAY_URL"), reason="Требуется стенд очереди")

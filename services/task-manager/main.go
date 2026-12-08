@@ -34,10 +34,13 @@ func run(parent context.Context, cfg config) error {
 		return err
 	}
 	var group sync.WaitGroup
-	httpClient := &http.Client{Timeout: 15 * time.Second}
+	httpClient := &http.Client{Timeout: cfg.workerTimeout}
 	defer httpClient.CloseIdleConnections()
 	for _, url := range cfg.workerURLs {
-		repo := &queueRepository{client: client, consumer: host + "/" + url, cursor: "0-0"}
+		repo := &queueRepository{
+			client: client, consumer: host + "/" + url, cursor: "0-0",
+			minIdle: max(time.Minute, cfg.workerTimeout+time.Second),
+		}
 		group.Go(func() { dispatch(ctx, repo, httpWorker{httpClient, url}) })
 	}
 	err = app.Run(ctx, "task-manager", "8080")

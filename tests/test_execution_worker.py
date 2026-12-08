@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 from services.common.schemas.task import Task
 from services.execution_worker.config import WorkerConfig
 from services.execution_worker.git_cli import GitOperationError, stop_git
-from services.execution_worker.git_write import WriteOperation
+from services.execution_worker.git_write import diagnose
+from services.execution_worker.git_write_commands import WriteCommand
 from services.execution_worker.main import create_app
 
 
@@ -230,7 +231,7 @@ def test_failure_while_reading_diagnostics_preserves_git_error(repository, monke
         raise RuntimeError("diagnostics fault")
 
     monkeypatch.setattr("services.execution_worker.git_write.repository_status", unreadable)
-    operation = WriteOperation(
+    operation = WriteCommand(
         task=Task(id=uuid4(), type="git_write", input={}),
         repository=repository,
         config=WorkerConfig(),
@@ -239,5 +240,30 @@ def test_failure_while_reading_diagnostics_preserves_git_error(repository, monke
     )
     error = GitOperationError("primary Git error")
     with pytest.raises(GitOperationError) as result:
-        operation.diagnose("merge", error)
+        diagnose(operation, "merge", error)
     assert result.value is error
+
+
+def test_missing_merge_commit_keeps_conflict_outcome(repository, monkeypatch):
+    """
+    Сохраняет структурированный конфликт, если срок чтения MERGE_HEAD истёк
+    """
+
+    def expired(*args):
+        """
+        Имитирует истечение общего срока операций Git
+        """
+        raise GitOperationError("Истекло время ожидания Git")
+
+    state = {"files": [{"conflict": True}]}
+    monkeypatch.setattr("services.execution_worker.git_write.repository_status", lambda *_: state)
+    monkeypatch.setattr("services.execution_worker.git_write.resolve_commit", expired)
+    operation = WriteCommand(
+        Task(id=uuid4(), type="git_write", input={}),
+        repository,
+        WorkerConfig(),
+        repository / ".git",
+        0,
+    )
+    result = diagnose(operation, "merge", GitOperationError("Ошибка слияния"))
+    assert result == {"action": "merge", "outcome": "conflict", "state": state}

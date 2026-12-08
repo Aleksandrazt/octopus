@@ -6,8 +6,54 @@ from enum import Enum, auto
 from typing import Protocol
 from uuid import UUID
 
-from services.common.schemas.task import Task
-from services.workflow.scenario import Scenario, ScenarioState
+from pydantic import JsonValue
+
+from services.common.schemas.task import Task, TaskState
+from services.workflow.run_types import RunStatus, StepFailure
+from services.workflow.scenario import ScenarioState
+from services.workflow.scenario_models import Scenario
+
+
+class Queue(Protocol):
+    """
+    Контракт публикации и чтения состояния команды
+    """
+
+    async def enqueue(self, task: Task) -> None:
+        """
+        Публикует команду идемпотентно
+        """
+        ...
+
+    async def state(self, task_id: UUID) -> TaskState | None:
+        """
+        Возвращает состояние существующей команды
+        """
+        ...
+
+
+class OutcomeClassifier(Protocol):
+    """
+    Интерпретирует результат обработчика и его входные данные
+    """
+
+    def classify(self, arguments: dict[str, JsonValue], outcome: TaskState) -> StepFailure | None:
+        """
+        Возвращает прикладную ошибку или успешный исход
+        """
+        ...
+
+
+class DecisionVerifier(Protocol):
+    """
+    Проверяет допустимость решения перед записью перехода
+    """
+
+    async def verify(self, state: ScenarioState) -> None:
+        """
+        Отклоняет неподтверждённое решение с указанием причины
+        """
+        ...
 
 
 class Publication(Enum):
@@ -85,7 +131,19 @@ class Runs(Protocol):
         """
         ...
 
-    async def replace(self, expected_task: UUID, state: ScenarioState) -> bool:
+    async def snapshot(self, run_id: UUID) -> tuple[Scenario, ScenarioState] | None:
+        """
+        Читает определение и сохранённый снимок запуска
+        """
+        ...
+
+    async def replace(
+        self,
+        expected_task: UUID,
+        state: ScenarioState,
+        *,
+        expected_status: RunStatus = RunStatus.RUNNING,
+    ) -> bool:
         """
         Записывает переход только для актуального назначения
         """

@@ -2,52 +2,33 @@
 Сценарии регистрации, публикации и исполнения команд Workflow
 """
 
-from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Protocol
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from uuid import UUID
+
+from pydantic import JsonValue
 
 from services.common.constant.enums import TaskStatus
 from services.common.db.transactions import Transactions
 from services.common.schemas.task import AcceptedTask, Task, TaskInput, TaskState
-from services.workflow.contracts import Publication, Runs, Tasks
-from services.workflow.scenario import AcceptedRun, Scenario, ScenarioState
-
-
-class WorkflowConflict(Exception):
-    """
-    Идентификатор уже закреплён за другой командой
-    """
-
-
-class WorkflowRecordMissing(Exception):
-    """
-    Задача или запуск с таким идентификатором отсутствует
-    """
-
-
-class StateUnavailable(Exception):
-    """
-    Состояние опубликованной команды недоступно
-    """
-
-
-class Queue(Protocol):
-    """
-    Контракт публикации и чтения состояния команды
-    """
-
-    async def enqueue(self, task: Task) -> None:
-        """
-        Публикует команду идемпотентно
-        """
-        ...
-
-    async def state(self, task_id: UUID) -> TaskState | None:
-        """
-        Возвращает состояние существующей команды
-        """
-        ...
+from services.workflow.contracts import (
+    DecisionVerifier,
+    OutcomeClassifier,
+    Publication,
+    Queue,
+    Runs,
+    Tasks,
+)
+from services.workflow.errors import (
+    DecisionConflict,
+    StateUnavailable,
+    VerificationUnavailable,
+    WorkflowConflict,
+    WorkflowRecordMissing,
+)
+from services.workflow.run_types import Decision, PauseReason, RunStatus, StepFailure
+from services.workflow.scenario import ScenarioState
+from services.workflow.scenario_models import AcceptedRun, Scenario
 
 
 @dataclass
@@ -60,6 +41,8 @@ class WorkflowService[Session]:
     queue: Queue
     task_repository: Callable[[Session], Tasks]
     scenario_repository: Callable[[Session], Runs]
+    classifiers: Mapping[str, OutcomeClassifier] = field(default_factory=dict)
+    verifiers: Mapping[PauseReason, DecisionVerifier] = field(default_factory=dict)
 
     async def submit(self, task_id: UUID, body: TaskInput) -> AcceptedTask:
         """
@@ -110,6 +93,59 @@ class WorkflowService[Session]:
             raise WorkflowRecordMissing
         return state
 
+    async def decide(self, run_id: UUID, decision: Decision) -> ScenarioState:
+        """
+        Записывает решение и возможную команду отмены в одной транзакции
+        """
+        async with self.engine.transaction() as db:
+            snapshot = await self.scenario_repository(db).snapshot(run_id)
+        if snapshot is None:
+            raise WorkflowRecordMissing
+        scenario, state = snapshot
+        if state.decision == decision:
+            return state
+        expected = state.task_id
+        if state.status != RunStatus.WAITING_FOR_INPUT or expected is None:
+            raise DecisionConflict
+
+        if decision == "resolved":
+            if state.pause is None:
+                # Старые снимки восстанавливают тип причины из исходной команды
+                origin = scenario.steps[state.step_index]
+                outcome = TaskState(id=expected, status=TaskStatus.FAILED, error=state.error)
+                failure = self.classify(origin.type, state.arguments(origin), outcome)
+                state.pause = failure.pause if failure else PauseReason.MANUAL_ACTION
+            if state.pause != PauseReason.MANUAL_ACTION:
+                verifier = self.verifiers.get(state.pause)
+                if verifier is None:
+                    raise VerificationUnavailable("Проверка для причины паузы не настроена")
+                await verifier.verify(state)
+
+        task = state.decide(scenario, decision)
+        async with self.engine.transaction() as db:
+            changed = await self.scenario_repository(db).replace(
+                expected, state, expected_status=RunStatus.WAITING_FOR_INPUT
+            )
+            if changed and task is not None:
+                self.task_repository(db).add_step(task, run_id, state.step)
+        if changed:
+            return state
+        current = await self.read_run(run_id)
+        if current.decision == decision:
+            return current
+        raise DecisionConflict
+
+    def classify(
+        self, task_type: str, arguments: JsonValue, outcome: TaskState
+    ) -> StepFailure | None:
+        """
+        Направляет исход в зарегистрированную политику обработчика
+        """
+        classifier = self.classifiers.get(task_type)
+        if classifier is None or not isinstance(arguments, dict):
+            return None
+        return classifier.classify(arguments, outcome)
+
     async def publish(self) -> None:
         """
         Публикует порцию команд вне транзакции PostgreSQL
@@ -139,7 +175,9 @@ class WorkflowService[Session]:
                 )
             if outcome is None or outcome.status not in (TaskStatus.SUCCEEDED, TaskStatus.FAILED):
                 continue
-            task = state.advance(scenario, outcome)
+            command = state.current_command(scenario)
+            failure = self.classify(command.type, state.arguments(command), outcome)
+            task = state.advance(scenario, outcome, failure)
             async with self.engine.transaction() as db:
                 changed = await self.scenario_repository(db).replace(expected, state)
                 if changed and task is not None:

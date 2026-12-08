@@ -13,7 +13,12 @@ from services.gateway.service_name import Service
 @http_error((httpx.RequestError,), 503, "Сервис недоступен")
 @http_error((httpx.TimeoutException,), 504, "Истекло время ожидания сервиса")
 async def forward_request(
-    request: Request, dependencies: GatewayDependencies, path: str, service: Service
+    request: Request,
+    dependencies: GatewayDependencies,
+    path: str,
+    service: Service,
+    *,
+    timeout: float | None = None,
 ) -> Response:
     """
     Передаёт запрос в сервис и сохраняет статус и тело ответа
@@ -29,6 +34,7 @@ async def forward_request(
         params=tuple(request.query_params.multi_items()),
         content=await request.body(),
         headers=headers,
+        **({"timeout": timeout} if timeout is not None else {}),
     )
     return Response(
         content=upstream.content,

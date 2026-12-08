@@ -22,7 +22,7 @@ from .git_input import branch_name, stash_ref
 STATUS_PATH_FIELD = {"1": 8, "u": 10, "?": 1}
 
 
-def git_status(task: Task, repository: Path, config: WorkerConfig) -> dict[str, JsonValue]:
+def git_status(task: Task, repository: Path) -> dict[str, JsonValue]:
     """
     Возвращает текущую ветку и наличие изменений в подключённом репозитории
     """
@@ -76,7 +76,7 @@ def repository_status(repository: Path, deadline: float) -> dict[str, JsonValue]
     }
 
 
-def git_diff(task: Task, repository: Path, config: WorkerConfig) -> dict[str, JsonValue]:
+def git_diff(task: Task, repository: Path) -> dict[str, JsonValue]:
     """
     Возвращает изменения в индексе и рабочем дереве и список неотслеживаемых файлов
     """
@@ -111,7 +111,7 @@ def git_diff(task: Task, repository: Path, config: WorkerConfig) -> dict[str, Js
     }
 
 
-def git_log(task: Task, repository: Path, config: WorkerConfig) -> dict[str, JsonValue]:
+def git_log(task: Task, repository: Path) -> dict[str, JsonValue]:
     """
     Возвращает историю текущей ветки с ограничением числа коммитов
     """
@@ -175,7 +175,7 @@ def list_branches(
     return branches, truncated
 
 
-def git_branches(task: Task, repository: Path, config: WorkerConfig) -> dict[str, JsonValue]:
+def git_branches(task: Task, repository: Path, *, config: WorkerConfig) -> dict[str, JsonValue]:
     """
     Возвращает локальные и удалённые ветки или кандидатов на удаление
     """
@@ -186,7 +186,7 @@ def git_branches(task: Task, repository: Path, config: WorkerConfig) -> dict[str
     return {"branches": list(branches), "truncated": truncated}
 
 
-def git_stashes(task: Task, repository: Path, config: WorkerConfig) -> dict[str, JsonValue]:
+def git_stashes(task: Task, repository: Path) -> dict[str, JsonValue]:
     """
     Возвращает список stash или изменения выбранной записи
     """
@@ -217,7 +217,7 @@ def git_stashes(task: Task, repository: Path, config: WorkerConfig) -> dict[str,
     return {"entries": entries, "truncated": truncated}
 
 
-def git_merge_state(task: Task, repository: Path, config: WorkerConfig) -> dict[str, JsonValue]:
+def git_merge_state(task: Task, repository: Path) -> dict[str, JsonValue]:
     """
     Проверяет, можно ли завершить начатое слияние ручным коммитом
     """
@@ -232,3 +232,29 @@ def git_merge_state(task: Task, repository: Path, config: WorkerConfig) -> dict[
         "conflicts": list(output_records(conflicts, "\0")),
         "truncated": truncated,
     }
+
+
+def git_verify_merge(task: Task, repository: Path) -> dict[str, JsonValue]:
+    """
+    Проверяет, что целевая ветка содержит оба коммита исходного слияния
+    """
+    deadline = git_deadline()
+    state = repository_status(repository, deadline)
+    files = state["files"]
+    if (
+        state["branch"] != task.input.get("target_branch")
+        or state["truncated"]
+        or not isinstance(files, list)
+        or any(isinstance(file, dict) and file["conflict"] for file in files)
+        or (git_path(repository, "--git-dir", deadline) / "MERGE_HEAD").exists()
+    ):
+        return {"verified": False}
+    head = resolve_commit(repository, state["head"], deadline)
+    for key in ("source_commit", "target_commit"):
+        commit = resolve_commit(repository, task.input.get(key), deadline)
+        bases, truncated = read_git(
+            repository, ["merge-base", "--all", commit, head], deadline, allowed=(0, 1)
+        )
+        if truncated or bases.decode("ascii").splitlines() != [commit]:
+            return {"verified": False}
+    return {"verified": True}

@@ -10,6 +10,8 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 from uuid import UUID
 
+from services.common.timeouts import development_lookup_timeout
+
 from .config import WorkerConfig
 from .git_cli import GitOperationError
 
@@ -42,7 +44,9 @@ class DevelopmentProjectResolver:
             raise GitOperationError("Git-репозиторий не подключён к Worker")
         development_url = self.config.development_url.rstrip("/")
         try:
-            with urlopen(f"{development_url}/projects/{project_id}", timeout=3) as response:
+            with urlopen(
+                f"{development_url}/projects/{project_id}", timeout=development_lookup_timeout()
+            ) as response:
                 project = json.load(response)
         except HTTPError as exc:
             message = "Проект не найден" if exc.code == 404 else "Development недоступен"

@@ -21,16 +21,24 @@ from services.common.health import health_router
 from services.common.scheduling import LoopHealth, periodically
 from services.common.schemas.task import AcceptedTask, TaskInput, TaskState
 from services.common.task_queue import TaskQueueRepository
-from services.workflow.repository import TaskRepository
-from services.workflow.responses import RunResponse
-from services.workflow.scenario import AcceptedRun, Scenario
-from services.workflow.scenario_repository import ScenarioRepository
-from services.workflow.service import (
+from services.common.timeouts import verification_timeout
+from services.workflow.errors import (
+    DecisionConflict,
     StateUnavailable,
+    VerificationRejected,
+    VerificationUnavailable,
     WorkflowConflict,
     WorkflowRecordMissing,
-    WorkflowService,
 )
+from services.workflow.git_policy import GitMergeVerifier, GitWriteOutcome
+from services.workflow.repository import TaskRepository
+from services.workflow.requests import RunDecision
+from services.workflow.responses import RunResponse
+from services.workflow.run_types import PauseReason
+from services.workflow.scenario_models import AcceptedRun, Scenario
+from services.workflow.scenario_repository import ScenarioRepository
+from services.workflow.service import WorkflowService
+from services.workflow.verification import QueuedVerification
 
 
 @asynccontextmanager
@@ -41,8 +49,15 @@ async def lifespan(app: FastAPI):
     engine = DatabaseEngine(database_url())
     try:
         async with Redis.from_url(redis_url(), decode_responses=True) as redis:
+            queue = TaskQueueRepository(redis)
+            verifier = GitMergeVerifier(QueuedVerification(queue, verification_timeout()))
             service = app.state.service = WorkflowService(
-                engine, TaskQueueRepository(redis), TaskRepository, ScenarioRepository
+                engine,
+                queue,
+                TaskRepository,
+                ScenarioRepository,
+                classifiers={"git_write": GitWriteOutcome()},
+                verifiers={PauseReason.MERGE_CONFLICT: verifier},
             )
             loops = []
             for operation in (service.publish, service.advance):
@@ -80,12 +95,36 @@ async def conflict(request: Request, exc: WorkflowConflict):
     return JSONResponse({"detail": "UUID уже занят"}, status_code=409)
 
 
+@app.exception_handler(DecisionConflict)
+async def decision_conflict(request: Request, exc: DecisionConflict):
+    """
+    Сообщает о несовместимом решении
+    """
+    return JSONResponse({"detail": "Запуск не ожидает такого решения"}, status_code=409)
+
+
 @app.exception_handler(WorkflowRecordMissing)
 async def missing(request: Request, exc: WorkflowRecordMissing):
     """
     Сообщает об отсутствующей задаче или запуске
     """
     return JSONResponse({"detail": "Запись не найдена"}, status_code=404)
+
+
+@app.exception_handler(VerificationRejected)
+async def verification_rejected(request: Request, exc: VerificationRejected):
+    """
+    Сообщает, что условие подтверждения ещё не выполнено
+    """
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@app.exception_handler(VerificationUnavailable)
+async def verification_unavailable(request: Request, exc: VerificationUnavailable):
+    """
+    Возвращает отдельную ошибку проверки с причиной от Worker
+    """
+    return JSONResponse({"detail": str(exc)}, status_code=503)
 
 
 @app.exception_handler(StateUnavailable)
@@ -100,7 +139,7 @@ async def unavailable(request: Request, exc: StateUnavailable):
 @http_error((OperationalError,), 503, "Хранилище запусков недоступно")
 async def start_run(run_id: UUID, scenario: Scenario, service: Dependency) -> AcceptedRun:
     """
-    Принимает линейный сценарий для исполнения
+    Принимает сценарий для исполнения
     """
     return await service.start(run_id, scenario)
 
@@ -112,6 +151,15 @@ async def read_run(run_id: UUID, service: Dependency) -> RunResponse:
     Возвращает прогресс сценария и результаты завершённых шагов
     """
     return RunResponse.model_validate(await service.read_run(run_id))
+
+
+@app.put("/runs/{run_id}/decision")
+@http_error((OperationalError,), 503, "Хранилище запусков недоступно")
+async def decide_run(run_id: UUID, body: RunDecision, service: Dependency) -> RunResponse:
+    """
+    Принимает решение для приостановленного запуска
+    """
+    return RunResponse.model_validate(await service.decide(run_id, body.decision))
 
 
 @app.put("/tasks/{task_id}", status_code=202)

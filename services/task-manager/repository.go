@@ -23,6 +23,7 @@ type queueRepository struct {
 	consumer string
 	ready    bool
 	cursor   string
+	minIdle  time.Duration
 }
 
 // delivery связывает задачу с записью потока для подтверждения
@@ -45,7 +46,7 @@ func (r *queueRepository) next(ctx context.Context) (*delivery, error) {
 		Stream:   taskStream,
 		Group:    managerGroup,
 		Consumer: r.consumer,
-		MinIdle:  time.Minute,
+		MinIdle:  r.minIdle,
 		Start:    r.cursor,
 		Count:    1,
 	}).Result()

@@ -11,8 +11,9 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from services.common.db.repository import PageKey, Repository
+from services.common.db.repository import Repository
 from services.common.schemas.cursor import encode_cursor
+from services.common.schemas.page import PageKey
 from services.development.cursor import InvalidProjectCursor, ProjectCursor
 from services.development.models.project import Project
 from services.development.schema.project import (
