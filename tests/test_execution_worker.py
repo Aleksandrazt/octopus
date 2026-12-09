@@ -113,6 +113,8 @@ def test_merge_write_creates_conflict_for_inspection(repository):
     """
     Проверяет выполнение слияния через Worker и чтение возникшего конфликта
     """
+    git(repository, "config", "--local", "user.name", "Workflow Test")
+    git(repository, "config", "--local", "user.email", "workflow-test@example.invalid")
     file = repository / "example.txt"
     file.write_text("base\n", encoding="utf-8")
     git(repository, "add", file.name)

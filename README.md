@@ -5,3 +5,5 @@
 Через Gateway доступны CRUD проектов, фоновые задачи и линейные сценарии. Шаг сценария может получить результат предыдущего шага через `input_from`. [Запуск и примеры запросов](docs/local-development.md#фоновые-задачи-через-gateway)
 
 [Прогресс и следующие шаги](docs/progress.md) · [Архитектура](docs/architecture.md) · [Техническое задание](docs/requirements.md) · [Локальный запуск](docs/local-development.md)
+
+[Соглашения по Git](docs/git-conventions.md) · [Правила работы в репозитории](AGENTS.md)
