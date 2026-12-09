@@ -24,6 +24,8 @@ class WorkerTask(StrEnum):
     GIT_WRITE = "git_write"
     GIT_APPLY_CONFLICT = "git_apply_conflict"
     GIT_CLEANUP_WORKTREE = "git_cleanup_worktree"
+    PROJECT_ENV = "project_env"
+    PROJECT_ENV_SET = "project_env_set"
 
 
 class ClaudeTask(StrEnum):
