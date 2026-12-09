@@ -50,6 +50,13 @@ jobs:
             run:
                 working-directory: services/${{ matrix.module }}
 
+        services:
+            redis:
+                image: ${{ matrix.module == 'task-manager' && 'redis:8.4-alpine' || '' }}
+                ports:
+                    - 6379/tcp
+                options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 2s --health-retries 10
+
         steps:
             - name: Checkout repository
               uses: actions/checkout@v7
@@ -64,4 +71,6 @@ jobs:
               run: go vet ./...
 
             - name: Run Go tests
+              env:
+                  REDIS_QUEUE_TEST_ADDR: ${{ matrix.module == 'task-manager' && format('127.0.0.1:{0}', job.services.redis.ports[6379]) || '' }}
               run: go test ./... -race -count=1 -timeout 60s -cover

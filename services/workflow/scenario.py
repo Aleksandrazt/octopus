@@ -9,7 +9,13 @@ from pydantic import JsonValue
 
 from services.common.constant.enums import TaskStatus
 from services.common.schemas.task import Task, TaskState
-from services.workflow.run_types import Decision, PauseReason, RunStatus, StepFailure
+from services.workflow.run_types import (
+    Decision,
+    PauseReason,
+    ReviewDecision,
+    RunStatus,
+    StepFailure,
+)
 from services.workflow.scenario_models import Action, LiteralStep, ResultStep, Scenario, StepOutcome
 
 
@@ -29,15 +35,20 @@ class ScenarioState:
     step_index: int = 0
     pause: PauseReason | None = None
     pause_data: dict[str, JsonValue] | None = None
+    review_decision: ReviewDecision | None = None
+    review_command: Action | None = None
 
     def current_command(self, scenario: Scenario) -> LiteralStep | ResultStep | Action:
         """
         Возвращает назначенную команду основного шага, диагностики или отмены
         """
+        if self.review_command is not None:
+            return self.review_command
         step = scenario.steps[self.step_index]
         handler = step.on_error
-        if self.decision == "cancel":
-            assert handler is not None and handler.on_cancel is not None
+        if self.decision == Decision.CANCEL:
+            if handler is None or handler.on_cancel is None:
+                raise ValueError("В сценарии отсутствует команда отмены")
             return handler.on_cancel
         if handler is not None and self.step == handler.id:
             return handler
@@ -72,16 +83,41 @@ class ScenarioState:
         self.task_id = task.id
         return task
 
-    def decide(self, scenario: Scenario, decision: Decision) -> Task | None:
+    def finish_step(self, scenario: Scenario) -> Task | None:
         """
-        Применяет проверенное решение и при необходимости назначает отмену
+        Назначает следующий основной шаг или завершает сценарий
         """
-        self.decision = decision
-        if decision == "resolved":
-            self.status = RunStatus.RECOVERED
+        if self.step_index + 1 == len(scenario.steps):
+            self.status = RunStatus.SUCCEEDED
             return None
+        self.step_index += 1
         self.status = RunStatus.RUNNING
-        return self.schedule_step(self.current_command(scenario))
+        return self.schedule(scenario)
+
+    def schedule_repeat(self, command: Action, task_id: UUID) -> Task:
+        """
+        Назначает дополнительную команду для текущего основного шага
+        """
+        self.step = command.id
+        self.task_id = task_id
+        self.status = RunStatus.RUNNING
+        self.pause = None
+        self.review_command = command
+        return Task(id=task_id, type=command.type, input=command.input)
+
+    def pause_review(
+        self, scenario: Scenario, outcome: TaskState, failure: StepFailure | None
+    ) -> None:
+        """
+        Сохраняет исход проверки и возвращает запуск к ручному решению
+        """
+        self.step = scenario.steps[self.step_index].id
+        self.review_command = None
+        self.error = failure.message if failure else None
+        if failure is None:
+            self.completed[self.step] = StepOutcome(task_id=outcome.id, result=outcome.result)
+        self.pause = PauseReason.DEVELOPMENT_REVIEW
+        self.status = RunStatus.WAITING_FOR_INPUT
 
     def advance(
         self, scenario: Scenario, outcome: TaskState, failure: StepFailure | None = None
@@ -91,9 +127,12 @@ class ScenarioState:
         """
         handler = scenario.steps[self.step_index].on_error
         handling_error = handler is not None and self.step == handler.id
-        cancelling = self.decision == "cancel"
+        cancelling = self.decision == Decision.CANCEL
         if failure is None and outcome.status == TaskStatus.FAILED:
             failure = StepFailure(outcome.error or "Ошибка выполнения шага")
+        if self.review_command or (self.step == scenario.approval_step and failure is None):
+            self.pause_review(scenario, outcome, failure)
+            return None
         if failure is not None:
             if handling_error or cancelling:
                 self.error = f"{self.error}. Ошибка шага {self.step}: {failure.message}"
@@ -111,9 +150,6 @@ class ScenarioState:
             self.status = RunStatus.CANCELLED
         elif handling_error:
             self.status = RunStatus.WAITING_FOR_INPUT if handler.on_cancel else RunStatus.RECOVERED
-        elif self.step_index + 1 == len(scenario.steps):
-            self.status = RunStatus.SUCCEEDED
         else:
-            self.step_index += 1
-            return self.schedule(scenario)
+            return self.finish_step(scenario)
         return None

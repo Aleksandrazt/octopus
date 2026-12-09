@@ -64,6 +64,8 @@ class Scenario(BaseModel):
     """
 
     steps: list[LiteralStep | ResultStep] = Field(min_length=1)
+    approval_step: str | None = None
+    category: str | None = None
 
     @model_validator(mode="after")
     def validate_order(self) -> Self:
@@ -83,6 +85,8 @@ class Scenario(BaseModel):
             if isinstance(step, ResultStep) and step.input_from not in seen:
                 raise ValueError(f"Шаг {step.id} ссылается на недоступный результат")
             seen.add(step.id)
+        if self.approval_step is not None and self.approval_step not in seen:
+            raise ValueError("Шаг ручной проверки должен быть основным шагом сценария")
         return self
 
 

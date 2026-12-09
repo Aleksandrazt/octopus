@@ -3,6 +3,7 @@
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -35,6 +36,7 @@ class DevelopmentProjectResolver:
     """
 
     config: WorkerConfig
+    open_url: Callable = urlopen
 
     def resolve(self, project_id: UUID) -> Path:
         """
@@ -44,7 +46,7 @@ class DevelopmentProjectResolver:
             raise GitOperationError("Git-репозиторий не подключён к Worker")
         development_url = self.config.development_url.rstrip("/")
         try:
-            with urlopen(
+            with self.open_url(
                 f"{development_url}/projects/{project_id}", timeout=development_lookup_timeout()
             ) as response:
                 project = json.load(response)

@@ -37,3 +37,9 @@ class VerificationUnavailable(Exception):
     """
     Проверка не смогла получить достоверный ответ
     """
+
+
+class InvalidScenario(ValueError):
+    """
+    Определение сценария не соответствует правилам выбранной категории
+    """

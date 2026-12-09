@@ -12,6 +12,8 @@ from services.common.schemas.task import Task
 from services.workflow.contracts import Publication
 from services.workflow.models import TaskRecord
 
+PUBLISH_BATCH_SIZE = 32
+
 
 class TaskRepository:
     """
@@ -64,7 +66,7 @@ class TaskRepository:
             select(TaskRecord.payload)
             .where(~TaskRecord.published)
             .order_by(TaskRecord.created_at, TaskRecord.id)
-            .limit(32)
+            .limit(PUBLISH_BATCH_SIZE)
         )
         return [Task.model_validate(payload) for payload in payloads]
 

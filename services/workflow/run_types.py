@@ -8,7 +8,18 @@ from typing import Literal
 
 from pydantic import JsonValue
 
-Decision = Literal["resolved", "cancel"]
+
+class Decision(StrEnum):
+    """
+    Решение пользователя в точке ожидания
+    """
+
+    RESOLVED = "resolved"
+    APPROVE = "approve"
+    CANCEL = "cancel"
+
+
+ReviewDecision = Literal[Decision.APPROVE, Decision.CANCEL]
 
 
 class RunStatus(StrEnum):
@@ -31,6 +42,7 @@ class PauseReason(StrEnum):
 
     MANUAL_ACTION = "manual_action"
     MERGE_CONFLICT = "merge_conflict"
+    DEVELOPMENT_REVIEW = "development_review"
 
 
 @dataclass(frozen=True)

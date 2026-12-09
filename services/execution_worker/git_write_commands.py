@@ -11,7 +11,7 @@ from pydantic import JsonValue
 from services.common.schemas.task import Task
 
 from .config import WorkerConfig
-from .git_cli import GitOperationError, resolve_commit
+from .git_cli import GitOperationError, merge_head, resolve_commit
 from .git_input import branch_name, required_text, stash_ref
 from .git_read import list_branches, repository_status
 
@@ -41,7 +41,7 @@ class WriteCommand:
         """
         Проверяет наличие незавершённого слияния
         """
-        return (self.git_dir / "MERGE_HEAD").is_file()
+        return merge_head(self.git_dir).is_file()
 
     def clean_branch(self, *, allow_detached: bool = False) -> dict[str, JsonValue]:
         """

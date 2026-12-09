@@ -12,6 +12,7 @@ from services.common.constant.enums import TaskStatus
 from services.common.db.transactions import Transactions
 from services.common.schemas.task import AcceptedTask, Task, TaskInput, TaskState
 from services.workflow.contracts import (
+    CategoryPolicy,
     DecisionVerifier,
     OutcomeClassifier,
     Publication,
@@ -21,11 +22,12 @@ from services.workflow.contracts import (
 )
 from services.workflow.errors import (
     DecisionConflict,
+    InvalidScenario,
     StateUnavailable,
-    VerificationUnavailable,
     WorkflowConflict,
     WorkflowRecordMissing,
 )
+from services.workflow.pause_policy import ApprovalPause, FailurePause, PausePolicy
 from services.workflow.run_types import Decision, PauseReason, RunStatus, StepFailure
 from services.workflow.scenario import ScenarioState
 from services.workflow.scenario_models import AcceptedRun, Scenario
@@ -43,6 +45,10 @@ class WorkflowService[Session]:
     scenario_repository: Callable[[Session], Runs]
     classifiers: Mapping[str, OutcomeClassifier] = field(default_factory=dict)
     verifiers: Mapping[PauseReason, DecisionVerifier] = field(default_factory=dict)
+    pause_policies: Mapping[PauseReason, PausePolicy] = field(
+        default_factory=lambda: {PauseReason.DEVELOPMENT_REVIEW: ApprovalPause()}
+    )
+    category_policies: Mapping[str | None, CategoryPolicy[Session]] = field(default_factory=dict)
 
     async def submit(self, task_id: UUID, body: TaskInput) -> AcceptedTask:
         """
@@ -72,9 +78,15 @@ class WorkflowService[Session]:
         """
         Создаёт запуск и первую команду в одной транзакции
         """
+        if scenario.category is not None:
+            policy = self.category_policies.get(scenario.category)
+            if policy is None:
+                raise InvalidScenario("Неизвестная категория сценария")
+            policy.validate(scenario)
         state = ScenarioState(run_id=run_id, step=scenario.steps[0].id, task_id=None)
         task = state.schedule(scenario)
-        assert task is not None  # Первый шаг по схеме всегда содержит явный input
+        if task is None:
+            raise InvalidScenario("Не удалось назначить первый шаг сценария")
         async with self.engine.transaction() as db:
             runs = self.scenario_repository(db)
             if await runs.insert(scenario, state):
@@ -102,38 +114,65 @@ class WorkflowService[Session]:
         if snapshot is None:
             raise WorkflowRecordMissing
         scenario, state = snapshot
-        if state.decision == decision:
+        if decision in (state.decision, state.review_decision):
             return state
         expected = state.task_id
         if state.status != RunStatus.WAITING_FOR_INPUT or expected is None:
             raise DecisionConflict
-
-        if decision == "resolved":
-            if state.pause is None:
-                # Старые снимки восстанавливают тип причины из исходной команды
-                origin = scenario.steps[state.step_index]
-                outcome = TaskState(id=expected, status=TaskStatus.FAILED, error=state.error)
-                failure = self.classify(origin.type, state.arguments(origin), outcome)
-                state.pause = failure.pause if failure else PauseReason.MANUAL_ACTION
-            if state.pause != PauseReason.MANUAL_ACTION:
-                verifier = self.verifiers.get(state.pause)
-                if verifier is None:
-                    raise VerificationUnavailable("Проверка для причины паузы не настроена")
-                await verifier.verify(state)
-
-        task = state.decide(scenario, decision)
-        async with self.engine.transaction() as db:
-            changed = await self.scenario_repository(db).replace(
-                expected, state, expected_status=RunStatus.WAITING_FOR_INPUT
+        reason = state.pause or self.restore_pause(scenario, state, expected)
+        state.pause = reason
+        policy = self.pause_policies.get(reason)
+        if policy is None:
+            policy = FailurePause(
+                self.verifiers.get(reason),
+                verification_required=reason != PauseReason.MANUAL_ACTION,
             )
-            if changed and task is not None:
-                self.task_repository(db).add_step(task, run_id, state.step)
+        task = await policy.apply(scenario, state, decision)
+        async with self.engine.transaction() as db:
+            changed = await self.persist_transition(
+                db, scenario, expected, state, task, expected_status=RunStatus.WAITING_FOR_INPUT
+            )
         if changed:
             return state
         current = await self.read_run(run_id)
-        if current.decision == decision:
+        if current.decision == decision or current.review_decision == decision:
             return current
         raise DecisionConflict
+
+    def restore_pause(
+        self, scenario: Scenario, state: ScenarioState, expected: UUID
+    ) -> PauseReason:
+        """
+        Восстанавливает причину ожидания для снимков старого формата
+        """
+        origin = scenario.steps[state.step_index]
+        outcome = TaskState(id=expected, status=TaskStatus.FAILED, error=state.error)
+        failure = self.classify(origin.type, state.arguments(origin), outcome)
+        return failure.pause if failure else PauseReason.MANUAL_ACTION
+
+    async def persist_transition(
+        self,
+        db: Session,
+        scenario: Scenario,
+        expected: UUID,
+        state: ScenarioState,
+        task: Task | None,
+        *,
+        expected_status: RunStatus = RunStatus.RUNNING,
+    ) -> bool:
+        """
+        Сохраняет переход, команду и эффекты политики в одной транзакции
+        """
+        if not await self.scenario_repository(db).replace(
+            expected, state, expected_status=expected_status
+        ):
+            return False
+        if task is not None:
+            self.task_repository(db).add_step(task, state.run_id, state.step)
+        policy = self.category_policies.get(scenario.category)
+        if policy is not None:
+            await policy.after_transition(db, state)
+        return True
 
     def classify(
         self, task_type: str, arguments: JsonValue, outcome: TaskState
@@ -165,7 +204,8 @@ class WorkflowService[Session]:
             snapshots = await self.scenario_repository(db).claim_pending()
         for scenario, state, published in snapshots:
             expected = state.task_id
-            assert expected is not None  # У активного запуска всегда есть назначенный шаг
+            if expected is None:
+                continue
             outcome = await self.queue.state(expected)
             if outcome is None and published:
                 outcome = TaskState(
@@ -177,8 +217,11 @@ class WorkflowService[Session]:
                 continue
             command = state.current_command(scenario)
             failure = self.classify(command.type, state.arguments(command), outcome)
-            task = state.advance(scenario, outcome, failure)
+            if failure is None and outcome.status == TaskStatus.FAILED:
+                failure = StepFailure(outcome.error or "Ошибка выполнения шага")
+            policy = self.category_policies.get(scenario.category)
+            task = None
+            if policy is None or not policy.handle_outcome(scenario, state, outcome, failure):
+                task = state.advance(scenario, outcome, failure)
             async with self.engine.transaction() as db:
-                changed = await self.scenario_repository(db).replace(expected, state)
-                if changed and task is not None:
-                    self.task_repository(db).add_step(task, state.run_id, state.step)
+                await self.persist_transition(db, scenario, expected, state, task)

@@ -236,6 +236,117 @@ docker compose -f docker-compose.yaml -f compose.git.local.yaml up -d --build --
 коммита из истории `HEAD`. Поле `result.truncated` показывает, что вывод
 достиг лимита числа коммитов или 64 КиБ и часть истории пропущена.
 
+### Черновик сообщения коммита
+
+Чтобы установить Claude Code в Worker, добавь в существующий `compose.git.local.yaml`
+в секцию `services.execution-worker`:
+
+```yaml
+build:
+    args:
+        CLAUDE_CODE_VERSION: "stable"
+```
+
+Укажи `ANTHROPIC_API_KEY` в локальном `services/execution_worker/.env`.
+Сценарий передаёт Anthropic содержимое diff индекса. Добавь в индекс изменения,
+которые можно отправить провайдеру.
+
+```powershell
+$env:CLAUDE_CODE_TIMEOUT_SECONDS = '60'
+docker compose -f docker-compose.yaml -f compose.git.local.yaml up -d --build --wait
+```
+
+Значение `0` выключает генерацию. Переменная задаёт время ответа CLI в секундах.
+Проверь версию командой `docker compose exec execution-worker claude --version`
+с теми же файлами Compose. [Установка Claude Code](https://code.claude.com/docs/en/setup)
+
+Отправь `PUT /runs/{run_id}` с новым UUID запуска и UUID подключённого проекта:
+
+```json
+{
+  "steps": [
+    {"id": "diff", "type": "git_diff", "input": {"project_id": "f27a2ed5-d06a-4f29-b962-c4e12c9f8526"}},
+    {"id": "draft", "type": "git_commit_message", "input_from": "diff"}
+  ]
+}
+```
+
+После `succeeded` скопируй текст из `completed.draft.result.message` ответа
+`GET /runs/{run_id}`. При пустом или обрезанном diff индекса запуск возвращает
+`failed` с причиной. Коммит выполняется вручную.
+
+Для отдельного черновика PR/MR передай в шаг `git_diff` параметры `from_ref`
+и `to_ref`. Следующий шаг `git_pr_description` с `input_from` вернёт Markdown
+в поле `description`.
+
+### Сценарий разработки из задачи Битрикс24
+
+В `services/development/.env` укажи `BITRIX_WEBHOOK_URL` с HTTPS-адресом
+входящего вебхука и правом чтения задач. Development использует ID владельца
+вебхука как фильтр ответственного. `GET /bitrix/tasks` возвращает `items`
+и `next_start`. Передай `start` для следующей страницы и `deadline_from` /
+`deadline_to` в формате ISO 8601 с часовым поясом для фильтрации по срокам.
+`GET /bitrix/tasks/{task_id}` возвращает карточку с описанием задачи.
+[Список задач](https://apidocs.bitrix24.com/api-reference/tasks/tasks-task-list.html)
+· [Карточка задачи](https://apidocs.bitrix24.com/api-reference/tasks/tasks-task-get.html)
+
+Подключи основной Git-репозиторий с правом записи и настрой Claude Code,
+как в разделе о черновиках. Для автоматизации выставь больший бюджет, например
+`CLAUDE_CODE_TIMEOUT_SECONDS=300`. В `services/execution_worker/.env` можно
+указать `DEVELOPMENT_CHECK_COMMANDS` как JSON-массив массивов аргументов,
+например `[["python", "-m", "pytest"]]`. Команды запускаются в worktree и
+должны быть доступны в образе Worker. Пустой список пропускает запуск команд.
+
+Запусти через `PUT /development/runs/{run_id}` с новым UUID:
+
+```json
+{
+  "project_id": "f27a2ed5-d06a-4f29-b962-c4e12c9f8526",
+  "bitrix_task_id": 42,
+  "instructions": "Добавь проверку пустого ввода",
+  "confirmed": true
+}
+```
+
+Worker создаёт ветку `conductor/run-<run_id>` от настроенной ветки проекта и
+worktree в `.git/conductor-runs/<run_id>`. Исходная рабочая копия доступна для
+ручной работы. Claude Code получает инструменты чтения и редактирования в
+worktree, а сборку и тесты запускает Worker по конфигурации. После замечаний
+ревью или ошибки проверок выполняется одна автоматическая попытка исправления.
+
+Проверяй запуск через `GET /runs/{run_id}`, историю через
+`GET /development/runs?limit=20&offset=0`. Статус `waiting_for_input` с
+`pause: development_review` означает, что доступны изменения и инструкция
+`completed.review.result.manual_test`. После ручной проверки отправь
+`{"decision":"approve"}` на `PUT /runs/{run_id}/decision`. Запуск подготовит
+черновики по текущему состоянию worktree. Решение `cancel` завершает сценарий,
+сохраняя worktree для ручного разбора. Если Git на хосте и в контейнере видит
+разные пути, после завершения сценария для ручного коммита вызови
+`git worktree repair <путь-к-worktree>` из основного репозитория на хосте.
+
+После слияния ветки запуска в текущую ветку проекта можно отправить через
+`PUT /tasks/{task_id}` задачу `git_cleanup_worktree` с `input.project_id`,
+`input.run_id` и `input.confirmed: true`. Worker удаляет чистый worktree и
+слитую ветку безопасной командой Git. Если пути worktree уже переоформлены
+для хоста, выполни уборку на хосте через `git worktree remove` и `git branch -d`.
+
+Для повторной проверки отправь `PUT /development/runs/{run_id}/review/{request_id}`
+с новым UUID запроса и телом `{}`. Поле `feedback` передаёт замечания Claude Code
+для исправления перед проверкой. Повтор с тем же UUID и замечаниями возвращает
+UUID той же задачи. При ошибке проверки запуск снова ждёт ручного действия и
+предлагает повторить проверку или отменить сценарий.
+
+После создания PR/MR отправь `POST /development/runs/{run_id}/completion`
+с `{"pull_request_url":"https://git.example/project/pull/42"}`. Ответ `description`
+можно скопировать в Битрикс24 для ручного закрытия задачи.
+
+Для уведомлений укажи `NOTIFICATIONS_URL=http://notifications:8081` в
+`services/workflow/.env`, а `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHAT_ID` в
+`services/notifications/.env`. `GATEWAY_PUBLIC_URL` задаёт адрес Gateway для
+ссылки в сообщении. Workflow сохраняет события ожидания ручной проверки,
+ошибки, отмены и успеха в PostgreSQL и повторяет доставку при временной ошибке.
+При сбое после отправки сообщения возможна повторная доставка.
+
 ### Ветки, сравнение и stash
 
 Во всех задачах укажи `input.project_id`. Для разницы между ветками или
@@ -248,6 +359,21 @@ docker compose -f docker-compose.yaml -f compose.git.local.yaml up -d --build --
 | `git_stashes` | Без дополнительных полей | Номера, хеши и описания записей stash |
 | `git_stashes` | `index` | Diff выбранной записи stash |
 | `git_merge_state` | Без дополнительных полей | Конфликтующие файлы и признак готовности к ручному коммиту |
+
+### Диагностика и разрешение конфликтов через Claude Code
+
+В `PUT /tasks/{task_id}` передавай `project_id` в `input` для всех операций.
+
+| Тип задачи | Дополнительные поля `input` | Результат |
+| --- | --- | --- |
+| `claude_git_diagnose` | `action` со значением `status`, `fetch`, `pull`, `merge`, `stash_apply` или `stash_pop` | План и текущее состояние репозитория |
+| `claude_git_conflict_proposal` | Путь `path` конфликтующего UTF-8 файла, `confirmed: true` | Предлагаемый текст файла, `path` и `expected_fingerprint` |
+| `git_apply_conflict` | `path`, утверждённый `content`, `expected_fingerprint`, `confirmed: true` | Обновлённое состояние репозитория |
+
+Запрос предложения передаёт текст только выбранного файла. Посмотри текст
+предложения перед применением. Worker заносит исправленный файл в индекс,
+если отпечаток файла и записей индекса совпадает с сохранённым в предложении.
+Двоичные конфликты и конфликты с удалением файла разбираются вручную.
 
 ### Операции записи
 

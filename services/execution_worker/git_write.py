@@ -4,31 +4,27 @@
 
 import logging
 from pathlib import Path
-from threading import Lock
+from uuid import UUID
 
 from pydantic import JsonValue
 
-from services.common.schemas.task import Task
-
-from .config import WorkerConfig
 from .git_cli import GitOperationError, git_deadline, git_path, read_git, resolve_commit
 from .git_input import required_text
 from .git_read import repository_status
 from .git_write_commands import BUILDERS, WriteCommand
+from .task_context import TaskContext
 
 logger = logging.getLogger(__name__)
-WRITE_LOCK = Lock()
 
 
-def reserve(operation: WriteCommand) -> None:
+def reserve_task(git_directory: Path, task_id: UUID) -> None:
     """
     Резервирует UUID в общем каталоге Git перед первым исполнением
     """
-    common_dir = git_path(operation.repository, "--git-common-dir", operation.deadline)
-    receipts = common_dir / "conductor-operations"
+    receipts = git_directory / "conductor-operations"
     try:
         receipts.mkdir(exist_ok=True)
-        (receipts / str(operation.task.id)).touch(exist_ok=False)
+        (receipts / str(task_id)).touch(exist_ok=False)
     except FileExistsError as exc:
         raise GitOperationError("Этот UUID уже использован, проверь состояние Git") from exc
     except OSError as exc:
@@ -54,7 +50,7 @@ def execute(operation: WriteCommand, action: str, command: list[str]) -> dict[st
     return {
         "action": action,
         "outcome": "awaiting_manual_commit" if operation.merge_pending else "completed",
-        "state": state,
+        "state": state.payload(),
     }
 
 
@@ -69,11 +65,12 @@ def diagnose(
     except Exception:
         logger.exception("Не удалось прочитать состояние после ошибки Git")
         raise error from None
-    files = state["files"]
-    if isinstance(files, list) and any(
-        isinstance(file, dict) and file["conflict"] for file in files
-    ):
-        result: dict[str, JsonValue] = {"action": action, "outcome": "conflict", "state": state}
+    if state.has_conflicts:
+        result: dict[str, JsonValue] = {
+            "action": action,
+            "outcome": "conflict",
+            "state": state.payload(),
+        }
         if action == "merge":
             try:
                 source = resolve_commit(operation.repository, "MERGE_HEAD", operation.deadline)
@@ -83,12 +80,12 @@ def diagnose(
                 result["merge"] = {
                     "project_id": operation.task.input["project_id"],
                     "source_branch": operation.task.input["branch"],
-                    "target_branch": state["branch"],
+                    "target_branch": state.branch,
                     "source_commit": source,
-                    "target_commit": state["head"],
+                    "target_commit": state.head,
                 }
         return result
-    if action == "pull" and state["ahead"] and state["behind"]:
+    if action == "pull" and state.ahead and state.behind:
         raise GitOperationError(
             "Локальная и удалённая ветки разошлись, fast-forward невозможен"
         ) from error
@@ -99,23 +96,21 @@ def diagnose(
     raise error
 
 
-def git_write(task: Task, repository: Path, config: WorkerConfig) -> dict[str, JsonValue]:
+def git_write(ctx: TaskContext) -> dict[str, JsonValue]:
     """
     Выполняет подтверждённое действие через зарегистрированный обработчик
     """
+    task, repository, config = ctx.task, ctx.repository(), ctx.config
     if not config.allow_write or task.input.get("confirmed") is not True:
         raise GitOperationError("Для операции нужны разрешение записи и подтверждение")
     action = required_text(task, "action")
     if (builder := BUILDERS.get(action)) is None:
         raise GitOperationError("Неизвестная операция Git")
-    if not WRITE_LOCK.acquire(blocking=False):
-        raise GitOperationError("В репозитории уже выполняется операция записи")
-    try:
+    with ctx.writing():
         deadline = git_deadline()
         git_dir = git_path(repository, "--git-dir", deadline)
         operation = WriteCommand(task, repository, config, git_dir, deadline)
         command = builder(operation)
-        reserve(operation)
+        common_dir = git_path(operation.repository, "--git-common-dir", operation.deadline)
+        reserve_task(common_dir, task.id)
         return execute(operation, action, command)
-    finally:
-        WRITE_LOCK.release()

@@ -3,16 +3,22 @@ HTTP-интерфейс выполнения фоновых задач
 """
 
 import logging
-from functools import partial
-from uuid import UUID
+from threading import Lock
 
 from fastapi import FastAPI
+from pydantic import JsonValue
 
 from services.common.health import health_router
+from services.common.queue_contract import ClaudeTask
 from services.common.schemas.task import Task, TaskFailure, TaskSuccess
 
+from .claude import Claude, ClaudeClient, ClaudeError
 from .config import WorkerConfig
+from .development_tasks import drafts, implement, review_and_check
+from .development_worktree import cleanup_worktree
 from .git_cli import GitOperationError
+from .git_diagnostics import apply_conflict, diagnose, propose_conflict
+from .git_drafts import commit_message, pull_request_description
 from .git_read import (
     git_branches,
     git_diff,
@@ -24,57 +30,62 @@ from .git_read import (
 )
 from .git_write import git_write
 from .projects import DevelopmentProjectResolver, ProjectResolver
+from .task_context import Handler, TaskContext
 
 logger = logging.getLogger(__name__)
-READ_HANDLERS = {
+
+
+def echo(ctx: TaskContext) -> dict[str, JsonValue]:
+    """
+    Возвращает исходные аргументы команды
+    """
+    return ctx.task.input
+
+
+HANDLERS: dict[str, Handler] = {
     "git_status": git_status,
     "git_diff": git_diff,
     "git_log": git_log,
     "git_stashes": git_stashes,
     "git_merge_state": git_merge_state,
     "git_verify_merge": git_verify_merge,
+    "echo": echo,
+    "git_branches": git_branches,
+    "git_write": git_write,
+    ClaudeTask.DEVELOP: implement,
+    ClaudeTask.REVIEW: review_and_check,
+    ClaudeTask.DEVELOPMENT_DRAFTS: drafts,
+    ClaudeTask.DIAGNOSE: diagnose,
+    ClaudeTask.CONFLICT_PROPOSAL: propose_conflict,
+    "git_apply_conflict": apply_conflict,
+    "git_cleanup_worktree": cleanup_worktree,
+    ClaudeTask.COMMIT_MESSAGE: commit_message,
+    ClaudeTask.PR_DESCRIPTION: pull_request_description,
 }
 
 
-def project_id(task: Task) -> UUID:
+def create_app(
+    config: WorkerConfig, resolver: ProjectResolver, *, claude: Claude | None = None
+) -> FastAPI:
     """
-    Разбирает входной UUID проекта
-    """
-    raw_id = task.input.get("project_id")
-    if isinstance(raw_id, str):
-        try:
-            return UUID(raw_id)
-        except ValueError as exc:
-            raise GitOperationError("Ожидается UUID проекта в project_id") from exc
-    raise GitOperationError("Ожидается UUID проекта в project_id")
-
-
-def create_app(config: WorkerConfig, resolver: ProjectResolver) -> FastAPI:
-    """
-    Создаёт Worker с внедряемым источником путей проектов
+    Создаёт Worker и внедряет его зависимости
     """
     app = FastAPI()
-    handlers = {
-        **READ_HANDLERS,
-        "git_branches": partial(git_branches, config=config),
-        "git_write": partial(git_write, config=config),
-    }
+    write_lock = Lock()
+    claude = claude or ClaudeClient()
 
     @app.post("/execute")
     def execute(task: Task) -> TaskSuccess | TaskFailure:
         """
         Выполняет задачу и возвращает терминальный исход при ошибке обработчика
         """
-        if task.type == "echo":
-            return TaskSuccess(result=task.input)
-        if (handler := handlers.get(task.type)) is None:
+        if (handler := HANDLERS.get(task.type)) is None:
             return TaskFailure(error="Неизвестный тип задачи")
         try:
-            repository = resolver.resolve(project_id(task))
-            if not (repository / ".git").exists():
-                raise GitOperationError("Не удалось прочитать подключённый Git-репозиторий")
-            return TaskSuccess(result=handler(task, repository))
-        except GitOperationError as exc:
+            return TaskSuccess(
+                result=handler(TaskContext(task, config, resolver, write_lock, claude))
+            )
+        except (GitOperationError, ClaudeError) as exc:
             return TaskFailure(error=str(exc))
         except Exception:
             logger.exception("Сбой обработчика %s для задачи %s", task.type, task.id)

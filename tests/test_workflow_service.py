@@ -60,11 +60,8 @@ async def test_existing_progress_decodes_and_keeps_wire_shape():
     snapshot["step_index"] = 1
     assert StoredProgress.model_validate(state).model_dump(mode="json") == snapshot
     assert RunResponse.model_validate(state).model_dump(mode="json") == snapshot
-    assert (
-        {field.name for field in fields(ScenarioState)}
-        == set(StoredProgress.model_fields)
-        == set(RunResponse.model_fields)
-    )
+    assert {field.name for field in fields(ScenarioState)} == set(StoredProgress.model_fields)
+    assert set(RunResponse.model_fields) == set(StoredProgress.model_fields) - {"review_command"}
 
 
 async def test_corrupt_result_does_not_block_next_run():
@@ -111,12 +108,12 @@ async def test_merge_conflict_schedules_handler_once_across_restart():
     initial_snapshot = StoredProgress.model_validate(initial).model_dump(mode="json")
     stored = initial_snapshot
 
-    async def replace(expected, state):
+    async def replace(expected, state, *, expected_status=RunStatus.RUNNING):
         """
         Сохраняет снимок только для назначенной команды
         """
         nonlocal stored
-        if stored["task_id"] != str(expected):
+        if stored["task_id"] != str(expected) or stored["status"] != expected_status:
             return False
         stored = StoredProgress.model_validate(state).model_dump(mode="json")
         return True
@@ -426,7 +423,7 @@ async def test_step_snapshot(published, missing, changed):
     if missing and not published:
         scenarios.replace.assert_not_awaited()
         return
-    scenarios.replace.assert_awaited_once_with(task_id, state)
+    scenarios.replace.assert_awaited_once_with(task_id, state, expected_status=RunStatus.RUNNING)
     if missing:
         assert state.status == "failed" and state.error
     if changed and not missing:

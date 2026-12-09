@@ -31,10 +31,11 @@ func Launch(name string, run func(context.Context) error) {
 
 // Run обслуживает проверку состояния до отмены контекста.
 func Run(ctx context.Context, name, defaultPort string) error {
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = defaultPort
-	}
+	return RunOnPort(ctx, name, LoadPort(defaultPort))
+}
+
+// RunOnPort обслуживает проверку состояния на переданном порту
+func RunOnPort(ctx context.Context, name, port string) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc(health.Path, health.Handler(name))
 	return httpserver.Run(ctx, name, port, mux)

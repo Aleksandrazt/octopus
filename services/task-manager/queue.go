@@ -12,6 +12,9 @@ import (
 // maxAttempts ограничивает число доставок до терминальной ошибки
 const maxAttempts = 3
 
+// finishTimeout задаёт срок фиксации результата при остановке диспетчера
+const finishTimeout = 3 * time.Second
+
 // taskQueue управляет назначением и подтверждением задач
 type taskQueue interface {
 	next(context.Context) (*delivery, error)
@@ -38,24 +41,31 @@ func dispatch(ctx context.Context, repo taskQueue, executor worker) {
 // runTask ограничивает число попыток и фиксирует окончательный исход
 func runTask(ctx context.Context, repo taskQueue, executor worker, item *delivery) error {
 	if item.invalid != "" {
-		return repo.finish(ctx, item, outcome{Status: task.StatusFailed, Error: item.invalid})
+		return finishTask(ctx, repo, item, outcome{Status: task.StatusFailed, Error: item.invalid})
 	}
 	attempt, err := repo.start(ctx, item)
 	if err != nil {
 		return err
 	}
 	if attempt > maxAttempts {
-		return repo.finish(ctx, item, outcome{Status: task.StatusFailed, Error: "Исчерпаны попытки доставки"})
+		return finishTask(ctx, repo, item, outcome{Status: task.StatusFailed, Error: "Исчерпаны попытки доставки"})
 	}
 	result, err := executor.execute(ctx, item.task)
 	if err == nil {
-		return repo.finish(ctx, item, result)
+		return finishTask(ctx, repo, item, result)
 	}
 	if ctx.Err() != nil || attempt < maxAttempts {
 		return err
 	}
-	return repo.finish(ctx, item, outcome{
+	return finishTask(ctx, repo, item, outcome{
 		Status: task.StatusFailed,
 		Error:  fmt.Sprintf("Ошибка воркера после %d попыток: %v", attempt, err),
 	})
+}
+
+// finishTask фиксирует результат независимо от отмены диспетчеризации
+func finishTask(ctx context.Context, repo taskQueue, item *delivery, result outcome) error {
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	defer cancel()
+	return repo.finish(finishCtx, item, result)
 }

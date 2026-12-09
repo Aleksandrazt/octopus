@@ -27,7 +27,10 @@ services:
         environment: *verification-timeouts
         build:
             context: .
-            dockerfile: ./services/gateway/Dockerfile
+            dockerfile: ./services/images/python/Dockerfile
+            target: api
+            args:
+                SERVICE: gateway
         ports:
             - "127.0.0.1:8000:8000"
         env_file:
@@ -37,7 +40,10 @@ services:
         <<: *python-service
         build:
             context: .
-            dockerfile: ./services/development/Dockerfile
+            dockerfile: ./services/images/python/Dockerfile
+            target: migrated
+            args:
+                SERVICE: development
         env_file:
             - ./services/development/.env
         depends_on:
@@ -49,7 +55,10 @@ services:
         environment: *verification-timeouts
         build:
             context: .
-            dockerfile: ./services/workflow/Dockerfile
+            dockerfile: ./services/images/python/Dockerfile
+            target: migrated
+            args:
+                SERVICE: workflow
         env_file:
             - ./services/workflow/.env
         depends_on:
@@ -62,7 +71,10 @@ services:
         <<: *python-service
         build:
             context: .
-            dockerfile: ./services/publications/Dockerfile
+            dockerfile: ./services/images/python/Dockerfile
+            target: api
+            args:
+                SERVICE: publications
         env_file:
             - ./services/publications/.env
 
@@ -70,7 +82,10 @@ services:
         <<: *python-service
         build:
             context: .
-            dockerfile: ./services/diary/Dockerfile
+            dockerfile: ./services/images/python/Dockerfile
+            target: api
+            args:
+                SERVICE: diary
         env_file:
             - ./services/diary/.env
 
@@ -78,7 +93,10 @@ services:
         <<: *python-service
         build:
             context: .
-            dockerfile: ./services/wishlist/Dockerfile
+            dockerfile: ./services/images/python/Dockerfile
+            target: api
+            args:
+                SERVICE: wishlist
         env_file:
             - ./services/wishlist/.env
 
@@ -86,13 +104,18 @@ services:
         <<: *python-service
         build:
             context: .
-            dockerfile: ./services/credentials/Dockerfile
+            dockerfile: ./services/images/python/Dockerfile
+            target: api
+            args:
+                SERVICE: credentials
         env_file:
             - ./services/credentials/.env
 
     execution-worker:
         <<: *python-service
-        environment: *worker-timeouts
+        environment:
+            <<: *worker-timeouts
+            CLAUDE_CODE_TIMEOUT_SECONDS: "${CLAUDE_CODE_TIMEOUT_SECONDS:-0}"
         build:
             context: .
             dockerfile: ./services/execution_worker/Dockerfile
@@ -103,7 +126,10 @@ services:
     notifications:
         build:
             context: .
-            dockerfile: ./services/notifications/Dockerfile
+            dockerfile: ./services/images/go/Dockerfile
+            args:
+                SERVICE: notifications
+                SERVICE_PORT: '8081'
         env_file:
             - ./services/notifications/.env
         healthcheck:
@@ -117,10 +143,15 @@ services:
         stop_grace_period: 15s
 
     task-manager:
-        environment: *worker-timeouts
+        environment:
+            <<: *worker-timeouts
+            CLAUDE_CODE_TIMEOUT_SECONDS: "${CLAUDE_CODE_TIMEOUT_SECONDS:-0}"
         build:
             context: .
-            dockerfile: ./services/task-manager/Dockerfile
+            dockerfile: ./services/images/go/Dockerfile
+            args:
+                SERVICE: task-manager
+                SERVICE_PORT: '8080'
         env_file:
             - ./services/task-manager/.env
         depends_on:
