@@ -28,6 +28,7 @@ from services.execution_worker.git_read import (
     git_verify_merge,
 )
 from services.execution_worker.git_write import git_write
+from services.execution_worker.project_env import project_env, project_env_set
 from services.execution_worker.projects import DevelopmentProjectResolver, ProjectResolver
 from services.execution_worker.task_context import Handler, TaskContext
 
@@ -53,6 +54,8 @@ HANDLERS: dict[WorkerTask | ClaudeTask, Handler] = {
     WorkerTask.GIT_WRITE: git_write,
     WorkerTask.GIT_APPLY_CONFLICT: apply_conflict,
     WorkerTask.GIT_CLEANUP_WORKTREE: cleanup_worktree,
+    WorkerTask.PROJECT_ENV: project_env,
+    WorkerTask.PROJECT_ENV_SET: project_env_set,
     ClaudeTask.DEVELOP: implement,
     ClaudeTask.REVIEW: review_and_check,
     ClaudeTask.DEVELOPMENT_DRAFTS: drafts,
