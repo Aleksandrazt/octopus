@@ -52,8 +52,9 @@ Compose читает настройки каждого сервиса из ег�
 | Notifications | `PORT=8081` | `NOTIFICATIONS_URL=http://notifications:8081` |
 
 При изменении порта обнови соответствующий URL в Gateway. Имена `task-manager` и
-`notifications` разрешаются внутри сети Compose. Порты сервисов на хост не публикуются;
-общая точка входа доступна только локально на `127.0.0.1:8000`.
+`notifications` разрешаются внутри сети Compose. Порты приложений на хост не публикуются,
+кроме общей точки входа Gateway на `127.0.0.1:8000`. PostgreSQL доступен с хоста
+на `127.0.0.1:15432`.
 
 Go-сервисы по умолчанию слушают все интерфейсы, как нужно внутри контейнера. Чтобы при
 запуске вне Docker сервис был доступен только с этого компьютера, задай
@@ -314,8 +315,10 @@ docker compose -f docker-compose.yaml -f compose.git.local.yaml up -d --build --
 · [Карточка задачи](https://apidocs.bitrix24.com/api-reference/tasks/tasks-task-get.html)
 
 Подключи основной Git-репозиторий с правом записи и настрой Claude Code,
-как в разделе о черновиках. Для автоматизации выставь больший бюджет, например
-`CLAUDE_CODE_TIMEOUT_SECONDS=300`. В `services/execution_worker/.env` можно
+как в разделе о черновиках. Для автоматизации выставь больший бюджет в окружении
+запуска Compose, например `$env:CLAUDE_CODE_TIMEOUT_SECONDS = '300'`: Compose задаёт
+эту переменную Worker и Task Manager через `environment`, поэтому значение из `.env`
+сервиса не применяется. В `services/execution_worker/.env` можно
 указать `DEVELOPMENT_CHECK_COMMANDS` как JSON-массив массивов аргументов,
 например `[["python", "-m", "pytest"]]`. Команды запускаются в worktree и
 должны быть доступны в образе Worker. Пустой список пропускает запуск команд.
@@ -508,7 +511,7 @@ curl.exe -F "file=@C:\Photos\snow.jpg" -F "caption=Сад" "http://127.0.0.1:800
 
 1. На [my.telegram.org](https://my.telegram.org) в разделе API development tools создай приложение и запиши `api_id` и `api_hash`.
 1. Укажи `TELEGRAM_API_ID` в `services/publications/.env` и запусти стенд.
-1. Выполни вход. Telethon спросит номер, код из Telegram и пароль двухэтапной проверки, если он включён:
+1. Выполни вход. Скрипт спросит `api_hash`, если не задан `TELEGRAM_API_HASH`, затем Telethon спросит номер, код из Telegram и пароль двухэтапной проверки, если он включён:
 
 ```powershell
 docker compose run --rm publications python -m services.publications.telegram_login
@@ -542,7 +545,8 @@ docker compose run --rm publications python -m services.publications.telegram_lo
 Текст уходит в отложенные первым, альбом — на минуту позже. Если альбом не
 запланировался, публикация получает статус `failed` с причиной в `error`, а
 повтор того же запроса планирует только альбом. Пока сообщения в отложенных,
-текст, иллюстрации и удаление недоступны (`409`): сначала отмени публикацию.
+изменение текста и иллюстраций возвращает `409`, а `POST /publications/bulk-delete`
+пропускает такие публикации и не учитывает их в `deleted`: сначала отмени публикацию.
 Бюджеты ожидания AI и Telegram задают `AI_REQUEST_SECONDS` (120) и
 `TELEGRAM_REQUEST_SECONDS` (60) в окружении Compose.
 
@@ -556,7 +560,7 @@ Invoke-RestMethod -Uri 'http://127.0.0.1:8000/check_all_services' |
     ConvertTo-Json -Depth 10
 ```
 
-В сводном ответе имя сервиса служит ключом, а внутри остаётся только `status`. Фрагмент ответа:
+В сводном ответе имя сервиса служит ключом, а внутри остаётся `status` и при сбое `error`. Фрагмент ответа:
 
 ```json
 {
@@ -575,6 +579,8 @@ Docker healthcheck приложений проверяет локальный `/
 Сводная проверка Gateway дополнительно проверяет сетевую доступность и формат ответов зависимостей.
 PostgreSQL и Redis имеют отдельные Docker healthcheck и не включены в `/check_all_services`.
 Готовность бизнес-сценариев и подключения приложений к хранилищам эти проверки не подтверждают.
+Исключение — Workflow: его `/health` возвращает `503` после трёх ошибок подряд в цикле
+публикации команд или обработки переходов и до следующего успешного цикла.
 
 ## PostgreSQL и Redis
 
@@ -639,8 +645,8 @@ Invoke-RestMethod -Method Post -Uri "$base/bulk-delete" -ContentType 'applicatio
 После перезапуска ожидается тот же UUID, имя и значение `default_branch`.
 Последняя команда удаляет созданный для проверки проект.
 
-В Python CI интеграционные тесты Development применяют миграции к отдельному
-PostgreSQL. Для локального запуска этих тестов задай `DB_*` тестовой базы и выполни:
+В Python CI интеграционные тесты Development, Wishlist, Diary, Credentials и
+Publications применяют миграции к отдельному PostgreSQL. Для локального запуска этих тестов задай `DB_*` тестовой базы и выполни:
 
 ```powershell
 $env:CONDUCTOR_TEST_POSTGRES = "1"
@@ -828,7 +834,9 @@ foreach ($service in 'task-manager', 'notifications') {
 ```
 
 Task Manager проверяет предел повторных доставок и обработку ошибок ответа Worker.
-Для Notifications ожидается `[no test files]`. Процент покрытия `common_go` не включает точки входа сервисов.
+Notifications проверяет приём событий разработки и отправку в Telegram без утечки токена.
+Интеграционный тест очереди Task Manager запускается с адресом изолированного Redis в
+`REDIS_QUEUE_TEST_ADDR`, иначе пропускается. Процент покрытия `common_go` не включает точки входа сервисов.
 Отчёты `.coverage`, `htmlcov` и `coverage.out` являются локальными результатами и исключены из Git.
 
 ## Объём проверок
@@ -838,7 +846,8 @@ Compose или адресов сервисов повтори `docker compose up
 к `/check_all_services`. При изменениях хранилищ повтори также SQL-проверку,
 проверку Redis Streams и сохранности данных из раздела выше.
 Общий CI проверяет pre-commit, форматирование Go и Compose. Python CI запускает
-тесты с PostgreSQL и проверяет сгенерированный контракт очереди. Go CI запускает
+тесты с PostgreSQL, проверяет сгенерированный контракт очереди и отдельным job
+поднимает стенд Compose, чтобы проверить решения о конфликтах Git через Gateway. Go CI запускает
 `go vet` и тесты с `-race`. Для полного локального прогона включи проверки
 PostgreSQL и укажи адрес Gateway отдельного тестового стенда:
 
@@ -848,3 +857,7 @@ $env:CONDUCTOR_TEST_POSTGRES = '1'
 $env:QUEUE_TEST_GATEWAY_URL = 'http://127.0.0.1:8000'
 .\.venv\Scripts\python.exe -m pytest tests -q
 ```
+
+Сквозная проверка Git `tests/test_workflow_git_compose.py` в таком прогоне
+пропускается: ей нужны `WORKFLOW_GIT_FIXTURE` и стенд с оверлеем
+`tests/compose.workflow-git.yaml`, как в job `workflow-git` файла `python-ci.yml`.

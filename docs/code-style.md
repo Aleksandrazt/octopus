@@ -70,7 +70,7 @@ Go и TypeScript.
 - **Шаблонный метод.** Общий сценарий с изменяемыми шагами — базовый класс с
   абстрактными методами, которые переопределяют наследники.
 - **Фабрика.** Создание объекта с выбором реализации или сложной настройкой выносится в
-  фабричную функцию или `@classmethod` (`from_settings`, `from_record`); в Go — в
+  фабричную функцию или `@classmethod` (`from_env`, `from_setting`); в Go — в
   конструктор `NewXxx` с функциональными опциями.
 - **Адаптер.** Внешняя система (Bitrix24, Git, Claude Code, Docker, Telegram) скрыта
   за адаптером, который возвращает типизированные модели модуля и собственные ошибки.
@@ -172,7 +172,7 @@ def run_step(step: Step) -> StepResult:
 
 ## Go
 
-Целевая версия — Go 1.25. Код форматируется `gofmt` и `goimports`, проходит `go vet`.
+Целевая версия — Go 1.25. Код форматируется `gofmt` (это проверяет CI), импорты упорядочивает `goimports`, код проходит `go vet`.
 Основа — [Effective Go](https://go.dev/doc/effective_go) и
 [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments).
 
