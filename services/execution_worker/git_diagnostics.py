@@ -10,12 +10,32 @@ from tempfile import NamedTemporaryFile
 
 from pydantic import JsonValue
 
-from .git_cli import OUTPUT_LIMIT, GitOperationError, git_deadline, read_git
-from .git_input import required_text
-from .git_read import repository_status
-from .task_context import TaskContext
+from services.execution_worker.git_actions import GitAction
+from services.execution_worker.git_cli import (
+    OUTPUT_LIMIT,
+    OUTPUT_LIMIT_LABEL,
+    GitOperationError,
+    git_deadline,
+    read_git,
+)
+from services.execution_worker.git_input import required_text
+from services.execution_worker.git_read import repository_status
+from services.execution_worker.task_context import (
+    TaskContext,
+    requires_confirmation,
+    requires_confirmed_write,
+)
 
-DIAGNOSTIC_ACTIONS = {"fetch", "pull", "merge", "stash_apply", "stash_pop", "status"}
+DIAGNOSTIC_ACTIONS = frozenset(
+    {
+        GitAction.FETCH,
+        GitAction.PULL,
+        GitAction.MERGE,
+        GitAction.STASH_APPLY,
+        GitAction.STASH_POP,
+        GitAction.STATUS,
+    }
+)
 CONFLICT_RESPONSE_LIMIT = 6 * OUTPUT_LIMIT + 256
 
 
@@ -24,7 +44,7 @@ def diagnose(ctx: TaskContext) -> dict[str, JsonValue]:
     Готовит план по типу операции и актуальному состоянию Git
     """
     task, repository, config = ctx.task, ctx.repository(), ctx.config
-    action = task.input.get("action", "status")
+    action = task.input.get("action", GitAction.STATUS)
     if not isinstance(action, str) or action not in DIAGNOSTIC_ACTIONS:
         raise GitOperationError("Неизвестная операция для диагностики")
     state = repository_status(repository, git_deadline()).payload()
@@ -41,7 +61,7 @@ def diagnose(ctx: TaskContext) -> dict[str, JsonValue]:
     }
 
 
-def conflict_snapshot(repository: Path, name: str, deadline: float) -> tuple[Path, str, str]:
+def _conflict_snapshot(repository: Path, name: str, deadline: float) -> tuple[Path, str, str]:
     """
     Снимает текст конфликтующего файла и отпечаток файла и записей индекса
     """
@@ -65,24 +85,25 @@ def conflict_snapshot(repository: Path, name: str, deadline: float) -> tuple[Pat
         with path.open("rb") as stream:
             data = stream.read(OUTPUT_LIMIT + 1)
         content = data.decode("utf-8")
-    except (OSError, UnicodeError):
-        raise GitOperationError("Не удалось прочитать конфликтующий UTF-8 файл") from None
+    except (OSError, UnicodeError) as exc:
+        raise GitOperationError("Не удалось прочитать конфликтующий UTF-8 файл") from exc
     if len(data) > OUTPUT_LIMIT or b"\0" in data:
-        raise GitOperationError("Конфликтующий файл должен быть текстовым и не больше 64 КиБ")
+        raise GitOperationError(
+            f"Конфликтующий файл должен быть текстовым и не больше {OUTPUT_LIMIT_LABEL}"
+        )
     if not any(line.startswith("<<<<<<< ") for line in content.splitlines()):
         raise GitOperationError("В файле нет маркеров текстового конфликта")
     return path, content, hashlib.sha256(entries + b"\0" + data).hexdigest()
 
 
+@requires_confirmation("Подтверди передачу Claude Code текста выбранного файла")
 def propose_conflict(ctx: TaskContext) -> dict[str, JsonValue]:
     """
     Возвращает предложение для выбранного файла после согласия на передачу его текста
     """
     task, repository, config = ctx.task, ctx.repository(), ctx.config
-    if task.input.get("confirmed") is not True:
-        raise GitOperationError("Подтверди передачу Claude Code текста выбранного файла")
     name = required_text(task, "path")
-    _, content, fingerprint = conflict_snapshot(repository, name, git_deadline())
+    _, content, fingerprint = _conflict_snapshot(repository, name, git_deadline())
     response = ctx.claude.generate(
         "Разреши текстовые конфликты во входном файле. Верни только JSON с полем content, "
         "содержащим полный исправленный текст файла без маркеров Git. "
@@ -93,13 +114,13 @@ def propose_conflict(ctx: TaskContext) -> dict[str, JsonValue]:
     )
     try:
         resolved = json.loads(response)["content"]
-    except (ValueError, KeyError, TypeError):
-        raise GitOperationError("Claude Code не вернул исправленный текст файла") from None
-    validate_resolution(resolved)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise GitOperationError("Claude Code не вернул исправленный текст файла") from exc
+    _validate_resolution(resolved)
     return {"path": name, "content": resolved, "expected_fingerprint": fingerprint}
 
 
-def validate_resolution(content: JsonValue) -> bytes:
+def _validate_resolution(content: JsonValue) -> bytes:
     """
     Проверяет размер результата и отсутствие маркеров конфликта
     """
@@ -111,22 +132,21 @@ def validate_resolution(content: JsonValue) -> bytes:
         raise GitOperationError("Исправленный текст содержит некорректные данные")
     data = content.encode()
     if len(data) > OUTPUT_LIMIT:
-        raise GitOperationError("Исправленный текст превышает 64 КиБ")
+        raise GitOperationError(f"Исправленный текст превышает {OUTPUT_LIMIT_LABEL}")
     return data
 
 
+@requires_confirmed_write("Для применения нужны разрешение записи и подтверждение")
 def apply_conflict(ctx: TaskContext) -> dict[str, JsonValue]:
     """
     Применяет проверенное пользователем предложение к неизменившемуся конфликту
     """
-    task, repository, config = ctx.task, ctx.repository(), ctx.config
-    if not config.allow_write or task.input.get("confirmed") is not True:
-        raise GitOperationError("Для применения нужны разрешение записи и подтверждение")
+    task, repository = ctx.task, ctx.repository()
     name = required_text(task, "path")
-    data = validate_resolution(task.input.get("content"))
+    data = _validate_resolution(task.input.get("content"))
     with ctx.writing():
         deadline = git_deadline()
-        path, _, fingerprint = conflict_snapshot(repository, name, deadline)
+        path, _, fingerprint = _conflict_snapshot(repository, name, deadline)
         if fingerprint != task.input.get("expected_fingerprint"):
             raise GitOperationError("Файл или индекс изменились после подготовки предложения")
         with NamedTemporaryFile(dir=path.parent, delete_on_close=False) as output:
@@ -136,9 +156,9 @@ def apply_conflict(ctx: TaskContext) -> dict[str, JsonValue]:
             os.replace(output.name, path)
         try:
             read_git(repository, ["--literal-pathspecs", "add", "--", name], deadline)
-        except GitOperationError:
+        except GitOperationError as exc:
             raise GitOperationError(
                 "Текст записан. Добавь исправленный файл в индекс вручную"
-            ) from None
+            ) from exc
         state = repository_status(repository, deadline).payload()
         return {"path": name, "state": state}

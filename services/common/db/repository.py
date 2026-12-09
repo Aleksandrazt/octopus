@@ -13,7 +13,7 @@ from sqlalchemy.orm import InstrumentedAttribute
 from services.common.schemas.page import PageKey
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SortOrder:
     """
     Колонка без NULL и направление её сортировки

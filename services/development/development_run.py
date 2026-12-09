@@ -2,54 +2,122 @@
 Шаблон сценария разработки и его регистрация в Workflow
 """
 
+from enum import StrEnum
+from http import HTTPStatus
+from typing import Final, Literal, Protocol, TypedDict
 from uuid import UUID
 
 import httpx
 
+from services.common.errors import IntegrationError, transport_errors
+from services.common.queue_contract import ClaudeTask
 from services.development.schema.bitrix import BitrixTask
-from services.development.schema.project import ReadProject
-from services.development.schema.run import DevelopmentRunAccepted, StartDevelopmentRun
+from services.development.schema.run import StartDevelopmentRun
+
+DEVELOPMENT_CATEGORY: Final = "development"
+BRANCH_REF_PREFIX: Final = "refs/heads/"
 
 
-class RunRegistrationError(Exception):
+class StepId(StrEnum):
+    """
+    Имена шагов сценария разработки
+    """
+
+    IMPLEMENTATION = "implementation"
+    REVIEW = "review"
+    DRAFTS = "drafts"
+
+
+class DevelopmentInput(TypedDict):
+    """
+    Аргументы шага реализации задачи
+    """
+
+    run_id: str
+    project_id: str
+    bitrix_task_id: int
+    base_ref: str
+    title: str
+    description: str
+    instructions: str
+    confirmed: bool
+
+
+class ImplementationStep(TypedDict):
+    """
+    Шаг реализации с явно заданными аргументами
+    """
+
+    id: Literal[StepId.IMPLEMENTATION]
+    type: Literal[ClaudeTask.DEVELOP]
+    input: DevelopmentInput
+
+
+class ChainedStep(TypedDict):
+    """
+    Шаг, получающий аргументы из результата предыдущего шага
+    """
+
+    id: StepId
+    type: ClaudeTask
+    input_from: StepId
+
+
+class DevelopmentScenario(TypedDict):
+    """
+    Определение сценария разработки в формате Workflow
+    """
+
+    category: str
+    approval_step: StepId
+    steps: list[ImplementationStep | ChainedStep]
+
+
+class ProjectBranch(Protocol):
+    """
+    Часть проекта, нужная для выбора базовой ветки
+    """
+
+    default_branch: str
+
+
+class RunRegistrationError(IntegrationError):
     """
     Ошибка регистрации сценария разработки
     """
 
-    def __init__(self, status: int, message: str):
-        """
-        Сохраняет состояние регистрации и сообщение для API
-        """
-        super().__init__(message)
-        self.status = status
-
 
 def development_scenario(
-    run_id: UUID, body: StartDevelopmentRun, project: ReadProject, source_task: BitrixTask
-) -> dict:
+    run_id: UUID, body: StartDevelopmentRun, project: ProjectBranch, source_task: BitrixTask
+) -> DevelopmentScenario:
     """
     Формирует фиксированный сценарий с ручной проверкой перед черновиками
     """
+    implementation: ImplementationStep = {
+        "id": StepId.IMPLEMENTATION,
+        "type": ClaudeTask.DEVELOP,
+        "input": {
+            "run_id": str(run_id),
+            "project_id": str(body.project_id),
+            "bitrix_task_id": source_task.id,
+            "base_ref": f"{BRANCH_REF_PREFIX}{project.default_branch}",
+            "title": source_task.title,
+            "description": source_task.description or "",
+            "instructions": body.instructions,
+            "confirmed": body.confirmed,
+        },
+    }
     return {
-        "category": "development",
-        "approval_step": "review",
+        "category": DEVELOPMENT_CATEGORY,
+        "approval_step": StepId.REVIEW,
         "steps": [
+            implementation,
+            {"id": StepId.REVIEW, "type": ClaudeTask.REVIEW, "input_from": StepId.IMPLEMENTATION},
             {
-                "id": "implementation",
-                "type": "claude_develop",
-                "input": {
-                    "run_id": str(run_id),
-                    "project_id": str(body.project_id),
-                    "bitrix_task_id": source_task.id,
-                    "base_ref": f"refs/heads/{project.default_branch}",
-                    "title": source_task.title,
-                    "description": source_task.description or "",
-                    "instructions": body.instructions,
-                    "confirmed": body.confirmed,
-                },
+                "id": StepId.DRAFTS,
+                "type": ClaudeTask.DEVELOPMENT_DRAFTS,
+                "input_from": StepId.REVIEW,
             },
-            {"id": "review", "type": "claude_review_checks", "input_from": "implementation"},
-            {"id": "drafts", "type": "claude_development_drafts", "input_from": "review"},
         ],
     }
 
@@ -59,25 +127,24 @@ class WorkflowClient:
     HTTP-адаптер отправки сценариев из Development в Workflow
     """
 
-    def __init__(self, http: httpx.AsyncClient, base_url: str):
+    def __init__(self, http: httpx.AsyncClient, base_url: str) -> None:
         """
         Сохраняет транспорт и адрес Workflow
         """
         self.http = http
         self.base_url = base_url.rstrip("/")
 
-    async def submit(self, run_id: UUID, definition: dict) -> DevelopmentRunAccepted:
+    async def submit(self, run_id: UUID, definition: DevelopmentScenario) -> None:
         """
         Регистрирует сценарий с переданным идентификатором
         """
-        try:
+        with transport_errors(
+            unavailable="Workflow недоступен", timeout="Истекло время ожидания Workflow"
+        ):
             response = await self.http.put(f"{self.base_url}/runs/{run_id}", json=definition)
-        except httpx.TimeoutException:
-            raise RunRegistrationError(504, "Истекло время ожидания Workflow") from None
-        except httpx.RequestError:
-            raise RunRegistrationError(503, "Workflow недоступен") from None
-        if response.status_code == 409:
-            raise RunRegistrationError(409, "UUID запуска уже занят")
-        if response.status_code != 202:
-            raise RunRegistrationError(502, "Workflow не принял запуск разработки")
-        return DevelopmentRunAccepted(run_id=run_id)
+        if response.status_code == HTTPStatus.CONFLICT:
+            raise RunRegistrationError(HTTPStatus.CONFLICT, "UUID запуска уже занят")
+        if response.status_code != HTTPStatus.ACCEPTED:
+            raise RunRegistrationError(
+                HTTPStatus.BAD_GATEWAY, "Workflow не принял запуск разработки"
+            )

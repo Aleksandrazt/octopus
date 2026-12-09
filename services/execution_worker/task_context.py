@@ -2,25 +2,27 @@
 Зависимости обработчиков фоновых задач
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
 from threading import Lock
 from typing import Protocol
-from uuid import UUID
 
 from pydantic import JsonValue
 
 from services.common.schemas.task import Task
+from services.execution_worker.claude import Claude
+from services.execution_worker.config import WorkerConfig
+from services.execution_worker.git_cli import GitOperationError
+from services.execution_worker.git_input import required_uuid
+from services.execution_worker.projects import ProjectResolver
 
-from .claude import Claude
-from .config import WorkerConfig
-from .git_cli import GitOperationError
-from .projects import ProjectResolver
+CONFIRMED_KEY = "confirmed"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TaskContext:
     """
     Предоставляет обработчику команду, настройки и доступ к репозиторию по запросу
@@ -32,17 +34,25 @@ class TaskContext:
     write_lock: Lock
     claude: Claude
 
+    @property
+    def confirmed(self) -> bool:
+        """
+        Сообщает, подтвердил ли пользователь операцию в аргументах задачи
+        """
+        return self.task.input.get(CONFIRMED_KEY) is True
+
+    @property
+    def write_confirmed(self) -> bool:
+        """
+        Сообщает, разрешена ли запись в Worker и подтверждена ли операция
+        """
+        return self.config.allow_write and self.confirmed
+
     def repository(self) -> Path:
         """
         Проверяет UUID проекта и находит подключённый репозиторий
         """
-        raw_id = self.task.input.get("project_id")
-        try:
-            if not isinstance(raw_id, str):
-                raise ValueError
-            project_id = UUID(raw_id)
-        except ValueError:
-            raise GitOperationError("Ожидается UUID проекта в project_id") from None
+        project_id = required_uuid(self.task, "project_id", "Ожидается UUID проекта в project_id")
         repository = self.resolver.resolve(project_id)
         if not (repository / ".git").exists():
             raise GitOperationError("Не удалось прочитать подключённый Git-репозиторий")
@@ -71,3 +81,48 @@ class Handler(Protocol):
         Возвращает JSON-результат команды
         """
         ...
+
+
+type HandlerDecorator = Callable[[Handler], Handler]
+type ContextCheck = Callable[[TaskContext], bool]
+
+
+def _requires(check: ContextCheck, error: str) -> HandlerDecorator:
+    """
+    Запускает обработчик только при выполненном условии, иначе сообщает ошибку
+    """
+
+    def decorate(handler: Handler) -> Handler:
+        """
+        Оборачивает обработчик проверкой условия
+        """
+
+        @wraps(handler)
+        def guarded(ctx: TaskContext) -> dict[str, JsonValue]:
+            """
+            Проверяет условие до обращения к репозиторию и Claude Code
+            """
+            if not check(ctx):
+                raise GitOperationError(error)
+            return handler(ctx)
+
+        return guarded
+
+    return decorate
+
+
+def requires_confirmation(error: str) -> HandlerDecorator:
+    """
+    Требует подтверждения пользователя в аргументе confirmed
+    """
+    return _requires(lambda ctx: ctx.confirmed, error)
+
+
+def requires_confirmed_write(error: str, *, claude: bool = False) -> HandlerDecorator:
+    """
+    Требует разрешения записи в Worker, подтверждения и при необходимости Claude Code
+    """
+    return _requires(
+        lambda ctx: ctx.write_confirmed and (not claude or bool(ctx.config.claude_timeout)),
+        error,
+    )

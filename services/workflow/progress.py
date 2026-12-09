@@ -2,11 +2,18 @@
 Представление прогресса сценария в JSONB
 """
 
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, JsonValue
 
-from services.workflow.run_types import Decision, PauseReason, ReviewDecision, RunStatus
+from services.workflow.run_types import (
+    Decision,
+    OmittedIfNone,
+    PauseReason,
+    ReviewDecision,
+    RunStatus,
+)
 from services.workflow.scenario import ScenarioState
 from services.workflow.scenario_models import Action, Scenario, StepOutcome
 
@@ -23,17 +30,13 @@ class StoredProgress(BaseModel):
     task_id: UUID | None
     completed: dict[str, StepOutcome] = Field(default_factory=dict)
     error: str | None = None
-    decision: Decision | None = Field(default=None, exclude_if=lambda value: value is None)
-    review_decision: ReviewDecision | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    review_command: Action | None = Field(default=None, exclude_if=lambda value: value is None)
-    step_index: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
-    pause: PauseReason | None = Field(default=None, exclude_if=lambda value: value is None)
-    pause_data: dict[str, JsonValue] | None = Field(
-        default=None,
-        validation_alias=AliasChoices("pause_data", "merge"),
-        exclude_if=lambda value: value is None,
+    decision: OmittedIfNone[Decision] = None
+    review_decision: OmittedIfNone[ReviewDecision] = None
+    review_command: OmittedIfNone[Action] = None
+    step_index: OmittedIfNone[Annotated[int, Field(ge=0)]] = None
+    pause: OmittedIfNone[PauseReason] = None
+    pause_data: OmittedIfNone[dict[str, JsonValue]] = Field(
+        default=None, validation_alias=AliasChoices("pause_data", "merge")
     )
 
     def to_domain(self, scenario: Scenario) -> ScenarioState:
@@ -43,9 +46,7 @@ class StoredProgress(BaseModel):
         index = self.step_index
         if index is None:
             for position, step in enumerate(scenario.steps):
-                handler = step.on_error
-                commands = (step, handler, handler.on_cancel if handler else None)
-                if any(command and command.id == self.step for command in commands):
+                if any(command.id == self.step for command in step.commands()):
                     index = position
                     break
             else:

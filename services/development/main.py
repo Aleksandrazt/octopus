@@ -4,7 +4,8 @@
 
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from typing import Annotated, cast
+from http import HTTPStatus
+from typing import Annotated, Final, cast
 from uuid import UUID
 
 import httpx
@@ -12,21 +13,20 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.common.constant.enums import Status
+from services.common.constant.enums import Service, Status
+from services.common.dependencies import state_dependency
+from services.common.errors import IntegrationError, integration_error_response
 from services.common.health import health_router
 from services.common.schemas.response import OperationStatus
 from services.common.timeouts import INTEGRATION_REQUEST_SECONDS
-from services.development.bitrix_client import BitrixClient, BitrixError
+from services.development.bitrix_client import BitrixClient
 from services.development.bitrix_routes import router as bitrix_router
 from services.development.config import DevelopmentConfig
 from services.development.cursor import InvalidProjectCursor
 from services.development.db.engine import create_development_engine
 from services.development.db.repository import ProjectRepository
-from services.development.development_run import (
-    RunRegistrationError,
-    WorkflowClient,
-    development_scenario,
-)
+from services.development.development_run import WorkflowClient
+from services.development.run_service import DevelopmentRunService, ProjectNotFoundError
 from services.development.schema.project import (
     CreatedProject,
     CreateProject,
@@ -39,69 +39,67 @@ from services.development.schema.project import (
 from services.development.schema.run import DevelopmentRunAccepted, StartDevelopmentRun
 from services.development.service import Projects, ProjectService
 
+PROJECT_NOT_FOUND: Final = "Проект не найден"
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
-    Освободить пул соединений при остановке приложения
+    Собрать сервисы и освободить пул соединений при остановке приложения
     """
     config = DevelopmentConfig.from_env()
     engine = create_development_engine()
     # На экземплярах ORM поля Mapped возвращают значения, описанные в контракте Projects.
     repository_factory = cast(Callable[[AsyncSession], Projects], ProjectRepository)
-    app.state.project_service = ProjectService(engine, repository_factory)
+    project_service = app.state.project_service = ProjectService(engine, repository_factory)
     try:
         async with httpx.AsyncClient(
             timeout=INTEGRATION_REQUEST_SECONDS, follow_redirects=False
         ) as client:
-            app.state.bitrix_client = BitrixClient(client, config.bitrix_webhook_url)
-            app.state.workflow_client = WorkflowClient(client, config.workflow_url)
+            bitrix = app.state.bitrix_client = BitrixClient(client, config.bitrix_webhook_url)
+            workflow = WorkflowClient(client, config.workflow_url)
+            app.state.development_run_service = DevelopmentRunService(
+                project_service, bitrix, workflow
+            )
             yield
     finally:
         await engine.dispose()
 
 
-async def get_project_service(request: Request) -> ProjectService:
-    """
-    Получить сервис проектов из состояния приложения
-    """
-    return request.app.state.project_service
-
+get_project_service = state_dependency("project_service", ProjectService)
+get_development_run_service = state_dependency("development_run_service", DevelopmentRunService)
 
 ProjectServiceDependency = Annotated[ProjectService, Depends(get_project_service)]
+DevelopmentRunDependency = Annotated[DevelopmentRunService, Depends(get_development_run_service)]
 
 app = FastAPI(lifespan=lifespan)
-
-
-app.include_router(health_router("development"))
+app.add_exception_handler(IntegrationError, integration_error_response)
+app.include_router(health_router(Service.DEVELOPMENT))
 app.include_router(bitrix_router)
 
 
-@app.exception_handler(BitrixError)
-@app.exception_handler(RunRegistrationError)
-async def bitrix_error(request: Request, exc: BitrixError) -> JSONResponse:
+def project_not_found() -> HTTPException:
     """
-    Возвращает причину ошибки интеграции Битрикс24
+    Формирует ответ об отсутствующем проекте
     """
-    return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
+    return HTTPException(HTTPStatus.NOT_FOUND, PROJECT_NOT_FOUND)
 
 
-@app.put("/development/runs/{run_id}", status_code=202)
+@app.put("/development/runs/{run_id}", status_code=HTTPStatus.ACCEPTED)
 async def start_development(
-    run_id: UUID, body: StartDevelopmentRun, request: Request, projects: ProjectServiceDependency
+    run_id: UUID, body: StartDevelopmentRun, runs: DevelopmentRunDependency
 ) -> DevelopmentRunAccepted:
     """
-    Собирает контекст проекта и задачи и запускает преднастроенный сценарий
+    Запускает преднастроенный сценарий разработки по проекту и задаче
     """
-    project = await projects.get(body.project_id)
-    if project is None:
-        raise HTTPException(404, "Проект не найден")
-    source = await request.app.state.bitrix_client.get(body.bitrix_task_id)
-    scenario = development_scenario(run_id, body, project, source)
-    return await request.app.state.workflow_client.submit(run_id, scenario)
+    try:
+        await runs.start(run_id, body)
+    except ProjectNotFoundError:
+        raise project_not_found() from None
+    return DevelopmentRunAccepted(run_id=run_id)
 
 
-@app.post("/projects", status_code=201)
+@app.post("/projects", status_code=HTTPStatus.CREATED)
 async def create(record: CreateProject, service: ProjectServiceDependency) -> CreatedProject:
     """
     Создать новый проект
@@ -117,7 +115,7 @@ async def update(
     Обновить информацию о проекте
     """
     if not await service.update(project_id, record):
-        raise HTTPException(status_code=404, detail="Проект не найден")
+        raise project_not_found()
     return OperationStatus(status=Status.OK)
 
 
@@ -136,8 +134,8 @@ async def read(project_id: UUID, service: ProjectServiceDependency) -> ReadProje
     """
     project = await service.get(project_id)
     if project is None:
-        raise HTTPException(status_code=404, detail="Проект не найден")
-    return project
+        raise project_not_found()
+    return ReadProject.model_validate(project)
 
 
 @app.exception_handler(InvalidProjectCursor)
@@ -145,7 +143,7 @@ async def invalid_cursor(request: Request, exc: InvalidProjectCursor) -> JSONRes
     """
     Возвращает причину отклонения курсора списка проектов
     """
-    return JSONResponse(status_code=400, content={"detail": str(exc)})
+    return JSONResponse(status_code=HTTPStatus.BAD_REQUEST, content={"detail": str(exc)})
 
 
 @app.get("/projects")
@@ -155,4 +153,8 @@ async def get_list(
     """
     Получить страницу проектов с фильтрами и сортировкой
     """
-    return await service.fetch_page(query)
+    page = await service.fetch_page(query)
+    return ProjectPage(
+        items=[ReadProject.model_validate(project) for project in page.items],
+        next_cursor=page.next_cursor,
+    )

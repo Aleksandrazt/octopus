@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from services.common.schemas.task import Task
-
-from .config import WorkerConfig
-from .git_cli import GitOperationError, merge_head, resolve_commit
-from .git_input import branch_name, required_text, stash_ref
-from .git_read import RepositoryState, list_branches, repository_status
+from services.execution_worker.config import WorkerConfig
+from services.execution_worker.git_actions import GitAction
+from services.execution_worker.git_cli import GitOperationError, merge_head, resolve_commit
+from services.execution_worker.git_input import branch_name, required_text, stash_ref
+from services.execution_worker.git_read import RepositoryState, list_branches, repository_status
 
 IN_PROGRESS_MARKERS = (
     "CHERRY_PICK_HEAD",
@@ -22,7 +22,7 @@ IN_PROGRESS_MARKERS = (
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class WriteCommand:
     """
     Контекст одной подтверждённой операции
@@ -158,16 +158,16 @@ class WriteCommand:
         return ["stash", action, "--quiet", ref]
 
 
-BUILDERS: dict[str, Callable[[WriteCommand], list[str]]] = {
-    "branch_create": WriteCommand.create_branch,
-    "switch": WriteCommand.switch_branch,
-    "branch_delete": WriteCommand.delete_branch,
-    "fetch": WriteCommand.fetch,
-    "pull": WriteCommand.pull,
-    "merge": WriteCommand.merge,
-    "merge_abort": WriteCommand.abort_merge,
-    "stash_create": WriteCommand.create_stash,
-    "stash_apply": WriteCommand.change_stash,
-    "stash_pop": WriteCommand.change_stash,
-    "stash_drop": WriteCommand.change_stash,
+BUILDERS: dict[GitAction, Callable[[WriteCommand], list[str]]] = {
+    GitAction.BRANCH_CREATE: WriteCommand.create_branch,
+    GitAction.SWITCH: WriteCommand.switch_branch,
+    GitAction.BRANCH_DELETE: WriteCommand.delete_branch,
+    GitAction.FETCH: WriteCommand.fetch,
+    GitAction.PULL: WriteCommand.pull,
+    GitAction.MERGE: WriteCommand.merge,
+    GitAction.MERGE_ABORT: WriteCommand.abort_merge,
+    GitAction.STASH_CREATE: WriteCommand.create_stash,
+    GitAction.STASH_APPLY: WriteCommand.change_stash,
+    GitAction.STASH_POP: WriteCommand.change_stash,
+    GitAction.STASH_DROP: WriteCommand.change_stash,
 }

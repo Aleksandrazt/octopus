@@ -8,10 +8,19 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
-from .git_cli import GitOperationError, git_deadline, git_path, read_git, resolve_commit
-from .git_drafts import complete_diff
-from .git_read import repository_status
-from .task_context import TaskContext
+from services.execution_worker.git_cli import (
+    GitOperationError,
+    git_deadline,
+    git_path,
+    read_git,
+    resolve_commit,
+)
+from services.execution_worker.git_drafts import complete_diff
+from services.execution_worker.git_input import required_uuid
+from services.execution_worker.git_read import repository_status
+from services.execution_worker.task_context import TaskContext, requires_confirmed_write
+
+RUNS_DIRECTORY = "conductor-runs"
 
 
 def run_branch(run_id: UUID) -> str:
@@ -21,6 +30,13 @@ def run_branch(run_id: UUID) -> str:
     return f"conductor/run-{run_id}"
 
 
+def worktree_label(run_id: UUID) -> str:
+    """
+    Возвращает путь worktree запуска относительно корня репозитория для ответа задачи
+    """
+    return f".git/{RUNS_DIRECTORY}/{run_id}"
+
+
 def worktree_path(repository: Path, run_id: UUID) -> Path:
     """
     Возвращает путь запуска внутри общего каталога Git
@@ -28,7 +44,7 @@ def worktree_path(repository: Path, run_id: UUID) -> Path:
     common = git_path(repository, "--git-common-dir", git_deadline())
     if common != (repository / ".git").resolve():
         raise GitOperationError("Для разработки подключи основной Git-репозиторий")
-    directory = common / "conductor-runs"
+    directory = common / RUNS_DIRECTORY
     path = directory / str(run_id)
     if directory.resolve() != directory or path.resolve() != path:
         raise GitOperationError("Путь worktree содержит перенаправление")
@@ -75,19 +91,12 @@ def verify_worktree(repository: Path, run_id: UUID) -> Path:
     return path
 
 
+@requires_confirmed_write("Для уборки worktree нужны разрешение записи и подтверждение")
 def cleanup_worktree(ctx: TaskContext) -> dict[str, JsonValue]:
     """
     Удаляет чистый worktree и ветку запуска, уже слитую в текущую ветку проекта
     """
-    if not ctx.config.allow_write or ctx.task.input.get("confirmed") is not True:
-        raise GitOperationError("Для уборки worktree нужны разрешение записи и подтверждение")
-    raw_id = ctx.task.input.get("run_id")
-    try:
-        if not isinstance(raw_id, str):
-            raise ValueError
-        run_id = UUID(raw_id)
-    except ValueError:
-        raise GitOperationError("Ожидается UUID запуска в run_id") from None
+    run_id = required_uuid(ctx.task, "run_id", "Ожидается UUID запуска в run_id")
     repository = ctx.repository()
     branch = run_branch(run_id)
     if branch in ctx.config.protected_branches:

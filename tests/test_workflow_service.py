@@ -3,6 +3,7 @@
 """
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager, suppress
 from dataclasses import fields
 from unittest.mock import AsyncMock, Mock
@@ -15,8 +16,10 @@ from services.common.constant.enums import TaskStatus
 from services.common.scheduling import LoopHealth, periodically
 from services.common.schemas.task import TaskState
 from services.common.task_queue import TaskQueueRepository
+from services.workflow.development_service import DevelopmentRunService
 from services.workflow.errors import (
     DecisionConflict,
+    InvalidScenario,
     StateUnavailable,
     VerificationRejected,
     VerificationUnavailable,
@@ -24,7 +27,15 @@ from services.workflow.errors import (
     WorkflowRecordMissing,
 )
 from services.workflow.git_policy import GitMergeVerifier, GitWriteOutcome
-from services.workflow.main import app, get_service
+from services.workflow.main import (
+    ERROR_RESPONSES,
+    app,
+    background_loops,
+    get_development,
+    get_service,
+)
+from services.workflow.notifications import NotificationLease, NotificationPublisher
+from services.workflow.pause_policy import pause_policies
 from services.workflow.progress import StoredProgress
 from services.workflow.responses import RunResponse
 from services.workflow.run_types import PauseReason, RunStatus
@@ -266,7 +277,7 @@ async def test_decision_after_restoring_pause(decision):
         lambda db: tasks,
         lambda db: runs,
         {"git_write": classifier},
-        {PauseReason.MERGE_CONFLICT: verifier},
+        pause_policies(verifier),
     )
     if decision == "missing_evidence":
         assert stored["pause"] == "merge_conflict"
@@ -330,6 +341,175 @@ async def test_workflow_domain_error_responses():
                 assert (await client.get(path)).status_code == code
     finally:
         app.dependency_overrides.pop(get_service)
+
+
+ERROR_CASES = [
+    (InvalidScenario("Неизвестная категория"), 422, "Неизвестная категория"),
+    (WorkflowConflict(), 409, "UUID уже занят"),
+    (DecisionConflict(), 409, "Запуск не ожидает такого решения"),
+    (WorkflowRecordMissing(), 404, "Запись не найдена"),
+    (VerificationRejected("Слияние не завершено"), 409, "Слияние не завершено"),
+    (VerificationUnavailable("Worker недоступен"), 503, "Worker недоступен"),
+    (StateUnavailable(), 503, "Состояние задачи недоступно"),
+]
+
+
+@pytest.mark.parametrize("error,code,detail", ERROR_CASES)
+async def test_error_registry_keeps_response_contract(error, code, detail):
+    """
+    Сохраняет статусы и тексты ответов для каждой прикладной ошибки реестра
+    """
+    service = AsyncMock(spec=WorkflowService)
+    service.start.side_effect = error
+    app.dependency_overrides[get_service] = lambda: service
+    scenario = {"steps": [{"id": "a", "type": "echo", "input": {}}]}
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.put(f"/runs/{uuid4()}", json=scenario)
+    finally:
+        app.dependency_overrides.pop(get_service)
+    assert (response.status_code, response.json()) == (code, {"detail": detail})
+    assert set(ERROR_RESPONSES) == {type(case) for case, _, _ in ERROR_CASES}
+
+
+async def test_accepted_responses_are_built_from_service_identifiers():
+    """
+    Собирает ответы о приёме из идентификаторов, возвращённых сервисами
+    """
+    run_id, task_id = uuid4(), uuid4()
+    service = AsyncMock(spec=WorkflowService)
+    service.start.return_value = run_id
+    service.submit.return_value = task_id
+    development = AsyncMock(spec=DevelopmentRunService)
+    development.request_review.return_value = task_id
+    app.dependency_overrides[get_service] = lambda: service
+    app.dependency_overrides[get_development] = lambda: development
+    scenario = {"steps": [{"id": "a", "type": "echo", "input": {}}]}
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            run = await client.put(f"/runs/{run_id}", json=scenario)
+            task = await client.put(f"/tasks/{task_id}", json={"type": "echo", "input": {}})
+            review = await client.put(
+                f"/development/runs/{run_id}/review/{uuid4()}", json={"feedback": "Исправить"}
+            )
+    finally:
+        app.dependency_overrides.pop(get_service)
+        app.dependency_overrides.pop(get_development)
+    assert (run.status_code, run.json()) == (202, {"run_id": str(run_id)})
+    assert (task.status_code, task.json()) == (202, {"id": str(task_id)})
+    assert (review.status_code, review.json()) == (202, {"id": str(task_id)})
+
+
+def development_service(snapshot, matches, changed=True):
+    """
+    Собирает сервис разработки с подменёнными хранилищами одной транзакции
+    """
+    runs = AsyncMock()
+    runs.snapshot.return_value = snapshot
+    reviews = AsyncMock()
+    reviews.matches_review.side_effect = matches
+    transitions = AsyncMock()
+    transitions.persist_transition.return_value = changed
+    engine = Mock(transaction=Mock(return_value=AsyncMock()))
+    service = DevelopmentRunService(
+        engine, lambda db: runs, transitions, Mock(), lambda db: reviews
+    )
+    return service, runs, transitions
+
+
+def paused_review():
+    """
+    Возвращает сценарий разработки, ожидающий решения по ревью
+    """
+    scenario = Scenario.model_validate(
+        {
+            "category": "development",
+            "approval_step": "review",
+            "steps": [{"id": "review", "type": "claude_review_checks", "input": {"x": 1}}],
+        }
+    )
+    state = ScenarioState(
+        run_id=uuid4(),
+        step="review",
+        task_id=uuid4(),
+        status=RunStatus.WAITING_FOR_INPUT,
+        pause=PauseReason.DEVELOPMENT_REVIEW,
+    )
+    return scenario, state
+
+
+async def test_review_request_is_idempotent_and_rejects_other_feedback():
+    """
+    Повтор запроса возвращает ту же команду, а другие замечания под тем же UUID отклоняются
+    """
+    scenario, state = paused_review()
+    service, runs, _ = development_service((scenario, state), [True])
+    await service.request_review(state.run_id, uuid4(), "Исправить")
+    runs.snapshot.assert_not_awaited()
+
+    service, _, _ = development_service((scenario, state), [False])
+    with pytest.raises(WorkflowConflict):
+        await service.request_review(state.run_id, uuid4(), "Другое")
+
+    service, _, transitions = development_service((scenario, state), [None])
+    task_id = await service.request_review(state.run_id, uuid4(), "Исправить")
+    _, _, _, updated, task = transitions.persist_transition.await_args.args
+    assert task.id == task_id == updated.task_id and task.input == {
+        "x": 1,
+        "review_feedback": "Исправить",
+    }
+
+
+@pytest.mark.parametrize("stored,error", [(None, DecisionConflict), (False, WorkflowConflict)])
+async def test_review_request_lost_race(stored, error):
+    """
+    Различает конкурирующее решение и занятый идентификатор после неудачной записи перехода
+    """
+    scenario, state = paused_review()
+    service, _, _ = development_service((scenario, state), [None, stored], changed=False)
+    with pytest.raises(error):
+        await service.request_review(state.run_id, uuid4(), "Исправить")
+
+
+async def test_review_request_hides_other_categories():
+    """
+    Не раскрывает запуски других категорий через операции разработки
+    """
+    scenario, state = paused_review()
+    other = scenario.model_copy(update={"category": None})
+    service, _, _ = development_service((other, state), [None])
+    with pytest.raises(WorkflowRecordMissing):
+        await service.request_review(state.run_id, uuid4(), "")
+
+
+@pytest.mark.parametrize("failure", ["unavailable", "rejected"])
+async def test_notification_delivery_failure_is_logged(failure, caplog):
+    """
+    Оставляет событие для повторной доставки и пишет предупреждение в журнал
+    """
+    event = NotificationLease(uuid4(), "succeeded", 1)
+    repository = AsyncMock()
+    repository.claim.return_value = event
+
+    def respond(request):
+        """
+        Имитирует недоступность или отказ сервиса уведомлений
+        """
+        if failure == "unavailable":
+            raise httpx.ConnectError("нет соединения", request=request)
+        return httpx.Response(500)
+
+    engine = Mock(transaction=Mock(return_value=AsyncMock()))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        publisher = NotificationPublisher(engine, lambda db: repository, http, "http://notify")
+        with caplog.at_level(logging.WARNING, logger="services.workflow.notifications"):
+            await publisher.publish()
+    repository.complete.assert_not_awaited()
+    assert str(event.run_id) in caplog.text
 
 
 async def test_publisher_recovers_from_unexpected_error():
@@ -430,3 +610,21 @@ async def test_step_snapshot(published, missing, changed):
         tasks.add_step.assert_called_once()
     else:
         tasks.add_step.assert_not_called()
+
+
+async def test_background_loops_stop_on_exit():
+    """
+    Запускает каждую фоновую операцию и останавливает её при выходе из контекста
+    """
+    started = asyncio.Event()
+
+    async def operation():
+        """
+        Отмечает запуск цикла
+        """
+        started.set()
+
+    async with background_loops([operation]) as loops:
+        await asyncio.wait_for(started.wait(), 1)
+        assert [monitor.healthy for _, monitor in loops] == [True]
+    assert all(loop.cancelled() for loop, _ in loops)

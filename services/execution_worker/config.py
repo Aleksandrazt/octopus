@@ -6,12 +6,13 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Self
 
 DEFAULT_DEVELOPMENT_URL = "http://development:8000"
 PROTECTED_BRANCHES = frozenset({"main", "master"})
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class WorkerConfig:
     """
     Сопоставление пути проекта, доступ к Git и запуск Claude Code
@@ -26,7 +27,7 @@ class WorkerConfig:
     development_checks: tuple[tuple[str, ...], ...] = ()
 
     @classmethod
-    def from_env(cls) -> "WorkerConfig":
+    def from_env(cls) -> Self:
         """
         Загружает параметры процесса и добавляет защищённые ветки
         """

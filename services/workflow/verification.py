@@ -4,6 +4,7 @@
 
 import asyncio
 from dataclasses import dataclass
+from typing import Final
 
 from pydantic import JsonValue
 from redis.exceptions import RedisError
@@ -13,8 +14,10 @@ from services.common.schemas.task import Task
 from services.workflow.contracts import Queue
 from services.workflow.errors import VerificationUnavailable
 
+POLL_INTERVAL_SECONDS: Final = 0.2
 
-@dataclass(frozen=True)
+
+@dataclass(frozen=True, slots=True)
 class QueuedVerification:
     """
     Публикует задачу чтения и ждёт терминального результата Task Manager
@@ -37,7 +40,7 @@ class QueuedVerification:
                             return state.result
                         if state.status == TaskStatus.FAILED:
                             raise VerificationUnavailable(state.error or "Ошибка проверки")
-                    await asyncio.sleep(0.2)
+                    await asyncio.sleep(POLL_INTERVAL_SECONDS)
         except TimeoutError as exc:
             raise VerificationUnavailable("Истекло время ожидания проверки в очереди") from exc
         except RedisError as exc:

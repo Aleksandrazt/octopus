@@ -4,16 +4,16 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from typing import Final
 from uuid import UUID
 
 from pydantic import JsonValue
 
 from services.common.constant.enums import TaskStatus
 from services.common.db.transactions import Transactions
-from services.common.schemas.task import AcceptedTask, Task, TaskInput, TaskState
+from services.common.schemas.task import Task, TaskInput, TaskState
 from services.workflow.contracts import (
     CategoryPolicy,
-    DecisionVerifier,
     OutcomeClassifier,
     Publication,
     Queue,
@@ -27,13 +27,16 @@ from services.workflow.errors import (
     WorkflowConflict,
     WorkflowRecordMissing,
 )
-from services.workflow.pause_policy import ApprovalPause, FailurePause, PausePolicy
+from services.workflow.pause_policy import PausePolicy, fallback_pause_policy, pause_policies
 from services.workflow.run_types import Decision, PauseReason, RunStatus, StepFailure
 from services.workflow.scenario import ScenarioState
-from services.workflow.scenario_models import AcceptedRun, Scenario
+from services.workflow.scenario_models import Scenario
+
+LOST_STATE_ERROR: Final = "Состояние опубликованной команды потеряно"
+FINISHED_STATUSES: Final = frozenset({TaskStatus.SUCCEEDED, TaskStatus.FAILED})
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class WorkflowService[Session]:
     """
     Управляет транзакциями команд и сценариев
@@ -44,20 +47,17 @@ class WorkflowService[Session]:
     task_repository: Callable[[Session], Tasks]
     scenario_repository: Callable[[Session], Runs]
     classifiers: Mapping[str, OutcomeClassifier] = field(default_factory=dict)
-    verifiers: Mapping[PauseReason, DecisionVerifier] = field(default_factory=dict)
-    pause_policies: Mapping[PauseReason, PausePolicy] = field(
-        default_factory=lambda: {PauseReason.DEVELOPMENT_REVIEW: ApprovalPause()}
-    )
+    pause_policies: Mapping[PauseReason, PausePolicy] = field(default_factory=pause_policies)
     category_policies: Mapping[str | None, CategoryPolicy[Session]] = field(default_factory=dict)
 
-    async def submit(self, task_id: UUID, body: TaskInput) -> AcceptedTask:
+    async def submit(self, task_id: UUID, body: TaskInput) -> UUID:
         """
         Регистрирует самостоятельную команду
         """
         async with self.engine.transaction() as db:
             if not await self.task_repository(db).save(Task(id=task_id, **body.model_dump())):
                 raise WorkflowConflict
-        return AcceptedTask(id=task_id)
+        return task_id
 
     async def state(self, task_id: UUID) -> TaskState:
         """
@@ -74,7 +74,7 @@ class WorkflowService[Session]:
             raise StateUnavailable
         return TaskState(id=task_id, status=TaskStatus.QUEUED)
 
-    async def start(self, run_id: UUID, scenario: Scenario) -> AcceptedRun:
+    async def start(self, run_id: UUID, scenario: Scenario) -> UUID:
         """
         Создаёт запуск и первую команду в одной транзакции
         """
@@ -93,7 +93,7 @@ class WorkflowService[Session]:
                 self.task_repository(db).add_step(task, run_id, state.step)
             elif not await runs.matches(run_id, scenario):
                 raise WorkflowConflict
-        return AcceptedRun(run_id=run_id)
+        return run_id
 
     async def read_run(self, run_id: UUID) -> ScenarioState:
         """
@@ -121,12 +121,7 @@ class WorkflowService[Session]:
             raise DecisionConflict
         reason = state.pause or self.restore_pause(scenario, state, expected)
         state.pause = reason
-        policy = self.pause_policies.get(reason)
-        if policy is None:
-            policy = FailurePause(
-                self.verifiers.get(reason),
-                verification_required=reason != PauseReason.MANUAL_ACTION,
-            )
+        policy = self.pause_policies.get(reason) or fallback_pause_policy(reason)
         task = await policy.apply(scenario, state, decision)
         async with self.engine.transaction() as db:
             changed = await self.persist_transition(
@@ -206,22 +201,35 @@ class WorkflowService[Session]:
             expected = state.task_id
             if expected is None:
                 continue
-            outcome = await self.queue.state(expected)
-            if outcome is None and published:
-                outcome = TaskState(
-                    id=expected,
-                    status=TaskStatus.FAILED,
-                    error="Состояние опубликованной команды потеряно",
-                )
-            if outcome is None or outcome.status not in (TaskStatus.SUCCEEDED, TaskStatus.FAILED):
+            outcome = await self._finished_outcome(expected, published)
+            if outcome is None:
                 continue
-            command = state.current_command(scenario)
-            failure = self.classify(command.type, state.arguments(command), outcome)
-            if failure is None and outcome.status == TaskStatus.FAILED:
-                failure = StepFailure(outcome.error or "Ошибка выполнения шага")
-            policy = self.category_policies.get(scenario.category)
-            task = None
-            if policy is None or not policy.handle_outcome(scenario, state, outcome, failure):
-                task = state.advance(scenario, outcome, failure)
+            task = self._apply_outcome(scenario, state, outcome)
             async with self.engine.transaction() as db:
                 await self.persist_transition(db, scenario, expected, state, task)
+
+    async def _finished_outcome(self, task_id: UUID, published: bool) -> TaskState | None:
+        """
+        Возвращает терминальный исход команды или ошибку потери состояния опубликованной команды
+        """
+        outcome = await self.queue.state(task_id)
+        if outcome is None and published:
+            return TaskState(id=task_id, status=TaskStatus.FAILED, error=LOST_STATE_ERROR)
+        if outcome is None or outcome.status not in FINISHED_STATUSES:
+            return None
+        return outcome
+
+    def _apply_outcome(
+        self, scenario: Scenario, state: ScenarioState, outcome: TaskState
+    ) -> Task | None:
+        """
+        Применяет исход через правила категории или общий переход сценария
+        """
+        command = state.current_command(scenario)
+        failure = self.classify(
+            command.type, state.arguments(command), outcome
+        ) or StepFailure.from_outcome(outcome)
+        policy = self.category_policies.get(scenario.category)
+        if policy is not None and policy.handle_outcome(scenario, state, outcome, failure):
+            return None
+        return state.advance(scenario, outcome, failure)

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import JsonValue
 
-from .git_cli import (
+from services.execution_worker.git_cli import (
     GitOperationError,
     git_deadline,
     git_path,
@@ -16,13 +16,13 @@ from .git_cli import (
     read_git,
     resolve_commit,
 )
-from .git_input import branch_name, stash_ref
-from .task_context import TaskContext
+from services.execution_worker.git_input import branch_name, stash_ref
+from services.execution_worker.task_context import TaskContext
 
 STATUS_PATH_FIELD = {"1": 8, "u": 10, "?": 1}
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class RepositoryFile:
     """
     Состояние одного файла в рабочем дереве Git
@@ -33,7 +33,7 @@ class RepositoryFile:
     conflict: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class RepositoryState:
     """
     Снимок ветки, рабочего дерева и состояния синхронизации

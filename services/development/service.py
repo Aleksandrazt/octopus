@@ -4,80 +4,31 @@
 
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
-from datetime import datetime
-from typing import Protocol
+from dataclasses import dataclass
 from uuid import UUID
 
 from services.common.db.transactions import Transactions
-from services.common.schemas.page import PageKey
+from services.development.contracts import ProjectData, Projects
 from services.development.cursor import ProjectCursor
 from services.development.schema.project import (
     CreateProject,
     ProjectFilter,
     ProjectListQuery,
-    ProjectPage,
     ProjectSort,
-    ReadProject,
     UpdateProject,
 )
 
+__all__ = ["ProjectData", "ProjectService", "ProjectSlice", "Projects"]
 
-class ProjectData(Protocol):
+
+@dataclass(frozen=True, slots=True)
+class ProjectSlice:
     """
-    Поля проекта для формирования ответа независимо от способа хранения
-    """
-
-    id_: UUID
-    name: str
-    local_path: str
-    description: str | None
-    repository: str | None
-    default_branch: str
-    created_at: datetime
-    updated_at: datetime
-
-
-class Projects(Protocol):
-    """
-    Операции хранения для сценариев Development
+    Проекты одной страницы и курсор продолжения
     """
 
-    async def create(self, record: CreateProject) -> ProjectData:
-        """
-        Создаёт проект
-        """
-        ...
-
-    async def get(self, record_id: UUID) -> ProjectData | None:
-        """
-        Читает проект
-        """
-        ...
-
-    async def update(self, record_id: UUID, record: UpdateProject) -> ProjectData | None:
-        """
-        Обновляет проект
-        """
-        ...
-
-    async def delete_many(self, record_ids: list[UUID]) -> int:
-        """
-        Удаляет проекты и возвращает количество
-        """
-        ...
-
-    async def project_page(
-        self,
-        *,
-        after: PageKey[UUID] | None,
-        limit: int,
-        filters: ProjectFilter,
-        sort: ProjectSort | None,
-    ) -> Sequence[ProjectData]:
-        """
-        Читает страницу по заданным критериям
-        """
-        ...
+    items: Sequence[ProjectData]
+    next_cursor: str | None
 
 
 class ProjectService[Session]:
@@ -112,13 +63,12 @@ class ProjectService[Session]:
             project = await repository.create(record)
             return project.id_
 
-    async def get(self, project_id: UUID) -> ReadProject | None:
+    async def get(self, project_id: UUID) -> ProjectData | None:
         """
         Прочитать проект по UUID
         """
         async with self._repository() as repository:
-            project = await repository.get(project_id)
-            return ReadProject.model_validate(project) if project is not None else None
+            return await repository.get(project_id)
 
     async def update(self, project_id: UUID, record: UpdateProject) -> bool:
         """
@@ -134,7 +84,7 @@ class ProjectService[Session]:
         async with self._repository() as repository:
             return await repository.delete_many(project_ids)
 
-    async def fetch_page(self, query: ProjectListQuery) -> ProjectPage:
+    async def fetch_page(self, query: ProjectListQuery) -> ProjectSlice:
         """
         Получить страницу проектов и сформировать курсор продолжения
         """
@@ -150,6 +100,6 @@ class ProjectService[Session]:
                 filters=filters,
                 sort=sort,
             )
-            items = [ReadProject.model_validate(project) for project in projects[: query.limit]]
+        items = projects[: query.limit]
         next_cursor = ProjectCursor.encode(items[-1], sort) if len(projects) > query.limit else None
-        return ProjectPage(items=items, next_cursor=next_cursor)
+        return ProjectSlice(items=items, next_cursor=next_cursor)

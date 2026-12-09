@@ -10,7 +10,7 @@ revision = "0002_scenarios"
 down_revision = "0001_tasks"
 
 
-def upgrade():
+def upgrade() -> None:
     """
     Создаёт журнал запусков и связывает новые команды с именами шагов
     """
@@ -43,7 +43,7 @@ def upgrade():
     )
 
 
-def downgrade():
+def downgrade() -> None:
     """
     Убирает связи команд и журнал сценариев
     """

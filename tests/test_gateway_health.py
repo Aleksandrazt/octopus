@@ -67,18 +67,18 @@ async def test_gateway_routing(gateway_client, method, path, status):
     ("failure", "error"),
     [
         (None, None),
-        (httpx.ConnectError("Test connection failure"), "development is unavailable"),
-        (httpx.ReadTimeout("Test timeout"), "development is unavailable"),
-        (httpx.Response(500), "development returned an error"),
-        (httpx.Response(200, content=b"not json"), "Invalid response from development"),
-        (httpx.Response(200, json={"status": "ok"}), "Invalid response from development"),
+        (httpx.ConnectError("Test connection failure"), "development недоступен"),
+        (httpx.ReadTimeout("Test timeout"), "development недоступен"),
+        (httpx.Response(500), "development вернул ошибку"),
+        (httpx.Response(200, content=b"not json"), "Некорректный ответ от development"),
+        (httpx.Response(200, json={"status": "ok"}), "Некорректный ответ от development"),
         (
             httpx.Response(200, json={"status": "broken", "service": "development"}),
-            "Invalid response from development",
+            "Некорректный ответ от development",
         ),
         (
             httpx.Response(200, json={"status": "ok", "service": "diary"}),
-            "Invalid response from development",
+            "Некорректный ответ от development",
         ),
     ],
 )

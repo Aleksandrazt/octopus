@@ -12,6 +12,7 @@ import pytest
 from services.development.bitrix_client import BitrixClient
 from services.development.development_run import WorkflowClient
 from services.development.main import app as development_app
+from services.development.run_service import DevelopmentRunService
 from services.gateway.dependencies import GatewayDependencies
 from services.gateway.main import app as gateway_app
 from services.gateway.service_name import Service
@@ -133,12 +134,15 @@ async def test_start_development_uses_bitrix_context_and_project_branch(
         submitted.append(Scenario.model_validate_json(request.content))
         return httpx.Response(202)
 
-    monkeypatch.setattr(development_app.state, "project_service", Projects(), raising=False)
     async with httpx.AsyncClient(transport=httpx.MockTransport(register)) as upstream:
         monkeypatch.setattr(
             development_app.state,
-            "workflow_client",
-            WorkflowClient(upstream, "http://workflow"),
+            "development_run_service",
+            DevelopmentRunService(
+                Projects(),
+                development_app.state.bitrix_client,
+                WorkflowClient(upstream, "http://workflow"),
+            ),
             raising=False,
         )
         response = await client.put(

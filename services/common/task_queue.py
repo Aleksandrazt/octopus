@@ -4,7 +4,7 @@
 
 import json
 from collections.abc import Awaitable
-from typing import cast
+from typing import Final, cast
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -14,7 +14,7 @@ from services.common.constant.enums import TaskStatus
 from services.common.queue_contract import KEY_PREFIX, STREAM
 from services.common.schemas.task import Task, TaskState
 
-PUBLISH = """
+PUBLISH: Final = """
 if redis.call('EXISTS', KEYS[1]) == 0 then
     redis.call('XADD', KEYS[2], '*', 'task', ARGV[1], 'id', ARGV[3])
     redis.call('HSET', KEYS[1], 'status', ARGV[2])
@@ -27,7 +27,7 @@ class TaskQueueRepository:
     Публикует задачи и читает состояние по общему контракту Redis
     """
 
-    def __init__(self, client: Redis):
+    def __init__(self, client: Redis) -> None:
         """
         Принимает клиент с декодированием строковых ответов
         """

@@ -4,6 +4,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Final
 from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationError
@@ -17,7 +18,7 @@ from services.workflow.run_types import PauseReason, RunStatus, StepFailure
 from services.workflow.scenario import ScenarioState
 from services.workflow.scenario_models import LiteralStep, ResultStep, Scenario
 
-NOTIFIED_STATUSES = frozenset({RunStatus.SUCCEEDED, RunStatus.FAILED, RunStatus.CANCELLED})
+NOTIFIED_STATUSES: Final = frozenset({RunStatus.SUCCEEDED, RunStatus.FAILED, RunStatus.CANCELLED})
 
 
 class DevelopmentRunIdentity(BaseModel):
@@ -29,7 +30,7 @@ class DevelopmentRunIdentity(BaseModel):
     bitrix_task_id: int = Field(gt=0)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DevelopmentCategory[Session]:
     """
     Настраивает валидацию, повторную проверку и уведомления разработки
@@ -46,10 +47,10 @@ class DevelopmentCategory[Session]:
             raise InvalidScenario("Первый шаг разработки должен содержать входные данные")
         try:
             DevelopmentRunIdentity.model_validate(first.input)
-        except ValidationError:
+        except ValidationError as exc:
             raise InvalidScenario(
                 "Для разработки нужны UUID проекта и номер задачи Битрикс24"
-            ) from None
+            ) from exc
         if scenario.approval_step != REVIEW_STEP or not any(
             isinstance(step, ResultStep)
             and step.id == REVIEW_STEP

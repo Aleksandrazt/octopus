@@ -2,29 +2,24 @@
 Хранение команд Workflow в открытой транзакции
 """
 
+from typing import Final
 from uuid import UUID
 
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.common.schemas.task import Task
 from services.workflow.contracts import Publication
 from services.workflow.models import TaskRecord
+from services.workflow.session_repository import SessionRepository
 
-PUBLISH_BATCH_SIZE = 32
+PUBLISH_BATCH_SIZE: Final = 32
 
 
-class TaskRepository:
+class TaskRepository(SessionRepository):
     """
     Работает с журналом исходящих команд
     """
-
-    def __init__(self, session: AsyncSession):
-        """
-        Принимает открытую сессию
-        """
-        self.db = session
 
     async def save(self, task: Task) -> bool:
         """

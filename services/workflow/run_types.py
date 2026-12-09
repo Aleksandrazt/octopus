@@ -4,9 +4,28 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Final, Literal, Self, TypeVar
 
-from pydantic import JsonValue
+from pydantic import Field, JsonValue
+
+from services.common.constant.enums import TaskStatus
+from services.common.schemas.task import TaskState
+
+STEP_FAILED_MESSAGE: Final = "Ошибка выполнения шага"
+UNAVAILABLE_STEP: Final = "unavailable"
+
+_Value = TypeVar("_Value")
+
+
+def _is_none(value: object) -> bool:
+    """
+    Распознаёт незаполненное необязательное поле
+    """
+    return value is None
+
+
+# Пустое поле не попадает в JSONB и HTTP-ответ: так сохраняется формат ранних снимков
+OmittedIfNone = Annotated[_Value | None, Field(exclude_if=_is_none)]
 
 
 class Decision(StrEnum):
@@ -45,7 +64,7 @@ class PauseReason(StrEnum):
     DEVELOPMENT_REVIEW = "development_review"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class StepFailure:
     """
     Понятная пользователю ошибка и данные для проверки при продолжении
@@ -54,3 +73,12 @@ class StepFailure:
     message: str
     pause: PauseReason = PauseReason.MANUAL_ACTION
     data: dict[str, JsonValue] | None = None
+
+    @classmethod
+    def from_outcome(cls, outcome: TaskState) -> Self | None:
+        """
+        Возвращает ошибку по умолчанию для неуспешного исхода без прикладной классификации
+        """
+        if outcome.status != TaskStatus.FAILED:
+            return None
+        return cls(outcome.error or STEP_FAILED_MESSAGE)

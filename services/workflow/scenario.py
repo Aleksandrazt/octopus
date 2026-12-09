@@ -7,7 +7,6 @@ from uuid import UUID, uuid4
 
 from pydantic import JsonValue
 
-from services.common.constant.enums import TaskStatus
 from services.common.schemas.task import Task, TaskState
 from services.workflow.run_types import (
     Decision,
@@ -16,10 +15,17 @@ from services.workflow.run_types import (
     RunStatus,
     StepFailure,
 )
-from services.workflow.scenario_models import Action, LiteralStep, ResultStep, Scenario, StepOutcome
+from services.workflow.scenario_models import (
+    Action,
+    ErrorStep,
+    LiteralStep,
+    ResultStep,
+    Scenario,
+    StepOutcome,
+)
 
 
-@dataclass
+@dataclass(slots=True)
 class ScenarioState:
     """
     Доменное состояние запуска без привязки к типам обработчиков
@@ -53,6 +59,17 @@ class ScenarioState:
         if handler is not None and self.step == handler.id:
             return handler
         return step
+
+    def ensure_assigned(self, scenario: Scenario, task_id: UUID | None) -> None:
+        """
+        Проверяет, что активный запуск ожидает именно эту команду текущего шага
+        """
+        if self.status != RunStatus.RUNNING or task_id is None or self.task_id != task_id:
+            raise ValueError("Активному запуску не соответствует назначенная задача")
+        command = self.current_command(scenario)
+        if command.id != self.step:
+            raise ValueError("Команда не совпадает с текущим шагом")
+        self.arguments(command)
 
     def arguments(self, command: LiteralStep | ResultStep | Action) -> JsonValue:
         """
@@ -125,31 +142,48 @@ class ScenarioState:
         """
         Применяет прикладной исход и выбирает следующий переход
         """
-        handler = scenario.steps[self.step_index].on_error
-        handling_error = handler is not None and self.step == handler.id
-        cancelling = self.decision == Decision.CANCEL
-        if failure is None and outcome.status == TaskStatus.FAILED:
-            failure = StepFailure(outcome.error or "Ошибка выполнения шага")
+        failure = failure or StepFailure.from_outcome(outcome)
         if self.review_command or (self.step == scenario.approval_step and failure is None):
             self.pause_review(scenario, outcome, failure)
             return None
         if failure is not None:
-            if handling_error or cancelling:
-                self.error = f"{self.error}. Ошибка шага {self.step}: {failure.message}"
-            else:
-                self.error = failure.message
-                if handler is not None:
-                    self.pause = failure.pause
-                    self.pause_data = failure.data
-                    return self.schedule_step(handler)
+            return self._apply_failure(scenario, failure)
+        return self._apply_success(scenario, outcome)
+
+    def _active_handler(self, scenario: Scenario) -> ErrorStep | None:
+        """
+        Возвращает обработчик ошибки, если сейчас выполняется именно он
+        """
+        handler = scenario.steps[self.step_index].on_error
+        return handler if handler is not None and self.step == handler.id else None
+
+    def _apply_failure(self, scenario: Scenario, failure: StepFailure) -> Task | None:
+        """
+        Назначает обработчик ошибки основного шага или завершает запуск ошибкой
+        """
+        if self.decision == Decision.CANCEL or self._active_handler(scenario) is not None:
+            self.error = f"{self.error}. Ошибка шага {self.step}: {failure.message}"
             self.status = RunStatus.FAILED
             return None
+        self.error = failure.message
+        handler = scenario.steps[self.step_index].on_error
+        if handler is None:
+            self.status = RunStatus.FAILED
+            return None
+        self.pause = failure.pause
+        self.pause_data = failure.data
+        return self.schedule_step(handler)
 
+    def _apply_success(self, scenario: Scenario, outcome: TaskState) -> Task | None:
+        """
+        Сохраняет результат и выбирает завершение отмены, паузу после диагностики или новый шаг
+        """
         self.completed[self.step] = StepOutcome(task_id=outcome.id, result=outcome.result)
-        if cancelling:
+        if self.decision == Decision.CANCEL:
             self.status = RunStatus.CANCELLED
-        elif handling_error:
+            return None
+        handler = self._active_handler(scenario)
+        if handler is not None:
             self.status = RunStatus.WAITING_FOR_INPUT if handler.on_cancel else RunStatus.RECOVERED
-        else:
-            return self.finish_step(scenario)
-        return None
+            return None
+        return self.finish_step(scenario)

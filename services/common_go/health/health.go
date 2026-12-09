@@ -3,12 +3,15 @@ package health
 
 import (
 	"encoding/json"
-	"log"
+	"log/slog"
 	"net/http"
 )
 
 // Path задаёт адрес проверки состояния
 const Path = "/health"
+
+// StatusOK задаёт состояние работоспособного сервиса
+const StatusOK = "ok"
 
 // Response описывает ответ проверки состояния сервиса
 type Response struct {
@@ -34,12 +37,12 @@ func Handler(serviceName string) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 
 		response := Response{
-			Status:  "ok",
+			Status:  StatusOK,
 			Service: serviceName,
 		}
 
 		if err := json.NewEncoder(w).Encode(response); err != nil {
-			log.Printf("Ошибка записи ответа проверки состояния: %v", err)
+			slog.ErrorContext(r.Context(), "Ошибка записи ответа проверки состояния", "service", serviceName, "error", err)
 		}
 	}
 }

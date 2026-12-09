@@ -9,17 +9,16 @@ from fastapi import FastAPI
 from pydantic import JsonValue
 
 from services.common.health import health_router
-from services.common.queue_contract import ClaudeTask
+from services.common.queue_contract import ClaudeTask, WorkerTask
 from services.common.schemas.task import Task, TaskFailure, TaskSuccess
-
-from .claude import Claude, ClaudeClient, ClaudeError
-from .config import WorkerConfig
-from .development_tasks import drafts, implement, review_and_check
-from .development_worktree import cleanup_worktree
-from .git_cli import GitOperationError
-from .git_diagnostics import apply_conflict, diagnose, propose_conflict
-from .git_drafts import commit_message, pull_request_description
-from .git_read import (
+from services.execution_worker.claude import Claude, ClaudeClient, ClaudeError
+from services.execution_worker.config import WorkerConfig
+from services.execution_worker.development_tasks import drafts, implement, review_and_check
+from services.execution_worker.development_worktree import cleanup_worktree
+from services.execution_worker.git_cli import GitOperationError
+from services.execution_worker.git_diagnostics import apply_conflict, diagnose, propose_conflict
+from services.execution_worker.git_drafts import commit_message, pull_request_description
+from services.execution_worker.git_read import (
     git_branches,
     git_diff,
     git_log,
@@ -28,9 +27,9 @@ from .git_read import (
     git_status,
     git_verify_merge,
 )
-from .git_write import git_write
-from .projects import DevelopmentProjectResolver, ProjectResolver
-from .task_context import Handler, TaskContext
+from services.execution_worker.git_write import git_write
+from services.execution_worker.projects import DevelopmentProjectResolver, ProjectResolver
+from services.execution_worker.task_context import Handler, TaskContext
 
 logger = logging.getLogger(__name__)
 
@@ -42,23 +41,23 @@ def echo(ctx: TaskContext) -> dict[str, JsonValue]:
     return ctx.task.input
 
 
-HANDLERS: dict[str, Handler] = {
-    "git_status": git_status,
-    "git_diff": git_diff,
-    "git_log": git_log,
-    "git_stashes": git_stashes,
-    "git_merge_state": git_merge_state,
-    "git_verify_merge": git_verify_merge,
-    "echo": echo,
-    "git_branches": git_branches,
-    "git_write": git_write,
+HANDLERS: dict[WorkerTask | ClaudeTask, Handler] = {
+    WorkerTask.ECHO: echo,
+    WorkerTask.GIT_STATUS: git_status,
+    WorkerTask.GIT_DIFF: git_diff,
+    WorkerTask.GIT_LOG: git_log,
+    WorkerTask.GIT_STASHES: git_stashes,
+    WorkerTask.GIT_BRANCHES: git_branches,
+    WorkerTask.GIT_MERGE_STATE: git_merge_state,
+    WorkerTask.GIT_VERIFY_MERGE: git_verify_merge,
+    WorkerTask.GIT_WRITE: git_write,
+    WorkerTask.GIT_APPLY_CONFLICT: apply_conflict,
+    WorkerTask.GIT_CLEANUP_WORKTREE: cleanup_worktree,
     ClaudeTask.DEVELOP: implement,
     ClaudeTask.REVIEW: review_and_check,
     ClaudeTask.DEVELOPMENT_DRAFTS: drafts,
     ClaudeTask.DIAGNOSE: diagnose,
     ClaudeTask.CONFLICT_PROPOSAL: propose_conflict,
-    "git_apply_conflict": apply_conflict,
-    "git_cleanup_worktree": cleanup_worktree,
     ClaudeTask.COMMIT_MESSAGE: commit_message,
     ClaudeTask.PR_DESCRIPTION: pull_request_description,
 }

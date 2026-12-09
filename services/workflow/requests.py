@@ -2,9 +2,13 @@
 Модели запросов HTTP-интерфейса Workflow
 """
 
+from typing import Final
+
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 from services.workflow.run_types import Decision
+
+MAX_FEEDBACK_LENGTH: Final = 8000
 
 
 class RunDecision(BaseModel):
@@ -29,4 +33,4 @@ class ReviewRequest(BaseModel):
     Замечания для исправления перед повторной проверкой
     """
 
-    feedback: str = Field(default="", max_length=8000)
+    feedback: str = Field(default="", max_length=MAX_FEEDBACK_LENGTH)

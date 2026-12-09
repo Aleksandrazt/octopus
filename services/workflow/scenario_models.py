@@ -41,6 +41,17 @@ class Step(Command):
 
     on_error: ErrorStep | None = None
 
+    def commands(self) -> tuple[Command, ...]:
+        """
+        Возвращает основной шаг, его обработчик ошибки и команду отмены при их наличии
+        """
+        handler = self.on_error
+        if handler is None:
+            return (self,)
+        if handler.on_cancel is None:
+            return (self, handler)
+        return (self, handler, handler.on_cancel)
+
 
 class LiteralStep(Step):
     """
@@ -75,10 +86,7 @@ class Scenario(BaseModel):
         seen = set()
         names = set()
         for step in self.steps:
-            handler = step.on_error
-            for command in (step, handler, handler.on_cancel if handler else None):
-                if command is None:
-                    continue
+            for command in step.commands():
                 if command.id in names:
                     raise ValueError(f"Повтор имени шага {command.id}")
                 names.add(command.id)
@@ -97,11 +105,3 @@ class StepOutcome(BaseModel):
 
     task_id: UUID
     result: JsonValue
-
-
-class AcceptedRun(BaseModel):
-    """
-    Идентификатор принятого сценария
-    """
-
-    run_id: UUID

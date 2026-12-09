@@ -3,34 +3,29 @@
 """
 
 import logging
+from typing import Final
 from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.workflow.models import ScenarioRun, TaskRecord
 from services.workflow.progress import StoredProgress
-from services.workflow.run_types import RunStatus
+from services.workflow.run_types import UNAVAILABLE_STEP, RunStatus
 from services.workflow.scenario import ScenarioState
 from services.workflow.scenario_models import Scenario
+from services.workflow.session_repository import SessionRepository
 
 logger = logging.getLogger(__name__)
-CLAIM_BATCH_SIZE = 32
-CORRUPT_RUN_ERROR = "Повреждено сохранённое состояние запуска"
+CLAIM_BATCH_SIZE: Final = 32
+CORRUPT_RUN_ERROR: Final = "Повреждено сохранённое состояние запуска"
 
 
-class ScenarioRepository:
+class ScenarioRepository(SessionRepository):
     """
     Читает и сохраняет согласованные снимки запусков
     """
-
-    def __init__(self, session: AsyncSession):
-        """
-        Принимает открытую сессию
-        """
-        self.db = session
 
     async def insert(self, scenario: Scenario, state: ScenarioState) -> bool:
         """
@@ -67,20 +62,20 @@ class ScenarioRepository:
         row = await self.db.get(ScenarioRun, run_id)
         if row is None:
             return None
-        if quarantined(row):
+        if _quarantined(row):
             return ScenarioState(
-                run_id, "unavailable", None, RunStatus.FAILED, error=CORRUPT_RUN_ERROR
+                run_id, UNAVAILABLE_STEP, None, RunStatus.FAILED, error=CORRUPT_RUN_ERROR
             )
-        return decode_run(row)[1]
+        return _decode_run(row)[1]
 
     async def snapshot(self, run_id: UUID) -> tuple[Scenario, ScenarioState] | None:
         """
         Читает определение и снимок без блокировки запуска
         """
         row = await self.db.get(ScenarioRun, run_id)
-        if row is None or quarantined(row):
+        if row is None or _quarantined(row):
             return None
-        return decode_run(row)
+        return _decode_run(row)
 
     async def claim_pending(self) -> list[tuple[Scenario, ScenarioState, bool]]:
         """
@@ -102,20 +97,10 @@ class ScenarioRepository:
         for row, task_id, published in rows:
             row.checked_at = func.now()
             try:
-                scenario, state = decode_run(row)
-                if state.status != RunStatus.RUNNING or task_id is None or state.task_id != task_id:
-                    raise ValueError("Активному запуску не соответствует назначенная задача")
-                command = state.current_command(scenario)
-                if command.id != state.step:
-                    raise ValueError("Команда не совпадает с текущим шагом")
-                state.arguments(command)
+                scenario, state = _decode_run(row)
+                state.ensure_assigned(scenario, task_id)
             except (ValidationError, ValueError, LookupError):
-                logger.warning("Запуск %s исключён из обработки из-за повреждения снимка", row.id)
-                row.active = False
-                row.progress = (row.progress if isinstance(row.progress, dict) else {}) | {
-                    "status": RunStatus.FAILED.value,
-                    "error": CORRUPT_RUN_ERROR,
-                }
+                _quarantine(row)
                 continue
             snapshots.append((scenario, state, published))
         return snapshots
@@ -145,7 +130,19 @@ class ScenarioRepository:
         return await self.db.scalar(stmt.returning(ScenarioRun.id)) is not None
 
 
-def quarantined(row: ScenarioRun) -> bool:
+def _quarantine(row: ScenarioRun) -> None:
+    """
+    Исключает запуск с повреждённым снимком из обработки и сохраняет причину
+    """
+    logger.warning("Запуск %s исключён из обработки из-за повреждения снимка", row.id)
+    row.active = False
+    row.progress = (row.progress if isinstance(row.progress, dict) else {}) | {
+        "status": RunStatus.FAILED.value,
+        "error": CORRUPT_RUN_ERROR,
+    }
+
+
+def _quarantined(row: ScenarioRun) -> bool:
     """
     Распознаёт запуск, исключённый из обработки из-за повреждённого снимка
     """
@@ -156,7 +153,7 @@ def quarantined(row: ScenarioRun) -> bool:
     )
 
 
-def decode_run(row: ScenarioRun) -> tuple[Scenario, ScenarioState]:
+def _decode_run(row: ScenarioRun) -> tuple[Scenario, ScenarioState]:
     """
     Восстанавливает согласованные определение и снимок запуска
     """

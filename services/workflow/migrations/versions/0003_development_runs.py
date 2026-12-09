@@ -9,7 +9,7 @@ revision = "0003_development_runs"
 down_revision = "0002_scenarios"
 
 
-def upgrade():
+def upgrade() -> None:
     """
     Добавляет время регистрации запусков и очередь уведомлений
     """
@@ -32,7 +32,7 @@ def upgrade():
     )
 
 
-def downgrade():
+def downgrade() -> None:
     """
     Убирает очередь уведомлений и время регистрации запусков
     """

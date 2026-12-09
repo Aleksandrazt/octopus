@@ -8,6 +8,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Lock
 from time import monotonic
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -20,12 +21,18 @@ from services.execution_worker import development_tasks
 from services.execution_worker.claude import ClaudeClient
 from services.execution_worker.config import WorkerConfig
 from services.execution_worker.development_worktree import create_worktree
+from services.execution_worker.git_actions import GitAction
 from services.execution_worker.git_cli import GitOperationError
 from services.execution_worker.git_read import RepositoryFile, RepositoryState
 from services.execution_worker.git_write import diagnose
 from services.execution_worker.git_write_commands import WriteCommand
 from services.execution_worker.main import create_app
 from services.execution_worker.process import stop_process
+from services.execution_worker.task_context import (
+    TaskContext,
+    requires_confirmation,
+    requires_confirmed_write,
+)
 
 
 @dataclass
@@ -464,7 +471,7 @@ def test_failure_while_reading_diagnostics_preserves_git_error(repository, monke
         """
         Имитирует сбой получения дополнительного состояния
         """
-        raise RuntimeError("diagnostics fault")
+        raise OSError("diagnostics fault")
 
     monkeypatch.setattr("services.execution_worker.git_write.repository_status", unreadable)
     operation = WriteCommand(
@@ -476,7 +483,7 @@ def test_failure_while_reading_diagnostics_preserves_git_error(repository, monke
     )
     error = GitOperationError("primary Git error")
     with pytest.raises(GitOperationError) as result:
-        diagnose(operation, "merge", error)
+        diagnose(operation, GitAction.MERGE, error)
     assert result.value is error
 
 
@@ -503,5 +510,98 @@ def test_missing_merge_commit_keeps_conflict_outcome(repository, monkeypatch):
         repository / ".git",
         0,
     )
-    result = diagnose(operation, "merge", GitOperationError("Ошибка слияния"))
+    result = diagnose(operation, GitAction.MERGE, GitOperationError("Ошибка слияния"))
     assert result == {"action": "merge", "outcome": "conflict", "state": state.payload()}
+
+
+def guarded_context(config: WorkerConfig, payload: dict) -> TaskContext:
+    """
+    Создаёт контекст задачи без репозитория и Claude Code
+    """
+    return TaskContext(
+        Task(id=uuid4(), type="git_write", input=payload),
+        config,
+        LocalProjects(Path()),
+        Lock(),
+        SimpleNamespace(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("config", "payload", "claude", "allowed"),
+    [
+        (WorkerConfig(), {"confirmed": True}, False, False),
+        (WorkerConfig(allow_write=True), {}, False, False),
+        (WorkerConfig(allow_write=True), {"confirmed": "true"}, False, False),
+        (WorkerConfig(allow_write=True), {"confirmed": True}, False, True),
+        (WorkerConfig(allow_write=True), {"confirmed": True}, True, False),
+        (WorkerConfig(allow_write=True, claude_timeout=60), {"confirmed": True}, True, True),
+    ],
+)
+def test_requires_confirmed_write(config, payload, claude, allowed):
+    """
+    Пропускает обработчик только при разрешении записи, подтверждении и включённом Claude Code
+    """
+    calls = []
+
+    @requires_confirmed_write("Нужно подтверждение записи", claude=claude)
+    def handler(ctx):
+        """
+        Записывает факт вызова
+        """
+        calls.append(ctx)
+        return {"done": True}
+
+    ctx = guarded_context(config, payload)
+    if allowed:
+        assert handler(ctx) == {"done": True}
+        assert calls == [ctx]
+        return
+    with pytest.raises(GitOperationError, match="Нужно подтверждение записи"):
+        handler(ctx)
+    assert not calls
+
+
+def test_requires_confirmation_ignores_write_permission():
+    """
+    Требует только подтверждения пользователя и сохраняет метаданные обработчика
+    """
+
+    @requires_confirmation("Подтверди передачу")
+    def handler(ctx):
+        """
+        Возвращает пустой результат
+        """
+        return {}
+
+    assert handler.__name__ == "handler"
+    assert handler(guarded_context(WorkerConfig(), {"confirmed": True})) == {}
+    with pytest.raises(GitOperationError, match="Подтверди передачу"):
+        handler(guarded_context(WorkerConfig(allow_write=True), {}))
+
+
+def test_unconfirmed_cleanup_skips_project_lookup(tmp_path):
+    """
+    Отклоняет неподтверждённую уборку worktree до обращения к Development
+    """
+    resolver = LocalProjects(tmp_path)
+    client = TestClient(create_app(WorkerConfig(allow_write=True), resolver))
+    outcome = submit(
+        client, "git_cleanup_worktree", {"project_id": str(uuid4()), "run_id": str(uuid4())}
+    )
+    assert outcome == {
+        "status": "failed",
+        "error": "Для уборки worktree нужны разрешение записи и подтверждение",
+    }
+    assert not resolver.requests
+
+
+@pytest.mark.parametrize("run_id", [None, 42, "not-a-uuid"])
+def test_cleanup_rejects_invalid_run_id(tmp_path, run_id):
+    """
+    Сообщает о некорректном UUID запуска
+    """
+    client = TestClient(create_app(WorkerConfig(allow_write=True), LocalProjects(tmp_path)))
+    payload = {"project_id": str(uuid4()), "confirmed": True, "run_id": run_id}
+    outcome = submit(client, "git_cleanup_worktree", payload)
+    assert outcome == {"status": "failed", "error": "Ожидается UUID запуска в run_id"}

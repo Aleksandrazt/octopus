@@ -24,10 +24,10 @@ func TestQueueRepositoryTransitions(t *testing.T) {
 		t.Fatalf("требуется пустая тестовая база Redis: %d, %v", n, err)
 	}
 	producerPayload := `{"id":"fixture","type":"echo","input":{}}`
-	if err := client.XAdd(ctx, &redis.XAddArgs{Stream: taskStream, Values: map[string]any{"task": producerPayload}}).Err(); err != nil {
+	if err := client.XAdd(ctx, &redis.XAddArgs{Stream: taskStream, Values: map[string]any{taskField: producerPayload}}).Err(); err != nil {
 		t.Fatal(err)
 	}
-	first := &queueRepository{client: client, consumer: "first", cursor: "0-0"}
+	first := newQueueRepository(client, "first", 0)
 	item, err := first.next(ctx)
 	if err != nil || item == nil {
 		t.Fatalf("не получена команда: %v", err)
@@ -35,7 +35,7 @@ func TestQueueRepositoryTransitions(t *testing.T) {
 	if n, err := first.start(ctx, item); err != nil || n != 1 {
 		t.Fatalf("не зарегистрирована первая попытка: %d, %v", n, err)
 	}
-	second := &queueRepository{client: client, consumer: "second", cursor: "0-0"}
+	second := newQueueRepository(client, "second", 0)
 	claimed, err := second.next(ctx)
 	if err != nil || claimed == nil || claimed.messageID != item.messageID {
 		t.Fatalf("команда не перешла ко второму диспетчеру: %v", err)
@@ -57,7 +57,7 @@ func TestQueueRepositoryTransitions(t *testing.T) {
 	if pending, err := client.XPending(ctx, taskStream, managerGroup).Result(); err != nil || pending.Count != 0 {
 		t.Fatalf("после записи результата осталась ожидающая команда: %v, %v", pending, err)
 	}
-	if err := client.XAdd(ctx, &redis.XAddArgs{Stream: taskStream, Values: map[string]any{"task": "broken"}}).Err(); err != nil {
+	if err := client.XAdd(ctx, &redis.XAddArgs{Stream: taskStream, Values: map[string]any{taskField: "broken"}}).Err(); err != nil {
 		t.Fatal(err)
 	}
 	invalid, err := second.next(ctx)
@@ -67,7 +67,7 @@ func TestQueueRepositoryTransitions(t *testing.T) {
 	if err := second.finish(ctx, invalid, outcome{Status: task.StatusFailed, Error: invalid.invalid}); err != nil {
 		t.Fatal(err)
 	}
-	if messages, err := client.XRange(ctx, taskStream+":invalid", "-", "+").Result(); err != nil || len(messages) != 1 {
+	if messages, err := client.XRange(ctx, invalidStream, "-", "+").Result(); err != nil || len(messages) != 1 {
 		t.Fatalf("повреждённое сообщение отсутствует в журнале: %v, %v", messages, err)
 	}
 }

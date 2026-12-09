@@ -2,17 +2,21 @@
 Доставка событий из журнала уведомлений
 """
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Final, Protocol
 from uuid import UUID
 
 import httpx
 
 from services.common.db.transactions import Transactions
 
+logger = logging.getLogger(__name__)
+DEVELOPMENT_EVENTS_PATH: Final = "/development/events"
 
-@dataclass(frozen=True)
+
+@dataclass(frozen=True, slots=True)
 class NotificationLease:
     """
     Событие и номер выданной попытки доставки
@@ -53,7 +57,7 @@ class NotificationDelivery(Protocol):
         ...
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class NotificationPublisher[Session]:
     """
     Доставляет события в сервис Notifications вне транзакции
@@ -75,11 +79,21 @@ class NotificationPublisher[Session]:
 
         try:
             response = await self.http.post(
-                f"{self.url}/development/events",
+                f"{self.url}{DEVELOPMENT_EVENTS_PATH}",
                 json={"run_id": str(event.run_id), "status": event.status},
             )
         except httpx.RequestError:
+            # Текст ошибки httpx содержит адрес с возможными секретами, причину не пишем
+            logger.warning(
+                "Уведомление о запуске %s не доставлено: сервис недоступен", event.run_id
+            )
             return
-        if response.is_success:
-            async with self.engine.transaction() as session:
-                await self.repository(session).complete(event)
+        if not response.is_success:
+            logger.warning(
+                "Уведомление о запуске %s отклонено со статусом %s",
+                event.run_id,
+                response.status_code,
+            )
+            return
+        async with self.engine.transaction() as session:
+            await self.repository(session).complete(event)

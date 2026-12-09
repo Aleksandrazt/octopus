@@ -6,9 +6,12 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import Final
+
+MAX_CONSECUTIVE_FAILURES: Final = 3
 
 
-@dataclass
+@dataclass(slots=True)
 class LoopHealth:
     """
     Счётчик последовательных ошибок фоновой операции
@@ -21,7 +24,7 @@ class LoopHealth:
         """
         Допускает две временные ошибки подряд
         """
-        return self.failures < 3
+        return self.failures < MAX_CONSECUTIVE_FAILURES
 
 
 async def periodically(

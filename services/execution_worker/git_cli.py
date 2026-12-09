@@ -10,10 +10,10 @@ from time import monotonic
 from pydantic import JsonValue
 
 from services.common.timeouts import git_command_timeout
-
-from .process import capture_stdout
+from services.execution_worker.process import capture_stdout
 
 OUTPUT_LIMIT = 64 * 1024
+OUTPUT_LIMIT_LABEL = f"{OUTPUT_LIMIT // 1024} КиБ"
 
 
 class GitOperationError(Exception):

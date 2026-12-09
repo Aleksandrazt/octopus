@@ -3,6 +3,7 @@
 """
 
 from collections.abc import Callable
+from http import HTTPStatus
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -22,7 +23,7 @@ def health_router(name: str, ready: Callable[[Request], bool] | None = None) -> 
         Возвращает состояние сервиса
         """
         if ready and not ready(request):
-            raise HTTPException(503, "Фоновая обработка недоступна")
+            raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, "Фоновая обработка недоступна")
         return HealthResponse(status=Status.OK, service=name)
 
     return router
