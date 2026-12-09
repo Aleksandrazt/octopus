@@ -27,6 +27,8 @@ x-publication-timeouts: &publication-timeouts
 x-postgres-dependency: &postgres-dependency
     postgres:
         condition: service_healthy
+    db-init:
+        condition: service_completed_successfully
 
 services:
     #питоновские сервисы
@@ -55,9 +57,7 @@ services:
                 SERVICE: development
         env_file:
             - ./services/development/.env
-        depends_on:
-            postgres:
-                condition: service_healthy
+        depends_on: *postgres-dependency
 
     workflow:
         <<: *python-service
@@ -71,8 +71,7 @@ services:
         env_file:
             - ./services/workflow/.env
         depends_on:
-            postgres:
-                condition: service_healthy
+            <<: *postgres-dependency
             redis:
                 condition: service_healthy
 
@@ -191,6 +190,32 @@ services:
         stop_grace_period: 15s
 
     # хранилища
+    # Одноразовый запуск: создаёт недостающие роли и схемы сервисов из их .env
+    db-init:
+        build:
+            context: .
+            dockerfile: ./services/images/python/Dockerfile
+            target: base
+            args:
+                SERVICE: db_init
+        command: ["python", "-m", "services.db_init"]
+        env_file:
+            - ./infrastructure/.env
+        environment:
+            DB_HOST: postgres
+            DB_PORT: "5432"
+        volumes:
+            - ./services/development/.env:/run/conductor/services/development.env:ro
+            - ./services/workflow/.env:/run/conductor/services/workflow.env:ro
+            - ./services/publications/.env:/run/conductor/services/publications.env:ro
+            - ./services/diary/.env:/run/conductor/services/diary.env:ro
+            - ./services/wishlist/.env:/run/conductor/services/wishlist.env:ro
+            - ./services/credentials/.env:/run/conductor/services/credentials.env:ro
+        depends_on:
+            postgres:
+                condition: service_healthy
+        restart: "no"
+
     postgres:
         image: postgres:18-alpine
         env_file:
