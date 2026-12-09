@@ -60,41 +60,30 @@ Go-сервисы по умолчанию слушают все интерфей
 `HTTP_HOST=127.0.0.1`. Go-тесты всегда слушают `127.0.0.1`, поэтому брандмауэр Windows
 не запрашивает для них доступ.
 
-Ролей и схем пока нужно создавать вручную. Автоматическая инициализация
-бэкенда запланирована в `docs/progress.md`.
+Роли и схемы сервисов создаёт одноразовый контейнер `db-init`. Compose запускает его
+после готовности PostgreSQL, а сервисы с базой (Development, Workflow, Wishlist, Diary,
+Credentials, Publications) стартуют только после его успешного завершения.
 
-Один раз для каждой новой базы подготовь роль и схему Development. Заполни `DB_*`
-в `services/development/.env`, затем открой SQL-консоль администратора:
+`db-init` подключается под администратором из `infrastructure/.env` и читает `DB_NAME`,
+`DB_USER` и `DB_PASSWORD` из `.env` каждого сервиса. Эти файлы смонтированы в контейнер
+только для чтения. Для каждого сервиса он создаёт роль с `LOGIN` и паролем из
+`DB_PASSWORD`, если такой роли ещё нет, и схему с именем сервиса во владении этой роли.
+Существующие роли и схемы не меняются, поэтому повторный запуск на готовой базе
+ничего не делает. Чтобы сменить пароль уже созданной роли, выполни `ALTER ROLE` в
+`psql` и укажи новый пароль в `.env` сервиса.
+
+Перед первым запуском задай свой `DB_PASSWORD` в `.env` каждого сервиса с базой.
+`DB_NAME` у всех сервисов должен совпадать с `POSTGRES_DB`, иначе `db-init`
+завершится с ошибкой и назовёт файл. Отчёт о созданных ролях и схемах:
 
 ```powershell
-docker compose up -d --wait postgres
-docker compose exec postgres psql -U conductor_admin -d conductor
+docker compose logs db-init
 ```
 
-Если роли `development` ещё нет, создай её командой `CREATE ROLE development LOGIN;`
-и задай пароль через `\password development`. Укажи тот же пароль в `DB_PASSWORD`.
-Затем создай схему и выйди из `psql` командой `\q`:
-
-```sql
-CREATE SCHEMA IF NOT EXISTS development AUTHORIZATION development;
-```
-
-Для Workflow заполни `DB_*` в `services/workflow/.env`. В той же базе создай
-роль `workflow` командой `CREATE ROLE workflow LOGIN;`, задай пароль через
-`\password workflow` и выполни `CREATE SCHEMA workflow AUTHORIZATION workflow;`.
-При запуске контейнер Workflow выполняет версионные миграции Alembic от имени этой роли.
-
-Wishlist, Diary, Credentials и Publications тоже работают под отдельными ролями
-со своими схемами. Для каждого из них задай `DB_PASSWORD` в `services/<сервис>/.env`,
-в `psql` создай роль командой `CREATE ROLE <сервис> LOGIN;`, задай тот же пароль
-через `\password <сервис>` и создай схему:
-
-```sql
-CREATE SCHEMA IF NOT EXISTS wishlist AUTHORIZATION wishlist;
-CREATE SCHEMA IF NOT EXISTS diary AUTHORIZATION diary;
-CREATE SCHEMA IF NOT EXISTS credentials AUTHORIZATION credentials;
-CREATE SCHEMA IF NOT EXISTS publications AUTHORIZATION publications;
-```
+Чтобы проверить базу без запуска сервисов, выполни `docker compose run --rm db-init`.
+Новый сервис с базой подключается одной строкой в `volumes` у `db-init` в
+`docker-compose.yaml`: `./services/<сервис>/.env:/run/conductor/services/<сервис>.env:ro`.
+Имя файла внутри контейнера задаёт имя схемы.
 
 Перед первым запуском Credentials заполни мастер-ключ и токен сервиса по
 [разделу Credentials](#учётные-данные-credentials).
@@ -112,8 +101,9 @@ Compose запускает Development после готовности PostgreSQ
 текущую ревизию в `development.alembic_version`. При ошибке миграции контейнер
 завершается. Вывод команды доступен через `docker compose logs development`.
 
-У всех двенадцати контейнеров ожидается состояние `healthy`: десять приложений,
-PostgreSQL и Redis.
+У двенадцати контейнеров ожидается состояние `healthy`: десять приложений,
+PostgreSQL и Redis. Контейнер `db-init` после работы остаётся в состоянии
+`exited (0)`.
 Go-образы собираются в два этапа вместе с локальным модулем `services/common_go`;
 готовый бинарник работает под непривилегированным пользователем.
 
