@@ -2,6 +2,8 @@
 Публичный контракт чтения задач Битрикс24
 """
 
+from typing import Self
+
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 
@@ -15,7 +17,7 @@ class TaskQuery(BaseModel):
     start: int = Field(0, ge=0)
 
     @model_validator(mode="after")
-    def validate_deadlines(self) -> "TaskQuery":
+    def validate_deadlines(self) -> Self:
         """
         Проверяет порядок границ диапазона сроков
         """

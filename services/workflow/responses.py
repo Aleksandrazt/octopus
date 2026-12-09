@@ -7,7 +7,21 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from services.workflow.run_types import Decision, PauseReason, ReviewDecision, RunStatus
+from services.workflow.run_types import (
+    Decision,
+    OmittedIfNone,
+    PauseReason,
+    ReviewDecision,
+    RunStatus,
+)
+
+
+class AcceptedRun(BaseModel):
+    """
+    Идентификатор принятого сценария
+    """
+
+    run_id: UUID
 
 
 class RunSummary(BaseModel):
@@ -53,12 +67,10 @@ class RunResponse(BaseModel):
     task_id: UUID | None
     completed: dict[str, StepResponse]
     error: str | None
-    decision: Decision | None = Field(default=None, exclude_if=lambda value: value is None)
-    review_decision: ReviewDecision | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    decision: OmittedIfNone[Decision] = None
+    review_decision: OmittedIfNone[ReviewDecision] = None
     step_index: int
-    pause: PauseReason | None = Field(default=None, exclude_if=lambda value: value is None)
-    pause_data: dict[str, JsonValue] | None = Field(
-        default=None, serialization_alias="merge", exclude_if=lambda value: value is None
+    pause: OmittedIfNone[PauseReason] = None
+    pause_data: OmittedIfNone[dict[str, JsonValue]] = Field(
+        default=None, serialization_alias="merge"
     )

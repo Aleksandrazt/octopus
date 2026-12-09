@@ -10,14 +10,14 @@ from pathlib import Path
 from tempfile import TemporaryFile
 from time import monotonic
 
-from .git_cli import GitOperationError
-from .process import USE_PROCESS_GROUP, wait_for_process
-from .process_env import sanitized_env
+from services.execution_worker.git_cli import GitOperationError
+from services.execution_worker.process import start_process, wait_for_process
+from services.execution_worker.process_env import sanitized_env
 
 CHECK_OUTPUT_TAIL = 2 * 1024
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CheckResult:
     """
     Код завершения и последние строки настроенной проверки
@@ -50,14 +50,13 @@ def run_checks(
         try:
             with TemporaryFile() as output:
                 timeout = seconds_left(deadline)
-                with subprocess.Popen(
+                with start_process(
                     command,
                     cwd=worktree,
                     env=env,
                     stdin=subprocess.DEVNULL,
                     stdout=output,
                     stderr=subprocess.STDOUT,
-                    start_new_session=USE_PROCESS_GROUP,
                 ) as process:
                     code = wait_for_process(process, timeout)
                 end = output.seek(0, os.SEEK_END)
@@ -65,9 +64,9 @@ def run_checks(
                 tail = (
                     output.read(CHECK_OUTPUT_TAIL).decode("utf-8", errors="replace") if code else ""
                 )
-        except subprocess.TimeoutExpired:
-            raise GitOperationError(f"Истекло время проверки {len(results) + 1}") from None
-        except OSError:
-            raise GitOperationError(f"Не удалось запустить проверку {len(results) + 1}") from None
+        except subprocess.TimeoutExpired as exc:
+            raise GitOperationError(f"Истекло время проверки {len(results) + 1}") from exc
+        except OSError as exc:
+            raise GitOperationError(f"Не удалось запустить проверку {len(results) + 1}") from exc
         results.append(CheckResult(code, tail))
     return results

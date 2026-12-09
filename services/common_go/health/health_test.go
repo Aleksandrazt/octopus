@@ -33,7 +33,7 @@ func TestHandlerGET(t *testing.T) {
 				t.Fatalf("decode response: %v", err)
 			}
 
-			if response.Status != "ok" {
+			if response.Status != health.StatusOK {
 				t.Errorf("status: got %q, want ok", response.Status)
 			}
 
@@ -68,7 +68,7 @@ func TestHandlerRejectsUnsupportedMethods(t *testing.T) {
 	}
 }
 
-// failingWriter имитирует ошибку записи HTTP-ответа.
+// failingWriter имитирует ошибку записи HTTP-ответа
 type failingWriter struct {
 	*httptest.ResponseRecorder
 	writeCalled bool

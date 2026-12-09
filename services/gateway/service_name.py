@@ -1,21 +1,11 @@
 """
-Константы, используемые в сервисах
+Имена сервисов, используемые в Gateway
 """
 
-from enum import StrEnum
+from typing import Final
 
+from services.common.constant.enums import Service
 
-class Service(StrEnum):
-    """
-    Сервисы
-    """
+__all__ = ["GATEWAY", "Service"]
 
-    DEVELOPMENT = "development"
-    WORKFLOW = "workflow"
-    PUBLICATIONS = "publications"
-    DIARY = "diary"
-    WISHLIST = "wishlist"
-    CREDENTIALS = "credentials"
-    EXECUTION_WORKER = "execution-worker"
-    TASK_MANAGER = "task-manager"
-    NOTIFICATIONS = "notifications"
+GATEWAY: Final = "gateway"

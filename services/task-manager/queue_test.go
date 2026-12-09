@@ -15,9 +15,10 @@ import (
 // fakeQueue записывает итог тестовой доставки
 type fakeQueue struct {
 	taskQueue
-	attempts  int
-	final     outcome
-	finishCtx context.Context
+	attempts       int
+	final          outcome
+	finishDeadline time.Time
+	hasDeadline    bool
 }
 
 // start возвращает заданное число попыток
@@ -28,7 +29,7 @@ func (q *fakeQueue) finish(ctx context.Context, _ *delivery, o outcome) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	q.finishCtx = ctx
+	q.finishDeadline, q.hasDeadline = ctx.Deadline()
 	q.final = o
 	return nil
 }
@@ -55,7 +56,7 @@ func TestCompletedTaskIsAcknowledgedAfterCancellation(t *testing.T) {
 	if q.final.Status != task.StatusSucceeded {
 		t.Fatalf("результат не сохранён: %+v", q.final)
 	}
-	if deadline, ok := q.finishCtx.Deadline(); !ok || time.Until(deadline) > finishTimeout {
+	if !q.hasDeadline || time.Until(q.finishDeadline) > finishTimeout {
 		t.Fatal("подтверждение не ограничено по времени")
 	}
 }
@@ -70,15 +71,27 @@ func (brokenWorker) execute(context.Context, task.Task) (outcome, error) {
 
 // TestRetryLimit проверяет переход от повторной доставки к окончательной ошибке
 func TestRetryLimit(t *testing.T) {
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		q := &fakeQueue{attempts: attempt}
-		err := runTask(context.Background(), q, brokenWorker{}, &delivery{})
-		if attempt < maxAttempts && (err == nil || q.final.Status != "") {
-			t.Fatalf("попытка %d: ожидалась повторная доставка", attempt)
-		}
-		if attempt == maxAttempts && (err != nil || q.final.Status != task.StatusFailed) {
-			t.Fatalf("отсутствует окончательная ошибка: %v", err)
-		}
+	for _, tc := range []struct {
+		name       string
+		attempts   int
+		wantRetry  bool
+		wantStatus task.Status
+	}{
+		{"первая попытка", 1, true, ""},
+		{"предпоследняя попытка", maxAttempts - 1, true, ""},
+		{"последняя попытка", maxAttempts, false, task.StatusFailed},
+		{"попытки исчерпаны", maxAttempts + 1, false, task.StatusFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := &fakeQueue{attempts: tc.attempts}
+			err := runTask(context.Background(), q, brokenWorker{}, &delivery{})
+			if gotRetry := err != nil; gotRetry != tc.wantRetry {
+				t.Fatalf("повторная доставка: получено %v (%v), ожидалось %v", gotRetry, err, tc.wantRetry)
+			}
+			if q.final.Status != tc.wantStatus {
+				t.Fatalf("исход: получено %q, ожидалось %q", q.final.Status, tc.wantStatus)
+			}
+		})
 	}
 }
 
@@ -101,6 +114,35 @@ func TestWorkerRejectsInvalidResponses(t *testing.T) {
 			_, err := (httpWorker{client: server.Client(), url: server.URL, timeout: time.Second}).execute(context.Background(), task.Task{})
 			if err == nil {
 				t.Fatal("ожидалась ошибка обработки ответа")
+			}
+		})
+	}
+}
+
+// TestWorkerReadsWireFormat проверяет перевод ответа воркера в исход попытки
+func TestWorkerReadsWireFormat(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want outcome
+	}{
+		{"успех", `{"status":"succeeded","result":{"ok":true}}`, outcome{Status: task.StatusSucceeded, Result: []byte(`{"ok":true}`)}},
+		{"ошибка", `{"status":"failed","error":"сбой"}`, outcome{Status: task.StatusFailed, Error: "сбой"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != executePath {
+					t.Errorf("путь: получено %q, ожидалось %q", r.URL.Path, executePath)
+				}
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			got, err := (httpWorker{client: server.Client(), url: server.URL, timeout: time.Second}).execute(context.Background(), task.Task{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != tc.want.Status || string(got.Result) != string(tc.want.Result) || got.Error != tc.want.Error {
+				t.Fatalf("получено %+v, ожидалось %+v", got, tc.want)
 			}
 		})
 	}

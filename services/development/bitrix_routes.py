@@ -4,20 +4,15 @@ HTTP-маршруты просмотра задач Битрикс24
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi import APIRouter, Depends, Path, Query
 
+from services.common.dependencies import state_dependency
 from services.development.bitrix_client import BitrixClient
 from services.development.schema.bitrix import BitrixTask, BitrixTaskPage, TaskQuery
 
 router = APIRouter(prefix="/bitrix/tasks", tags=["Bitrix24"])
 
-
-async def get_bitrix(request: Request) -> BitrixClient:
-    """
-    Возвращает адаптер Битрикс24 из состояния приложения
-    """
-    return request.app.state.bitrix_client
-
+get_bitrix = state_dependency("bitrix_client", BitrixClient)
 
 BitrixDependency = Annotated[BitrixClient, Depends(get_bitrix)]
 

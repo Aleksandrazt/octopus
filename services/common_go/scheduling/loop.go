@@ -3,7 +3,7 @@ package scheduling
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"time"
 )
 
@@ -11,7 +11,7 @@ import (
 func Repeat(ctx context.Context, name string, delay time.Duration, operation func(context.Context) error) {
 	for ctx.Err() == nil {
 		if err := operation(ctx); err != nil && ctx.Err() == nil {
-			log.Printf("%s: %v", name, err)
+			slog.ErrorContext(ctx, "Ошибка повторяемой операции", "operation", name, "error", err)
 			select {
 			case <-ctx.Done():
 				return

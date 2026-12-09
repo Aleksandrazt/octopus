@@ -2,9 +2,10 @@
 Проверка аргументов задач Git
 """
 
-from services.common.schemas.task import Task
+from uuid import UUID
 
-from .git_cli import GitOperationError
+from services.common.schemas.task import Task
+from services.execution_worker.git_cli import GitOperationError
 
 
 def required_text(task: Task, key: str) -> str:
@@ -15,6 +16,19 @@ def required_text(task: Task, key: str) -> str:
     if not isinstance(value, str) or not value or "\0" in value:
         raise GitOperationError(f"Укажи {key}")
     return value
+
+
+def required_uuid(task: Task, key: str, error: str) -> UUID:
+    """
+    Читает обязательный аргумент с UUID в строковом виде
+    """
+    value = task.input.get(key)
+    if not isinstance(value, str):
+        raise GitOperationError(error)
+    try:
+        return UUID(value)
+    except ValueError as exc:
+        raise GitOperationError(error) from exc
 
 
 def branch_name(task: Task, key: str) -> str:

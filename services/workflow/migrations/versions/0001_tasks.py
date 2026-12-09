@@ -10,7 +10,7 @@ revision = "0001_tasks"
 down_revision = None
 
 
-def upgrade():
+def upgrade() -> None:
     """
     Создаёт таблицу запусков или принимает существующую таблицу
     """
@@ -35,7 +35,7 @@ def upgrade():
     )
 
 
-def downgrade():
+def downgrade() -> None:
     """
     Удаляет таблицу запусков Workflow
     """

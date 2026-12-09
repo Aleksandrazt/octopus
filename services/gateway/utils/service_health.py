@@ -10,6 +10,20 @@ from services.common.schemas.response import HealthResponse, OperationStatus
 from services.gateway.service_name import Service
 
 
+def _failure(message: str) -> OperationStatus:
+    """
+    Формирует статус ошибки с причиной для ответа Gateway
+    """
+    return OperationStatus(status=Status.ERROR, error=message)
+
+
+def _invalid_response(service: Service) -> OperationStatus:
+    """
+    Сообщает, что сервис вернул ответ не по контракту проверки состояния
+    """
+    return _failure(f"Некорректный ответ от {service}")
+
+
 async def get_health(client: httpx.AsyncClient, service: Service, url: str) -> OperationStatus:
     """
     Получение статуса указанного сервиса
@@ -20,11 +34,11 @@ async def get_health(client: httpx.AsyncClient, service: Service, url: str) -> O
         response.raise_for_status()
         result = HealthResponse.model_validate_json(response.content)
     except httpx.RequestError:
-        return OperationStatus(status=Status.ERROR, error=f"{service} is unavailable")
+        return _failure(f"{service} недоступен")
     except httpx.HTTPStatusError:
-        return OperationStatus(status=Status.ERROR, error=f"{service} returned an error")
+        return _failure(f"{service} вернул ошибку")
     except ValidationError:
-        return OperationStatus(status=Status.ERROR, error=f"Invalid response from {service}")
+        return _invalid_response(service)
     if result.service != service:
-        return OperationStatus(status=Status.ERROR, error=f"Invalid response from {service}")
+        return _invalid_response(service)
     return OperationStatus(status=result.status)

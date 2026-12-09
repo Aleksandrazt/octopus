@@ -10,8 +10,8 @@ from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import Protocol
 
-from .process import capture_stdout
-from .process_env import sanitized_env
+from services.execution_worker.process import capture_stdout
+from services.execution_worker.process_env import sanitized_env
 
 TEXT_OUTPUT_LIMIT = 32 * 1024
 
@@ -47,7 +47,7 @@ class ClaudeError(Exception):
     """
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ClaudeClient:
     """
     Запускает Claude Code через внедряемый адаптер процессов

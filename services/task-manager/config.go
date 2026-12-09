@@ -1,13 +1,30 @@
 package main
 
 import (
+	"errors"
 	"fmt"
-	"os"
-	"strconv"
 	"strings"
 	"time"
 
 	"conductor/common-go/app"
+)
+
+const (
+	// defaultPort задаёт порт диспетчера по умолчанию
+	defaultPort = "8080"
+	// defaultRedisAddress задаёт адрес Redis по умолчанию
+	defaultRedisAddress = "redis:6379"
+	// defaultWorkerURLs задаёт адрес воркера по умолчанию
+	defaultWorkerURLs = "http://execution-worker:8000"
+	// workerURLSeparator разделяет адреса воркеров в WORKER_URLS
+	workerURLSeparator = ","
+)
+
+var (
+	// ErrNoWorkers сообщает, что в WORKER_URLS не осталось адресов воркеров
+	ErrNoWorkers = errors.New("список воркеров пуст")
+	// ErrInvalidTimeout сообщает о недопустимом бюджете запроса к воркеру
+	ErrInvalidTimeout = errors.New("некорректный таймаут")
 )
 
 // config задаёт подключения диспетчера и бюджет запроса к воркеру
@@ -21,59 +38,74 @@ type config struct {
 
 // loadConfig загружает конфигурацию при запуске приложения
 func loadConfig() (config, error) {
-	address := os.Getenv("REDIS_ADDR")
-	if address == "" {
-		address = "redis:6379"
+	workerURLs, err := parseWorkerURLs(app.EnvOr("WORKER_URLS", defaultWorkerURLs))
+	if err != nil {
+		return config{}, err
 	}
-	urls := os.Getenv("WORKER_URLS")
-	if urls == "" {
-		urls = "http://execution-worker:8000"
+	result := config{
+		port:         app.LoadPort(defaultPort),
+		redisAddress: app.EnvOr("REDIS_ADDR", defaultRedisAddress),
+		workerURLs:   workerURLs,
 	}
-	result := config{port: app.LoadPort("8080"), redisAddress: address}
+	result.workerTimeout, result.claudeTimeout, err = loadTimeouts()
+	if err != nil {
+		return config{}, err
+	}
+	return result, nil
+}
+
+// parseWorkerURLs разбирает список адресов воркеров без пустых значений и повторов
+func parseWorkerURLs(raw string) ([]string, error) {
+	var urls []string
 	seen := map[string]bool{}
-	for _, url := range strings.Split(urls, ",") {
+	for _, url := range strings.Split(raw, workerURLSeparator) {
 		url = strings.TrimSpace(url)
 		if url == "" || seen[url] {
 			continue
 		}
 		seen[url] = true
-		result.workerURLs = append(result.workerURLs, url)
+		urls = append(urls, url)
 	}
-	if len(result.workerURLs) == 0 {
-		return config{}, fmt.Errorf("список воркеров пуст")
+	if len(urls) == 0 {
+		return nil, ErrNoWorkers
 	}
+	return urls, nil
+}
+
+// loadTimeouts вычисляет бюджеты обычной команды и команды Claude Code, ноль отключает второй
+func loadTimeouts() (worker, claude time.Duration, err error) {
 	margin, err := readTimeout("WORKER_RESPONSE_MARGIN_SECONDS", 4)
 	if err != nil {
-		return config{}, err
+		return 0, 0, err
 	}
 	lookup, err := readTimeout("DEVELOPMENT_LOOKUP_SECONDS", 3)
 	if err != nil {
-		return config{}, err
+		return 0, 0, err
 	}
 	git, err := readTimeout("GIT_COMMAND_SECONDS", 8)
 	if err != nil {
-		return config{}, err
+		return 0, 0, err
 	}
-	result.workerTimeout = lookup + git + margin
-	claude, err := readTimeout("CLAUDE_CODE_TIMEOUT_SECONDS", 0)
+	claudeCode, err := readTimeout("CLAUDE_CODE_TIMEOUT_SECONDS", 0)
 	if err != nil {
-		return config{}, err
+		return 0, 0, err
 	}
-	if claude > 0 {
-		result.claudeTimeout = lookup + git + claude + margin
+	worker = lookup + git + margin
+	if claudeCode > 0 {
+		claude = lookup + git + claudeCode + margin
 	}
-	return result, nil
+	return worker, claude, nil
 }
 
 // readTimeout читает бюджет в секундах и допускает ноль для отключаемого обработчика
 func readTimeout(name string, defaultSeconds int) (time.Duration, error) {
-	raw := os.Getenv(name)
-	if raw == "" {
-		return time.Duration(defaultSeconds) * time.Second, nil
+	fallback := time.Duration(defaultSeconds) * time.Second
+	value, err := app.EnvSeconds(name, fallback)
+	if err != nil {
+		return 0, fmt.Errorf("%w %s: %w", ErrInvalidTimeout, name, err)
 	}
-	seconds, err := strconv.Atoi(raw)
-	if err != nil || seconds < 0 || (seconds == 0 && defaultSeconds != 0) {
-		return 0, fmt.Errorf("некорректный таймаут %s", name)
+	if value == 0 && fallback != 0 {
+		return 0, fmt.Errorf("%w %s: ноль допустим только для отключаемого обработчика", ErrInvalidTimeout, name)
 	}
-	return time.Duration(seconds) * time.Second, nil
+	return value, nil
 }

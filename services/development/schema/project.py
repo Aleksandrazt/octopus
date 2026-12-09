@@ -5,7 +5,7 @@
 from datetime import datetime
 from enum import StrEnum
 from pathlib import PurePosixPath, PureWindowsPath
-from typing import Annotated, Literal, cast
+from typing import Annotated, Self, cast
 from uuid import UUID
 
 from pydantic import (
@@ -17,6 +17,7 @@ from pydantic import (
     StringConstraints,
 )
 
+from services.common.constant.enums import SortDirection
 from services.common.schemas.schema import BaseObject, CursorPagination
 
 
@@ -82,7 +83,7 @@ class ProjectSortField(StrEnum):
 
     value_type: type
 
-    def __new__(cls, field: str, value_type: type) -> "ProjectSortField":
+    def __new__(cls, field: str, value_type: type) -> Self:
         """
         Связать имя колонки и тип её значения
         """
@@ -98,7 +99,7 @@ class ProjectSort(BaseModel):
     """
 
     field: ProjectSortField
-    direction: Literal["asc", "desc"] = "asc"
+    direction: SortDirection = SortDirection.ASC
 
 
 class ReadProject(BaseObject):
@@ -123,7 +124,7 @@ class ProjectListQuery(ProjectFilter, CursorPagination):
     """
 
     sort_by: ProjectSortField | None = None
-    direction: Literal["asc", "desc"] = "asc"
+    direction: SortDirection = SortDirection.ASC
 
 
 class ProjectPage(BaseModel):

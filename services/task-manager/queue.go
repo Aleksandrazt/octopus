@@ -15,6 +15,9 @@ const maxAttempts = 3
 // finishTimeout задаёт срок фиксации результата при остановке диспетчера
 const finishTimeout = 3 * time.Second
 
+// dispatchRetryDelay задаёт паузу диспетчера после ошибки очереди или воркера
+const dispatchRetryDelay = time.Second
+
 // taskQueue управляет назначением и подтверждением задач
 type taskQueue interface {
 	next(context.Context) (*delivery, error)
@@ -29,7 +32,7 @@ type worker interface {
 
 // dispatch получает задачи до остановки диспетчера
 func dispatch(ctx context.Context, repo taskQueue, executor worker) {
-	scheduling.Repeat(ctx, "Диспетчеризация", time.Second, func(ctx context.Context) error {
+	scheduling.Repeat(ctx, "Диспетчеризация", dispatchRetryDelay, func(ctx context.Context) error {
 		item, err := repo.next(ctx)
 		if err != nil || item == nil {
 			return err

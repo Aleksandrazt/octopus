@@ -4,14 +4,15 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Final, Protocol
 from uuid import UUID
 
 from services.workflow.run_types import RunStatus
 
-DEVELOPMENT_CATEGORY = "development"
-REVIEW_STEP = "review"
-DRAFT_STEP = "drafts"
+DEVELOPMENT_CATEGORY: Final = "development"
+REVIEW_STEP: Final = "review"
+DRAFT_STEP: Final = "drafts"
+REVIEW_FEEDBACK_FIELD: Final = "review_feedback"
 
 
 def review_step_name(task_id: UUID) -> str:
@@ -21,7 +22,7 @@ def review_step_name(task_id: UUID) -> str:
     return f"review-{task_id}"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DevelopmentRunRecord:
     """
     Запись истории запуска разработки

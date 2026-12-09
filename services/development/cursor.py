@@ -8,7 +8,8 @@ from pydantic import BaseModel, TypeAdapter
 
 from services.common.schemas.cursor import decode_cursor, encode_cursor
 from services.common.schemas.page import PageKey
-from services.development.schema.project import ProjectSort, ReadProject
+from services.development.contracts import ProjectData
+from services.development.schema.project import ProjectSort
 
 
 class InvalidProjectCursor(ValueError):
@@ -49,7 +50,7 @@ class ProjectCursor(BaseModel):
         return PageKey(cursor.id, value)
 
     @classmethod
-    def encode(cls, project: ReadProject, sort: ProjectSort | None) -> str:
+    def encode(cls, project: ProjectData, sort: ProjectSort | None) -> str:
         """
         Сохранить UUID и значение сортировки последнего проекта страницы
         """

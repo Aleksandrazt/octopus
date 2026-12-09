@@ -4,11 +4,12 @@
 
 import os
 from dataclasses import dataclass
+from typing import Final, Self
 
-NOTIFICATION_HTTP_TIMEOUT = 5
+NOTIFICATION_HTTP_TIMEOUT: Final = 5
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class WorkflowConfig:
     """
     Хранит адрес доставки уведомлений на время работы сервиса
@@ -17,7 +18,7 @@ class WorkflowConfig:
     notifications_url: str
 
     @classmethod
-    def from_env(cls) -> "WorkflowConfig":
+    def from_env(cls) -> Self:
         """
         Считывает конфигурацию доставки уведомлений
         """

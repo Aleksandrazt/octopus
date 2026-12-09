@@ -23,3 +23,28 @@ class TaskStatus(StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+
+
+class SortDirection(StrEnum):
+    """
+    Направление сортировки списка
+    """
+
+    ASC = "asc"
+    DESC = "desc"
+
+
+class Service(StrEnum):
+    """
+    Сервисы, адреса которых настраиваются в окружении
+    """
+
+    DEVELOPMENT = "development"
+    WORKFLOW = "workflow"
+    PUBLICATIONS = "publications"
+    DIARY = "diary"
+    WISHLIST = "wishlist"
+    CREDENTIALS = "credentials"
+    EXECUTION_WORKER = "execution-worker"
+    TASK_MANAGER = "task-manager"
+    NOTIFICATIONS = "notifications"

@@ -2,6 +2,7 @@
 Маршруты Workflow в Gateway
 """
 
+from http import HTTPStatus
 from pathlib import Path
 from uuid import UUID
 
@@ -24,7 +25,9 @@ async def workflow_run_page(run_id: UUID) -> FileResponse:
     return FileResponse(Path(__file__).with_name("workflow_run.html"), media_type="text/html")
 
 
-@router.put("/runs/{run_id}", status_code=202, response_description="Workflow принял запуск")
+@router.put(
+    "/runs/{run_id}", status_code=HTTPStatus.ACCEPTED, response_description="Workflow принял запуск"
+)
 @router.get("/runs/{run_id}")
 async def workflow_run(
     run_id: UUID,
@@ -51,7 +54,11 @@ async def workflow_decision(run_id: UUID, request: Request, dependencies: Depend
     )
 
 
-@router.put("/tasks/{task_id}", status_code=202, response_description="Workflow принял задачу")
+@router.put(
+    "/tasks/{task_id}",
+    status_code=HTTPStatus.ACCEPTED,
+    response_description="Workflow принял задачу",
+)
 @router.get("/tasks/{task_id}")
 async def workflow_task(
     task_id: UUID,

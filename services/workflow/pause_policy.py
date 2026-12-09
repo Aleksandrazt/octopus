@@ -8,7 +8,7 @@ from typing import Protocol
 from services.common.schemas.task import Task
 from services.workflow.contracts import DecisionVerifier
 from services.workflow.errors import DecisionConflict, VerificationUnavailable
-from services.workflow.run_types import Decision, RunStatus
+from services.workflow.run_types import Decision, PauseReason, RunStatus
 from services.workflow.scenario import ScenarioState
 from services.workflow.scenario_models import Scenario
 
@@ -27,7 +27,7 @@ class PausePolicy(Protocol):
         ...
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class FailurePause:
     """
     Обрабатывает ручное восстановление или отмену после ошибки
@@ -81,3 +81,23 @@ class ApprovalPause:
         state.review_decision = Decision.APPROVE
         state.pause = None
         return state.finish_step(scenario)
+
+
+def pause_policies(
+    merge_verifier: DecisionVerifier | None = None,
+) -> dict[PauseReason, PausePolicy]:
+    """
+    Собирает правила подтверждения для всех известных причин паузы
+    """
+    return {
+        PauseReason.MANUAL_ACTION: FailurePause(),
+        PauseReason.MERGE_CONFLICT: FailurePause(merge_verifier, verification_required=True),
+        PauseReason.DEVELOPMENT_REVIEW: ApprovalPause(),
+    }
+
+
+def fallback_pause_policy(reason: PauseReason) -> PausePolicy:
+    """
+    Возвращает правило для причины без настройки: подтверждение без проверки запрещено
+    """
+    return FailurePause(verification_required=reason != PauseReason.MANUAL_ACTION)

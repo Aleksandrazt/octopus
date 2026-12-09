@@ -9,6 +9,7 @@ from fastapi import APIRouter
 from services.common.constant.enums import Status
 from services.common.schemas.response import OperationStatus
 from services.gateway.dependencies import Dependencies
+from services.gateway.service_name import GATEWAY
 from services.gateway.utils.service_health import get_health
 
 router = APIRouter()
@@ -28,6 +29,6 @@ async def check_all_services(
         )
     )
     return {
-        "gateway": OperationStatus(status=Status.OK),
+        GATEWAY: OperationStatus(status=Status.OK),
         **dict(zip(dependencies.urls, statuses, strict=True)),
     }

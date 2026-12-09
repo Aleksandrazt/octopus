@@ -3,9 +3,10 @@
 """
 
 import os
+from typing import Final
 
-INTEGRATION_REQUEST_SECONDS = 5
-GATEWAY_RESPONSE_MARGIN_SECONDS = 2
+INTEGRATION_REQUEST_SECONDS: Final = 5
+GATEWAY_RESPONSE_MARGIN_SECONDS: Final = 2
 
 
 def seconds(name: str, default: int) -> int:

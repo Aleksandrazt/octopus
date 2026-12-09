@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,38 +12,46 @@ import (
 // recordedSender сохраняет текст события для проверки
 type recordedSender struct {
 	message string
+	err     error
 }
 
-// send запоминает переданный текст
+// send запоминает переданный текст и возвращает заданную ошибку
 func (s *recordedSender) send(_ context.Context, message string) error {
 	s.message = message
-	return nil
+	return s.err
 }
 
-// TestDevelopmentEvents проверяет формат уведомления и отклонение неизвестного статуса
+// TestDevelopmentEvents проверяет формат уведомления и ответы на некорректные события
 func TestDevelopmentEvents(t *testing.T) {
-	sender := &recordedSender{}
-	handler := developmentEvents(sender, "http://gateway:8000/")
 	runID := "70cd56cf-a1b2-48ee-aace-521f58f54905"
 	for _, test := range []struct {
-		status string
-		code   int
+		name     string
+		runID    string
+		status   string
+		sendErr  error
+		wantCode int
+		wantSent bool
 	}{
-		{"waiting_for_input", http.StatusNoContent},
-		{"unknown", http.StatusBadRequest},
+		{"известный статус", runID, "waiting_for_input", nil, http.StatusNoContent, true},
+		{"неизвестный статус", runID, "unknown", nil, http.StatusBadRequest, false},
+		{"некорректный UUID", "not-a-uuid", "succeeded", nil, http.StatusBadRequest, false},
+		{"канал недоступен", runID, "failed", errors.New("сбой канала"), http.StatusServiceUnavailable, true},
 	} {
-		sender.message = ""
-		body := `{"run_id":"` + runID + `","status":"` + test.status + `"}`
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/development/events", strings.NewReader(body)))
-		if response.Code != test.code {
-			t.Fatalf("статус %s: получен HTTP %d, ожидался %d", test.status, response.Code, test.code)
-		}
-		if test.code == http.StatusNoContent && !strings.Contains(sender.message, "http://gateway:8000/runs/"+runID) {
-			t.Fatalf("в уведомлении нет ссылки на запуск: %q", sender.message)
-		}
-		if test.code == http.StatusBadRequest && sender.message != "" {
-			t.Fatal("событие с неизвестным статусом отправлено")
-		}
+		t.Run(test.name, func(t *testing.T) {
+			sender := &recordedSender{err: test.sendErr}
+			handler := developmentEvents(newNotifier(sender, "http://gateway:8000/"))
+			body := `{"run_id":"` + test.runID + `","status":"` + test.status + `"}`
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/development/events", strings.NewReader(body)))
+			if response.Code != test.wantCode {
+				t.Fatalf("получен HTTP %d, ожидался %d", response.Code, test.wantCode)
+			}
+			if sent := sender.message != ""; sent != test.wantSent {
+				t.Fatalf("отправка: получено %v, ожидалось %v", sent, test.wantSent)
+			}
+			if test.wantSent && !strings.Contains(sender.message, "http://gateway:8000/runs/"+test.runID) {
+				t.Fatalf("в уведомлении нет ссылки на запуск: %q", sender.message)
+			}
+		})
 	}
 }

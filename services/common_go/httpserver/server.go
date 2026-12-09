@@ -5,31 +5,44 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"time"
 )
 
-// Run запускает HTTP-сервер и ожидает ошибки или отмены контекста.
-// При остановке сервер даёт активным запросам до 10 секунд на завершение.
+const (
+	// readHeaderTimeout ограничивает чтение заголовков запроса
+	readHeaderTimeout = 5 * time.Second
+	// readTimeout ограничивает чтение всего запроса
+	readTimeout = 10 * time.Second
+	// writeTimeout ограничивает запись ответа
+	writeTimeout = 10 * time.Second
+	// idleTimeout ограничивает простой соединения keep-alive
+	idleTimeout = 60 * time.Second
+	// ShutdownTimeout задаёт срок завершения активных запросов при остановке
+	ShutdownTimeout = 10 * time.Second
+)
+
+// Run запускает HTTP-сервер на адресе host:port и ожидает ошибки или отмены контекста;
+// при остановке активным запросам даётся ShutdownTimeout на завершение
 func Run(
 	ctx context.Context,
-	serviceName, port string,
+	serviceName, address string,
 	handler http.Handler,
 ) error {
 	server := &http.Server{
-		Addr:              ":" + port,
+		Addr:              address,
 		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
 	}
 
 	serverErr := make(chan error, 1)
 
 	go func() {
-		log.Printf("%s запускается на порту %s", serviceName, port)
+		slog.InfoContext(ctx, "HTTP-сервер запускается", "service", serviceName, "address", address)
 		serverErr <- server.ListenAndServe()
 	}()
 
@@ -38,24 +51,12 @@ func Run(
 		return fmt.Errorf("serve HTTP: %w", err)
 
 	case <-ctx.Done():
-		// Вызывающий код запросил остановку сервера.
 	}
 
-	log.Printf("%s завершает работу", serviceName)
+	slog.Info("HTTP-сервер завершает работу", "service", serviceName)
 
-	shutdownCtx, cancel := context.WithTimeout(
-		context.Background(),
-		10*time.Second,
-	)
-	defer cancel()
-
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		// Время ожидания истекло или произошла другая ошибка:
-		// принудительно закрываем оставшиеся соединения.
-		if closeErr := server.Close(); closeErr != nil {
-			log.Printf("Ошибка закрытия HTTP-сервера: %v", closeErr)
-		}
-		return fmt.Errorf("shutdown HTTP server: %w", err)
+	if err := shutdown(server, serviceName); err != nil {
+		return err
 	}
 
 	if err := <-serverErr; err != nil &&
@@ -63,5 +64,21 @@ func Run(
 		return fmt.Errorf("serve HTTP: %w", err)
 	}
 
+	return nil
+}
+
+// shutdown ждёт завершения активных запросов и закрывает соединения по истечении срока
+func shutdown(server *http.Server, serviceName string) error {
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), ShutdownTimeout)
+	defer cancel()
+
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		// Срок истёк или произошла другая ошибка: оставшиеся соединения закрываются принудительно,
+		// чтобы остановка сервиса не зависела от клиентов
+		if closeErr := server.Close(); closeErr != nil {
+			slog.Error("Ошибка закрытия HTTP-сервера", "service", serviceName, "error", closeErr)
+		}
+		return fmt.Errorf("shutdown HTTP server: %w", err)
+	}
 	return nil
 }

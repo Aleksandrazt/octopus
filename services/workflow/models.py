@@ -3,6 +3,7 @@
 """
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import DateTime, ForeignKey, Index, UniqueConstraint, func, text
@@ -28,7 +29,7 @@ class TaskRecord(Base):
         {"schema": "workflow"},
     )
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    payload: Mapped[dict] = mapped_column(JSONB)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     published: Mapped[bool] = mapped_column(server_default=text("false"))
     run_id: Mapped[UUID | None] = mapped_column(ForeignKey("workflow.scenarios.id"))
@@ -46,8 +47,8 @@ class ScenarioRun(Base):
         {"schema": "workflow"},
     )
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    definition: Mapped[dict] = mapped_column(JSONB)
-    progress: Mapped[dict] = mapped_column(JSONB)
+    definition: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    progress: Mapped[dict[str, Any]] = mapped_column(JSONB)
     active: Mapped[bool]
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

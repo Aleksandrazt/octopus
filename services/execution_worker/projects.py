@@ -4,17 +4,17 @@
 
 import json
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import IO, Protocol
 from urllib.error import HTTPError
 from urllib.request import urlopen
 from uuid import UUID
 
 from services.common.timeouts import development_lookup_timeout
-
-from .config import WorkerConfig
-from .git_cli import GitOperationError
+from services.execution_worker.config import WorkerConfig
+from services.execution_worker.git_cli import GitOperationError
 
 
 class ProjectResolver(Protocol):
@@ -29,14 +29,14 @@ class ProjectResolver(Protocol):
         ...
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DevelopmentProjectResolver:
     """
     Сверяет актуальный путь из Development с настройкой подключения
     """
 
     config: WorkerConfig
-    open_url: Callable = urlopen
+    open_url: Callable[..., AbstractContextManager[IO[bytes]]] = urlopen
 
     def resolve(self, project_id: UUID) -> Path:
         """

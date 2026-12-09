@@ -3,30 +3,25 @@
 """
 
 from datetime import UTC, datetime, timedelta
+from typing import Final
 from uuid import UUID
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.workflow.models import DevelopmentNotification
 from services.workflow.notifications import NotificationLease
+from services.workflow.session_repository import SessionRepository
 
-RETRY_BASE_SECONDS = 15
-RETRY_MAX_SECONDS = 3600
-RETRY_MAX_EXPONENT = 8
+RETRY_BASE_SECONDS: Final = 15
+RETRY_MAX_SECONDS: Final = 3600
+RETRY_MAX_EXPONENT: Final = 8
 
 
-class NotificationRepository:
+class NotificationRepository(SessionRepository):
     """
     Записывает события и управляет выдачей попыток доставки
     """
-
-    def __init__(self, session: AsyncSession):
-        """
-        Принимает открытую сессию Workflow
-        """
-        self.db = session
 
     async def enqueue(self, run_id: UUID, status: str) -> None:
         """

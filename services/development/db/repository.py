@@ -2,10 +2,12 @@
 Операции с проектами в PostgreSQL
 """
 
+from typing import override
 from uuid import UUID
 
 from sqlalchemy import Select
 
+from services.common.constant.enums import SortDirection
 from services.common.db.repository import Repository, SortOrder
 from services.common.schemas.page import PageKey
 from services.development.models.project import Project
@@ -43,8 +45,11 @@ class ProjectRepository(Repository[Project, UUID, CreateProject, UpdateProject, 
         """
         Выбрать колонку проекта и направление сортировки
         """
-        return SortOrder(getattr(self.table, sort.field.value), sort.direction == "desc")
+        return SortOrder(
+            getattr(self.table, sort.field.value), sort.direction == SortDirection.DESC
+        )
 
+    @override
     def _apply_filters(self, statement: Select[Project], filters: ProjectFilter) -> Select[Project]:
         """
         Добавить точные совпадения по указанным полям проекта

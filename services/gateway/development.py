@@ -2,6 +2,8 @@
 Маршруты проектов Development в Gateway
 """
 
+from http import HTTPStatus
+from typing import Final
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
@@ -14,8 +16,10 @@ from services.gateway.service_name import Service
 router = APIRouter(prefix="/projects", tags=["Development"])
 bitrix_router = APIRouter(prefix="/bitrix/tasks", tags=["Bitrix24"])
 runs_router = APIRouter(prefix="/development/runs", tags=["Development"])
-BITRIX_RESPONSE_TIMEOUT = INTEGRATION_REQUEST_SECONDS + GATEWAY_RESPONSE_MARGIN_SECONDS
-START_RUN_RESPONSE_TIMEOUT = 2 * INTEGRATION_REQUEST_SECONDS + GATEWAY_RESPONSE_MARGIN_SECONDS
+BITRIX_RESPONSE_TIMEOUT: Final = INTEGRATION_REQUEST_SECONDS + GATEWAY_RESPONSE_MARGIN_SECONDS
+START_RUN_RESPONSE_TIMEOUT: Final = (
+    2 * INTEGRATION_REQUEST_SECONDS + GATEWAY_RESPONSE_MARGIN_SECONDS
+)
 
 
 @runs_router.get("")
@@ -26,7 +30,7 @@ async def development_history(request: Request, dependencies: Dependencies) -> R
     return await forward_request(request, dependencies, "/development/runs", Service.WORKFLOW)
 
 
-@runs_router.put("/{run_id}", status_code=202)
+@runs_router.put("/{run_id}", status_code=HTTPStatus.ACCEPTED)
 async def start_development(run_id: UUID, request: Request, dependencies: Dependencies) -> Response:
     """
     Передаёт запуск настроенного сценария в Development
@@ -52,7 +56,7 @@ async def describe_completion(
     )
 
 
-@runs_router.put("/{run_id}/review/{request_id}", status_code=202)
+@runs_router.put("/{run_id}/review/{request_id}", status_code=HTTPStatus.ACCEPTED)
 async def request_review(
     run_id: UUID, request_id: UUID, request: Request, dependencies: Dependencies
 ) -> Response:
@@ -89,7 +93,7 @@ async def bitrix_task(task_id: int, request: Request, dependencies: Dependencies
 
 
 @router.get("")
-@router.post("", status_code=201, response_description="Проект создан в Development")
+@router.post("", status_code=HTTPStatus.CREATED, response_description="Проект создан в Development")
 async def projects(request: Request, dependencies: Dependencies) -> Response:
     """
     Передаёт запрос и возвращает фактический статус Development
