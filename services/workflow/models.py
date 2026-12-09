@@ -50,3 +50,20 @@ class ScenarioRun(Base):
     progress: Mapped[dict] = mapped_column(JSONB)
     active: Mapped[bool]
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DevelopmentNotification(Base):
+    """
+    Устойчивое к перезапуску событие доставки уведомления о запуске
+    """
+
+    __tablename__ = "development_notifications"
+    __table_args__ = {"schema": "workflow"}
+
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("workflow.scenarios.id"), primary_key=True)
+    status: Mapped[str] = mapped_column(primary_key=True)
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    next_attempt: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

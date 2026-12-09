@@ -27,7 +27,10 @@ def wait_for(client, path, expected):
             state = response.json()
             if state["status"] == expected:
                 return state
-            assert state["status"] == "running", state
+            assert state["status"] == "running", (
+                f"{path} ожидал {expected}, получен {state['status']} "
+                f"на шаге {state['step']}: {state.get('error')}"
+            )
         else:
             assert response.status_code in {502, 503, 504}, response.text
         assert time.monotonic() < deadline, response.text

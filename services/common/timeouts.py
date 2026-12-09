@@ -4,6 +4,9 @@
 
 import os
 
+INTEGRATION_REQUEST_SECONDS = 5
+GATEWAY_RESPONSE_MARGIN_SECONDS = 2
+
 
 def seconds(name: str, default: int) -> int:
     """

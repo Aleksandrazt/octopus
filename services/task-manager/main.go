@@ -27,23 +27,25 @@ func main() {
 func run(parent context.Context, cfg config) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	client := redis.NewClient(&redis.Options{Addr: cfg.redisAddress})
+	client := redis.NewClient(&redis.Options{Addr: cfg.redisAddress, ContextTimeoutEnabled: true})
 	defer client.Close()
 	host, err := os.Hostname()
 	if err != nil {
 		return err
 	}
 	var group sync.WaitGroup
-	httpClient := &http.Client{Timeout: cfg.workerTimeout}
+	httpClient := &http.Client{}
 	defer httpClient.CloseIdleConnections()
 	for _, url := range cfg.workerURLs {
 		repo := &queueRepository{
 			client: client, consumer: host + "/" + url, cursor: "0-0",
-			minIdle: max(time.Minute, cfg.workerTimeout+time.Second),
+			minIdle: max(time.Minute, max(cfg.workerTimeout, cfg.claudeTimeout)+time.Second),
 		}
-		group.Go(func() { dispatch(ctx, repo, httpWorker{httpClient, url}) })
+		group.Go(func() {
+			dispatch(ctx, repo, httpWorker{httpClient, url, cfg.workerTimeout, cfg.claudeTimeout})
+		})
 	}
-	err = app.Run(ctx, "task-manager", "8080")
+	err = app.RunOnPort(ctx, "task-manager", cfg.port)
 	cancel()
 	group.Wait()
 	return err

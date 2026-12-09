@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"conductor/common-go/task"
 )
@@ -20,12 +21,20 @@ type outcome struct {
 
 // httpWorker исполняет команду на заданном HTTP-воркере
 type httpWorker struct {
-	client *http.Client
-	url    string
+	client        *http.Client
+	url           string
+	timeout       time.Duration
+	claudeTimeout time.Duration
 }
 
 // execute отправляет команду и проверяет ответ воркера
 func (w httpWorker) execute(ctx context.Context, command task.Task) (outcome, error) {
+	timeout := w.timeout
+	if w.claudeTimeout > 0 && task.UsesClaude(command.Type) {
+		timeout = w.claudeTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	payload, err := json.Marshal(command)
 	if err != nil {
 		return outcome{}, err

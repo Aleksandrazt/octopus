@@ -2,22 +2,30 @@
 Проверки контракта Worker и операций с временным Git-репозиторием
 """
 
+import json
 import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from time import monotonic
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
 from services.common.schemas.task import Task
+from services.execution_worker import development_tasks
+from services.execution_worker.claude import ClaudeClient
 from services.execution_worker.config import WorkerConfig
-from services.execution_worker.git_cli import GitOperationError, stop_git
+from services.execution_worker.development_worktree import create_worktree
+from services.execution_worker.git_cli import GitOperationError
+from services.execution_worker.git_read import RepositoryFile, RepositoryState
 from services.execution_worker.git_write import diagnose
 from services.execution_worker.git_write_commands import WriteCommand
 from services.execution_worker.main import create_app
+from services.execution_worker.process import stop_process
 
 
 @dataclass
@@ -101,6 +109,234 @@ def test_read_operations_use_injected_resolver(repository):
     assert resolver.requests == [project, project]
 
 
+def test_merge_write_creates_conflict_for_inspection(repository):
+    """
+    Проверяет выполнение слияния через Worker и чтение возникшего конфликта
+    """
+    git(repository, "config", "--local", "user.name", "Workflow Test")
+    git(repository, "config", "--local", "user.email", "workflow-test@example.invalid")
+    file = repository / "example.txt"
+    file.write_text("base\n", encoding="utf-8")
+    git(repository, "add", file.name)
+    git(repository, "commit", "-m", "base")
+    git(repository, "switch", "-c", "topic")
+    file.write_text("topic\n", encoding="utf-8")
+    git(repository, "commit", "-am", "topic")
+    git(repository, "switch", "main")
+    file.write_text("main\n", encoding="utf-8")
+    git(repository, "commit", "-am", "main")
+
+    client = TestClient(create_app(WorkerConfig(allow_write=True), LocalProjects(repository)))
+    args = {"project_id": str(uuid4()), "confirmed": True}
+    merge = submit(
+        client,
+        "git_write",
+        args | {"action": "merge", "branch": "topic", "expected_branch": "main"},
+    )
+    assert merge["status"] == "succeeded", merge
+    assert merge["result"]["outcome"] == "conflict"
+    assert merge["result"]["merge"]["target_branch"] == "main"
+    inspect = submit(client, "git_merge_state", args)
+    assert inspect["result"]["conflicts"] == [file.name]
+    aborted = submit(client, "git_write", args | {"action": "merge_abort"})
+    assert aborted["result"]["outcome"] == "completed"
+    assert file.read_text(encoding="utf-8") == "main\n"
+
+
+def test_commit_message_uses_only_staged_diff(repository, monkeypatch):
+    """
+    Проверяет передачу результата git_diff в Claude Code без доступа к репозиторию
+    """
+    file = repository / "example.txt"
+    file.write_text("staged content\n", encoding="utf-8")
+    git(repository, "add", file.name)
+    file.write_text("unstaged content\n", encoding="utf-8")
+    (repository / "untracked.txt").touch()
+    project = uuid4()
+    resolver = LocalProjects(repository)
+    client = TestClient(create_app(WorkerConfig(claude_timeout=60), resolver))
+    diff = submit(client, "git_diff", {"project_id": str(project)})["result"]
+
+    def run_claude(command, **options):
+        """
+        Проверяет вход CLI и имитирует ответ на русском
+        """
+        assert command[0] == "claude"
+        assert command[command.index("--tools") + 1] == ""
+        assert options["cwd"] != repository
+        assert "BITRIX_WEBHOOK_URL" not in options["env"]
+        assert "TELEGRAM_BOT_TOKEN" not in options["env"]
+        assert options["env"]["ANTHROPIC_API_KEY"] == "claude-only"
+        assert 58 < options["deadline"] - monotonic() <= 60
+        assert b"+staged content" in options["input_data"]
+        assert options["input_data"] == diff["staged"].encode()
+        return "Добавь пример\n".encode(), False, 0
+
+    monkeypatch.setenv("BITRIX_WEBHOOK_URL", "private")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "private")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "claude-only")
+    client = TestClient(
+        create_app(WorkerConfig(claude_timeout=60), resolver, claude=ClaudeClient(run_claude))
+    )
+    assert submit(client, "git_commit_message", diff) == {
+        "status": "succeeded",
+        "result": {"message": "Добавь пример"},
+    }
+    assert resolver.requests == [project]
+
+
+def test_development_writes_to_its_worktree(repository):
+    """
+    Проверяет изоляцию изменений, обработку замечания и подготовку черновиков
+    """
+    run_id = uuid4()
+    project = str(uuid4())
+    source = repository / "local.txt"
+    source.write_text("пользовательские правки", encoding="utf-8")
+    edits = []
+
+    def edit(instruction, context, timeout, worktree):
+        """
+        Имитирует реализацию и исправление замечания только в worktree
+        """
+        edits.append(worktree)
+        (worktree / "new.txt").write_text(f"revision {len(edits)}\n", encoding="utf-8")
+        return "Готово"
+
+    def generate(instruction, diff, timeout):
+        """
+        Запрашивает исправление первой версии и принимает вторую
+        """
+        assert b"local.txt" not in diff
+        if instruction == development_tasks.REVIEW_INSTRUCTION:
+            return "OK" if b"+revision 2" in diff else "Исправь первую версию"
+        assert b"+revision 2" in diff
+        return "Описание результата"
+
+    client = TestClient(
+        create_app(
+            WorkerConfig(allow_write=True, claude_timeout=60),
+            LocalProjects(repository),
+            claude=SimpleNamespace(edit=edit, generate=generate),
+        )
+    )
+    implementation = submit(
+        client,
+        "claude_develop",
+        {
+            "run_id": str(run_id),
+            "project_id": project,
+            "base_ref": "refs/heads/main",
+            "title": "Пример",
+            "confirmed": True,
+        },
+    )
+    assert implementation["status"] == "succeeded", implementation
+    review = submit(client, "claude_review_checks", implementation["result"])
+    assert review["status"] == "succeeded", review
+    assert review["result"]["attempts"] == 2
+    assert edits == [repository / ".git" / "conductor-runs" / str(run_id)] * 2
+    assert not (repository / "new.txt").exists()
+    assert source.read_text(encoding="utf-8") == "пользовательские правки"
+    drafts = submit(client, "claude_development_drafts", review["result"])
+    assert drafts["status"] == "succeeded", drafts
+    assert drafts["result"]["description"] == "Описание результата"
+
+
+def test_worktree_cleanup_preserves_changes_and_unmerged_commits(repository):
+    """
+    Удаляет worktree запуска только после ручного коммита и слияния
+    """
+    run_id = uuid4()
+    tree, _ = create_worktree(repository, run_id, "refs/heads/main")
+    branch = f"conductor/run-{run_id}"
+    client = TestClient(create_app(WorkerConfig(allow_write=True), LocalProjects(repository)))
+    args = {"project_id": str(uuid4()), "run_id": str(run_id), "confirmed": True}
+    (tree / "keep.txt").write_text("important\n", encoding="utf-8")
+    assert submit(client, "git_cleanup_worktree", args)["status"] == "failed"
+    git(tree, "add", "keep.txt")
+    git(tree, "commit", "-m", "keep")
+    assert submit(client, "git_cleanup_worktree", args)["status"] == "failed"
+    git(repository, "merge", "--ff-only", branch)
+    assert submit(client, "git_cleanup_worktree", args)["result"]["removed"] is True
+    assert not tree.exists()
+    assert (repository / "keep.txt").is_file()
+    assert submit(client, "git_cleanup_worktree", args)["result"]["removed"] is True
+
+
+def test_apply_git_conflict_proposal_requires_current_fingerprint(repository):
+    """
+    Проверяет просмотр и подтверждение исправления реального конфликта Git
+    """
+    file = repository / "example.txt"
+    file.write_text("base\n", encoding="utf-8")
+    git(repository, "add", file.name)
+    git(repository, "commit", "-m", "base")
+    git(repository, "switch", "-c", "topic")
+    file.write_text("topic\n", encoding="utf-8")
+    git(repository, "commit", "-am", "topic")
+    git(repository, "switch", "main")
+    file.write_text("main\n", encoding="utf-8")
+    git(repository, "commit", "-am", "main")
+    with pytest.raises(subprocess.CalledProcessError):
+        git(repository, "merge", "topic")
+
+    resolved = "строка результата " * 750 + "\n"
+
+    def propose(command, **options):
+        """
+        Имитирует ответ CLI с полным текстом файла размером более 4 КиБ
+        """
+        assert b"<<<<<<<" in options["input_data"]
+        return json.dumps({"content": resolved}).encode(), False, 0
+
+    config = WorkerConfig(allow_write=True, claude_timeout=60)
+    client = TestClient(create_app(config, LocalProjects(repository), claude=ClaudeClient(propose)))
+    args = {"project_id": str(uuid4()), "path": file.name, "confirmed": True}
+    proposal = submit(client, "claude_git_conflict_proposal", args)
+    assert proposal["status"] == "succeeded", proposal
+    payload = args | proposal["result"]
+    stale = submit(client, "git_apply_conflict", payload | {"expected_fingerprint": "invalid"})
+    assert stale["status"] == "failed"
+    assert "<<<<<<<" in file.read_text(encoding="utf-8")
+    applied = submit(client, "git_apply_conflict", payload)
+    assert applied["status"] == "succeeded", applied
+    assert not any(entry["conflict"] for entry in applied["result"]["state"]["files"])
+    assert file.read_text(encoding="utf-8") == resolved
+
+
+@pytest.mark.parametrize(
+    ("timeout", "payload", "error"),
+    [
+        (0, {}, "выключена"),
+        (60, {"staged": ""}, "нет изменений"),
+        (60, {"staged": "diff", "truncated": {"staged": True}}, "полный diff"),
+        (60, {"staged": "x" * 65537, "truncated": {"staged": False}}, "64 КиБ"),
+    ],
+)
+def test_commit_message_rejects_unusable_diff(tmp_path, timeout, payload, error):
+    """
+    Проверяет отказ до вызова Claude Code при недоступном или неполном diff
+    """
+
+    def unexpected_call(*args, **kwargs):
+        """
+        Отклоняет любой запуск CLI для непригодных входных данных
+        """
+        pytest.fail("Claude Code не должен запускаться")
+
+    client = TestClient(
+        create_app(
+            WorkerConfig(claude_timeout=timeout),
+            LocalProjects(tmp_path),
+            claude=ClaudeClient(unexpected_call),
+        )
+    )
+    outcome = submit(client, "git_commit_message", payload)
+    assert outcome["status"] == "failed"
+    assert error in outcome["error"]
+
+
 def test_status_distinguishes_staged_untracked_and_conflicting_files(repository):
     """
     Проверяет поля записей porcelain для индекса, новых файлов и конфликтов
@@ -139,7 +375,7 @@ def test_stop_git_terminates_process():
         stdout=subprocess.PIPE,
         start_new_session=sys.platform != "win32",
     ) as process:
-        stop_git(process)
+        stop_process(process)
         assert process.wait(timeout=3) != 0
 
 
@@ -255,7 +491,9 @@ def test_missing_merge_commit_keeps_conflict_outcome(repository, monkeypatch):
         """
         raise GitOperationError("Истекло время ожидания Git")
 
-    state = {"files": [{"conflict": True}]}
+    state = RepositoryState(
+        "main", None, None, 0, 0, True, [RepositoryFile("UU", "a", True)], False
+    )
     monkeypatch.setattr("services.execution_worker.git_write.repository_status", lambda *_: state)
     monkeypatch.setattr("services.execution_worker.git_write.resolve_commit", expired)
     operation = WriteCommand(
@@ -266,4 +504,4 @@ def test_missing_merge_commit_keeps_conflict_outcome(repository, monkeypatch):
         0,
     )
     result = diagnose(operation, "merge", GitOperationError("Ошибка слияния"))
-    assert result == {"action": "merge", "outcome": "conflict", "state": state}
+    assert result == {"action": "merge", "outcome": "conflict", "state": state.payload()}

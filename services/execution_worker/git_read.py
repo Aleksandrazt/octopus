@@ -2,34 +2,75 @@
 Обработчики чтения состояния, веток, истории и stash
 """
 
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from pydantic import JsonValue
 
-from services.common.schemas.task import Task
-
-from .config import WorkerConfig
 from .git_cli import (
     GitOperationError,
     git_deadline,
     git_path,
+    merge_head,
     output_records,
     read_git,
     resolve_commit,
 )
 from .git_input import branch_name, stash_ref
+from .task_context import TaskContext
 
 STATUS_PATH_FIELD = {"1": 8, "u": 10, "?": 1}
 
 
-def git_status(task: Task, repository: Path) -> dict[str, JsonValue]:
+@dataclass(frozen=True)
+class RepositoryFile:
+    """
+    Состояние одного файла в рабочем дереве Git
+    """
+
+    status: str
+    path: str
+    conflict: bool
+
+
+@dataclass(frozen=True)
+class RepositoryState:
+    """
+    Снимок ветки, рабочего дерева и состояния синхронизации
+    """
+
+    branch: str | None
+    head: str | None
+    upstream: str | None
+    ahead: int
+    behind: int
+    dirty: bool
+    files: list[RepositoryFile]
+    truncated: bool
+
+    @property
+    def has_conflicts(self) -> bool:
+        """
+        Сообщает о наличии конфликтующих файлов
+        """
+        return any(file.conflict for file in self.files)
+
+    def payload(self) -> dict[str, JsonValue]:
+        """
+        Формирует совместимый ответ API
+        """
+        return asdict(self)
+
+
+def git_status(ctx: TaskContext) -> dict[str, JsonValue]:
     """
     Возвращает текущую ветку и наличие изменений в подключённом репозитории
     """
-    return repository_status(repository, git_deadline())
+    repository = ctx.repository()
+    return repository_status(repository, git_deadline()).payload()
 
 
-def repository_status(repository: Path, deadline: float) -> dict[str, JsonValue]:
+def repository_status(repository: Path, deadline: float) -> RepositoryState:
     """
     Читает состояние ветки, сведения об upstream и статусы файлов
     """
@@ -47,7 +88,7 @@ def repository_status(repository: Path, deadline: float) -> dict[str, JsonValue]
         deadline,
     )
     headers = {}
-    files: list[JsonValue] = []
+    files: list[RepositoryFile] = []
     for line in output_records(output, "\0"):
         kind = line[:1]
         if line.startswith("# "):
@@ -56,30 +97,27 @@ def repository_status(repository: Path, deadline: float) -> dict[str, JsonValue]
         elif (path_field := STATUS_PATH_FIELD.get(kind)) is not None:
             fields = line.split(" ", path_field)
             files.append(
-                {
-                    "status": "??" if kind == "?" else fields[1],
-                    "path": fields[path_field],
-                    "conflict": kind == "u",
-                }
+                RepositoryFile("??" if kind == "?" else fields[1], fields[path_field], kind == "u")
             )
     branch = headers.get("branch.head")
     ahead, behind = headers.get("branch.ab", "+0 -0").split()
-    return {
-        "branch": None if branch == "(detached)" else branch,
-        "head": headers.get("branch.oid"),
-        "upstream": headers.get("branch.upstream"),
-        "ahead": int(ahead[1:]),
-        "behind": int(behind[1:]),
-        "dirty": truncated or bool(files),
-        "files": files,
-        "truncated": truncated,
-    }
+    return RepositoryState(
+        branch=None if branch == "(detached)" else branch,
+        head=headers.get("branch.oid"),
+        upstream=headers.get("branch.upstream"),
+        ahead=int(ahead[1:]),
+        behind=int(behind[1:]),
+        dirty=truncated or bool(files),
+        files=files,
+        truncated=truncated,
+    )
 
 
-def git_diff(task: Task, repository: Path) -> dict[str, JsonValue]:
+def git_diff(ctx: TaskContext) -> dict[str, JsonValue]:
     """
     Возвращает изменения в индексе и рабочем дереве и список неотслеживаемых файлов
     """
+    task, repository = ctx.task, ctx.repository()
     deadline = git_deadline()
     diff = [
         "diff",
@@ -111,10 +149,11 @@ def git_diff(task: Task, repository: Path) -> dict[str, JsonValue]:
     }
 
 
-def git_log(task: Task, repository: Path) -> dict[str, JsonValue]:
+def git_log(ctx: TaskContext) -> dict[str, JsonValue]:
     """
     Возвращает историю текущей ветки с ограничением числа коммитов
     """
+    task, repository = ctx.task, ctx.repository()
     limit = task.input.get("limit", 20)
     if type(limit) is not int or not 1 <= limit <= 100:
         raise GitOperationError("limit должен быть целым числом от 1 до 100")
@@ -175,10 +214,11 @@ def list_branches(
     return branches, truncated
 
 
-def git_branches(task: Task, repository: Path, *, config: WorkerConfig) -> dict[str, JsonValue]:
+def git_branches(ctx: TaskContext) -> dict[str, JsonValue]:
     """
     Возвращает локальные и удалённые ветки или кандидатов на удаление
     """
+    task, repository, config = ctx.task, ctx.repository(), ctx.config
     base = branch_name(task, "base") if "base" in task.input else None
     branches, truncated = list_branches(
         repository, git_deadline(), base, protected=config.protected_branches
@@ -186,10 +226,11 @@ def git_branches(task: Task, repository: Path, *, config: WorkerConfig) -> dict[
     return {"branches": list(branches), "truncated": truncated}
 
 
-def git_stashes(task: Task, repository: Path) -> dict[str, JsonValue]:
+def git_stashes(ctx: TaskContext) -> dict[str, JsonValue]:
     """
     Возвращает список stash или изменения выбранной записи
     """
+    task, repository = ctx.task, ctx.repository()
     deadline = git_deadline()
     if "index" in task.input:
         output, truncated = read_git(
@@ -217,12 +258,13 @@ def git_stashes(task: Task, repository: Path) -> dict[str, JsonValue]:
     return {"entries": entries, "truncated": truncated}
 
 
-def git_merge_state(task: Task, repository: Path) -> dict[str, JsonValue]:
+def git_merge_state(ctx: TaskContext) -> dict[str, JsonValue]:
     """
     Проверяет, можно ли завершить начатое слияние ручным коммитом
     """
+    repository = ctx.repository()
     deadline = git_deadline()
-    if not (git_path(repository, "--git-dir", deadline) / "MERGE_HEAD").is_file():
+    if not merge_head(git_path(repository, "--git-dir", deadline)).is_file():
         raise GitOperationError("Слияние не запущено")
     conflicts, truncated = read_git(
         repository, ["diff", "--no-ext-diff", "--name-only", "--diff-filter=U", "-z"], deadline
@@ -234,22 +276,21 @@ def git_merge_state(task: Task, repository: Path) -> dict[str, JsonValue]:
     }
 
 
-def git_verify_merge(task: Task, repository: Path) -> dict[str, JsonValue]:
+def git_verify_merge(ctx: TaskContext) -> dict[str, JsonValue]:
     """
     Проверяет, что целевая ветка содержит оба коммита исходного слияния
     """
+    task, repository = ctx.task, ctx.repository()
     deadline = git_deadline()
     state = repository_status(repository, deadline)
-    files = state["files"]
     if (
-        state["branch"] != task.input.get("target_branch")
-        or state["truncated"]
-        or not isinstance(files, list)
-        or any(isinstance(file, dict) and file["conflict"] for file in files)
-        or (git_path(repository, "--git-dir", deadline) / "MERGE_HEAD").exists()
+        state.branch != task.input.get("target_branch")
+        or state.truncated
+        or state.has_conflicts
+        or merge_head(git_path(repository, "--git-dir", deadline)).exists()
     ):
         return {"verified": False}
-    head = resolve_commit(repository, state["head"], deadline)
+    head = resolve_commit(repository, state.head, deadline)
     for key in ("source_commit", "target_commit"):
         commit = resolve_commit(repository, task.input.get(key), deadline)
         bases, truncated = read_git(

@@ -1,0 +1,152 @@
+"""
+Проверки API задач Битрикс24 через Gateway и Development
+"""
+
+import json
+from types import SimpleNamespace
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from services.development.bitrix_client import BitrixClient
+from services.development.development_run import WorkflowClient
+from services.development.main import app as development_app
+from services.gateway.dependencies import GatewayDependencies
+from services.gateway.main import app as gateway_app
+from services.gateway.service_name import Service
+from services.workflow.scenario_models import Scenario
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+async def bitrix_gateway(monkeypatch):
+    """
+    Соединяет оба приложения и подставляет транспорт REST API Битрикс24
+    """
+    requests = []
+
+    def bitrix(request):
+        """
+        Возвращает карточки и имитирует отклонённый вебхук при чтении другой задачи
+        """
+        payload = json.loads(request.content)
+        requests.append((request.url.path, payload))
+        task = {"id": "12", "title": "Проверить отчёт", "responsibleId": "19", "status": "2"}
+        if request.url.path.endswith("tasks.task.list"):
+            return httpx.Response(200, json={"result": {"tasks": [task]}, "next": 50})
+        if payload["taskId"] == 12:
+            task["description"] = "Описание задачи"
+            return httpx.Response(200, json={"result": {"task": task}})
+        return httpx.Response(
+            401, json={"error": "INVALID_CREDENTIALS", "error_description": "test-secret"}
+        )
+
+    async with (
+        httpx.AsyncClient(transport=httpx.MockTransport(bitrix)) as bitrix_http,
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=development_app)) as development_http,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=gateway_app), base_url="http://gateway"
+        ) as gateway_http,
+    ):
+        monkeypatch.setattr(
+            development_app.state,
+            "bitrix_client",
+            BitrixClient(bitrix_http, "https://portal.example/rest/19/test-secret/"),
+            raising=False,
+        )
+        monkeypatch.setattr(
+            gateway_app.state,
+            "dependencies",
+            GatewayDependencies(development_http, {Service.DEVELOPMENT: "http://development"}),
+            raising=False,
+        )
+        yield gateway_http, requests
+
+
+async def test_bitrix_task_list_and_details(bitrix_gateway):
+    """
+    Проверяет фильтр срока, пагинацию и маршрут чтения описания
+    """
+    client, requests = bitrix_gateway
+    page = await client.get(
+        "/bitrix/tasks", params={"deadline_from": "2026-12-09T10:00:00+03:00", "start": 0}
+    )
+    assert page.status_code == 200, page.text
+    assert page.json()["next_start"] == 50
+    assert page.json()["items"][0]["responsible_id"] == 19
+    assert requests[0][1]["filter"] == {
+        "RESPONSIBLE_ID": 19,
+        ">=DEADLINE": "2026-12-09T10:00:00+03:00",
+    }
+    assert requests[0][1]["start"] == 0
+    response = await client.get("/bitrix/tasks/12")
+    assert response.status_code == 200
+    assert response.json()["description"] == "Описание задачи"
+    assert requests[1][1]["taskId"] == 12
+
+
+async def test_bitrix_validation_and_provider_errors(bitrix_gateway):
+    """
+    Проверяет порядок сроков и отсутствие токена провайдера в ответе Gateway
+    """
+    client, requests = bitrix_gateway
+    invalid = await client.get(
+        "/bitrix/tasks",
+        params={"deadline_from": "2026-12-10T00:00:00Z", "deadline_to": "2026-12-09T00:00:00Z"},
+    )
+    assert invalid.status_code == 422
+    assert not requests
+    denied = await client.get("/bitrix/tasks/13")
+    assert denied.status_code == 502
+    assert "test-secret" not in denied.text
+
+
+async def test_start_development_uses_bitrix_context_and_project_branch(
+    bitrix_gateway, monkeypatch
+):
+    """
+    Проверяет регистрацию фиксированного сценария из API Development
+    """
+    client, _ = bitrix_gateway
+    project_id, run_id = uuid4(), uuid4()
+    submitted = []
+
+    class Projects:
+        """
+        Возвращает зарегистрированный тестовый проект
+        """
+
+        async def get(self, identifier):
+            """
+            Сверяет UUID проекта и выдаёт его настроенную ветку
+            """
+            assert identifier == project_id
+            return SimpleNamespace(default_branch="development")
+
+    def register(request):
+        """
+        Проверяет совместимость определения с контрактом Workflow
+        """
+        assert request.url.path == f"/runs/{run_id}"
+        submitted.append(Scenario.model_validate_json(request.content))
+        return httpx.Response(202)
+
+    monkeypatch.setattr(development_app.state, "project_service", Projects(), raising=False)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(register)) as upstream:
+        monkeypatch.setattr(
+            development_app.state,
+            "workflow_client",
+            WorkflowClient(upstream, "http://workflow"),
+            raising=False,
+        )
+        response = await client.put(
+            f"/development/runs/{run_id}",
+            json={"project_id": str(project_id), "bitrix_task_id": 12, "confirmed": True},
+        )
+    assert response.status_code == 202
+    scenario = submitted[0]
+    assert scenario.approval_step == "review"
+    assert scenario.steps[0].input["base_ref"] == "refs/heads/development"
+    assert scenario.steps[0].input["description"] == "Описание задачи"

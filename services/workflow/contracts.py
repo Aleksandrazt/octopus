@@ -56,6 +56,36 @@ class DecisionVerifier(Protocol):
         ...
 
 
+class CategoryPolicy[Session](Protocol):
+    """
+    Подключает правила категории к общему циклу исполнения сценариев
+    """
+
+    def validate(self, scenario: Scenario) -> None:
+        """
+        Проверяет определение сценария
+        """
+        ...
+
+    def handle_outcome(
+        self,
+        scenario: Scenario,
+        state: ScenarioState,
+        outcome: TaskState,
+        failure: StepFailure | None,
+    ) -> bool:
+        """
+        Сообщает, обработан ли исход правилами категории
+        """
+        ...
+
+    async def after_transition(self, session: Session, state: ScenarioState) -> None:
+        """
+        Записывает эффекты перехода в открытой транзакции
+        """
+        ...
+
+
 class Publication(Enum):
     """
     Наличие команды в журнале и состояние доставки
@@ -66,7 +96,7 @@ class Publication(Enum):
     PUBLISHED = auto()
 
 
-class Tasks(Protocol):
+class TaskJournal(Protocol):
     """
     Журнал команд в открытой транзакции
     """
@@ -77,17 +107,29 @@ class Tasks(Protocol):
         """
         ...
 
+    async def publication(self, task_id: UUID) -> Publication:
+        """
+        Читает состояние доставки команды
+        """
+        ...
+
+
+class StepJournal(Protocol):
+    """
+    Запись команд шагов
+    """
+
     def add_step(self, task: Task, run_id: UUID, step: str) -> None:
         """
         Записывает команду шага вместе с прогрессом запуска
         """
         ...
 
-    async def publication(self, task_id: UUID) -> Publication:
-        """
-        Читает состояние доставки команды
-        """
-        ...
+
+class TaskOutbox(Protocol):
+    """
+    Публикация исходящих команд
+    """
 
     async def pending(self) -> list[Task]:
         """
@@ -102,7 +144,13 @@ class Tasks(Protocol):
         ...
 
 
-class Runs(Protocol):
+class Tasks(TaskJournal, StepJournal, TaskOutbox, Protocol):
+    """
+    Контракты команд, используемые общим сервисом Workflow
+    """
+
+
+class RunJournal(Protocol):
     """
     Снимки сценариев в открытой транзакции
     """
@@ -125,15 +173,21 @@ class Runs(Protocol):
         """
         ...
 
-    async def claim_pending(self) -> list[tuple[Scenario, ScenarioState, bool]]:
-        """
-        Выбирает порцию снимков с отметкой доставки текущей команды
-        """
-        ...
-
     async def snapshot(self, run_id: UUID) -> tuple[Scenario, ScenarioState] | None:
         """
         Читает определение и сохранённый снимок запуска
+        """
+        ...
+
+
+class RunTransitions(Protocol):
+    """
+    Выбор активных запусков и атомарная запись переходов
+    """
+
+    async def claim_pending(self) -> list[tuple[Scenario, ScenarioState, bool]]:
+        """
+        Выбирает порцию снимков с отметкой доставки текущей команды
         """
         ...
 
@@ -148,3 +202,9 @@ class Runs(Protocol):
         Записывает переход только для актуального назначения
         """
         ...
+
+
+class Runs(RunJournal, RunTransitions, Protocol):
+    """
+    Контракты запусков, используемые общим сервисом Workflow
+    """

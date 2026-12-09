@@ -6,9 +6,9 @@ from uuid import UUID
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, JsonValue
 
-from services.workflow.run_types import Decision, PauseReason, RunStatus
+from services.workflow.run_types import Decision, PauseReason, ReviewDecision, RunStatus
 from services.workflow.scenario import ScenarioState
-from services.workflow.scenario_models import Scenario, StepOutcome
+from services.workflow.scenario_models import Action, Scenario, StepOutcome
 
 
 class StoredProgress(BaseModel):
@@ -24,6 +24,10 @@ class StoredProgress(BaseModel):
     completed: dict[str, StepOutcome] = Field(default_factory=dict)
     error: str | None = None
     decision: Decision | None = Field(default=None, exclude_if=lambda value: value is None)
+    review_decision: ReviewDecision | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    review_command: Action | None = Field(default=None, exclude_if=lambda value: value is None)
     step_index: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
     pause: PauseReason | None = Field(default=None, exclude_if=lambda value: value is None)
     pause_data: dict[str, JsonValue] | None = Field(
