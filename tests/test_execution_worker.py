@@ -109,6 +109,38 @@ def test_read_operations_use_injected_resolver(repository):
     assert resolver.requests == [project, project]
 
 
+def test_merge_write_creates_conflict_for_inspection(repository):
+    """
+    Проверяет выполнение слияния через Worker и чтение возникшего конфликта
+    """
+    file = repository / "example.txt"
+    file.write_text("base\n", encoding="utf-8")
+    git(repository, "add", file.name)
+    git(repository, "commit", "-m", "base")
+    git(repository, "switch", "-c", "topic")
+    file.write_text("topic\n", encoding="utf-8")
+    git(repository, "commit", "-am", "topic")
+    git(repository, "switch", "main")
+    file.write_text("main\n", encoding="utf-8")
+    git(repository, "commit", "-am", "main")
+
+    client = TestClient(create_app(WorkerConfig(allow_write=True), LocalProjects(repository)))
+    args = {"project_id": str(uuid4()), "confirmed": True}
+    merge = submit(
+        client,
+        "git_write",
+        args | {"action": "merge", "branch": "topic", "expected_branch": "main"},
+    )
+    assert merge["status"] == "succeeded", merge
+    assert merge["result"]["outcome"] == "conflict"
+    assert merge["result"]["merge"]["target_branch"] == "main"
+    inspect = submit(client, "git_merge_state", args)
+    assert inspect["result"]["conflicts"] == [file.name]
+    aborted = submit(client, "git_write", args | {"action": "merge_abort"})
+    assert aborted["result"]["outcome"] == "completed"
+    assert file.read_text(encoding="utf-8") == "main\n"
+
+
 def test_commit_message_uses_only_staged_diff(repository, monkeypatch):
     """
     Проверяет передачу результата git_diff в Claude Code без доступа к репозиторию

@@ -6,14 +6,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import JsonValue
-
 from services.common.schemas.task import Task
 
 from .config import WorkerConfig
 from .git_cli import GitOperationError, merge_head, resolve_commit
 from .git_input import branch_name, required_text, stash_ref
-from .git_read import list_branches, repository_status
+from .git_read import RepositoryState, list_branches, repository_status
 
 IN_PROGRESS_MARKERS = (
     "CHERRY_PICK_HEAD",
@@ -43,27 +41,27 @@ class WriteCommand:
         """
         return merge_head(self.git_dir).is_file()
 
-    def clean_branch(self, *, allow_detached: bool = False) -> dict[str, JsonValue]:
+    def clean_branch(self, *, allow_detached: bool = False) -> RepositoryState:
         """
         Проверяет чистоту рабочего дерева и отсутствие незавершённых операций
         """
         state = repository_status(self.repository, self.deadline)
-        if not allow_detached and not state["branch"]:
+        if not allow_detached and not state.branch:
             raise GitOperationError("Выбери текущую ветку перед операцией")
         if self.merge_pending or any(
             (self.git_dir / marker).exists() for marker in IN_PROGRESS_MARKERS
         ):
             raise GitOperationError("Заверши текущую операцию Git")
-        if state["dirty"]:
+        if state.dirty:
             raise GitOperationError("Сохрани изменения в рабочем дереве перед операцией")
         return state
 
-    def confirmed_branch(self) -> dict[str, JsonValue]:
+    def confirmed_branch(self) -> RepositoryState:
         """
         Проверяет, что текущая чистая ветка совпадает с подтверждённой
         """
         state = self.clean_branch()
-        if self.task.input.get("expected_branch") != state["branch"]:
+        if self.task.input.get("expected_branch") != state.branch:
             raise GitOperationError("Текущая ветка отличается от подтверждённой")
         return state
 
@@ -110,7 +108,7 @@ class WriteCommand:
         """
         Проверяет upstream и формирует только fast-forward обновление
         """
-        if not self.confirmed_branch()["upstream"]:
+        if not self.confirmed_branch().upstream:
             raise GitOperationError("Для текущей ветки не настроен upstream")
         return [
             "pull",
