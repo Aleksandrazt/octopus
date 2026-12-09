@@ -20,11 +20,20 @@ x-verification-timeouts: &verification-timeouts
     VERIFICATION_QUEUE_SECONDS: "${VERIFICATION_QUEUE_SECONDS:-15}"
     DECISION_RESPONSE_MARGIN_SECONDS: "${DECISION_RESPONSE_MARGIN_SECONDS:-2}"
 
+x-publication-timeouts: &publication-timeouts
+    AI_REQUEST_SECONDS: "${AI_REQUEST_SECONDS:-120}"
+    TELEGRAM_REQUEST_SECONDS: "${TELEGRAM_REQUEST_SECONDS:-60}"
+
+x-postgres-dependency: &postgres-dependency
+    postgres:
+        condition: service_healthy
+
 services:
     #питоновские сервисы
     gateway:
         <<: *python-service
-        environment: *verification-timeouts
+        environment:
+            <<: [*verification-timeouts, *publication-timeouts]
         build:
             context: .
             dockerfile: ./services/images/python/Dockerfile
@@ -72,44 +81,56 @@ services:
         build:
             context: .
             dockerfile: ./services/images/python/Dockerfile
-            target: api
+            target: migrated
             args:
                 SERVICE: publications
         env_file:
             - ./services/publications/.env
+        environment: *publication-timeouts
+        volumes:
+            - publication_files:/var/lib/conductor/files
+        depends_on:
+            <<: *postgres-dependency
+            credentials:
+                condition: service_healthy
 
     diary:
         <<: *python-service
         build:
             context: .
             dockerfile: ./services/images/python/Dockerfile
-            target: api
+            target: migrated
             args:
                 SERVICE: diary
         env_file:
             - ./services/diary/.env
+        volumes:
+            - diary_files:/var/lib/conductor/files
+        depends_on: *postgres-dependency
 
     wishlist:
         <<: *python-service
         build:
             context: .
             dockerfile: ./services/images/python/Dockerfile
-            target: api
+            target: migrated
             args:
                 SERVICE: wishlist
         env_file:
             - ./services/wishlist/.env
+        depends_on: *postgres-dependency
 
     credentials:
         <<: *python-service
         build:
             context: .
             dockerfile: ./services/images/python/Dockerfile
-            target: api
+            target: migrated
             args:
                 SERVICE: credentials
         env_file:
             - ./services/credentials/.env
+        depends_on: *postgres-dependency
 
     execution-worker:
         <<: *python-service
@@ -212,3 +233,5 @@ services:
 volumes:
     postgres_data:
     redis_data:
+    diary_files:
+    publication_files:

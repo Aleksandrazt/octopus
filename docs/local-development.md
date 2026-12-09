@@ -60,6 +60,9 @@ Go-сервисы по умолчанию слушают все интерфей
 `HTTP_HOST=127.0.0.1`. Go-тесты всегда слушают `127.0.0.1`, поэтому брандмауэр Windows
 не запрашивает для них доступ.
 
+Ролей и схем пока нужно создавать вручную. Автоматическая инициализация
+бэкенда запланирована в `docs/progress.md`.
+
 Один раз для каждой новой базы подготовь роль и схему Development. Заполни `DB_*`
 в `services/development/.env`, затем открой SQL-консоль администратора:
 
@@ -80,6 +83,21 @@ CREATE SCHEMA IF NOT EXISTS development AUTHORIZATION development;
 роль `workflow` командой `CREATE ROLE workflow LOGIN;`, задай пароль через
 `\password workflow` и выполни `CREATE SCHEMA workflow AUTHORIZATION workflow;`.
 При запуске контейнер Workflow выполняет версионные миграции Alembic от имени этой роли.
+
+Wishlist, Diary, Credentials и Publications тоже работают под отдельными ролями
+со своими схемами. Для каждого из них задай `DB_PASSWORD` в `services/<сервис>/.env`,
+в `psql` создай роль командой `CREATE ROLE <сервис> LOGIN;`, задай тот же пароль
+через `\password <сервис>` и создай схему:
+
+```sql
+CREATE SCHEMA IF NOT EXISTS wishlist AUTHORIZATION wishlist;
+CREATE SCHEMA IF NOT EXISTS diary AUTHORIZATION diary;
+CREATE SCHEMA IF NOT EXISTS credentials AUTHORIZATION credentials;
+CREATE SCHEMA IF NOT EXISTS publications AUTHORIZATION publications;
+```
+
+Перед первым запуском Credentials заполни мастер-ключ и токен сервиса по
+[разделу Credentials](#учётные-данные-credentials).
 
 Проверь конфигурацию, собери образы и дождись готовности контейнеров:
 
@@ -411,6 +429,122 @@ Worker резервирует UUID операции в `.git/conductor-operation
 Для приватного remote передай Worker отдельные учётные данные. Для SSH также
 настрой проверку ключа сервера. Интерактивный ввод пароля в фоновой задаче
 недоступен.
+
+## Покупки, дневник, учётные данные и публикации
+
+Сервисы применяют миграции при запуске, как Development. Запросы отправляй в
+Gateway по адресу `http://127.0.0.1:8000`. Списки возвращают `{items, next_cursor}`,
+принимают `limit` от 1 до 100 и курсор `cursor` из предыдущей страницы.
+Массовое удаление `POST .../bulk-delete` принимает массив UUID и возвращает `{"deleted": N}`.
+
+### Планируемые покупки (Wishlist)
+
+| Метод и путь | Результат |
+| --- | --- |
+| `POST /wishlist/items` | Создаёт покупку, обязательно только `title` |
+| `GET /wishlist/items` | Фильтры `status`, `priority` (можно повторять) и `category`; сортировка `sort_by=title`, `created_at`, `priority` или `price` |
+| `GET`, `PATCH /wishlist/items/{id}` | Чтение и частичное изменение |
+| `POST /wishlist/items/bulk-delete` | Удаление |
+
+Статусы: `planned`, `in_progress`, `purchased`, `cancelled`; приоритеты `low`,
+`medium` (по умолчанию) и `high`. Для цены нужна трёхбуквенная валюта. При переходе
+в `purchased` без `purchased_at` сервис ставит текущую дату и очищает её при другом
+статусе. Противоречащее данным изменение, например дата покупки у незавершённой
+позиции, возвращает `409`. При сортировке по цене позиции без цены идут как самые дешёвые.
+
+### Дневник (Diary)
+
+| Метод и путь | Результат |
+| --- | --- |
+| `POST /diary/entries` | Запись за `entry_date`; `title` и `text` необязательны |
+| `GET /diary/entries` | История по дате, новые первыми; `date_from`, `date_to`, `direction=asc` |
+| `GET`, `PATCH /diary/entries/{id}` | Запись с фотографиями и её изменение |
+| `POST /diary/entries/{id}/photos` | Multipart-поле `file` и необязательное `caption` |
+| `GET /diary/photos/{id}/content` | Файл фотографии |
+| `PATCH`, `DELETE /diary/photos/{id}` | Подпись и место (`position`) или удаление |
+| `POST /diary/entries/bulk-delete` | Удаление записей вместе с файлами |
+
+```powershell
+$entry = Invoke-RestMethod http://127.0.0.1:8000/diary/entries -Method Post -ContentType 'application/json; charset=utf-8' -Body '{"entry_date":"2026-12-09","text":"Первый снег"}'
+curl.exe -F "file=@C:\Photos\snow.jpg" -F "caption=Сад" "http://127.0.0.1:8000/diary/entries/$($entry.id)/photos"
+```
+
+Принимаются JPEG, PNG, GIF и WebP; формат определяется по содержимому файла.
+Файл больше `MAX_PHOTO_BYTES` возвращает `413`, другой формат — `415`.
+Файлы хранятся в volume `diary_files`.
+
+### Учётные данные (Credentials)
+
+В `services/credentials/.env` задай мастер-ключ и токены сервисов. Ключ хранится
+только в `.env`: без него сохранённые значения не расшифровать, поэтому сохрани
+его копию вне репозитория.
+
+```powershell
+.\.venv\Scripts\python.exe -c "import base64,os;print('k1:'+base64.urlsafe_b64encode(os.urandom(32)).decode())"
+.\.venv\Scripts\python.exe -c "import secrets;print(secrets.token_urlsafe(32))"
+```
+
+Первую строку запиши в `CREDENTIALS_KEYS`, вторую — в `SERVICE_TOKENS=publications:<токен>`
+и в `CREDENTIALS_TOKEN` файла `services/publications/.env`. Для ротации поставь
+новый ключ первым через запятую: `k2:<новый>,k1:<старый>`. Старые значения
+продолжат расшифровываться, а при замене значения перешифруются новым ключом.
+
+| Метод и путь | Результат |
+| --- | --- |
+| `POST /credentials` | `name`, `kind` (`password`, `api_key`, `token`, `session`, `note`), `value`; необязательны `username`, `url`, `notes`, `key` и `allowed_services` |
+| `GET /credentials` | Метаданные без значений; `search` по названию, логину и адресу, `kind`, `key` |
+| `GET`, `PATCH /credentials/{id}` | Метаданные и изменение; новое `value` перешифровывается |
+| `POST /credentials/{id}/reveal` | Расшифрованное значение для копирования |
+| `POST /credentials/bulk-delete` | Удаление |
+
+Сервис получает значение по машинному ключу `key`, только если он указан в
+`allowed_services` записи. Этот маршрут Gateway не открывает. Значения не
+возвращаются в списках и не записываются в журналы.
+
+### Публикации в Telegram (Publications)
+
+Отложенные сообщения планирует сам Telegram, поэтому Publications работает от
+твоего аккаунта через клиентский API. Один раз подключи аккаунт:
+
+1. На [my.telegram.org](https://my.telegram.org) в разделе API development tools создай приложение и запиши `api_id` и `api_hash`.
+1. Укажи `TELEGRAM_API_ID` в `services/publications/.env` и запусти стенд.
+1. Выполни вход. Telethon спросит номер, код из Telegram и пароль двухэтапной проверки, если он включён:
+
+```powershell
+docker compose run --rm publications python -m services.publications.telegram_login
+```
+
+Сессия и `api_hash` сохраняются в Credentials с доступом только для Publications.
+Сессия даёт полный доступ к аккаунту; чтобы отозвать её, заверши сеанс в
+настройках Telegram в разделе «Устройства».
+
+Ключи AI-провайдеров добавь в Credentials с `allowed_services: ["publications"]`
+и ключами `publications.openai_api_key` и `publications.deepseek_api_key`. Для
+начальной настройки можно задать `OPENAI_API_KEY` и `DEEPSEEK_API_KEY` в `.env`,
+но запись в Credentials важнее. Модели по умолчанию — `gpt-4.1-mini` и `deepseek-chat`,
+их меняют `OPENAI_MODEL` и `DEEPSEEK_MODEL`.
+
+| Метод и путь | Результат |
+| --- | --- |
+| `POST /publications` | Черновик: `text` до 4096 символов, `title`, `parse_mode` (`html` или `markdown`) |
+| `GET /publications` | Список, фильтр `status` |
+| `GET`, `PATCH /publications/{id}` | Публикация с иллюстрациями и изменение черновика |
+| `POST /publications/{id}/illustrations` | Иллюстрация в альбом, не больше 10 |
+| `GET /publications/illustrations/{id}/content`, `PATCH`, `DELETE /publications/illustrations/{id}` | Файл, место в альбоме, удаление |
+| `POST /publications/{id}/reviews` | AI-проверка: `provider` (`openai`, `deepseek`), `kind` (`spelling`, `facts`, `analysis`), `mode` (`rewrite`, `recommendations`) |
+| `GET /publications/{id}/reviews` | История проверок |
+| `GET /publications/channels` | Каналы, где аккаунт может публиковать |
+| `PUT /publications/{id}/schedule` | `channel_id` и `publish_at` с часовым поясом |
+| `DELETE /publications/{id}/schedule` | Отмена и возврат в черновик |
+
+Проверка не меняет текст: исправления применяет пользователь через `PATCH`.
+Время публикации должно быть хотя бы на минуту позже текущего и не дальше года.
+Текст уходит в отложенные первым, альбом — на минуту позже. Если альбом не
+запланировался, публикация получает статус `failed` с причиной в `error`, а
+повтор того же запроса планирует только альбом. Пока сообщения в отложенных,
+текст, иллюстрации и удаление недоступны (`409`): сначала отмени публикацию.
+Бюджеты ожидания AI и Telegram задают `AI_REQUEST_SECONDS` (120) и
+`TELEGRAM_REQUEST_SECONDS` (60) в окружении Compose.
 
 ## Проверка состояния
 

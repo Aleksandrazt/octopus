@@ -19,6 +19,20 @@ def seconds(name: str, default: int) -> int:
     return value
 
 
+def ai_request_timeout() -> int:
+    """
+    Возвращает бюджет одного запроса к AI-провайдеру
+    """
+    return seconds("AI_REQUEST_SECONDS", 120)
+
+
+def telegram_request_timeout() -> int:
+    """
+    Возвращает бюджет планирования публикации в Telegram с загрузкой иллюстраций
+    """
+    return seconds("TELEGRAM_REQUEST_SECONDS", 60)
+
+
 def development_lookup_timeout() -> int:
     """
     Возвращает бюджет запроса метаданных проекта

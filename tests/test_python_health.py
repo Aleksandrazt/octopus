@@ -2,6 +2,7 @@
 Тесты HTTP-проверок состояния Python-сервисов
 """
 
+from base64 import urlsafe_b64encode
 from contextlib import AsyncExitStack
 from importlib import import_module
 
@@ -64,9 +65,9 @@ async def test_health_routing(
 
 
 @pytest.fixture
-def development_settings(monkeypatch):
+def development_settings(monkeypatch, tmp_path):
     """
-    Передать настройки для создания движка при старте без соединения с базой
+    Передать настройки для старта без соединения с базой и с временным каталогом файлов
     """
     for name, value in {
         "DB_HOST": "127.0.0.1",
@@ -74,5 +75,7 @@ def development_settings(monkeypatch):
         "DB_NAME": "development_test",
         "DB_USER": "development",
         "DB_PASSWORD": "test",
+        "FILES_DIR": str(tmp_path),
+        "CREDENTIALS_KEYS": f"k1:{urlsafe_b64encode(bytes(32)).decode()}",
     }.items():
         monkeypatch.setenv(name, value)

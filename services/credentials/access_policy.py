@@ -1,0 +1,58 @@
+"""
+Правила выдачи значений сервисам-потребителям
+"""
+
+import hmac
+import os
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Self
+
+from services.common.constant.enums import Service
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceAccess:
+    """
+    Определяет сервис по токену и проверяет его разрешение на запись
+    """
+
+    tokens: dict[Service, str] = field(repr=False)
+
+    @classmethod
+    def from_setting(cls, setting: str) -> Self:
+        """
+        Разобрать список «сервис:токен» через запятую
+        """
+        tokens: dict[Service, str] = {}
+        for item in filter(None, (part.strip() for part in setting.split(","))):
+            name, _, token = item.partition(":")
+            if not token:
+                raise ValueError("SERVICE_TOKENS должен содержать пары сервис:токен")
+            tokens[Service(name)] = token
+        return cls(tokens)
+
+    @classmethod
+    def from_env(cls) -> Self:
+        """
+        Загрузить токены сервисов из окружения
+        """
+        return cls.from_setting(os.environ.get("SERVICE_TOKENS", ""))
+
+    def identify(self, token: str) -> Service | None:
+        """
+        Найти сервис по токену, сравнивая значения за постоянное время
+        """
+        matches = [
+            service
+            for service, expected in self.tokens.items()
+            if hmac.compare_digest(expected.encode(), token.encode())
+        ]
+        return matches[0] if matches else None
+
+    @staticmethod
+    def allows(service: Service, allowed_services: Sequence[str]) -> bool:
+        """
+        Сообщить, разрешено ли сервису читать значение записи
+        """
+        return service.value in allowed_services
