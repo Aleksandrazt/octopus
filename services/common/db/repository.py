@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from services.common.schemas.page import PageKey
+from services.common.schemas.sorting import SortField, SortSpec
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +79,30 @@ class Repository[EntityT, IdT, CreateT: BaseModel, UpdateT: BaseModel, FilterT: 
         else:
             statement = self._apply_sort(statement, sort, after)
         return list(await self._session.scalars(statement))
+
+    async def page(
+        self,
+        *,
+        after: PageKey[IdT] | None,
+        limit: int,
+        filters: FilterT | None,
+        sort: SortSpec[SortField] | None,
+    ) -> list[EntityT]:
+        """
+        Вернуть страницу, переведя сортировку API в колонку модели
+        """
+        return await self.fetch_page(
+            after=after,
+            limit=limit,
+            filters=filters,
+            sort=self.sort_order(sort) if sort is not None else None,
+        )
+
+    def sort_order(self, sort: SortSpec[SortField]) -> SortOrder:
+        """
+        Выбрать колонку модели и направление сортировки
+        """
+        return SortOrder(getattr(self.table, sort.field.attribute), sort.descending)
 
     def _apply_filters(self, statement: Select[EntityT], filters: FilterT) -> Select[EntityT]:
         """

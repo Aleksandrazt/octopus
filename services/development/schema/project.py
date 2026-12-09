@@ -3,9 +3,8 @@
 """
 
 from datetime import datetime
-from enum import StrEnum
 from pathlib import PurePosixPath, PureWindowsPath
-from typing import Annotated, Self, cast
+from typing import Annotated, cast
 from uuid import UUID
 
 from pydantic import (
@@ -19,6 +18,7 @@ from pydantic import (
 
 from services.common.constant.enums import SortDirection
 from services.common.schemas.schema import BaseObject, CursorPagination
+from services.common.schemas.sorting import SortField
 
 
 def validate_absolute_path(value: str) -> str:
@@ -73,24 +73,13 @@ class ProjectFilter(BaseModel):
     default_branch: ProjectBranch | None = None
 
 
-class ProjectSortField(StrEnum):
+class ProjectSortField(SortField):
     """
     Поля сортировки проектов и типы их значений в курсоре
     """
 
     NAME = "name", str
     CREATED_AT = "created_at", cast(type, AwareDatetime)
-
-    value_type: type
-
-    def __new__(cls, field: str, value_type: type) -> Self:
-        """
-        Связать имя колонки и тип её значения
-        """
-        member = str.__new__(cls, field)
-        member._value_ = field
-        member.value_type = value_type
-        return member
 
 
 class ProjectSort(BaseModel):

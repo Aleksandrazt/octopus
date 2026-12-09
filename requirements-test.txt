@@ -8,3 +8,6 @@ sqlalchemy[asyncio]==2.1.9
 psycopg[binary]==3.3.9
 alembic==1.20.1
 redis==6.4.0
+python-multipart==0.0.20
+cryptography==51.0.1
+Telethon==1.46.0

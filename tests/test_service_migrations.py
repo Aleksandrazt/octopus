@@ -1,0 +1,74 @@
+"""
+Проверки SQL миграций Wishlist, Diary, Credentials и Publications без подключения к базе
+"""
+
+from io import StringIO
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+
+ROOT = Path(__file__).resolve().parents[1]
+
+MIGRATIONS = [
+    (
+        "wishlist",
+        "0001_create_wishlist_items",
+        "wishlist.items",
+        ["DROP TYPE wishlist.wish_status"],
+    ),
+    ("diary", "0001_create_diary", "diary.photos", []),
+    (
+        "credentials",
+        "0001_create_secrets",
+        "credentials.secrets",
+        ["DROP TYPE credentials.secret_kind"],
+    ),
+    (
+        "publications",
+        "0001_create_publications",
+        "publications.reviews",
+        ["DROP TYPE publications.review_mode"],
+    ),
+]
+
+
+@pytest.fixture
+def offline_env(monkeypatch):
+    """
+    Задать параметры подключения для генерации SQL
+    """
+    for name, value in {
+        "DB_HOST": "postgres",
+        "DB_PORT": "5432",
+        "DB_NAME": "conductor_test",
+        "DB_USER": "service",
+        "DB_PASSWORD": "test",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+
+def migration_sql(service: str, revision: str, operation) -> str:
+    """
+    Сгенерировать SQL миграции сервиса
+    """
+    buffer = StringIO()
+    config = Config(output_buffer=buffer)
+    config.set_main_option("script_location", str(ROOT / f"services/{service}/migrations"))
+    operation(config, revision, sql=True)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize(("service", "revision", "table", "dropped_types"), MIGRATIONS)
+def test_migration_sql(offline_env, service, revision, table, dropped_types):
+    """
+    Создать и удалить таблицы в схеме сервиса и ведущий журнал Alembic в ней же
+    """
+    upgrade = migration_sql(service, "head", command.upgrade)
+    assert f"CREATE TABLE {table}" in upgrade
+    assert f"CREATE TABLE {service}.alembic_version" in upgrade
+    downgrade = migration_sql(service, f"{revision}:base", command.downgrade)
+    assert f"DROP TABLE {table}" in downgrade
+    for statement in dropped_types:
+        assert statement in downgrade

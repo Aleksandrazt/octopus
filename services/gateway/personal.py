@@ -1,0 +1,87 @@
+"""
+Маршруты Wishlist, Diary, Credentials и Publications в Gateway
+
+Внутренний маршрут выдачи секретов сервисам (/internal/secrets) намеренно не открыт.
+"""
+
+from http import HTTPStatus
+from typing import Final
+
+from services.common.timeouts import (
+    GATEWAY_RESPONSE_MARGIN_SECONDS,
+    ai_request_timeout,
+    telegram_request_timeout,
+)
+from services.gateway.passthrough import Route, service_router
+from services.gateway.service_name import Service
+
+GET: Final = ("GET",)
+POST: Final = ("POST",)
+PATCH: Final = ("PATCH",)
+DELETE: Final = ("DELETE",)
+CREATED: Final = HTTPStatus.CREATED
+
+
+def crud_routes(prefix: str) -> list[Route]:
+    """
+    Стандартные маршруты списка, создания, чтения, изменения и массового удаления
+    """
+    return [
+        Route(prefix, GET),
+        Route(prefix, POST, CREATED),
+        Route(f"{prefix}/bulk-delete", POST),
+        Route(f"{prefix}/{{record_id}}", GET),
+        Route(f"{prefix}/{{record_id}}", PATCH),
+    ]
+
+
+def ai_budget() -> float:
+    """
+    Бюджет ответа на запрос AI-проверки
+    """
+    return ai_request_timeout() + GATEWAY_RESPONSE_MARGIN_SECONDS
+
+
+def telegram_budget() -> float:
+    """
+    Бюджет ответа на запрос к Telegram
+    """
+    return telegram_request_timeout() + GATEWAY_RESPONSE_MARGIN_SECONDS
+
+
+wishlist = service_router(Service.WISHLIST, "Wishlist", crud_routes("/wishlist/items"))
+
+diary = service_router(
+    Service.DIARY,
+    "Diary",
+    [
+        *crud_routes("/diary/entries"),
+        Route("/diary/entries/{entry_id}/photos", POST, CREATED),
+        Route("/diary/photos/{photo_id}/content", GET),
+        Route("/diary/photos/{photo_id}", PATCH),
+        Route("/diary/photos/{photo_id}", DELETE),
+    ],
+)
+
+credentials = service_router(
+    Service.CREDENTIALS,
+    "Credentials",
+    [*crud_routes("/credentials"), Route("/credentials/{secret_id}/reveal", POST)],
+)
+
+publications = service_router(
+    Service.PUBLICATIONS,
+    "Publications",
+    [
+        Route("/publications/channels", GET, timeout=telegram_budget),
+        *crud_routes("/publications"),
+        Route("/publications/{publication_id}/illustrations", POST, CREATED),
+        Route("/publications/illustrations/{illustration_id}/content", GET),
+        Route("/publications/illustrations/{illustration_id}", PATCH),
+        Route("/publications/illustrations/{illustration_id}", DELETE),
+        Route("/publications/{publication_id}/reviews", GET),
+        Route("/publications/{publication_id}/reviews", POST, CREATED, ai_budget),
+        Route("/publications/{publication_id}/schedule", ("PUT",), timeout=telegram_budget),
+        Route("/publications/{publication_id}/schedule", DELETE, timeout=telegram_budget),
+    ],
+)

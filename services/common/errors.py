@@ -49,6 +49,13 @@ async def integration_error_response(request: Request, exc: Exception) -> JSONRe
     return JSONResponse(status_code=status, content={"detail": str(exc)})
 
 
+async def bad_request_response(request: Request, exc: Exception) -> JSONResponse:
+    """
+    Возвращает причину отклонения некорректного запроса
+    """
+    return JSONResponse(status_code=HTTPStatus.BAD_REQUEST, content={"detail": str(exc)})
+
+
 def http_error[**P, R](
     errors: tuple[type[Exception], ...], status: int, detail: str | None
 ) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
