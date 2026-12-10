@@ -596,6 +596,21 @@ docker compose run --rm publications python -m services.publications.telegram_lo
 Бюджеты ожидания AI и Telegram задают `AI_REQUEST_SECONDS` (120) и
 `TELEGRAM_REQUEST_SECONDS` (60) в окружении Compose.
 
+## Web UI
+
+Интерфейс лежит в `frontend/` и ходит в Gateway через прокси Vite: запросы к `/api/*`
+уходят на `http://127.0.0.1:8000` без префикса. Нужен Node.js 22 или новее.
+
+```powershell
+Set-Location frontend
+npm install
+npm run dev
+```
+
+Без запущенного стенда используй `npm run dev:mock`: данные подставляет поддельный API.
+Другой адрес Gateway задаётся переменной `GATEWAY_URL`. Подробнее — в
+[README фронтенда](../frontend/README.md).
+
 ## Проверка состояния
 
 - `GET http://127.0.0.1:8000/health` проверяет сам Gateway.

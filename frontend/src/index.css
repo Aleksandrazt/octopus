@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+/* Тёмная тема по мотивам Notion, Day One и n8n: графитовый фон, светлый текст, яркие акценты разделов */
+@theme {
+  --color-canvas: #191919;
+  --color-sidebar: #202020;
+  --color-panel: #252525;
+  --color-raised: #2c2c2c;
+  --color-line: #333333;
+  --color-ink: #e6e6e6;
+  --color-muted: #9b9b9b;
+  --color-faint: #6b6b6b;
+  --color-accent: #2f80ed;
+  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-canvas text-ink font-sans antialiased;
+    color-scheme: dark;
+  }
+
+  ::selection {
+    @apply bg-accent/40;
+  }
+}

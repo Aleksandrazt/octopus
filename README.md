@@ -4,6 +4,6 @@
 
 Через Gateway доступны CRUD проектов, задачи Битрикс24, сценарий разработки с Git Manager, фоновые задачи и линейные сценарии, список покупок, дневник с фотографиями, зашифрованное хранилище учётных данных и подготовка отложенных публикаций в Telegram с AI-проверкой. Шаг сценария может получить результат предыдущего шага через `input_from`. [Запуск и примеры запросов](docs/local-development.md#фоновые-задачи-через-gateway)
 
-[Прогресс и следующие шаги](docs/progress.md) · [Архитектура](docs/architecture.md) · [Техническое задание](docs/requirements.md) · [Локальный запуск](docs/local-development.md)
+[Прогресс и следующие шаги](docs/progress.md) · [Архитектура](docs/architecture.md) · [Техническое задание](docs/requirements.md) · [Локальный запуск](docs/local-development.md) · [Web UI](frontend/README.md)
 
 [Соглашения по Git](docs/git-conventions.md) · [Правила работы в репозитории](AGENTS.md)

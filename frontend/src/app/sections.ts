@@ -1,0 +1,106 @@
+import {
+  BookHeart,
+  FolderGit2,
+  KeyRound,
+  type LucideIcon,
+  Megaphone,
+  ShoppingBag,
+  Workflow,
+} from "lucide-react";
+
+import type { ServiceName } from "@/api/services";
+
+export const SECTION_IDS = [
+  "projects",
+  "workflow",
+  "publications",
+  "diary",
+  "wishlist",
+  "credentials",
+] as const;
+
+export type SectionId = (typeof SECTION_IDS)[number];
+
+export interface Section {
+  readonly id: SectionId;
+  readonly title: string;
+  readonly description: string;
+  readonly icon: LucideIcon;
+  /** Неоновый цвет раздела: плитка значка, свечение карточки и метка в боковом меню */
+  readonly tone: string;
+  readonly glow: string;
+  /** Сервисы за Gateway, без которых раздел не работает */
+  readonly services: ReadonlyArray<ServiceName>;
+  /** Раздел уже открывается; остальные пока показывают заглушку */
+  readonly ready: boolean;
+}
+
+/** Реестр разделов: меню входа и боковая панель строятся по нему, новый раздел — новая запись */
+export const SECTIONS = {
+  projects: {
+    id: "projects",
+    title: "Проекты",
+    description: "Репозитории, задачи Битрикс24 и сценарий разработки",
+    icon: FolderGit2,
+    tone: "from-sky-400 to-blue-600",
+    glow: "shadow-sky-500/30",
+    services: ["development"],
+    ready: false,
+  },
+  workflow: {
+    id: "workflow",
+    title: "Сценарии",
+    description: "Фоновые задачи и линейные сценарии из шагов",
+    icon: Workflow,
+    tone: "from-violet-400 to-fuchsia-600",
+    glow: "shadow-violet-500/30",
+    services: ["workflow", "task-manager"],
+    ready: false,
+  },
+  publications: {
+    id: "publications",
+    title: "Публикации",
+    description: "Отложенные посты в Telegram с AI-проверкой",
+    icon: Megaphone,
+    tone: "from-amber-300 to-orange-500",
+    glow: "shadow-amber-500/30",
+    services: ["publications"],
+    ready: false,
+  },
+  diary: {
+    id: "diary",
+    title: "Дневник",
+    description: "Записи по датам с фотографиями",
+    icon: BookHeart,
+    tone: "from-rose-400 to-pink-600",
+    glow: "shadow-rose-500/30",
+    services: ["diary"],
+    ready: false,
+  },
+  wishlist: {
+    id: "wishlist",
+    title: "Покупки",
+    description: "Список желаний по категориям и брендам",
+    icon: ShoppingBag,
+    tone: "from-emerald-300 to-teal-600",
+    glow: "shadow-emerald-500/30",
+    services: ["wishlist"],
+    ready: false,
+  },
+  credentials: {
+    id: "credentials",
+    title: "Учётные данные",
+    description: "Пароли, ключи API и токены в зашифрованном хранилище",
+    icon: KeyRound,
+    tone: "from-cyan-300 to-sky-600",
+    glow: "shadow-cyan-500/30",
+    services: ["credentials"],
+    ready: true,
+  },
+} as const satisfies Record<SectionId, Section>;
+
+export const SECTION_LIST: ReadonlyArray<Section> = SECTION_IDS.map((id) => SECTIONS[id]);
+
+export function isSectionId(value: string | undefined): value is SectionId {
+  return SECTION_IDS.some((id) => id === value);
+}
