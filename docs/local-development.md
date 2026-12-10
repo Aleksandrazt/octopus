@@ -900,6 +900,29 @@ Notifications проверяет приём событий разработки 
 `REDIS_QUEUE_TEST_ADDR`, иначе пропускается. Процент покрытия `common_go` не включает точки входа сервисов.
 Отчёты `.coverage`, `htmlcov` и `coverage.out` являются локальными результатами и исключены из Git.
 
+## Тесты Web UI
+
+Тесты фронтенда запускаются из папки `frontend` и не требуют стенда: ответы Gateway
+подменяет поддельный API.
+
+```powershell
+Push-Location frontend
+try {
+    npm ci
+    npm run check
+    npx playwright install chromium
+    npm run test:e2e
+} finally {
+    Pop-Location
+}
+```
+
+`npm run check` запускает ESLint, проверку типов, тесты Vitest с покрытием и сборку.
+Порог покрытия задан в `frontend/vitest.config.ts`. HTML-отчёт покрытия появляется в
+`frontend/coverage/index.html`. `npm run test:e2e` поднимает интерфейс в режиме моков и
+проходит основные сценарии в Chromium, в том числе в узком окне. Подробнее — в
+[README Web UI](../frontend/README.md#тесты).
+
 ## Объём проверок
 
 Локальные тесты не заменяют запуск собранного стенда. После изменений Dockerfile,
@@ -909,7 +932,9 @@ Compose или адресов сервисов повтори `docker compose up
 Общий CI проверяет pre-commit, форматирование Go и Compose. Python CI запускает
 тесты с PostgreSQL, проверяет сгенерированный контракт очереди и отдельным job
 поднимает стенд Compose, чтобы проверить решения о конфликтах Git через Gateway. Go CI запускает
-`go vet` и тесты с `-race`. Для полного локального прогона включи проверки
+`go vet` и тесты с `-race`. Frontend CI проверяет форматирование, ESLint, типы,
+тесты с порогом покрытия и сборку, а отдельным job проходит сквозные сценарии в
+Chromium. Для полного локального прогона включи проверки
 PostgreSQL и укажи адрес Gateway отдельного тестового стенда:
 
 ```powershell

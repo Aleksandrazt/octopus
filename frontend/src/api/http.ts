@@ -102,8 +102,9 @@ export class HttpClient {
     try {
       return await fetch(url, init);
     } catch (error) {
-      // Отмену запроса не маскируем: TanStack Query ждёт именно AbortError
-      if (error instanceof DOMException && error.name === "AbortError") {
+      // Отмену запроса не маскируем: TanStack Query ждёт именно AbortError.
+      // Проверяем сигнал, а не класс ошибки: DOMException бывает из другого окружения
+      if (init.signal?.aborted) {
         throw error;
       }
       throw new GatewayUnavailableError(error);

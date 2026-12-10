@@ -57,7 +57,7 @@ export function SecretList({ className }: { readonly className?: string }) {
         {!isPending && !isError && secrets.length === 0 ? (
           <ListMessage>Ничего не найдено</ListMessage>
         ) : null}
-        <ul className="flex flex-col gap-0.5">
+        <ul aria-label="Записи" className="flex flex-col gap-0.5">
           {secrets.map((secret) => (
             <SecretRow key={secret.id} secret={secret} />
           ))}

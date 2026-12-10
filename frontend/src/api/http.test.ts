@@ -97,6 +97,33 @@ describe("HttpClient", () => {
   });
 });
 
+describe("HttpClient: методы и отмена", () => {
+  it.each(["put", "delete"] as const)("отправляет %s с телом", async (method) => {
+    let received: { method: string; body: unknown } | undefined;
+    server.use(
+      http.all(echoUrl, async ({ request }) => {
+        received = { method: request.method, body: await request.json() };
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const result = await client[method]("/echo", z.undefined(), { body: { id: 1 } });
+
+    expect(result).toBeUndefined();
+    expect(received).toEqual({ method: method.toUpperCase(), body: { id: 1 } });
+  });
+
+  it("пробрасывает отмену запроса без подмены ошибки", async () => {
+    server.use(http.get(echoUrl, () => new Promise(() => {})));
+    const controller = new AbortController();
+
+    const pending = client.get("/echo", anySchema, { signal: controller.signal });
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+});
+
 describe("shouldRetry", () => {
   it.each([
     [new HttpError(500, ""), 0, true],

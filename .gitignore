@@ -37,6 +37,10 @@ node_modules/
 /frontend/dist/
 /frontend/dist-ssr/
 /frontend/coverage/
+/frontend/playwright-report/
+/frontend/test-results/
+/frontend/blob-report/
+/frontend/playwright/.cache/
 *.tsbuildinfo
 .vite/
 .eslintcache
