@@ -3,7 +3,7 @@
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import override
 from uuid import UUID, uuid4
 
@@ -15,7 +15,11 @@ from services.credentials.cipher import Sealed, SecretCipher
 from services.credentials.contracts import SecretData, Secrets
 from services.credentials.schema.secret import (
     CreateSecret,
+    ExportedSecret,
+    ImportResult,
     SecretFilter,
+    SecretGroup,
+    ServiceSecret,
     StoredSecret,
     StoredUpdate,
     UpdateSecret,
@@ -77,12 +81,8 @@ class SecretService[Session](
         Зашифровать значение, привязав его к новому UUID, и сохранить запись
         """
         record_id = uuid4()
-        sealed = self._cipher.seal(record_id, record.value.get_secret_value())
-        stored = StoredSecret.model_validate(
-            {"id_": record_id, **record.model_dump(exclude={"value"}), **sealed_fields(sealed)}
-        )
         async with self._repository() as repository:
-            await repository.create(stored)
+            await repository.create(self._stored(record_id, record))
         return record_id
 
     @override
@@ -98,6 +98,49 @@ class SecretService[Session](
                 await repository.update(record_id, StoredUpdate.model_validate(changes)) is not None
             )
 
+    async def groups(self) -> list[SecretGroup]:
+        """
+        Перечислить группы с числом записей
+        """
+        async with self._repository() as repository:
+            rows = await repository.groups()
+        return [SecretGroup(name=name, count=count) for name, count in rows]
+
+    async def export_all(self) -> list[ExportedSecret]:
+        """
+        Расшифровать все записи для файла экспорта
+        """
+        async with self._repository() as repository:
+            secrets = await repository.all_secrets()
+        logger.info("Экспортированы значения %d записей", len(secrets))
+        return [self._exported(secret) for secret in secrets]
+
+    async def import_many(self, records: Sequence[CreateSecret]) -> ImportResult:
+        """
+        Создать или заменить записи из файла в одной транзакции
+
+        Ошибка в любой записи отменяет импорт целиком.
+        """
+        created = updated = 0
+        # Каждая запись базы заменяется не больше одного раза за импорт
+        handled: set[UUID] = set()
+        async with self._repository() as repository:
+            for record in records:
+                existing = await repository.matching(
+                    record.key, record.name, record.group, skip=handled
+                )
+                if existing is None:
+                    record_id = uuid4()
+                    await repository.create(self._stored(record_id, record))
+                    created += 1
+                else:
+                    record_id = existing.id_
+                    await repository.update(record_id, self._replacement(record_id, record))
+                    updated += 1
+                handled.add(record_id)
+        logger.info("Импорт: создано %d, обновлено %d записей", created, updated)
+        return ImportResult(created=created, updated=updated)
+
     async def reveal(self, record_id: UUID) -> str:
         """
         Расшифровать значение по запросу пользователя
@@ -108,15 +151,51 @@ class SecretService[Session](
         logger.info("Значение записи %s выдано пользователю", record_id)
         return self._cipher.open(secret.id_, sealed_of(secret))
 
+    def _seal(self, record_id: UUID, record: CreateSecret) -> dict[str, str | bytes]:
+        """
+        Зашифровать значение записи, привязав его к UUID
+        """
+        return sealed_fields(self._cipher.seal(record_id, record.value.get_secret_value()))
+
+    def _stored(self, record_id: UUID, record: CreateSecret) -> StoredSecret:
+        """
+        Новая запись для хранилища с зашифрованным значением
+        """
+        return StoredSecret.model_validate(
+            {
+                "id_": record_id,
+                **record.model_dump(exclude={"value"}),
+                **self._seal(record_id, record),
+            }
+        )
+
+    def _replacement(self, record_id: UUID, record: CreateSecret) -> StoredUpdate:
+        """
+        Полная замена полей и значения существующей записи
+        """
+        return StoredUpdate.model_validate(
+            record.model_dump(exclude={"value"}) | self._seal(record_id, record)
+        )
+
+    def _exported(self, secret: SecretData) -> ExportedSecret:
+        """
+        Запись файла экспорта с расшифрованным значением
+        """
+        metadata = {
+            name: getattr(secret, name) for name in ExportedSecret.model_fields if name != "value"
+        }
+        value = self._cipher.open(secret.id_, sealed_of(secret))
+        return ExportedSecret.model_validate(metadata | {"value": value})
+
     def identify(self, token: str) -> Service | None:
         """
         Определить сервис-потребитель по токену
         """
         return self._access.identify(token)
 
-    async def value_for_service(self, key: str, service: Service) -> str:
+    async def value_for_service(self, key: str, service: Service) -> ServiceSecret:
         """
-        Выдать значение по машинному ключу, если сервис есть в списке разрешённых
+        Выдать значение и открытые поля по машинному ключу разрешённому сервису
         """
         async with self._repository() as repository:
             secret = await repository.by_key(key)
@@ -126,4 +205,7 @@ class SecretService[Session](
             logger.warning("Сервису %s отказано в доступе к ключу %s", service, key)
             raise AccessDeniedError(key)
         logger.info("Значение ключа %s выдано сервису %s", key, service)
-        return self._cipher.open(secret.id_, sealed_of(secret))
+        return ServiceSecret(
+            value=self._cipher.open(secret.id_, sealed_of(secret)),
+            fields={field["name"]: field["value"] for field in secret.fields},
+        )

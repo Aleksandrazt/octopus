@@ -12,7 +12,8 @@ from services.gateway.dependencies import GatewayDependencies
 from services.gateway.service_name import Service
 
 FORWARDED_REQUEST_HEADERS: Final = ("content-type",)
-FORWARDED_RESPONSE_HEADERS: Final = ("content-type", "location")
+# cache-control сохраняет no-store у ответов с открытыми значениями секретов
+FORWARDED_RESPONSE_HEADERS: Final = ("content-type", "location", "cache-control")
 
 
 async def forward_request(

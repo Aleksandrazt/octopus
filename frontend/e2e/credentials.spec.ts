@@ -7,16 +7,67 @@ test.describe("учётные данные", () => {
   });
 
   test("ищет и фильтрует записи", async ({ page }) => {
-    const list = page.getByRole("list", { name: "Записи" });
-
     await page.getByPlaceholder(/Поиск по названию/).fill("docker");
-    await expect(list.getByRole("link")).toHaveCount(1);
-    await expect(list.getByRole("link", { name: /Docker Hub/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Docker Hub/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /GitHub/ })).toBeHidden();
 
     await page.getByPlaceholder(/Поиск по названию/).fill("");
     await page.getByRole("button", { name: "API-ключ" }).click();
-    await expect(list.getByRole("link", { name: /Wi-Fi дома/ })).toBeHidden();
-    await expect(list.getByRole("link", { name: /OpenAI/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Wi-Fi дома/ })).toBeHidden();
+    await expect(page.getByRole("link", { name: /OpenAI/ })).toBeVisible();
+  });
+
+  test("раскладывает записи по группам и отбирает одну группу", async ({ page }) => {
+    const publications = page.getByRole("list", { name: "Публикации" });
+    await expect(publications.getByRole("link")).toHaveCount(3);
+    await expect(page.getByRole("list", { name: "Без группы" })).toContainText("Wi-Fi дома");
+
+    await page.getByRole("combobox", { name: "Группа" }).selectOption("Разработка");
+    await expect(page.getByRole("link", { name: /OpenAI/ })).toBeHidden();
+    await expect(page.getByRole("list", { name: "Записи" }).getByRole("link")).toHaveCount(3);
+  });
+
+  test("копирует значение прямо из списка", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+
+    await page.getByRole("button", { name: "Копировать значение: GitHub" }).click();
+
+    await expect(page.getByText("Значение скопировано")).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("gh-pass-2026!");
+    await expect(page).toHaveURL(/\/credentials$/);
+  });
+
+  test("выгружает записи в JSON и загружает их обратно", async ({ page }) => {
+    await page.getByRole("button", { name: "Экспорт в JSON" }).click();
+    const download = page.waitForEvent("download");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Выгрузить" }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(/^credentials-\d{4}-\d{2}-\d{2}\.json$/);
+
+    await page.getByLabel("Файл импорта").setInputFiles(await file.path());
+    await expect(page.getByText("Импорт завершён: создано 0, обновлено 8")).toBeVisible();
+  });
+
+  test("сохраняет сервер из строки ssh и копирует её из списка", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const command = "ssh -p 2763 ops@198.51.100.7";
+
+    await page.getByRole("button", { name: "Новая запись" }).click();
+    const form = page.getByRole("dialog");
+    await form.getByLabel("Название").fill("Стенд E2E");
+    await form.getByLabel("Вид").selectOption("Сервер");
+    await form.getByRole("button", { name: "+ Строка подключения" }).click();
+    await form.getByLabel("Значение поля 1").fill(command);
+    await form.getByLabel("Пароль администратора").focus();
+    await expect(form.getByLabel("Пользователь")).toHaveValue("ops");
+    await expect(form.getByLabel("Значение поля 3")).toHaveValue("2763");
+    await form.getByLabel("Пароль администратора").fill("root-e2e");
+    await form.getByRole("button", { name: "Сохранить" }).click();
+    await expect(page.getByRole("heading", { name: "Стенд E2E" })).toBeVisible();
+    await expect(page.getByRole("main").getByText("198.51.100.7", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Копировать строка подключения: Стенд E2E" }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
   });
 
   test("показывает значение только по запросу", async ({ page }) => {
@@ -33,7 +84,7 @@ test.describe("учётные данные", () => {
     await page.getByRole("button", { name: "Новая запись" }).click();
     const form = page.getByRole("dialog");
     await form.getByLabel("Название").fill("E2E запись");
-    await form.getByLabel("Значение").fill("e2e-secret");
+    await form.getByLabel("Пароль", { exact: true }).fill("e2e-secret");
     await form.getByRole("button", { name: "Сохранить" }).click();
     await expect(page.getByRole("heading", { name: "E2E запись" })).toBeVisible();
 

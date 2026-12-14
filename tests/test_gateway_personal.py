@@ -23,6 +23,9 @@ RECORD = "00000000-0000-0000-0000-000000000001"
         ("GET", f"/diary/photos/{RECORD}/content", "diary.test"),
         ("DELETE", f"/diary/photos/{RECORD}", "diary.test"),
         ("POST", f"/credentials/{RECORD}/reveal", "credentials.test"),
+        ("GET", "/credentials/groups", "credentials.test"),
+        ("GET", "/credentials/export", "credentials.test"),
+        ("POST", "/credentials/import", "credentials.test"),
         ("GET", "/publications/channels", "publications.test"),
         ("PUT", f"/publications/{RECORD}/schedule", "publications.test"),
         ("POST", f"/publications/{RECORD}/reviews", "publications.test"),
@@ -47,6 +50,23 @@ async def test_gateway_forwards_personal_routes(gateway_client, method, path, ho
     assert response.status_code == 418
     assert seen["request"].url.host == host and seen["request"].url.path == path
     assert seen["request"].url.params["limit"] == "5"
+
+
+async def test_gateway_keeps_no_store_for_revealed_values(gateway_client):  # noqa: F811
+    """
+    Сохранить запрет кэширования, с которым сервис отдаёт открытые значения
+    """
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        """
+        Ответить экспортом с запретом кэширования
+        """
+        return httpx.Response(200, json={"items": []}, headers={"cache-control": "no-store"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as upstream:
+        app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
+        response = await gateway_client.get("/credentials/export")
+    assert response.headers["cache-control"] == "no-store"
 
 
 async def test_gateway_hides_internal_secrets(gateway_client):  # noqa: F811

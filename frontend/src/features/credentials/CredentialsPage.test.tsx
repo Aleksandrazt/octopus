@@ -67,7 +67,7 @@ describe("раздел учётных данных", () => {
 
     await user.click(await screen.findByRole("button", { name: "Изменить" }));
     const dialog = await screen.findByRole("dialog");
-    const url = within(dialog).getByLabelText("Адрес");
+    const url = within(dialog).getByLabelText("Адрес сайта");
     await user.clear(url);
     await user.type(url, "javascript:alert(1)");
     await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
@@ -84,14 +84,22 @@ describe("раздел учётных данных", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
 
-    const value = await within(dialog).findByRole("textbox", { name: "Значение" });
+    const value = await within(dialog).findByRole("textbox", { name: "Пароль" });
     expect(value.tagName).toBe("TEXTAREA");
-    expect(value).toHaveAccessibleDescription("Укажи значение");
+    expect(value).not.toHaveAccessibleDescription();
+    expect(within(dialog).getByRole("textbox", { name: "Название" })).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
     expect(value).toHaveAttribute("aria-invalid", "true");
+    expect(within(dialog).getByRole("textbox", { name: "Название" })).toBeRequired();
+    expect(within(dialog).getByRole("textbox", { name: "Адрес сайта" })).not.toBeRequired();
+    expect(within(dialog).queryByRole("textbox", { name: "Машинный ключ" })).toBeNull();
+    const services = within(dialog).getByRole("group", { name: "Доступ сервисам" });
+    await user.click(within(services).getByRole("button", { name: "publications" }));
     expect(
       within(dialog).getByRole("textbox", { name: "Машинный ключ" }),
-    ).toHaveAccessibleDescription(/По нему значение получают/);
-    expect(within(dialog).getByRole("group", { name: "Доступ сервисам" })).toBeInTheDocument();
+    ).toHaveAccessibleDescription(/По нему сервис получает значение/);
   });
 
   it("удаляет запись и возвращает к списку без ошибки загрузки", async () => {
@@ -114,7 +122,7 @@ describe("раздел учётных данных", () => {
     await user.click(await screen.findByRole("button", { name: "Новая запись" }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("Название"), "Sentry");
-    await user.type(within(dialog).getByLabelText("Значение"), "sentry-token");
+    await user.type(within(dialog).getByLabelText("Пароль"), "sentry-token");
     await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
 
     expect(await screen.findByRole("heading", { name: "Sentry" })).toBeInTheDocument();

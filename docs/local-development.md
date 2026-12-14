@@ -17,32 +17,61 @@
 Set-Location F:\Code\conductor
 ```
 
-Создай локальные настройки. Если `.env` уже существует, команда сохранит его.
+Стенд запускается без ручной подготовки настроек:
 
 ```powershell
-$services = 'gateway', 'development', 'workflow', 'publications', 'diary',
-            'wishlist', 'credentials', 'execution_worker', 'task-manager', 'notifications'
-foreach ($service in $services) {
-    $path = "services/$service/.env"
-    if (-not (Test-Path -LiteralPath $path)) {
-        Copy-Item -LiteralPath "$path.example" -Destination $path
-    }
-}
-
-if (-not (Test-Path -LiteralPath infrastructure/.env)) {
-    Copy-Item -LiteralPath infrastructure/.env.example -Destination infrastructure/.env
-}
+docker compose up -d --build --wait
 ```
 
-Compose читает настройки каждого сервиса из его `.env`. В шаблоне Gateway указаны адреса сервисов внутри сети Compose. Если у тебя уже есть `services/gateway/.env`, добавь из `.env.example` недостающие ключи с суффиксом `_URL` перед запуском.
+При первом запуске всё необходимое создаётся автоматически:
+
+1. `secrets-init` создаёт в томе `secrets` случайные пароль администратора PostgreSQL,
+   пароли ролей сервисов с базой, мастер-ключ Credentials и токен, по которому
+   Publications читает значения из Credentials. Существующие файлы он не меняет.
+   Затем он раскладывает каждому сервису в его том `secrets-<сервис>` только нужные
+   ему файлы: пароль своей роли, а Credentials ещё мастер-ключ и список токенов.
+   Остальные сервисы не видят ни чужих паролей, ни мастер-ключа, ни пароля
+   администратора. Тома сервисов пересобираются при каждом запуске, удалять их можно.
+2. PostgreSQL инициализирует базу с паролем администратора из тома.
+3. `db-init` создаёт роли и схемы сервисов.
+4. Сервисы применяют миграции Alembic и стартуют.
+
+Настройки сервиса Compose берёт из его `services/<сервис>/.env.example`, а необязательный
+`services/<сервис>/.env` их переопределяет. Создай `.env` сервиса, только когда нужно
+задать свои значения: адрес вебхука Битрикс24, ключи AI, токен бота и т. п. В шаблоне
+Gateway указаны адреса сервисов внутри сети Compose.
+
+Корневой `.env` тоже необязателен. В нём задаются имя базы и администратора
+(`POSTGRES_DB`, `POSTGRES_USER`) и начальные значения секретов из `.env.example`.
+Начальное значение используется, только пока файла секрета ещё нет: так можно подключить
+стенд к базе, созданной раньше со своими паролями. Локальные `.env` исключены из Git;
+реальные пароли не должны попадать в `.env.example`.
+
+Том `secrets` хранит мастер-ключ, без которого сохранённые учётные данные не расшифровать.
+`docker compose down -v` удаляет его вместе с базой. Чтобы сохранить копию ключа:
+
+```powershell
+docker compose run --rm --no-deps --entrypoint cat credentials /run/conductor/secrets/credentials_keys
+```
 
 Если настройки Worker остались в прежнем каталоге `services/execution-worker`,
 перенеси их значения в `services/execution_worker/.env`. Имя сервиса в Compose
 по-прежнему `execution-worker`.
 
-Перед первым запуском задай собственный `POSTGRES_PASSWORD` в `infrastructure/.env`.
-Остальные настройки шаблона: `POSTGRES_DB=conductor`, `POSTGRES_USER=conductor_admin`.
-Локальные `.env` исключены из Git; реальные пароли не должны попадать в `.env.example`.
+### Переход со старой схемы настроек
+
+Раньше пароли лежали в `infrastructure/.env` и в `DB_*` из `.env` сервисов, а ключи
+Credentials — в `services/credentials/.env`. Чтобы существующая база продолжила работать:
+
+1. Перенеси `POSTGRES_PASSWORD` в корневой `.env`, а `DB_PASSWORD` каждого сервиса —
+   в `<СЕРВИС>_DB_PASSWORD` там же, например `DEVELOPMENT_DB_PASSWORD`.
+2. Удали строки `DB_*` из `.env` сервисов: Compose задаёт подключение сам, а непустая
+   переменная окружения важнее файла секрета.
+3. Ключи `CREDENTIALS_KEYS` и `SERVICE_TOKENS` в `services/credentials/.env` и
+   `CREDENTIALS_TOKEN` в `services/publications/.env` можно оставить: они важнее
+   созданных файлов. Либо перенеси `CREDENTIALS_KEYS` в корневой `.env` до первого
+   запуска `secrets-init`, а из `.env` сервисов удали.
+4. Файл `infrastructure/.env` больше не читается, его можно удалить.
 
 Порты Go-сервисов и соответствующие настройки Gateway:
 
@@ -53,7 +82,7 @@ Compose читает настройки каждого сервиса из ег�
 
 При изменении порта обнови соответствующий URL в Gateway. Имена `task-manager` и
 `notifications` разрешаются внутри сети Compose. Порты приложений на хост не публикуются,
-кроме общей точки входа Gateway на `127.0.0.1:8000`. PostgreSQL доступен с хоста
+кроме общей точки входа Gateway на `127.0.0.1:8000` и веб-интерфейса на `127.0.0.1:3000`. PostgreSQL доступен с хоста
 на `127.0.0.1:15432`.
 
 Go-сервисы по умолчанию слушают все интерфейсы, как нужно внутри контейнера. Чтобы при
@@ -65,29 +94,25 @@ Go-сервисы по умолчанию слушают все интерфей
 после готовности PostgreSQL, а сервисы с базой (Development, Workflow, Wishlist, Diary,
 Credentials, Publications) стартуют только после его успешного завершения.
 
-`db-init` подключается под администратором из `infrastructure/.env` и читает `DB_NAME`,
-`DB_USER` и `DB_PASSWORD` из `.env` каждого сервиса. Эти файлы смонтированы в контейнер
-только для чтения. Для каждого сервиса он создаёт роль с `LOGIN` и паролем из
-`DB_PASSWORD`, если такой роли ещё нет, и схему с именем сервиса во владении этой роли.
-Существующие роли и схемы не меняются, поэтому повторный запуск на готовой базе
-ничего не делает. Чтобы сменить пароль уже созданной роли, выполни `ALTER ROLE` в
-`psql` и укажи новый пароль в `.env` сервиса.
+`db-init` подключается под администратором с паролем из тома `secrets` и для каждого
+файла `<сервис>_db_password` создаёт роль с `LOGIN` и этим паролем, если такой роли ещё
+нет, и схему во владении этой роли. Роль и схема называются как сервис. Сам сервис
+получает тот же пароль через `DB_PASSWORD_FILE`. Существующие роли и схемы не меняются,
+поэтому повторный запуск на готовой базе ничего не делает. Чтобы сменить пароль уже
+созданной роли, выполни `ALTER ROLE` в `psql` и запиши новый пароль в файл тома.
 
-Перед первым запуском задай свой `DB_PASSWORD` в `.env` каждого сервиса с базой.
-`DB_NAME` у всех сервисов должен совпадать с `POSTGRES_DB`, иначе `db-init`
-завершится с ошибкой и назовёт файл. Отчёт о созданных ролях и схемах:
+Отчёт о созданных секретах, ролях и схемах:
 
 ```powershell
-docker compose logs db-init
+docker compose logs secrets-init db-init
 ```
 
 Чтобы проверить базу без запуска сервисов, выполни `docker compose run --rm db-init`.
-Новый сервис с базой подключается одной строкой в `volumes` у `db-init` в
-`docker-compose.yaml`: `./services/<сервис>/.env:/run/conductor/services/<сервис>.env:ro`.
-Имя файла внутри контейнера задаёт имя схемы.
-
-Перед первым запуском Credentials заполни мастер-ключ и токен сервиса по
-[разделу Credentials](#учётные-данные-credentials).
+Новый сервис с базой добавляется в `DATABASE_SERVICES` в
+`services/secrets_init/specs.py` и получает блок `environment` в `docker-compose.yaml`
+по образцу Wishlist: `<<: *database`, `DB_USER` с именем сервиса,
+`DB_PASSWORD_FILE` и том `secrets-<сервис>` только для чтения. Тот же том нужно
+подключить к `secrets-init` в `/run/conductor/services/<сервис>` и объявить в `volumes`.
 
 Проверь конфигурацию, собери образы и дождись готовности контейнеров:
 
@@ -102,9 +127,10 @@ Compose запускает Development после готовности PostgreSQ
 текущую ревизию в `development.alembic_version`. При ошибке миграции контейнер
 завершается. Вывод команды доступен через `docker compose logs development`.
 
-У двенадцати контейнеров ожидается состояние `healthy`: десять приложений,
-PostgreSQL и Redis. Контейнер `db-init` после работы остаётся в состоянии
-`exited (0)`.
+У тринадцати контейнеров ожидается состояние `healthy`: десять приложений,
+веб-интерфейс, PostgreSQL и Redis. Контейнеры `secrets-init` и `db-init` после работы
+остаются в состоянии `exited (0)`. Веб-интерфейс открывается по адресу
+`http://127.0.0.1:3000`.
 Go-образы собираются в два этапа вместе с локальным модулем `services/common_go`;
 готовый бинарник работает под непривилегированным пользователем.
 
@@ -524,27 +550,48 @@ curl.exe -F "file=@C:\Photos\snow.jpg" -F "caption=Сад" "http://127.0.0.1:800
 
 ### Учётные данные (Credentials)
 
-В `services/credentials/.env` задай мастер-ключ и токены сервисов. Ключ хранится
-только в `.env`: без него сохранённые значения не расшифровать, поэтому сохрани
-его копию вне репозитория.
+Мастер-ключ и токен Publications создаёт `secrets-init` при первом запуске, см.
+[Настройки и запуск](#настройки-и-запуск). Ключ хранится только в томе `secrets`:
+без него сохранённые значения не расшифровать, поэтому сохрани его копию вне
+репозитория.
+
+Свой ключ задаётся в `CREDENTIALS_KEYS` файла `services/credentials/.env`: непустая
+переменная важнее файла тома. Для ротации поставь новый ключ первым через запятую:
+`k2:<новый>,k1:<старый>`. Старые значения продолжат расшифровываться, а при замене
+значения перешифруются новым ключом. Сгенерировать ключ:
 
 ```powershell
 .\.venv\Scripts\python.exe -c "import base64,os;print('k1:'+base64.urlsafe_b64encode(os.urandom(32)).decode())"
-.\.venv\Scripts\python.exe -c "import secrets;print(secrets.token_urlsafe(32))"
 ```
-
-Первую строку запиши в `CREDENTIALS_KEYS`, вторую — в `SERVICE_TOKENS=publications:<токен>`
-и в `CREDENTIALS_TOKEN` файла `services/publications/.env`. Для ротации поставь
-новый ключ первым через запятую: `k2:<новый>,k1:<старый>`. Старые значения
-продолжат расшифровываться, а при замене значения перешифруются новым ключом.
 
 | Метод и путь | Результат |
 | --- | --- |
-| `POST /credentials` | `name`, `kind` (`password`, `api_key`, `token`, `session`, `note`), `value`; необязательны `username`, `url`, `notes`, `key` и `allowed_services` |
-| `GET /credentials` | Метаданные без значений; `search` по названию, логину и адресу, `kind`, `key` |
+| `POST /credentials` | `name`, `kind` (`password`, `api_key`, `token`, `webhook`, `server`, `session`, `note`, `custom`), `value`; необязательны `group`, `source`, `username`, `url`, `notes`, `fields`, `key` и `allowed_services` |
+| `GET /credentials` | Метаданные без значений; `search` по названию, логину, адресу, источнику и доп. полям, `kind`, `group`, `key` |
 | `GET`, `PATCH /credentials/{id}` | Метаданные и изменение; новое `value` перешифровывается |
 | `POST /credentials/{id}/reveal` | Расшифрованное значение для копирования |
 | `POST /credentials/bulk-delete` | Удаление |
+| `GET /credentials/groups` | Группы и число записей в каждой |
+| `GET /credentials/export` | Все записи с открытыми значениями в формате `conductor.credentials` |
+| `POST /credentials/import` | Загрузка файла экспорта; ответ `{"created": n, "updated": m}` |
+
+`group` объединяет записи в списке, `source` подписывает, откуда взято значение:
+«выдал администратор портала», «личный кабинет Selectel».
+
+`fields` — открытые доп. поля `[{"name": "Модель", "value": "deepseek-flash"}]`, не больше
+50: настройки API-ключа (модель, профиль, лимиты), строка подключения, хост и порт
+сервера. Они не шифруются, поэтому секрет кладут только в `value`. Сервис с доступом
+получает их вместе со значением: `GET /internal/secrets/{key}` отвечает
+`{"value": "...", "fields": {"Модель": "deepseek-flash"}}`. В веб-интерфейсе форма
+подстраивается под вид записи и предлагает подходящие поля, а строка
+`ssh -p 2763 user@host` в поле «Строка подключения» сама заполняет пользователя, хост
+и порт; её можно скопировать прямо из списка.
+
+Файл экспорта содержит открытые значения и `"format": "conductor.credentials"`,
+`"version": 1`. Импорт принимает такой файл целиком в одной транзакции: запись с
+машинным ключом заменяет запись с тем же ключом, запись без ключа — запись без ключа
+с тем же названием в той же группе, остальные создаются. Ошибка в любой записи
+отменяет импорт. Ответы с открытыми значениями отдаются с `Cache-Control: no-store`.
 
 Сервис получает значение по машинному ключу `key`, только если он указан в
 `allowed_services` записи. Этот маршрут Gateway не открывает. Значения не
@@ -598,8 +645,18 @@ docker compose run --rm publications python -m services.publications.telegram_lo
 
 ## Web UI
 
-Интерфейс лежит в `frontend/` и ходит в Gateway через прокси Vite: запросы к `/api/*`
-уходят на `http://127.0.0.1:8000` без префикса. Нужен Node.js 22 или новее.
+Compose собирает интерфейс в контейнер `web`: nginx раздаёт сборку Vite на
+`http://127.0.0.1:3000` и передаёт запросы `/api/*` в Gateway без префикса. После
+`docker compose up -d --build --wait` интерфейс работает с настоящими сервисами.
+
+Раздел «Учётные данные» работает с Credentials целиком: создание записей разных
+видов, группы, подпись «Откуда», доп. поля, копирование из списка, экспорт и импорт
+JSON. Обязательные поля помечены звёздочкой. Незаполненное поле только краснеет, а
+пояснения к ошибкам формата и подсказки всплывают при наведении и фокусе, не сдвигая
+форму. Поле «Машинный ключ» появляется после выбора сервиса в «Доступ сервисам».
+
+Для разработки интерфейса с перезагрузкой на лету запусти dev-сервер Vite. Он ходит в
+Gateway на `http://127.0.0.1:8000` через свой прокси. Нужен Node.js 22 или новее.
 
 ```powershell
 Set-Location frontend
@@ -650,9 +707,14 @@ PostgreSQL и Redis имеют отдельные Docker healthcheck и не в�
 | PostgreSQL | `postgres:18-alpine` | `postgres:5432` | `postgres_data:/var/lib/postgresql` |
 | Redis | `redis:8.4-alpine` | `redis:6379` | `redis_data:/data` |
 
-PostgreSQL доступен с хоста по `127.0.0.1:15432`. Для DBeaver используй имя базы,
-пользователя и пароль из `DB_NAME`, `DB_USER` и `DB_PASSWORD` в
-`services/development/.env`. Сервисы в Compose подключаются по `postgres:5432`.
+PostgreSQL доступен с хоста по `127.0.0.1:15432`. Для DBeaver используй базу
+`conductor`, пользователя `development` и пароль из тома секретов:
+
+```powershell
+docker compose run --rm --no-deps --entrypoint cat development /run/conductor/secrets/development_db_password
+```
+
+ Сервисы в Compose подключаются по `postgres:5432`.
 Команды проверки Redis выполняются через `docker compose exec`.
 Development подключается к PostgreSQL при запуске Alembic. `conductor_admin` —
 административная роль, созданная при инициализации PostgreSQL.

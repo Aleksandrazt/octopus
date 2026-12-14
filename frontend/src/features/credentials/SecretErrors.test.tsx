@@ -12,7 +12,7 @@ const main = () => within(screen.getByRole("main"));
 function copyLoginButton(): HTMLElement {
   const row = main().getByText("Логин").parentElement;
   if (!row) throw new Error("Нет строки «Логин»");
-  return within(row).getByRole("button", { name: "Копировать" });
+  return within(row).getByRole("button", { name: "Копировать: Логин" });
 }
 
 const secret = mockSecret({
@@ -144,7 +144,7 @@ describe("ошибки действий с записью", () => {
     await user.click(await screen.findByRole("button", { name: "Новая запись" }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("Название"), "Дубль");
-    await user.type(within(dialog).getByLabelText("Значение"), "x");
+    await user.type(within(dialog).getByLabelText("Пароль"), "x");
     await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
 
     expect(await screen.findByText("Такой ключ уже есть")).toBeInTheDocument();
@@ -177,11 +177,17 @@ describe("форма записи", () => {
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("Название"), "OpenAI");
     await user.selectOptions(within(dialog).getByLabelText("Вид"), "API-ключ");
-    await user.type(within(dialog).getByLabelText("Значение"), "sk-test");
-    await user.type(within(dialog).getByLabelText("Машинный ключ"), "openai.api_key");
+    await user.type(within(dialog).getByLabelText("Ключ"), "sk-test");
     await user.type(within(dialog).getByLabelText("Заметки"), "для публикаций");
+    expect(within(dialog).queryByLabelText("Машинный ключ")).not.toBeInTheDocument();
     const services = within(dialog).getByRole("group", { name: "Доступ сервисам" });
     await user.click(within(services).getByRole("button", { name: "publications" }));
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    const key = within(dialog).getByLabelText("Машинный ключ");
+    expect(key).toBeRequired();
+    expect(key).toHaveAttribute("aria-invalid", "true");
+    expect(key).toHaveAccessibleDescription(/По нему сервис получает значение/);
+    await user.type(key, "openai.api_key");
     await user.click(within(services).getByRole("button", { name: "diary" }));
     await user.click(within(services).getByRole("button", { name: "diary" }));
     expect(within(services).getByRole("button", { name: "diary" })).toHaveAttribute(
@@ -216,7 +222,7 @@ describe("форма записи", () => {
 
     await user.click(await screen.findByRole("button", { name: "Новая запись" }));
     const dialog = await screen.findByRole("dialog");
-    const value = within(dialog).getByLabelText("Значение");
+    const value = within(dialog).getByLabelText("Пароль");
     const generate = within(dialog).getByRole("button", { name: "Сгенерировать пароль" });
     await user.click(generate);
     const first = (value as HTMLTextAreaElement).value;

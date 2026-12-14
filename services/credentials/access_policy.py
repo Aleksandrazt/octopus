@@ -3,11 +3,11 @@
 """
 
 import hmac
-import os
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Self
 
+from services.common.config import secret_setting
 from services.common.constant.enums import Service
 
 
@@ -35,9 +35,9 @@ class ServiceAccess:
     @classmethod
     def from_env(cls) -> Self:
         """
-        Загрузить токены сервисов из окружения
+        Загрузить токены сервисов из окружения или файла SERVICE_TOKENS_FILE
         """
-        return cls.from_setting(os.environ.get("SERVICE_TOKENS", ""))
+        return cls.from_setting(secret_setting("SERVICE_TOKENS"))
 
     def identify(self, token: str) -> Service | None:
         """

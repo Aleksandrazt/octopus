@@ -13,7 +13,7 @@ import { errorText } from "@/lib/errors";
 import type { Secret } from "./api";
 import { useCopySecretValue, useDeleteSecret, useRevealSecret, useSecret } from "./hooks";
 import { KindIcon } from "./KindIcon";
-import { KIND_VIEWS } from "./kinds";
+import { kindView } from "./kinds";
 import { EditSecretDialog } from "./SecretForm";
 
 const MASK = "•".repeat(12);
@@ -32,6 +32,7 @@ export function SecretDetails({ secretId }: { readonly secretId: string }) {
 
 /** Карточка записи по образцу 1Password: таблица полей с копированием и показом значения */
 function SecretCard({ secret }: { readonly secret: Secret }) {
+  const view = kindView(secret.kind);
   const [editing, setEditing] = useState(false);
   const navigate = useNavigate();
   const remove = useDeleteSecret();
@@ -65,7 +66,9 @@ function SecretCard({ secret }: { readonly secret: Secret }) {
           <h1 className="text-2xl font-bold tracking-tight break-words md:text-3xl">
             {secret.name}
           </h1>
-          <p className="mt-1 text-sm text-muted">{KIND_VIEWS[secret.kind].label}</p>
+          <p className="mt-1 text-sm text-muted">
+            {[view.label, secret.group].filter(Boolean).join(" · ")}
+          </p>
         </div>
         <Button aria-label="Изменить" onClick={() => setEditing(true)}>
           <Pencil className="size-3.5" />
@@ -89,14 +92,20 @@ function SecretCard({ secret }: { readonly secret: Secret }) {
           <span>Поле</span>
           <span>Значение</span>
         </div>
-        <SecretValueRow secretId={secret.id} />
+        <SecretValueRow secretId={secret.id} label={view.valueLabel} />
+        {secret.fields.map((field, index) => (
+          <FieldRow key={`${index}-${field.name}`} label={field.name} copyValue={field.value}>
+            <span className="font-mono break-all">{field.value}</span>
+          </FieldRow>
+        ))}
+        {secret.source ? <FieldRow label="Откуда">{secret.source}</FieldRow> : null}
         {secret.username ? (
-          <FieldRow label="Логин" copyValue={secret.username}>
+          <FieldRow label={view.usernameLabel ?? "Логин"} copyValue={secret.username}>
             {secret.username}
           </FieldRow>
         ) : null}
         {secret.url ? (
-          <FieldRow label="Адрес" copyValue={secret.url}>
+          <FieldRow label={view.urlLabel ?? "Адрес"} copyValue={secret.url}>
             <a
               href={secret.url}
               target="_blank"
@@ -157,7 +166,13 @@ function SecretCard({ secret }: { readonly secret: Secret }) {
 }
 
 /** Строка секрета: значение запрашивается у сервера только по нажатию «Показать» или «Копировать» */
-function SecretValueRow({ secretId }: { readonly secretId: string }) {
+function SecretValueRow({
+  secretId,
+  label,
+}: {
+  readonly secretId: string;
+  readonly label: string;
+}) {
   const reveal = useRevealSecret();
   const copy = useCopySecretValue();
   const shown = reveal.data !== undefined;
@@ -166,7 +181,7 @@ function SecretValueRow({ secretId }: { readonly secretId: string }) {
 
   return (
     <FieldRow
-      label="Значение"
+      label={label}
       actions={
         <>
           <IconButton label="Копировать значение" onClick={() => copy.mutate(secretId)}>
@@ -210,7 +225,7 @@ function FieldRow({ label, children, copyValue, actions }: FieldRowProps) {
       <span className="min-w-0 text-sm">{children}</span>
       <span className="flex gap-0.5">
         {copyValue === undefined ? null : (
-          <IconButton label="Копировать" onClick={() => void handleCopy(copyValue)}>
+          <IconButton label={`Копировать: ${label}`} onClick={() => void handleCopy(copyValue)}>
             <Copy className="size-4" />
           </IconButton>
         )}

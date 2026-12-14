@@ -1,26 +1,38 @@
-import { Search } from "lucide-react";
+import { Copy, Search, SquareTerminal, UserRound } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
+import { toast } from "sonner";
 
-import { Button } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
+import { Select } from "@/components/ui/Field";
+import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
+import { errorText } from "@/lib/errors";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 import { SECRET_KINDS, type Secret, type SecretKind } from "./api";
-import { useSecretList } from "./hooks";
+import { groupSecrets, NO_GROUP } from "./grouping";
+import { useCopySecretValue, useSecretGroups, useSecretList } from "./hooks";
 import { KindIcon } from "./KindIcon";
-import { KIND_VIEWS } from "./kinds";
+import { KIND_VIEWS, kindView } from "./kinds";
 
 const SEARCH_DELAY_MS = 300;
-
-/** Колонка со списком записей: поиск, фильтр по виду и подгрузка страниц */
+/** Отступ строки под кнопки быстрого копирования, по их числу */
+const ACTIONS_PADDING = { 1: "pr-11", 2: "pr-20", 3: "pr-28" } as const;
+const ALL_GROUPS = "";
+/** Колонка со списком записей: поиск, фильтры по группе и виду, подгрузка страниц */
 export function SecretList({ className }: { readonly className?: string }) {
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<SecretKind>();
+  const [group, setGroup] = useState(ALL_GROUPS);
   // Запрос уходит после паузы во вводе, а не на каждую букву
   const debouncedSearch = useDebouncedValue(search.trim(), SEARCH_DELAY_MS);
   const { secrets, isPending, isError, error, hasNextPage, fetchNextPage, isFetchingNextPage } =
-    useSecretList({ search: debouncedSearch, kind });
+    useSecretList({ search: debouncedSearch, kind, group: group || undefined });
+  const groups = useSecretGroups().data ?? [];
+  const sections = groupSecrets(secrets);
+  // Заголовки нужны, только когда в списке есть что разделять
+  const showTitles = !group && sections.some((section) => section.title !== NO_GROUP);
 
   return (
     <div
@@ -35,12 +47,24 @@ export function SecretList({ className }: { readonly className?: string }) {
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Поиск по названию, логину, адресу"
+            placeholder="Поиск по названию, логину, адресу, полям"
             className="w-full bg-transparent text-sm outline-none placeholder:text-faint"
           />
         </label>
-        {/* Фильтры в одну строку; если не влезут, строка прокручивается вбок */}
-        <div className="-mx-1 flex gap-0.5 overflow-x-auto px-1 [scrollbar-width:none]">
+        <Select
+          aria-label="Группа"
+          value={group}
+          onChange={(event) => setGroup(event.target.value)}
+        >
+          <option value={ALL_GROUPS}>Все группы</option>
+          {groups.map((item) => (
+            <option key={item.name} value={item.name}>
+              {item.name} ({item.count})
+            </option>
+          ))}
+        </Select>
+        {/* Видов больше, чем влезает в строку: фильтры переносятся, а не прячутся за край */}
+        <div role="group" aria-label="Вид" className="flex flex-wrap gap-0.5">
           <KindChip active={kind === undefined} onClick={() => setKind(undefined)}>
             Все
           </KindChip>
@@ -57,11 +81,23 @@ export function SecretList({ className }: { readonly className?: string }) {
         {!isPending && !isError && secrets.length === 0 ? (
           <ListMessage>Ничего не найдено</ListMessage>
         ) : null}
-        <ul aria-label="Записи" className="flex flex-col gap-0.5">
-          {secrets.map((secret) => (
-            <SecretRow key={secret.id} secret={secret} />
-          ))}
-        </ul>
+        {sections.map((section) => (
+          <section key={section.title} className="mb-2">
+            {showTitles ? (
+              <h3 className="px-2 pt-2 pb-1 text-xs font-medium tracking-wide text-faint uppercase">
+                {section.title}
+              </h3>
+            ) : null}
+            <ul
+              aria-label={showTitles ? section.title : "Записи"}
+              className="flex flex-col gap-0.5"
+            >
+              {section.secrets.map((secret) => (
+                <SecretRow key={secret.id} secret={secret} />
+              ))}
+            </ul>
+          </section>
+        ))}
         {hasNextPage ? (
           <Button
             variant="ghost"
@@ -78,13 +114,17 @@ export function SecretList({ className }: { readonly className?: string }) {
 }
 
 function SecretRow({ secret }: { readonly secret: Secret }) {
+  const actions = (1 +
+    Number(Boolean(secret.username)) +
+    Number(Boolean(quickFieldValue(secret)))) as keyof typeof ACTIONS_PADDING;
   return (
-    <li>
+    <li className="group relative">
       <NavLink
         to={`/credentials/${secret.id}`}
         className={({ isActive }) =>
           cn(
-            "flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-raised",
+            "flex items-center gap-3 rounded-lg py-2 pl-2 hover:bg-raised",
+            ACTIONS_PADDING[actions],
             isActive && "bg-raised ring-1 ring-white/10",
           )
         }
@@ -93,11 +133,65 @@ function SecretRow({ secret }: { readonly secret: Secret }) {
         <span className="min-w-0">
           <span className="block truncate text-sm font-medium">{secret.name}</span>
           <span className="block truncate text-xs text-muted">
-            {secret.username ?? KIND_VIEWS[secret.kind].label}
+            {quickFieldValue(secret) ??
+              secret.username ??
+              secret.source ??
+              KIND_VIEWS[secret.kind].label}
           </span>
         </span>
       </NavLink>
+      <QuickCopy secret={secret} />
     </li>
+  );
+}
+
+/** Значение доп. поля, которое вид записи копирует прямо из списка */
+function quickFieldValue(secret: Secret): string | undefined {
+  const name = kindView(secret.kind).quickField;
+  return name ? secret.fields.find((field) => field.name === name)?.value || undefined : undefined;
+}
+
+async function copyOpenText(text: string, done: string) {
+  try {
+    await copyText(text);
+    toast.success(done);
+  } catch (error) {
+    toast.error(errorText(error, "Не удалось скопировать"));
+  }
+}
+
+/** Кнопки копирования без открытия карточки; на широком экране видны при наведении */
+function QuickCopy({ secret }: { readonly secret: Secret }) {
+  const copyValue = useCopySecretValue();
+  const view = kindView(secret.kind);
+  const quickValue = quickFieldValue(secret);
+
+  return (
+    <span className="absolute inset-y-0 right-1 flex items-center gap-0.5 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
+      {quickValue ? (
+        <IconButton
+          label={`Копировать ${view.quickField?.toLowerCase() ?? ""}: ${secret.name}`}
+          onClick={() => void copyOpenText(quickValue, `${view.quickField ?? ""}: скопировано`)}
+        >
+          <SquareTerminal className="size-4" />
+        </IconButton>
+      ) : null}
+      {secret.username ? (
+        <IconButton
+          label={`Копировать логин: ${secret.name}`}
+          onClick={() => void copyOpenText(secret.username ?? "", "Логин скопирован")}
+        >
+          <UserRound className="size-4" />
+        </IconButton>
+      ) : null}
+      <IconButton
+        label={`Копировать значение: ${secret.name}`}
+        disabled={copyValue.isPending}
+        onClick={() => copyValue.mutate(secret.id)}
+      >
+        <Copy className="size-4" />
+      </IconButton>
+    </span>
   );
 }
 

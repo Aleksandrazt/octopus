@@ -4,6 +4,7 @@
 
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Annotated, Final, cast
 from uuid import UUID
@@ -28,10 +29,15 @@ from services.credentials.contracts import Secrets
 from services.credentials.db.repository import SecretRepository
 from services.credentials.schema.secret import (
     CreateSecret,
+    ImportResult,
     ReadSecret,
     RevealedSecret,
+    SecretGroup,
     SecretListQuery,
     SecretPage,
+    SecretsExport,
+    SecretsImport,
+    ServiceSecret,
     UpdateSecret,
 )
 from services.credentials.service import AccessDeniedError, SecretNotFoundError, SecretService
@@ -114,6 +120,32 @@ async def get_list(
     )
 
 
+@router.get("/groups")
+async def groups(service: SecretDependency) -> list[SecretGroup]:
+    """
+    Перечислить группы и число записей в каждой
+    """
+    return await service.groups()
+
+
+@router.get("/export")
+async def export(service: SecretDependency, response: Response) -> SecretsExport:
+    """
+    Выгрузить все записи с открытыми значениями в формате файла импорта
+    """
+    items = await service.export_all()
+    response.headers.update(NO_STORE)
+    return SecretsExport(exported_at=datetime.now(UTC), items=items)
+
+
+@router.post("/import")
+async def import_secrets(file: SecretsImport, service: SecretDependency) -> ImportResult:
+    """
+    Загрузить записи из файла экспорта: создать новые и заменить совпавшие
+    """
+    return await service.import_many(file.items)
+
+
 @router.post("/bulk-delete")
 async def delete_many(ids: list[UUID], service: SecretDependency) -> DeletedRecords:
     """
@@ -164,18 +196,18 @@ async def value_for_service(
     service: SecretDependency,
     caller: Annotated[Service, Depends(calling_service)],
     response: Response,
-) -> RevealedSecret:
+) -> ServiceSecret:
     """
-    Выдать значение по машинному ключу сервису из списка разрешённых
+    Выдать значение и открытые поля по машинному ключу сервису из списка разрешённых
     """
     try:
-        value = await service.value_for_service(key, caller)
+        secret = await service.value_for_service(key, caller)
     except SecretNotFoundError:
         raise secret_not_found() from None
     except AccessDeniedError:
         raise HTTPException(HTTPStatus.FORBIDDEN, "Сервису не разрешён доступ к записи") from None
     response.headers.update(NO_STORE)
-    return RevealedSecret(value=value)
+    return secret
 
 
 app = FastAPI(lifespan=lifespan)
