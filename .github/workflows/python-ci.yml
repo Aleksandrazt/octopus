@@ -120,8 +120,6 @@ jobs:
                   while IFS= read -r -d '' example; do
                       cp "$example" "${example%.example}"
                   done < <(git ls-files -z -- '*.env.example')
-                  sed -i 's/^DB_PASSWORD=.*/DB_PASSWORD=workflow_test/' services/workflow/.env
-                  sed -i 's/^DB_PASSWORD=.*/DB_PASSWORD=development_test/' services/development/.env
                   fixture="$RUNNER_TEMP/conductor-git-fixture"
                   git init -b test-target "$fixture"
                   git -C "$fixture" config user.name WorkflowTest

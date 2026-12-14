@@ -11,6 +11,8 @@ from uuid import UUID
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from services.common.config import secret_setting
+
 KEY_BYTES: Final = 32
 NONCE_BYTES: Final = 12
 
@@ -69,9 +71,9 @@ class SecretCipher:
     @classmethod
     def from_env(cls) -> Self:
         """
-        Загрузить ключи из окружения сервиса
+        Загрузить ключи из окружения сервиса или файла CREDENTIALS_KEYS_FILE
         """
-        return cls.from_setting(os.environ.get("CREDENTIALS_KEYS", ""))
+        return cls.from_setting(secret_setting("CREDENTIALS_KEYS"))
 
     def seal(self, record_id: UUID, value: str) -> Sealed:
         """

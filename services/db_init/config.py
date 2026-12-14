@@ -8,11 +8,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
 
-from dotenv import dotenv_values
+from services.common.config import secret_setting
 
-ENV_DIR_VARIABLE: Final = "DB_INIT_ENV_DIR"
-DEFAULT_ENV_DIR: Final = "/run/conductor/services"
-ENV_FILE_PATTERN: Final = "*.env"
+PASSWORD_FILE_SUFFIX: Final = "_db_password"
+SECRETS_DIR_VARIABLE: Final = "SECRETS_DIR"
+DEFAULT_SECRETS_DIR: Final = "/run/conductor/secrets"
+ENV_SOURCE: Final = "окружение db-init"
 DEFAULT_HOST: Final = "postgres"
 DEFAULT_PORT: Final = "5432"
 
@@ -39,13 +40,15 @@ class AdminSettings:
     def from_env(cls, env: Mapping[str, str]) -> "AdminSettings":
         """
         Собрать подключение из переменных образа PostgreSQL и адреса сервера
+
+        Пароль берётся из POSTGRES_PASSWORD или из файла POSTGRES_PASSWORD_FILE.
         """
         return cls(
             host=env.get("DB_HOST", DEFAULT_HOST),
             port=int(env.get("DB_PORT", DEFAULT_PORT)),
-            database=_required(env, "POSTGRES_DB", "окружение db-init"),
-            user=_required(env, "POSTGRES_USER", "окружение db-init"),
-            password=_required(env, "POSTGRES_PASSWORD", "окружение db-init"),
+            database=_required(env, "POSTGRES_DB", ENV_SOURCE),
+            user=_required(env, "POSTGRES_USER", ENV_SOURCE),
+            password=_required_secret(env, "POSTGRES_PASSWORD"),
         )
 
 
@@ -66,40 +69,35 @@ class ServiceAccount:
         """
         return self.service
 
-    @classmethod
-    def from_env_file(cls, path: Path, database: str) -> "ServiceAccount":
-        """
-        Прочитать DB_USER и DB_PASSWORD из .env сервиса и сверить имя базы
-        """
-        values = {key: value for key, value in dotenv_values(path).items() if value}
-        source = path.name
-        service_database = _required(values, "DB_NAME", source)
-        if service_database != database:
-            raise ConfigError(
-                f"{source}: DB_NAME={service_database}, а db-init готовит базу {database}"
-            )
-        return cls(
-            service=path.stem,
-            role=_required(values, "DB_USER", source),
-            password=_required(values, "DB_PASSWORD", source),
-        )
 
+def load_accounts(directory: Path) -> list[ServiceAccount]:
+    """
+    Собрать учётные записи сервисов из файлов <сервис>_db_password
 
-def load_accounts(env_dir: Path, database: str) -> list[ServiceAccount]:
+    Роль и схема называются как сервис; файлы создаёт secrets-init.
     """
-    Загрузить учётные записи из всех .env сервисов в каталоге
-    """
-    files = sorted(env_dir.glob(ENV_FILE_PATTERN))
+    files = sorted(directory.glob(f"*{PASSWORD_FILE_SUFFIX}"))
     if not files:
-        raise ConfigError(f"В {env_dir} нет файлов {ENV_FILE_PATTERN} сервисов")
-    return [ServiceAccount.from_env_file(path, database) for path in files]
+        raise ConfigError(f"В {directory} нет файлов *{PASSWORD_FILE_SUFFIX}")
+    return [_account(path) for path in files]
 
 
-def env_dir() -> Path:
+def _account(path: Path) -> ServiceAccount:
     """
-    Каталог, куда смонтированы .env сервисов
+    Учётная запись сервиса по файлу с его паролем
     """
-    return Path(os.environ.get(ENV_DIR_VARIABLE, DEFAULT_ENV_DIR))
+    service = path.name.removesuffix(PASSWORD_FILE_SUFFIX)
+    password = path.read_text("utf-8").strip()
+    if not password:
+        raise ConfigError(f"{path.name}: пустой пароль")
+    return ServiceAccount(service=service, role=service, password=password)
+
+
+def secrets_dir() -> Path:
+    """
+    Каталог, куда смонтирован том с секретами
+    """
+    return Path(os.environ.get(SECRETS_DIR_VARIABLE, DEFAULT_SECRETS_DIR))
 
 
 def _required(values: Mapping[str, str | None], name: str, source: str) -> str:
@@ -110,3 +108,10 @@ def _required(values: Mapping[str, str | None], name: str, source: str) -> str:
     if not value:
         raise ConfigError(f"{source}: не задан {name}")
     return value
+
+
+def _required_secret(env: Mapping[str, str], name: str) -> str:
+    """
+    Вернуть секрет из переменной или её файла или сообщить, что его нет
+    """
+    return _required({name: secret_setting(name, env)}, name, ENV_SOURCE)

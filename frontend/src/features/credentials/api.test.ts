@@ -12,9 +12,12 @@ const api = new CredentialsApi(gateway);
 const draft: SecretChanges = {
   name: "GitHub",
   kind: "password",
+  group: "Работа",
+  source: null,
   username: null,
   url: null,
   notes: null,
+  fields: [{ name: "Модель", value: "gpt" }],
   key: null,
   allowedServices: ["publications"],
 };
@@ -52,10 +55,11 @@ describe("CredentialsApi", () => {
       }),
     );
 
-    await api.list({ search: "", kind: "token" }, "cursor-1");
+    await api.list({ search: "", kind: "token", group: "Работа" }, "cursor-1");
 
     expect(Object.fromEntries(query ?? [])).toEqual({
       kind: "token",
+      group: "Работа",
       cursor: "cursor-1",
       limit: "50",
       sort_by: "name",
@@ -71,6 +75,30 @@ describe("CredentialsApi", () => {
   });
 });
 
+describe("группы, экспорт и импорт", () => {
+  it("считает записи в группах", async () => {
+    resetSecrets([
+      mockSecret({ name: "A", kind: "note", value: "1", group: "Дом" }),
+      mockSecret({ name: "B", kind: "note", value: "2", group: "Дом" }),
+      mockSecret({ name: "C", kind: "note", value: "3" }),
+    ]);
+
+    await expect(api.groups()).resolves.toEqual([{ name: "Дом", count: 2 }]);
+  });
+
+  it("выгружает записи со значениями и загружает их обратно", async () => {
+    resetSecrets([mockSecret({ name: "A", kind: "token", value: "v1", group: "Дом" })]);
+
+    const file = await api.exportAll();
+    expect(file.items).toEqual([expect.objectContaining({ name: "A", value: "v1", group: "Дом" })]);
+
+    const changed = { ...file, items: file.items.map((item) => ({ ...item, value: "v2" })) };
+    await expect(api.importFile(changed)).resolves.toEqual({ created: 0, updated: 1 });
+    const { items } = await api.list({});
+    await expect(api.reveal(items[0]?.id ?? "")).resolves.toBe("v2");
+  });
+});
+
 describe("toPayload", () => {
   it("не отправляет пустое значение, чтобы сервис сохранил прежнее", () => {
     expect(toPayload({ ...draft, value: "" })).not.toHaveProperty("value");
@@ -80,9 +108,12 @@ describe("toPayload", () => {
     expect(toPayload({ ...draft, value: "secret" })).toEqual({
       name: "GitHub",
       kind: "password",
+      group: "Работа",
+      source: null,
       username: null,
       url: null,
       notes: null,
+      fields: [{ name: "Модель", value: "gpt" }],
       key: null,
       allowed_services: ["publications"],
       value: "secret",

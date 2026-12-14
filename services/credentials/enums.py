@@ -15,3 +15,6 @@ class SecretKind(StrEnum):
     TOKEN = "token"
     SESSION = "session"
     NOTE = "note"
+    WEBHOOK = "webhook"
+    SERVER = "server"
+    CUSTOM = "custom"

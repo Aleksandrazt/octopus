@@ -21,6 +21,10 @@ npm run dev:mock
 npm run dev
 ```
 
+Готовая сборка входит в стенд: `docker compose up -d --build --wait` из корня
+репозитория поднимает контейнер `web` на `http://127.0.0.1:3000`. Там nginx раздаёт
+статику и проксирует `/api/*` в Gateway так же, как Vite (см. `nginx.conf`).
+
 Проверки перед PR (то же запускает Frontend CI):
 
 ```powershell

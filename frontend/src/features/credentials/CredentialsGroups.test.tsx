@@ -1,0 +1,192 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { mockSecret, resetSecrets } from "@/mocks/credentials";
+import { renderApp } from "@/test/renderApp";
+
+import type { Secret } from "./api";
+import { groupSecrets, NO_GROUP } from "./grouping";
+
+const portal = mockSecret({
+  name: "Портал",
+  kind: "password",
+  username: "admin",
+  group: "Битрикс24",
+  source: "Выдал администратор",
+  value: "portal-pass",
+});
+const webhook = mockSecret({ name: "Вебхук", kind: "token", group: "Битрикс24", value: "hook" });
+const wifi = mockSecret({ name: "Wi-Fi", kind: "note", value: "wifi-pass" });
+
+function openList() {
+  resetSecrets([portal, webhook, wifi]);
+  return renderApp("/credentials");
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("группы записей", () => {
+  it("раскладывает список по группам, записи без группы в конце", async () => {
+    openList();
+
+    const bitrix = await screen.findByRole("list", { name: "Битрикс24" });
+    expect(
+      within(bitrix)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual([expect.stringContaining("Вебхук"), expect.stringContaining("Портал")]);
+    expect(
+      within(screen.getByRole("list", { name: NO_GROUP })).getByRole("link", { name: /Wi-Fi/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("отбирает записи одной группы", async () => {
+    const { user } = openList();
+
+    const select = await screen.findByRole("combobox", { name: "Группа" });
+    await screen.findByRole("option", { name: "Битрикс24 (2)" });
+    await user.selectOptions(select, "Битрикс24");
+
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: /Wi-Fi/ })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("list", { name: "Записи" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /Портал|Вебхук/ })).toHaveLength(2);
+  });
+
+  it("показывает группу и источник в карточке", async () => {
+    resetSecrets([portal]);
+    renderApp(`/credentials/${portal.id_}`);
+
+    expect(await screen.findByText("Логин и пароль · Битрикс24")).toBeInTheDocument();
+    expect(screen.getByText("Выдал администратор")).toBeInTheDocument();
+  });
+
+  it("сохраняет группу и источник новой записи", async () => {
+    const { user } = openList();
+
+    await user.click(await screen.findByRole("button", { name: "Новая запись" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Название"), "Склад");
+    await user.type(within(dialog).getByLabelText("Группа"), "Битрикс24");
+    await user.type(within(dialog).getByLabelText("Откуда"), "Письмо от поддержки");
+    await user.type(within(dialog).getByLabelText("Пароль"), "sklad-pass");
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+
+    expect(await screen.findByText("Логин и пароль · Битрикс24")).toBeInTheDocument();
+    // Источник виден и в карточке, и подписью строки списка, где нет логина
+    expect(screen.getAllByText("Письмо от поддержки")).toHaveLength(2);
+  });
+
+  it("сортирует группы по алфавиту без мутации входа", () => {
+    const secrets = [
+      { group: "Я" },
+      { group: null },
+      { group: "А" },
+      { group: "Я" },
+    ] as unknown as Secret[];
+
+    expect(groupSecrets(secrets).map(({ title, secrets }) => [title, secrets.length])).toEqual([
+      ["А", 1],
+      ["Я", 2],
+      [NO_GROUP, 1],
+    ]);
+  });
+});
+
+describe("быстрое копирование", () => {
+  it("копирует значение из списка, не открывая запись", async () => {
+    const { user, router } = openList();
+
+    await user.click(await screen.findByRole("button", { name: "Копировать значение: Портал" }));
+
+    expect(await screen.findByText("Значение скопировано")).toBeInTheDocument();
+    await expect(navigator.clipboard.readText()).resolves.toBe("portal-pass");
+    expect(router.state.location.pathname).toBe("/credentials");
+  });
+
+  it("копирует логин из списка", async () => {
+    const { user } = openList();
+
+    await user.click(await screen.findByRole("button", { name: "Копировать логин: Портал" }));
+
+    expect(await screen.findByText("Логин скопирован")).toBeInTheDocument();
+    await expect(navigator.clipboard.readText()).resolves.toBe("admin");
+    expect(screen.queryByRole("button", { name: "Копировать логин: Wi-Fi" })).toBeNull();
+  });
+
+  it("сообщает, если браузер запретил буфер обмена", async () => {
+    const { user } = openList();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+
+    await user.click(await screen.findByRole("button", { name: "Копировать логин: Портал" }));
+
+    expect(await screen.findByText(/браузер запретил доступ/)).toBeInTheDocument();
+  });
+});
+
+describe("экспорт и импорт", () => {
+  it("выгружает все записи в JSON после подтверждения", async () => {
+    const { user } = openList();
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:export");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    await user.click(await screen.findByRole("button", { name: "Экспорт в JSON" }));
+    await user.click(await screen.findByRole("button", { name: "Выгрузить" }));
+
+    expect(await screen.findByText("Выгружено записей: 3")).toBeInTheDocument();
+    expect(click).toHaveBeenCalledOnce();
+    const blob = createUrl.mock.calls[0]?.[0] as Blob;
+    const file = JSON.parse(await blob.text()) as { items: { name: string; value: string }[] };
+    expect(file.items).toContainEqual(
+      expect.objectContaining({ name: "Портал", value: "portal-pass" }),
+    );
+  });
+
+  it("загружает записи из файла и обновляет список", async () => {
+    const { user } = openList();
+    const file = {
+      format: "conductor.credentials",
+      version: 1,
+      items: [
+        {
+          name: "Почта",
+          kind: "password",
+          group: "Дом",
+          source: null,
+          key: null,
+          username: "me",
+          url: null,
+          notes: null,
+          allowed_services: [],
+          value: "mail-pass",
+        },
+      ],
+    };
+
+    await screen.findByRole("link", { name: /Портал/ });
+    await user.upload(
+      screen.getByLabelText("Файл импорта"),
+      new File([JSON.stringify(file)], "credentials.json", { type: "application/json" }),
+    );
+
+    expect(await screen.findByText("Импорт завершён: создано 1, обновлено 0")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Почта/ })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Дом" })).toBeInTheDocument();
+  });
+
+  it("не отправляет файл чужого формата", async () => {
+    const { user } = openList();
+
+    await screen.findByRole("link", { name: /Портал/ });
+    await user.upload(
+      screen.getByLabelText("Файл импорта"),
+      new File(["not json"], "broken.json", { type: "application/json" }),
+    );
+
+    expect(await screen.findByText("Файл не похож на JSON")).toBeInTheDocument();
+  });
+});

@@ -66,7 +66,14 @@ diary = service_router(
 credentials = service_router(
     Service.CREDENTIALS,
     "Credentials",
-    [*crud_routes("/credentials"), Route("/credentials/{secret_id}/reveal", POST)],
+    [
+        # Постоянные пути идут раньше /credentials/{record_id}, иначе их перехватит чтение записи
+        Route("/credentials/groups", GET),
+        Route("/credentials/export", GET),
+        Route("/credentials/import", POST),
+        *crud_routes("/credentials"),
+        Route("/credentials/{secret_id}/reveal", POST),
+    ],
 )
 
 publications = service_router(

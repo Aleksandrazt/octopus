@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Final, Self
 
 from services.common.ai.base import AIProvider
+from services.common.config import secret_setting
 
 DEFAULT_FILES_DIR: Final = "/var/lib/conductor/files"
 DEFAULT_MAX_ILLUSTRATION_BYTES: Final = 10 * 1024 * 1024
@@ -41,7 +42,7 @@ class PublicationsConfig:
             files_dir=Path(os.getenv("FILES_DIR") or DEFAULT_FILES_DIR),
             max_illustration_bytes=max_bytes,
             credentials_url=os.getenv("CREDENTIALS_URL", DEFAULT_CREDENTIALS_URL),
-            credentials_token=os.getenv("CREDENTIALS_TOKEN", ""),
+            credentials_token=secret_setting("CREDENTIALS_TOKEN"),
             telegram_api_id=int(api_id) if api_id else None,
             models={
                 provider: model

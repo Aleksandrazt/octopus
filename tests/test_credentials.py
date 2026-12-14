@@ -167,7 +167,7 @@ async def test_credentials_api(client):
         bad = {"Authorization": "Bearer wrong"}
         assert (await client.get(internal, headers=bad)).status_code == 401
         auth = {"Authorization": f"Bearer {TOKEN}"}
-        assert (await client.get(internal, headers=auth)).json() == {"value": "новое"}
+        assert (await client.get(internal, headers=auth)).json() == {"value": "новое", "fields": {}}
         assert (await client.get(f"{internal}-missing", headers=auth)).status_code == 404
 
         assert (await client.patch(url, json={"allowed_services": []})).status_code == 200
@@ -176,3 +176,264 @@ async def test_credentials_api(client):
         deleted = await client.post("/credentials/bulk-delete", json=[secret_id])
     assert deleted.json() == {"deleted": 1}
     assert (await client.post(f"{url}/reveal")).status_code == 404
+
+
+@pytest.fixture
+async def cleanup(client):
+    """
+    Собрать идентификаторы созданных записей и удалить их после теста
+    """
+    created: list[str] = []
+    yield created
+    if created:
+        await client.post("/credentials/bulk-delete", json=created)
+
+
+async def ids_by_name(client, group: str) -> dict[str, str]:
+    """
+    Идентификаторы записей группы по названию
+    """
+    listed = await client.get("/credentials", params={"group": group, "limit": 100})
+    return {item["name"]: item["id_"] for item in listed.json()["items"]}
+
+
+@pytest.mark.anyio
+async def test_groups_source_and_group_filter(client, cleanup):
+    """
+    Сохранить группу и источник, отобрать записи группы и посчитать группы
+    """
+    group = f"Битрикс24 {uuid4().hex[:8]}"
+    for name in ("Портал", "Вебхук"):
+        created = await client.post(
+            "/credentials",
+            json={
+                "name": name,
+                "kind": "token",
+                "value": "x",
+                "group": f"  {group}  ",
+                "source": "Выдал администратор портала",
+            },
+        )
+        cleanup.append(created.json()["id"])
+
+    secret = (await client.get(f"/credentials/{cleanup[0]}")).json()
+    assert secret["group"] == group and secret["source"] == "Выдал администратор портала"
+    assert set(await ids_by_name(client, group)) == {"Портал", "Вебхук"}
+    found = await client.get("/credentials", params={"search": "администратор портала"})
+    assert set(cleanup) <= {item["id_"] for item in found.json()["items"]}
+    groups = (await client.get("/credentials/groups")).json()
+    assert {"name": group, "count": 2} in groups
+    assert all(item["name"] for item in groups)
+
+    assert (
+        await client.patch(f"/credentials/{cleanup[0]}", json={"group": None})
+    ).status_code == 200
+    assert set(await ids_by_name(client, group)) == {"Вебхук"}
+    assert (
+        await client.post(
+            "/credentials", json={"name": "a", "kind": "note", "value": "v", "group": " "}
+        )
+    ).status_code == 422
+
+
+@pytest.mark.anyio
+async def test_export_and_import_roundtrip(client, cleanup):
+    """
+    Выгрузить записи со значениями, загрузить их обратно с заменой совпавших
+    """
+    group = f"Импорт {uuid4().hex[:8]}"
+    key = f"import.test-{uuid4().hex[:8]}"
+    first = {
+        "format": "conductor.credentials",
+        "version": 1,
+        "items": [
+            {
+                "name": "Почта",
+                "kind": "password",
+                "value": "старый",
+                "group": group,
+                "username": "me",
+            },
+            {
+                "name": "API",
+                "kind": "api_key",
+                "value": "k-1",
+                "group": group,
+                "key": key,
+                "allowed_services": ["publications"],
+                "source": "Кабинет OpenAI",
+            },
+        ],
+    }
+    imported = await client.post("/credentials/import", json=first)
+    assert imported.json() == {"created": 2, "updated": 0}
+    ids = await ids_by_name(client, group)
+    cleanup.extend(ids.values())
+
+    exported = await client.get("/credentials/export")
+    assert exported.headers["cache-control"] == "no-store"
+    body = exported.json()
+    assert body["format"] == "conductor.credentials" and body["version"] == 1
+    mine = {item["name"]: item for item in body["items"] if item["group"] == group}
+    assert mine["Почта"]["value"] == "старый" and mine["Почта"]["username"] == "me"
+    assert mine["API"] | {"value": "k-1"} == mine["API"]
+    assert mine["API"]["source"] == "Кабинет OpenAI" and mine["API"]["key"] == key
+
+    mine["Почта"]["value"] = "новый"
+    mine["API"]["value"] = "k-2"
+    mine["API"]["name"] = "API OpenAI"
+    again = await client.post("/credentials/import", json={**body, "items": list(mine.values())})
+    assert again.json() == {"created": 0, "updated": 2}
+    assert await ids_by_name(client, group) == {"Почта": ids["Почта"], "API OpenAI": ids["API"]}
+    assert (await client.post(f"/credentials/{ids['Почта']}/reveal")).json() == {"value": "новый"}
+    assert (await client.post(f"/credentials/{ids['API']}/reveal")).json() == {"value": "k-2"}
+
+
+@pytest.mark.anyio
+async def test_import_rejects_bad_files_without_changes(client, cleanup):
+    """
+    Отклонить чужой формат и повтор ключа, а ошибочный файл не сохранить частично
+    """
+    group = f"Ошибки {uuid4().hex[:8]}"
+    item = {"name": "A", "kind": "note", "value": "v", "group": group}
+    assert (
+        await client.post(
+            "/credentials/import", json={"format": "other", "version": 1, "items": [item]}
+        )
+    ).status_code == 422
+    twice = {**item, "key": f"dup.{uuid4().hex[:8]}"}
+    repeated = await client.post(
+        "/credentials/import",
+        json={"format": "conductor.credentials", "version": 1, "items": [twice, twice]},
+    )
+    assert repeated.status_code == 422 and "повторяется" in repeated.text
+
+    existing_key = f"taken.{uuid4().hex[:8]}"
+    created = await client.post(
+        "/credentials", json={"name": "Занят", "kind": "token", "value": "v", "key": existing_key}
+    )
+    cleanup.append(created.json()["id"])
+    conflict = await client.post(
+        "/credentials/import",
+        json={
+            "format": "conductor.credentials",
+            "version": 1,
+            "items": [item, {**item, "name": "B", "key": existing_key.upper()}],
+        },
+    )
+    assert conflict.status_code == 422
+    assert await ids_by_name(client, group) == {}
+
+
+@pytest.mark.anyio
+async def test_kinds_with_fields_reach_search_export_and_services(client, cleanup):
+    """
+    Сохранить сервер с открытыми полями, найти по полю и выдать поля сервису и экспорту
+    """
+    host = f"10.{uuid4().int % 250}.0.7"
+    key = f"server.test-{uuid4().hex[:8]}"
+    fields = [
+        {"name": "Строка подключения", "value": f"ssh -p 2763 admin@{host}"},
+        {"name": "Порт", "value": "2763"},
+    ]
+    created = await client.post(
+        "/credentials",
+        json={
+            "name": "Боевой сервер",
+            "kind": "server",
+            "value": "root-pass",
+            "username": "admin",
+            "fields": fields,
+            "key": key,
+            "allowed_services": ["publications"],
+        },
+    )
+    assert created.status_code == 201
+    cleanup.append(created.json()["id"])
+
+    secret = (await client.get(f"/credentials/{cleanup[0]}")).json()
+    assert secret["kind"] == "server" and secret["fields"] == fields
+    found = await client.get("/credentials", params={"search": host})
+    assert [item["id_"] for item in found.json()["items"]] == cleanup
+
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    served = (await client.get(f"/internal/secrets/{key}", headers=auth)).json()
+    assert served == {
+        "value": "root-pass",
+        "fields": {"Строка подключения": f"ssh -p 2763 admin@{host}", "Порт": "2763"},
+    }
+    exported = (await client.get("/credentials/export")).json()["items"]
+    assert next(item for item in exported if item["key"] == key)["fields"] == fields
+
+    too_many = [{"name": f"f{index}", "value": "v"} for index in range(51)]
+    assert (
+        await client.patch(f"/credentials/{cleanup[0]}", json={"fields": too_many})
+    ).status_code == 422
+    assert (
+        await client.patch(f"/credentials/{cleanup[0]}", json={"fields": []})
+    ).status_code == 200
+    assert (await client.get(f"/credentials/{cleanup[0]}")).json()["fields"] == []
+
+
+@pytest.mark.anyio
+async def test_import_keeps_same_named_records_apart(client, cleanup):
+    """
+    Одноимённые записи без ключа после выгрузки и загрузки сохраняют свои значения
+    """
+    group = f"Дубли {uuid4().hex[:8]}"
+    for value in ("первый", "второй"):
+        created = await client.post(
+            "/credentials",
+            json={"name": "Почта", "kind": "password", "value": value, "group": group},
+        )
+        cleanup.append(created.json()["id"])
+
+    exported = (await client.get("/credentials/export")).json()
+    own = [item for item in exported["items"] if item["group"] == group]
+    imported = await client.post("/credentials/import", json={**exported, "items": own})
+    assert imported.json() == {"created": 0, "updated": 2}
+
+    values = [
+        (await client.post(f"/credentials/{secret_id}/reveal")).json()["value"]
+        for secret_id in cleanup
+    ]
+    assert values == ["первый", "второй"]
+
+    # Третья одноимённая строка в файле создаёт новую запись, а не перезаписывает прежние
+    third = {**own[0], "value": "третий"}
+    again = await client.post("/credentials/import", json={**exported, "items": [*own, third]})
+    assert again.json() == {"created": 1, "updated": 2}
+    listed = await client.get("/credentials", params={"group": group})
+    cleanup.extend(item["id_"] for item in listed.json()["items"] if item["id_"] not in cleanup)
+    assert len(cleanup) == 3
+
+
+@pytest.mark.anyio
+async def test_fields_search_ignores_json_keys_and_names_are_unique(client, cleanup):
+    """
+    Поиск по доп. полям не находит служебные слова JSON, а повтор названия поля отклоняется
+    """
+    marker = uuid4().hex[:10]
+    created = await client.post(
+        "/credentials",
+        json={
+            "name": "Поля",
+            "kind": "custom",
+            "value": "v",
+            "fields": [{"name": f"Модель {marker}", "value": f"gpt-{marker}"}],
+        },
+    )
+    cleanup.append(created.json()["id"])
+
+    async def found(search: str) -> bool:
+        listed = await client.get("/credentials", params={"search": search})
+        return cleanup[0] in {item["id_"] for item in listed.json()["items"]}
+
+    assert await found(f"gpt-{marker}") and await found(f"Модель {marker}")
+    assert not await found(f'value": "gpt-{marker}')
+
+    repeated = [{"name": "Хост", "value": "a"}, {"name": "Хост", "value": "b"}]
+    response = await client.patch(f"/credentials/{cleanup[0]}", json={"fields": repeated})
+    assert response.status_code == 422
+    assert "Название доп. поля повторяется: Хост" in response.text
+    assert "Value error" not in response.text

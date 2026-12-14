@@ -10,6 +10,7 @@ import { cn } from "@/lib/cn";
 import { CreateSecretDialog } from "./SecretForm";
 import { SecretDetails } from "./SecretDetails";
 import { SecretList } from "./SecretList";
+import { TransferActions } from "./TransferActions";
 
 /** Раздел учётных данных: шапка, список записей и карточка выбранной записи */
 export function CredentialsPage() {
@@ -22,12 +23,10 @@ export function CredentialsPage() {
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
         <SectionIcon section={SECTIONS.credentials} />
         <span className="text-sm font-medium">{SECTIONS.credentials.title}</span>
-        <Button
-          variant="primary"
-          className="ml-auto"
-          aria-label="Новая запись"
-          onClick={() => setCreating(true)}
-        >
+        <span className="ml-auto flex gap-2">
+          <TransferActions />
+        </span>
+        <Button variant="primary" aria-label="Новая запись" onClick={() => setCreating(true)}>
           <Plus className="size-4" />
           <span className="hidden sm:inline">Новая запись</span>
         </Button>

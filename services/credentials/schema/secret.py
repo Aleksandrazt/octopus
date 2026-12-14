@@ -2,22 +2,27 @@
 Контракты API учётных данных
 
 Значения принимаются как SecretStr, поэтому не попадают в repr и журналы.
-Ответы со списками и метаданными значения не содержат.
+Ответы со списками и метаданными значения не содержат; открытые значения отдают
+только раскрытие одной записи и экспорт.
 """
 
+from collections import Counter
 from datetime import datetime
-from typing import Annotated, cast
+from typing import Annotated, Final, Literal, Self, cast
 from uuid import UUID
 
 from pydantic import (
     MISSING,
+    AfterValidator,
     AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
     SecretStr,
     StringConstraints,
+    model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from services.common.constant.enums import Service
 from services.common.schemas.schema import BaseObject, SortedPagination
@@ -28,16 +33,62 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 SecretKey = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_.-]{0,199}$")]
 SecretValue = Annotated[SecretStr, Field(min_length=1, max_length=64 * 1024)]
 Search = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+GroupName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+FieldName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+FieldValue = Annotated[str, StringConstraints(max_length=4096)]
+MAX_FIELDS: Final = 50
+
+EXPORT_FORMAT: Final = "conductor.credentials"
+EXPORT_VERSION: Final = 1
+MAX_IMPORT_ITEMS: Final = 5000
+
+
+class SecretField(BaseModel):
+    """
+    Открытое дополнительное поле записи: модель API, строка подключения, хост
+
+    Поля не шифруются, поэтому секретное значение хранится только в value записи.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    name: FieldName
+    value: FieldValue
+
+
+def unique_field_names(fields: list[SecretField]) -> list[SecretField]:
+    """
+    Запретить повтор названий: сервис получает поля словарём по названию
+    """
+    counts = Counter(field.name for field in fields)
+    repeated = sorted(name for name, count in counts.items() if count > 1)
+    if repeated:
+        raise PydanticCustomError(
+            "duplicate_field_name",
+            "Название доп. поля повторяется: {names}",
+            {"names": ", ".join(repeated)},
+        )
+    return fields
+
+
+SecretFields = Annotated[
+    list[SecretField], Field(max_length=MAX_FIELDS), AfterValidator(unique_field_names)
+]
 
 
 class SecretMetadata(BaseModel):
     """
     Открытые поля записи, общие для создания и изменения
+
+    group объединяет записи в списке, source подписывает, откуда взято значение.
     """
 
+    group: GroupName | None = None
+    source: str | None = None
     username: str | None = None
     url: str | None = None
     notes: str | None = None
+    fields: SecretFields = []
 
 
 class CreateSecret(SecretMetadata):
@@ -67,11 +118,12 @@ class UpdateSecret(SecretMetadata):
 
 class SecretFilter(BaseModel):
     """
-    Поиск по названию, логину и адресу, отбор по виду и машинному ключу
+    Поиск по названию, логину, адресу и источнику, отбор по виду, группе и машинному ключу
     """
 
     search: Search | None = None
     kind: SecretKind | None = None
+    group: GroupName | None = None
     key: SecretKey | None = None
 
 
@@ -93,7 +145,7 @@ class SecretListQuery(SecretFilter, SortedPagination[SecretSortField]):
         """
         Выделить фильтры из параметров списка
         """
-        return SecretFilter(search=self.search, kind=self.kind, key=self.key)
+        return SecretFilter(search=self.search, kind=self.kind, group=self.group, key=self.key)
 
 
 class ReadSecret(BaseObject):
@@ -106,9 +158,12 @@ class ReadSecret(BaseObject):
     name: str
     kind: SecretKind
     key: str | None
+    group: str | None
+    source: str | None
     username: str | None
     url: str | None
     notes: str | None
+    fields: list[SecretField]
     allowed_services: list[str]
     created_at: datetime
     updated_at: datetime
@@ -131,6 +186,91 @@ class RevealedSecret(BaseModel):
     value: str
 
 
+class ServiceSecret(RevealedSecret):
+    """
+    Значение и открытые поля записи для сервиса-потребителя
+    """
+
+    fields: dict[str, str]
+
+
+class SecretGroup(BaseModel):
+    """
+    Группа записей и количество записей в ней
+    """
+
+    name: str
+    count: int
+
+
+class ExportedSecret(BaseModel):
+    """
+    Запись в файле экспорта: метаданные и открытое значение
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    kind: SecretKind
+    group: str | None
+    source: str | None
+    key: str | None
+    username: str | None
+    url: str | None
+    notes: str | None
+    fields: list[SecretField]
+    allowed_services: list[str]
+    value: str
+
+
+class SecretsExport(BaseModel):
+    """
+    Файл экспорта всех записей; его же принимает импорт
+    """
+
+    format: Literal["conductor.credentials"] = EXPORT_FORMAT
+    version: Literal[1] = EXPORT_VERSION
+    exported_at: datetime
+    items: list[ExportedSecret]
+
+
+class SecretsImport(BaseModel):
+    """
+    Записи для импорта из файла экспорта
+
+    Записи с машинным ключом обновляют запись с тем же ключом, остальные — запись
+    с тем же названием в той же группе. Не найденные создаются.
+    """
+
+    format: Literal["conductor.credentials"]
+    version: Literal[1]
+    items: Annotated[list[CreateSecret], Field(max_length=MAX_IMPORT_ITEMS)]
+
+    @model_validator(mode="after")
+    def unique_keys(self) -> Self:
+        """
+        Запретить повтор машинного ключа внутри файла
+        """
+        counts = Counter(item.key for item in self.items if item.key is not None)
+        repeated = sorted(key for key, count in counts.items() if count > 1)
+        if repeated:
+            raise PydanticCustomError(
+                "duplicate_key",
+                "Машинный ключ повторяется в файле: {keys}",
+                {"keys": ", ".join(repeated)},
+            )
+        return self
+
+
+class ImportResult(BaseModel):
+    """
+    Сколько записей импорт создал и сколько обновил
+    """
+
+    created: int
+    updated: int
+
+
 class StoredSecret(BaseModel):
     """
     Запись для сохранения: метаданные и зашифрованное значение
@@ -140,9 +280,12 @@ class StoredSecret(BaseModel):
     name: str
     kind: SecretKind
     key: str | None
+    group: str | None
+    source: str | None
     username: str | None
     url: str | None
     notes: str | None
+    fields: list[SecretField]
     allowed_services: list[str]
     key_id: str
     nonce: bytes

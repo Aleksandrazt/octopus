@@ -11,8 +11,22 @@ import type { HttpClient } from "@/api/http";
 import type { ServiceName } from "@/api/services";
 
 /** Виды записей, совпадают с SecretKind в services/credentials/enums.py */
-export const SECRET_KINDS = ["password", "api_key", "token", "session", "note"] as const;
+export const SECRET_KINDS = [
+  "password",
+  "api_key",
+  "token",
+  "webhook",
+  "server",
+  "session",
+  "note",
+  "custom",
+] as const;
 export type SecretKind = (typeof SECRET_KINDS)[number];
+
+/** Открытое доп. поле записи: модель API, строка подключения, хост */
+const secretFieldSchema = z.object({ name: z.string(), value: z.string() });
+
+export type SecretField = z.output<typeof secretFieldSchema>;
 
 const secretSchema = z
   .object({
@@ -20,9 +34,12 @@ const secretSchema = z
     name: z.string(),
     kind: z.enum(SECRET_KINDS),
     key: z.string().nullable(),
+    group: z.string().nullable(),
+    source: z.string().nullable(),
     username: z.string().nullable(),
     url: z.string().nullable(),
     notes: z.string().nullable(),
+    fields: z.array(secretFieldSchema),
     allowed_services: z.array(z.string()),
     created_at: z.iso.datetime({ offset: true }),
     updated_at: z.iso.datetime({ offset: true }),
@@ -43,18 +60,58 @@ export type SecretPage = z.output<typeof secretPageSchema>;
 
 const revealedSchema = z.object({ value: z.string() });
 
+const groupsSchema = z.array(z.object({ name: z.string(), count: z.number().int() }));
+
+export type SecretGroup = z.output<typeof groupsSchema>[number];
+
+/** Формат файла экспорта и импорта, совпадает с SecretsExport в services/credentials */
+export const EXPORT_FORMAT = "conductor.credentials";
+const EXPORT_VERSION = 1;
+
+const exportedSecretSchema = z.object({
+  name: z.string(),
+  kind: z.enum(SECRET_KINDS),
+  group: z.string().nullable(),
+  source: z.string().nullable(),
+  key: z.string().nullable(),
+  username: z.string().nullable(),
+  url: z.string().nullable(),
+  notes: z.string().nullable(),
+  fields: z.array(secretFieldSchema).default([]),
+  allowed_services: z.array(z.string()),
+  value: z.string(),
+});
+
+/** Файл экспорта: его же без изменений принимает импорт */
+export const secretsFileSchema = z.object({
+  format: z.literal(EXPORT_FORMAT),
+  version: z.literal(EXPORT_VERSION),
+  exported_at: z.string().optional(),
+  items: z.array(exportedSecretSchema),
+});
+
+export type SecretsFile = z.output<typeof secretsFileSchema>;
+
+const importResultSchema = z.object({ created: z.number().int(), updated: z.number().int() });
+
+export type ImportResult = z.output<typeof importResultSchema>;
+
 export interface SecretFilter {
   readonly search?: string;
   readonly kind?: SecretKind;
+  readonly group?: string;
 }
 
 /** Поля записи, которые пользователь задаёт в форме */
 export interface SecretDraft {
   readonly name: string;
   readonly kind: SecretKind;
+  readonly group: string | null;
+  readonly source: string | null;
   readonly username: string | null;
   readonly url: string | null;
   readonly notes: string | null;
+  readonly fields: ReadonlyArray<SecretField>;
   readonly key: string | null;
   readonly allowedServices: ReadonlyArray<ServiceName>;
 }
@@ -79,6 +136,7 @@ export class CredentialsApi {
     const query = {
       search: filter.search || undefined,
       kind: filter.kind,
+      group: filter.group,
       cursor,
       limit: PAGE_SIZE,
       sort_by: "name",
@@ -107,6 +165,19 @@ export class CredentialsApi {
 
   remove(ids: ReadonlyArray<string>): Promise<number> {
     return this.client.post(`${BASE_PATH}/bulk-delete`, deletedRecordsSchema, { body: ids });
+  }
+
+  groups(signal?: AbortSignal): Promise<ReadonlyArray<SecretGroup>> {
+    return this.client.get(`${BASE_PATH}/groups`, groupsSchema, { signal });
+  }
+
+  /** Все записи с открытыми значениями */
+  exportAll(): Promise<SecretsFile> {
+    return this.client.get(`${BASE_PATH}/export`, secretsFileSchema);
+  }
+
+  importFile(file: SecretsFile): Promise<ImportResult> {
+    return this.client.post(`${BASE_PATH}/import`, importResultSchema, { body: file });
   }
 }
 

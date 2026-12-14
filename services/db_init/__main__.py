@@ -8,7 +8,7 @@ import sys
 
 import psycopg
 
-from services.db_init.config import AdminSettings, ConfigError, env_dir, load_accounts
+from services.db_init.config import AdminSettings, ConfigError, load_accounts, secrets_dir
 from services.db_init.provisioner import DatabaseProvisioner
 
 logger = logging.getLogger("services.db_init")
@@ -35,7 +35,7 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     try:
         settings = AdminSettings.from_env(os.environ)
-        accounts = load_accounts(env_dir(), settings.database)
+        accounts = load_accounts(secrets_dir())
     except ConfigError as error:
         logger.error("Преднастройка базы не запущена: %s", error)
         return 1

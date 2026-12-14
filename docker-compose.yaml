@@ -24,6 +24,13 @@ x-publication-timeouts: &publication-timeouts
     AI_REQUEST_SECONDS: "${AI_REQUEST_SECONDS:-120}"
     TELEGRAM_REQUEST_SECONDS: "${TELEGRAM_REQUEST_SECONDS:-60}"
 
+# Подключение сервиса к общей базе. Пароль роли сервиса лежит в его томе secrets-<сервис>:
+# secrets-init кладёт туда только секреты этого сервиса
+x-database: &database
+    DB_HOST: postgres
+    DB_PORT: "5432"
+    DB_NAME: ${POSTGRES_DB:-conductor}
+
 x-postgres-dependency: &postgres-dependency
     postgres:
         condition: service_healthy
@@ -45,7 +52,9 @@ services:
         ports:
             - "127.0.0.1:8000:8000"
         env_file:
-            - ./services/gateway/.env
+            - ./services/gateway/.env.example
+            - path: ./services/gateway/.env
+              required: false
 
     development:
         <<: *python-service
@@ -56,12 +65,25 @@ services:
             args:
                 SERVICE: development
         env_file:
-            - ./services/development/.env
+            - ./services/development/.env.example
+            - path: ./services/development/.env
+              required: false
+        environment:
+            <<: *database
+            DB_USER: development
+            DB_PASSWORD_FILE: /run/conductor/secrets/development_db_password
+        volumes:
+            - secrets-development:/run/conductor/secrets:ro
         depends_on: *postgres-dependency
 
     workflow:
         <<: *python-service
-        environment: *verification-timeouts
+        environment:
+            <<: [*verification-timeouts, *database]
+            DB_USER: workflow
+            DB_PASSWORD_FILE: /run/conductor/secrets/workflow_db_password
+        volumes:
+            - secrets-workflow:/run/conductor/secrets:ro
         build:
             context: .
             dockerfile: ./services/images/python/Dockerfile
@@ -69,7 +91,9 @@ services:
             args:
                 SERVICE: workflow
         env_file:
-            - ./services/workflow/.env
+            - ./services/workflow/.env.example
+            - path: ./services/workflow/.env
+              required: false
         depends_on:
             <<: *postgres-dependency
             redis:
@@ -84,10 +108,17 @@ services:
             args:
                 SERVICE: publications
         env_file:
-            - ./services/publications/.env
-        environment: *publication-timeouts
+            - ./services/publications/.env.example
+            - path: ./services/publications/.env
+              required: false
+        environment:
+            <<: [*publication-timeouts, *database]
+            DB_USER: publications
+            DB_PASSWORD_FILE: /run/conductor/secrets/publications_db_password
+            CREDENTIALS_TOKEN_FILE: /run/conductor/secrets/publications_credentials_token
         volumes:
             - publication_files:/var/lib/conductor/files
+            - secrets-publications:/run/conductor/secrets:ro
         depends_on:
             <<: *postgres-dependency
             credentials:
@@ -102,9 +133,16 @@ services:
             args:
                 SERVICE: diary
         env_file:
-            - ./services/diary/.env
+            - ./services/diary/.env.example
+            - path: ./services/diary/.env
+              required: false
+        environment:
+            <<: *database
+            DB_USER: diary
+            DB_PASSWORD_FILE: /run/conductor/secrets/diary_db_password
         volumes:
             - diary_files:/var/lib/conductor/files
+            - secrets-diary:/run/conductor/secrets:ro
         depends_on: *postgres-dependency
 
     wishlist:
@@ -116,7 +154,15 @@ services:
             args:
                 SERVICE: wishlist
         env_file:
-            - ./services/wishlist/.env
+            - ./services/wishlist/.env.example
+            - path: ./services/wishlist/.env
+              required: false
+        environment:
+            <<: *database
+            DB_USER: wishlist
+            DB_PASSWORD_FILE: /run/conductor/secrets/wishlist_db_password
+        volumes:
+            - secrets-wishlist:/run/conductor/secrets:ro
         depends_on: *postgres-dependency
 
     credentials:
@@ -128,7 +174,17 @@ services:
             args:
                 SERVICE: credentials
         env_file:
-            - ./services/credentials/.env
+            - ./services/credentials/.env.example
+            - path: ./services/credentials/.env
+              required: false
+        environment:
+            <<: *database
+            DB_USER: credentials
+            DB_PASSWORD_FILE: /run/conductor/secrets/credentials_db_password
+            CREDENTIALS_KEYS_FILE: /run/conductor/secrets/credentials_keys
+            SERVICE_TOKENS_FILE: /run/conductor/secrets/credentials_service_tokens
+        volumes:
+            - secrets-credentials:/run/conductor/secrets:ro
         depends_on: *postgres-dependency
 
     execution-worker:
@@ -140,7 +196,9 @@ services:
             context: .
             dockerfile: ./services/execution_worker/Dockerfile
         env_file:
-            - ./services/execution_worker/.env
+            - ./services/execution_worker/.env.example
+            - path: ./services/execution_worker/.env
+              required: false
 
     # go сервисы
     notifications:
@@ -151,7 +209,9 @@ services:
                 SERVICE: notifications
                 SERVICE_PORT: '8081'
         env_file:
-            - ./services/notifications/.env
+            - ./services/notifications/.env.example
+            - path: ./services/notifications/.env
+              required: false
         healthcheck:
             test:
                 - CMD-SHELL
@@ -173,7 +233,9 @@ services:
                 SERVICE: task-manager
                 SERVICE_PORT: '8080'
         env_file:
-            - ./services/task-manager/.env
+            - ./services/task-manager/.env.example
+            - path: ./services/task-manager/.env
+              required: false
         depends_on:
             redis:
                 condition: service_healthy
@@ -189,8 +251,53 @@ services:
             start_period: 5s
         stop_grace_period: 15s
 
+    # Веб-интерфейс: собранный фронтенд и прокси /api в Gateway
+    web:
+        build:
+            context: ./frontend
+        ports:
+            - "127.0.0.1:3000:8080"
+        depends_on:
+            gateway:
+                condition: service_healthy
+        healthcheck:
+            test:
+                - CMD-SHELL
+                - "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"
+            interval: 10s
+            timeout: 3s
+            retries: 3
+            start_period: 5s
+
     # хранилища
-    # Одноразовый запуск: создаёт недостающие роли и схемы сервисов из их .env
+    # Одноразовый запуск: создаёт недостающие пароли, мастер-ключ и токены в томе secrets
+    # и раскладывает каждому сервису в его том secrets-<сервис> только нужные ему файлы.
+    # Значения из .env в корне используются только при первом создании файла
+    secrets-init:
+        build:
+            context: .
+            dockerfile: ./services/images/python/Dockerfile
+            target: base
+            args:
+                SERVICE: secrets_init
+        command: ["python", "-m", "services.secrets_init"]
+        env_file:
+            - path: ./.env
+              required: false
+        # Тома сервисов создаются Docker от root, поэтому запись в них требует root
+        user: "0:0"
+        network_mode: none
+        volumes:
+            - secrets:/run/conductor/secrets
+            - secrets-credentials:/run/conductor/services/credentials
+            - secrets-development:/run/conductor/services/development
+            - secrets-diary:/run/conductor/services/diary
+            - secrets-publications:/run/conductor/services/publications
+            - secrets-wishlist:/run/conductor/services/wishlist
+            - secrets-workflow:/run/conductor/services/workflow
+        restart: "no"
+
+    # Одноразовый запуск: создаёт недостающие роли и схемы сервисов по паролям из тома secrets
     db-init:
         build:
             context: .
@@ -199,18 +306,14 @@ services:
             args:
                 SERVICE: db_init
         command: ["python", "-m", "services.db_init"]
-        env_file:
-            - ./infrastructure/.env
         environment:
             DB_HOST: postgres
             DB_PORT: "5432"
+            POSTGRES_DB: ${POSTGRES_DB:-conductor}
+            POSTGRES_USER: ${POSTGRES_USER:-conductor_admin}
+            POSTGRES_PASSWORD_FILE: /run/conductor/secrets/postgres_password
         volumes:
-            - ./services/development/.env:/run/conductor/services/development.env:ro
-            - ./services/workflow/.env:/run/conductor/services/workflow.env:ro
-            - ./services/publications/.env:/run/conductor/services/publications.env:ro
-            - ./services/diary/.env:/run/conductor/services/diary.env:ro
-            - ./services/wishlist/.env:/run/conductor/services/wishlist.env:ro
-            - ./services/credentials/.env:/run/conductor/services/credentials.env:ro
+            - secrets:/run/conductor/secrets:ro
         depends_on:
             postgres:
                 condition: service_healthy
@@ -218,12 +321,18 @@ services:
 
     postgres:
         image: postgres:18-alpine
-        env_file:
-            - ./infrastructure/.env
+        environment:
+            POSTGRES_DB: ${POSTGRES_DB:-conductor}
+            POSTGRES_USER: ${POSTGRES_USER:-conductor_admin}
+            POSTGRES_PASSWORD_FILE: /run/conductor/secrets/postgres_password
         ports:
             - "127.0.0.1:15432:5432"
         volumes:
             - postgres_data:/var/lib/postgresql
+            - secrets:/run/conductor/secrets:ro
+        depends_on:
+            secrets-init:
+                condition: service_completed_successfully
         healthcheck:
             test:
                 - CMD-SHELL
@@ -256,6 +365,15 @@ services:
         stop_grace_period: 30s
 
 volumes:
+    # Пароли, мастер-ключ Credentials и токены сервисов; удаление тома теряет доступ к данным
+    secrets:
+    # Копии секретов для каждого сервиса; secrets-init пересоздаёт их из тома secrets
+    secrets-credentials:
+    secrets-development:
+    secrets-diary:
+    secrets-publications:
+    secrets-wishlist:
+    secrets-workflow:
     postgres_data:
     redis_data:
     diary_files:
