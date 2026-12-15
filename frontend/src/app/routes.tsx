@@ -17,6 +17,34 @@ export const routes: RouteObject[] = [
           Component: (await import("@/features/credentials/CredentialsPage")).CredentialsPage,
         }),
       },
+      {
+        path: "diary",
+        lazy: async () => ({
+          Component: (await import("@/features/diary/CalendarPage")).CalendarPage,
+        }),
+      },
+      {
+        path: "diary/day/:date",
+        lazy: async () => ({ Component: (await import("@/features/diary/DayPage")).DayPage }),
+      },
+      {
+        path: "diary/photos/:tag?",
+        lazy: async () => ({
+          Component: (await import("@/features/diary/TaggedPhotosPage")).TaggedPhotosPage,
+        }),
+      },
+      {
+        path: "wishlist",
+        lazy: async () => ({
+          Component: (await import("@/features/wishlist/WishlistPage")).WishlistPage,
+        }),
+      },
+      {
+        path: "roadmap",
+        lazy: async () => ({
+          Component: (await import("@/features/roadmap/RoadmapPage")).RoadmapPage,
+        }),
+      },
       { path: ":sectionId", element: <SectionPlaceholder /> },
     ],
   },

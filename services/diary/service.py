@@ -2,25 +2,53 @@
 Сценарии ведения дневника и хранения фотографий
 """
 
+import calendar
 import logging
+from collections import defaultdict
 from collections.abc import AsyncIterable, AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
-from typing import override
+from typing import Final, override
 from uuid import UUID, uuid4
 
 from services.common.crud import CrudService
 from services.common.db.transactions import Transactions
-from services.common.files import ImageFiles, StoredFile, save_then_record
-from services.diary.contracts import Entries, EntryData, Photos
+from services.common.files import (
+    ImageType,
+    MediaFiles,
+    StoredFile,
+    UploadRules,
+    VideoType,
+    save_then_record,
+)
+from services.diary.contracts import Entries, EntryData, MonthDay, PhotoData, Photos
 from services.diary.schema.entry import (
+    AddedPhoto,
+    CalendarDay,
     CreateEntry,
     EntryFilter,
+    MediaKind,
     PhotoSlot,
     UpdateEntry,
     UpdatePhoto,
+    photo_content_url,
 )
+
+LEAP_DAY: Final = MonthDay(2, 29)
+UNSUPPORTED_MEDIA: Final = "Поддерживаются фото JPEG, PNG, GIF, WebP и видео MP4, MOV, WebM"
+
+
+def media_rules(max_photo_bytes: int, max_video_bytes: int) -> UploadRules:
+    """
+    Правила загрузки дневника: фото и видео со своими ограничениями размера
+    """
+    return UploadRules(
+        {**dict.fromkeys(ImageType, max_photo_bytes), **dict.fromkeys(VideoType, max_video_bytes)},
+        UNSUPPORTED_MEDIA,
+    )
+
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +59,19 @@ class EntryNotFoundError(LookupError):
     """
 
 
+class DuplicatePhotoError(Exception):
+    """
+    Такой же файл уже есть в этом дне; новый файл не сохраняется
+    """
+
+    def __init__(self, existing_id: UUID) -> None:
+        """
+        Запомнить уже сохранённую фотографию
+        """
+        super().__init__(existing_id)
+        self.existing_id = existing_id
+
+
 @dataclass(frozen=True, slots=True)
 class PhotoContent:
     """
@@ -39,6 +80,51 @@ class PhotoContent:
 
     path: Path
     content_type: str
+
+
+@dataclass(frozen=True, slots=True)
+class TaggedPhoto:
+    """
+    Фотография из поиска по тегу и дата её записи
+    """
+
+    photo: PhotoData
+    entry_date: date
+
+
+def anniversary_days(on: date) -> list[MonthDay]:
+    """
+    Дни года, которые считаются годовщиной даты
+
+    В невисокосный год записи за 29 февраля вспоминаются 28 февраля.
+    """
+    days = [MonthDay(on.month, on.day)]
+    if (on.month, on.day) == (2, 28) and not calendar.isleap(on.year):
+        days.append(LEAP_DAY)
+    return days
+
+
+def calendar_days(entries: Sequence[EntryData]) -> list[CalendarDay]:
+    """
+    Сгруппировать записи по датам; обложка дня — первое фото дня, видео обложкой не бывает
+    """
+    by_date: defaultdict[date, list[EntryData]] = defaultdict(list)
+    for entry in entries:
+        by_date[entry.entry_date].append(entry)
+    days = []
+    for entry_date, day_entries in sorted(by_date.items()):
+        media = [photo for entry in day_entries for photo in entry.photos]
+        photos = [photo for photo in media if MediaKind.of(photo.content_type) is MediaKind.PHOTO]
+        days.append(
+            CalendarDay(
+                entry_date=entry_date,
+                entries=len(day_entries),
+                photos=len(photos),
+                videos=len(media) - len(photos),
+                cover_url=photo_content_url(photos[0].id_) if photos else None,
+            )
+        )
+    return days
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,16 +152,16 @@ class DiaryService[Session](
         engine: Transactions[Session],
         entries_factory: Callable[[Session], Entries],
         photos_factory: Callable[[Session], Photos],
-        files: ImageFiles,
-        max_photo_bytes: int,
+        files: MediaFiles,
+        upload_rules: UploadRules,
     ) -> None:
         """
-        Сохранить движок, фабрики репозиториев, хранилище файлов и лимит размера
+        Сохранить движок, фабрики репозиториев, хранилище файлов и правила загрузки
         """
         super().__init__(engine, entries_factory)
         self._photos_factory = photos_factory
         self._files = files
-        self._max_photo_bytes = max_photo_bytes
+        self._upload_rules = upload_rules
 
     @asynccontextmanager
     async def _stores(self) -> AsyncIterator[DiaryStores]:
@@ -96,11 +182,58 @@ class DiaryService[Session](
         await self._files.delete(str(photo_id) for photo_id in photo_ids)
         return deleted
 
-    async def add_photo(
-        self, entry_id: UUID, chunks: AsyncIterable[bytes], caption: str | None
-    ) -> UUID:
+    async def calendar(self, year: int, month: int) -> list[CalendarDay]:
         """
-        Сохранить фотографию в конце записи и вернуть её UUID
+        Вернуть дни месяца, в которых есть записи
+        """
+        last_day = calendar.monthrange(year, month)[1]
+        async with self._stores() as stores:
+            entries = await stores.entries.between(
+                date(year, month, 1), date(year, month, last_day)
+            )
+            return calendar_days(entries)
+
+    async def on_this_day(self, on: date) -> list[EntryData]:
+        """
+        Вернуть записи прошлых лет за тот же день, новые первыми
+        """
+        async with self._stores() as stores:
+            return list(await stores.entries.on_days(anniversary_days(on), before=on))
+
+    async def random_memories(self, limit: int) -> list[EntryData]:
+        """
+        Вернуть случайную подборку записей
+        """
+        async with self._stores() as stores:
+            return list(await stores.entries.random(limit))
+
+    async def photos_with_tag(self, tag: str, limit: int) -> list[TaggedPhoto]:
+        """
+        Найти фотографии с тегом
+        """
+        async with self._stores() as stores:
+            found = await stores.photos.with_tag(tag, limit)
+        return [TaggedPhoto(photo, entry_date) for photo, entry_date in found]
+
+    async def tag_usage(self) -> list[tuple[str, int]]:
+        """
+        Вернуть теги фотографий с числом использований
+        """
+        async with self._stores() as stores:
+            return list(await stores.photos.tag_usage())
+
+    async def add_photo(
+        self,
+        entry_id: UUID,
+        chunks: AsyncIterable[bytes],
+        caption: str | None,
+        tags: Sequence[str] = (),
+    ) -> AddedPhoto:
+        """
+        Сохранить фотографию или видео в конце записи
+
+        Если такой же файл уже есть в любой записи этого дня, новый не сохраняется,
+        а возвращается имеющаяся фотография с признаком дубля.
         """
         photo_id = uuid4()
 
@@ -109,20 +242,49 @@ class DiaryService[Session](
             Записать метаданные фотографии в конец существующей записи
             """
             async with self._stores() as stores:
-                if not await stores.entries.exists(entry_id):
+                day = await stores.entries.lock_day(entry_id)
+                if day is None:
                     raise EntryNotFoundError(entry_id)
+                if existing := await stores.photos.same_in_day(day, stored.sha256):
+                    raise DuplicatePhotoError(existing)
                 slot = PhotoSlot(
                     id_=photo_id,
                     entry_id=entry_id,
                     content_type=stored.content_type,
                     size=stored.size,
                     caption=caption,
+                    tags=list(tags),
                     position=await stores.photos.next_position(entry_id),
+                    sha256=stored.sha256,
                 )
                 await stores.photos.create(slot)
 
-        await save_then_record(self._files, str(photo_id), chunks, self._max_photo_bytes, record)
-        return photo_id
+        # Исключение из record удаляет только что сохранённый файл: дубль не занимает место
+        try:
+            await save_then_record(self._files, str(photo_id), chunks, self._upload_rules, record)
+        except DuplicatePhotoError as duplicate:
+            return AddedPhoto(id=duplicate.existing_id, duplicate=True)
+        return AddedPhoto(id=photo_id)
+
+    async def fill_missing_sha256(self) -> int:
+        """
+        Досчитать хеши файлов, загруженных до проверки дублей, и вернуть их число
+
+        Файл, которого нет на диске, пропускается с предупреждением в журнале.
+        """
+        async with self._stores() as stores:
+            photo_ids = await stores.photos.without_sha256()
+        filled = 0
+        for photo_id in photo_ids:
+            try:
+                digest = await self._files.sha256(str(photo_id))
+            except OSError:
+                logger.warning("Не удалось прочитать файл фотографии %s для хеша", photo_id)
+                continue
+            async with self._stores() as stores:
+                await stores.photos.set_sha256(photo_id, digest)
+            filled += 1
+        return filled
 
     async def photo_content(self, photo_id: UUID) -> PhotoContent | None:
         """
@@ -140,7 +302,7 @@ class DiaryService[Session](
 
     async def update_photo(self, photo_id: UUID, record: UpdatePhoto) -> bool:
         """
-        Изменить подпись или место фотографии
+        Изменить подпись, теги или место фотографии
         """
         async with self._stores() as stores:
             return await stores.photos.update(photo_id, record) is not None

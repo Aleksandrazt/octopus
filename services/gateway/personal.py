@@ -1,5 +1,5 @@
 """
-Маршруты Wishlist, Diary, Credentials и Publications в Gateway
+Маршруты Wishlist, Diary, Credentials, Publications и Roadmap в Gateway
 
 Внутренний маршрут выдачи секретов сервисам (/internal/secrets) намеренно не открыт.
 """
@@ -49,15 +49,28 @@ def telegram_budget() -> float:
     return telegram_request_timeout() + GATEWAY_RESPONSE_MARGIN_SECONDS
 
 
-wishlist = service_router(Service.WISHLIST, "Wishlist", crud_routes("/wishlist/items"))
+wishlist = service_router(
+    Service.WISHLIST,
+    "Wishlist",
+    [
+        *crud_routes("/wishlist/items"),
+        Route("/wishlist/categories", GET),
+        Route("/wishlist/totals", GET),
+    ],
+)
 
 diary = service_router(
     Service.DIARY,
     "Diary",
     [
         *crud_routes("/diary/entries"),
-        Route("/diary/entries/{entry_id}/photos", POST, CREATED),
-        Route("/diary/photos/{photo_id}/content", GET),
+        Route("/diary/entries/{entry_id}/photos", POST, CREATED, stream=True),
+        Route("/diary/calendar", GET),
+        Route("/diary/memories/on-this-day", GET),
+        Route("/diary/memories/random", GET),
+        Route("/diary/tags", GET),
+        Route("/diary/photos", GET),
+        Route("/diary/photos/{photo_id}/content", GET, stream=True),
         Route("/diary/photos/{photo_id}", PATCH),
         Route("/diary/photos/{photo_id}", DELETE),
     ],
@@ -92,3 +105,5 @@ publications = service_router(
         Route("/publications/{publication_id}/schedule", DELETE, timeout=telegram_budget),
     ],
 )
+
+roadmap = service_router(Service.ROADMAP, "Roadmap", [Route("/roadmap", GET)])

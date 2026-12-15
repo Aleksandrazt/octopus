@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { errorText } from "@/lib/errors";
@@ -16,9 +16,9 @@ describe("приложение", () => {
   });
 
   it("показывает заглушку раздела, который ещё не готов", async () => {
-    renderApp("/diary");
+    renderApp("/publications");
 
-    expect(await screen.findByRole("heading", { name: "Дневник" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Публикации" })).toBeInTheDocument();
     expect(screen.getByText(/появится в следующих задачах/)).toBeInTheDocument();
   });
 
@@ -36,7 +36,8 @@ describe("приложение", () => {
     const drawer = await screen.findByRole("dialog", { name: "Разделы" });
     await user.click(within(drawer).getByRole("link", { name: "Покупки" }));
 
-    expect(router.state.location.pathname).toBe("/wishlist");
+    // Раздел грузится отдельным чанком, адрес меняется после его загрузки
+    await waitFor(() => expect(router.state.location.pathname).toBe("/wishlist"));
     expect(screen.queryByRole("dialog", { name: "Разделы" })).not.toBeInTheDocument();
   });
 

@@ -6,23 +6,13 @@ from collections.abc import Collection, Sequence
 from typing import Final, override
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, Text, cast, func, or_, select
+from sqlalchemy import ColumnElement, Select, Text, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONPATH
 
 from services.common.db.repository import Repository
+from services.common.db.search import contains_text
 from services.credentials.models.secret import Secret
 from services.credentials.schema.secret import SecretFilter, StoredSecret, StoredUpdate
-
-LIKE_ESCAPE = "\\"
-
-
-def contains_pattern(text: str) -> str:
-    """
-    Построить шаблон ILIKE, экранировав служебные символы
-    """
-    escaped = text.replace(LIKE_ESCAPE, LIKE_ESCAPE * 2).replace("%", r"\%").replace("_", r"\_")
-    return f"%{escaped}%"
-
 
 # Все значения объектов [{"name": ..., "value": ...}]: и названия, и значения полей
 FIELD_TEXTS_PATH: Final = "$[*].*"
@@ -103,21 +93,14 @@ class SecretRepository(Repository[Secret, UUID, StoredSecret, StoredUpdate, Secr
         отбирать по виду, группе и ключу
         """
         if filters.search is not None:
-            pattern = contains_pattern(filters.search)
-            statement = statement.where(
-                or_(
-                    *(
-                        column.ilike(pattern, escape=LIKE_ESCAPE)
-                        for column in (
-                            self.table.name,
-                            self.table.username,
-                            self.table.url,
-                            self.table.source,
-                            self._field_texts(),
-                        )
-                    )
-                )
+            columns = (
+                self.table.name,
+                self.table.username,
+                self.table.url,
+                self.table.source,
+                self._field_texts(),
             )
+            statement = statement.where(contains_text(columns, filters.search))
         if filters.kind is not None:
             statement = statement.where(self.table.kind == filters.kind)
         if filters.group is not None:

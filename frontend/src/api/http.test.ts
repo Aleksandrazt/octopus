@@ -38,6 +38,27 @@ describe("HttpClient", () => {
     expect(result).toEqual({ got: ["a"] });
   });
 
+  it("отправляет FormData как multipart без JSON-заголовка", async () => {
+    server.use(
+      http.post(echoUrl, async ({ request }) => {
+        const form = await request.formData();
+        return HttpResponse.json({
+          type: request.headers.get("content-type"),
+          caption: form.get("caption"),
+        });
+      }),
+    );
+    const form = new FormData();
+    form.set("caption", "Сад");
+
+    const result = await client.post("/echo", z.object({ type: z.string(), caption: z.string() }), {
+      body: form,
+    });
+
+    expect(result.caption).toBe("Сад");
+    expect(result.type).toMatch(/^multipart\/form-data; boundary=/);
+  });
+
   it("берёт текст ошибки из строкового detail", async () => {
     server.use(
       http.get(echoUrl, () => HttpResponse.json({ detail: "Нет записи" }, { status: 404 })),

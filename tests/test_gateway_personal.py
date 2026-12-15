@@ -1,5 +1,5 @@
 """
-Проверки маршрутов Wishlist, Diary, Credentials и Publications в Gateway
+Проверки маршрутов Wishlist, Diary, Credentials, Publications и Roadmap в Gateway
 """
 
 import httpx
@@ -14,14 +14,52 @@ pytestmark = pytest.mark.anyio
 RECORD = "00000000-0000-0000-0000-000000000001"
 
 
+class UpstreamBody(httpx.AsyncByteStream):
+    """
+    Тело ответа сервиса, которое читается потоком, как у настоящего соединения
+
+    MockTransport сразу читает тело, заданное байтами, а потоковым маршрутам Gateway
+    нужно непрочитанное.
+    """
+
+    def __init__(self, body: bytes) -> None:
+        """
+        Запомнить тело ответа
+        """
+        self._body = body
+
+    async def __aiter__(self):
+        """
+        Отдать тело двумя частями
+        """
+        yield self._body[:1]
+        yield self._body[1:]
+
+
+def upstream_response(status: int, body: bytes, headers: dict[str, str]) -> httpx.Response:
+    """
+    Собрать ответ сервиса с непрочитанным телом
+    """
+    return httpx.Response(
+        status, stream=UpstreamBody(body), headers={"content-length": str(len(body)), **headers}
+    )
+
+
 @pytest.mark.parametrize(
     ("method", "path", "host"),
     [
         ("GET", "/wishlist/items", "wishlist.test"),
         ("POST", "/wishlist/items/bulk-delete", "wishlist.test"),
         ("PATCH", f"/wishlist/items/{RECORD}", "wishlist.test"),
+        ("GET", "/wishlist/categories", "wishlist.test"),
+        ("GET", "/wishlist/totals", "wishlist.test"),
         ("GET", f"/diary/photos/{RECORD}/content", "diary.test"),
         ("DELETE", f"/diary/photos/{RECORD}", "diary.test"),
+        ("GET", "/diary/calendar", "diary.test"),
+        ("GET", "/diary/memories/on-this-day", "diary.test"),
+        ("GET", "/diary/memories/random", "diary.test"),
+        ("GET", "/diary/tags", "diary.test"),
+        ("GET", "/diary/photos", "diary.test"),
         ("POST", f"/credentials/{RECORD}/reveal", "credentials.test"),
         ("GET", "/credentials/groups", "credentials.test"),
         ("GET", "/credentials/export", "credentials.test"),
@@ -29,6 +67,7 @@ RECORD = "00000000-0000-0000-0000-000000000001"
         ("GET", "/publications/channels", "publications.test"),
         ("PUT", f"/publications/{RECORD}/schedule", "publications.test"),
         ("POST", f"/publications/{RECORD}/reviews", "publications.test"),
+        ("GET", "/roadmap", "roadmap.test"),
     ],
 )
 async def test_gateway_forwards_personal_routes(gateway_client, method, path, host):  # noqa: F811
@@ -42,7 +81,7 @@ async def test_gateway_forwards_personal_routes(gateway_client, method, path, ho
         Сохранить запрос, пришедший в сервис
         """
         seen["request"] = request
-        return httpx.Response(418, json={"from": host})
+        return upstream_response(418, b'{"from": "service"}', {"content-type": "application/json"})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as upstream:
         app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
@@ -88,7 +127,7 @@ async def test_gateway_streams_multipart_and_files(gateway_client):  # noqa: F81
         """
         seen["type"] = request.headers["content-type"]
         seen["body"] = request.content
-        return httpx.Response(201, content=b"png", headers={"content-type": "image/png"})
+        return upstream_response(201, b"png", {"content-type": "image/png"})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as upstream:
         app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
@@ -98,6 +137,57 @@ async def test_gateway_streams_multipart_and_files(gateway_client):  # noqa: F81
     assert response.status_code == 201 and response.headers["content-type"] == "image/png"
     assert seen["type"].startswith("multipart/form-data; boundary=")
     assert b"\x89PNG-data" in seen["body"]
+
+
+async def test_gateway_streams_video_ranges(gateway_client):  # noqa: F811
+    """
+    Передать запрос диапазона видео и вернуть частичный ответ с его заголовками
+    """
+    seen = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        """
+        Ответить частью видео на запрос диапазона
+        """
+        seen["range"] = request.headers.get("range")
+        return upstream_response(
+            206,
+            b"0123456789",
+            {
+                "content-type": "video/mp4",
+                "content-range": "bytes 10-19/1000",
+                "accept-ranges": "bytes",
+                "set-cookie": "leak=1",
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as upstream:
+        app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
+        response = await gateway_client.get(
+            f"/diary/photos/{RECORD}/content", headers={"range": "bytes=10-19"}
+        )
+    assert seen["range"] == "bytes=10-19"
+    assert response.status_code == 206 and response.content == b"0123456789"
+    assert response.headers["content-range"] == "bytes 10-19/1000"
+    assert response.headers["accept-ranges"] == "bytes"
+    assert response.headers["content-length"] == "10" and "set-cookie" not in response.headers
+
+
+async def test_gateway_streamed_route_reports_unavailable_service(gateway_client):  # noqa: F811
+    """
+    Ответить ошибкой Gateway, если сервис с файлами недоступен
+    """
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        """
+        Сымитировать отказ соединения
+        """
+        raise httpx.ConnectError("refused", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as upstream:
+        app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
+        response = await gateway_client.get(f"/diary/photos/{RECORD}/content")
+    assert response.status_code == 503
 
 
 async def test_gateway_uses_ai_budget_for_reviews(gateway_client, monkeypatch):  # noqa: F811

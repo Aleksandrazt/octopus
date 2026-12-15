@@ -4,7 +4,7 @@
 
 from collections.abc import Sequence
 from datetime import date, datetime
-from typing import Protocol
+from typing import NamedTuple, Protocol
 from uuid import UUID
 
 from services.common.crud import CrudStore
@@ -15,6 +15,15 @@ from services.diary.schema.entry import (
     UpdateEntry,
     UpdatePhoto,
 )
+
+
+class MonthDay(NamedTuple):
+    """
+    День года без привязки к году
+    """
+
+    month: int
+    day: int
 
 
 class PhotoData(Protocol):
@@ -28,6 +37,8 @@ class PhotoData(Protocol):
     size: int
     caption: str | None
     position: int
+    tags: Sequence[str]
+    sha256: str | None
     created_at: datetime
 
 
@@ -50,9 +61,27 @@ class Entries(CrudStore[EntryData, CreateEntry, UpdateEntry, EntryFilter], Proto
     Операции хранения записей дневника
     """
 
-    async def exists(self, entry_id: UUID) -> bool:
+    async def lock_day(self, entry_id: UUID) -> date | None:
         """
-        Проверяет наличие записи и блокирует её
+        Возвращает дату записи и блокирует её день до конца транзакции
+        """
+        ...
+
+    async def between(self, date_from: date, date_to: date) -> Sequence[EntryData]:
+        """
+        Возвращает записи диапазона дат включительно по возрастанию даты
+        """
+        ...
+
+    async def on_days(self, days: Sequence[MonthDay], before: date) -> Sequence[EntryData]:
+        """
+        Возвращает записи раньше даты, попавшие на указанные дни года, новые первыми
+        """
+        ...
+
+    async def random(self, limit: int) -> Sequence[EntryData]:
+        """
+        Возвращает случайные записи
         """
         ...
 
@@ -95,5 +124,35 @@ class Photos(Protocol):
     async def ids_for_entries(self, entry_ids: Sequence[UUID]) -> list[UUID]:
         """
         Возвращает фотографии записей
+        """
+        ...
+
+    async def with_tag(self, tag: str, limit: int) -> Sequence[tuple[PhotoData, date]]:
+        """
+        Возвращает фотографии с тегом и даты их записей, новые записи первыми
+        """
+        ...
+
+    async def tag_usage(self) -> Sequence[tuple[str, int]]:
+        """
+        Возвращает теги и число фотографий с каждым
+        """
+        ...
+
+    async def same_in_day(self, day: date, sha256: str) -> UUID | None:
+        """
+        Возвращает фотографию дня с таким же хешем файла
+        """
+        ...
+
+    async def without_sha256(self) -> list[UUID]:
+        """
+        Возвращает фотографии, у которых хеш файла ещё не посчитан
+        """
+        ...
+
+    async def set_sha256(self, record_id: UUID, sha256: str) -> None:
+        """
+        Сохраняет хеш файла фотографии
         """
         ...

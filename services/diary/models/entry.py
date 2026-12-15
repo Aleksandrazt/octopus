@@ -17,7 +17,9 @@ from sqlalchemy import (
     Text,
     Uuid,
     func,
+    text,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 SCHEMA: Final = "diary"
@@ -68,6 +70,8 @@ class DiaryPhoto(Base):
         CheckConstraint("size > 0", name="ck_photos_size_positive"),
         CheckConstraint("position >= 0", name="ck_photos_position_not_negative"),
         Index("ix_photos_entry_id", "entry_id"),
+        Index("ix_photos_tags", "tags", postgresql_using="gin"),
+        Index("ix_photos_sha256", "sha256"),
         {"schema": SCHEMA},
     )
 
@@ -79,4 +83,9 @@ class DiaryPhoto(Base):
     size: Mapped[int] = mapped_column(Integer)
     caption: Mapped[str | None] = mapped_column(Text)
     position: Mapped[int] = mapped_column(Integer)
+    # Теги темы фотографии в нижнем регистре; GIN-индекс ускоряет поиск по одному тегу
+    tags: Mapped[list[str]] = mapped_column(ARRAY(String(50)), server_default=text("'{}'"))
+    # SHA-256 файла: одинаковый файл не сохраняется в один день дважды. У старых фото
+    # хеш досчитывается после запуска сервиса, до этого он пуст
+    sha256: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

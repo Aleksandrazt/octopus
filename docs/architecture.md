@@ -62,6 +62,7 @@
 | Publication Service | Python/FastAPI, Telethon | Черновики, AI-проверка, иллюстрации, отложенные сообщения Telegram |
 | Diary Service | Python/FastAPI | Дневниковые записи и фото |
 | Wishlist Service | Python/FastAPI | Запланированные покупки |
+| Roadmap Service | Python/FastAPI | Планы проекта: разбор `docs/progress.md` без собственной базы |
 | Credentials Service | Python/FastAPI, AES-256-GCM | Зашифрованное хранение и выдача секретов пользователю и разрешённым сервисам |
 | Execution Worker | Python | Claude Code, локальный Git, тесты, Docker, результаты шагов |
 | Task Manager | Go | Диспетчеризация заданий, конкурентная обработка, ограничение параллелизма и контроль ресурсов |

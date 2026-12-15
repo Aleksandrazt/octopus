@@ -9,6 +9,7 @@ export const SERVICES = [
   "execution-worker",
   "task-manager",
   "notifications",
+  "roadmap",
 ] as const;
 
 export type ServiceName = (typeof SERVICES)[number];

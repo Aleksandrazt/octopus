@@ -2,6 +2,7 @@
 Контракты хранения, нужные сценариям Wishlist
 """
 
+from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Protocol
@@ -32,4 +33,19 @@ class WishData(Protocol):
     updated_at: datetime
 
 
-type Wishes = CrudStore[WishData, CreateWish, UpdateWish, WishFilter]
+class Wishes(CrudStore[WishData, CreateWish, UpdateWish, WishFilter], Protocol):
+    """
+    Операции хранения покупок
+    """
+
+    async def categories(self) -> Sequence[tuple[str, int]]:
+        """
+        Возвращает категории и число покупок в каждой
+        """
+        ...
+
+    async def totals(self, filters: WishFilter) -> Sequence[tuple[str, Decimal, int]]:
+        """
+        Возвращает сумму цен и число покупок с ценой по валютам
+        """
+        ...

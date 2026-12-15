@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 from services.common.crud import CrudService
 from services.common.db.transactions import Transactions
 from services.common.db.unit_of_work import UnitOfWork
-from services.common.files import ImageFiles, StoredFile, save_then_record
+from services.common.files import MediaFiles, StoredFile, UploadRules, save_then_record
 from services.publications.contracts import (
     PublicationData,
     Publications,
@@ -72,7 +72,7 @@ class PublicationService[Session](
         self,
         engine: Transactions[Session],
         stores_factory: Callable[[Session], PublicationStores],
-        files: ImageFiles,
+        files: MediaFiles,
         max_illustration_bytes: int,
     ) -> None:
         """
@@ -139,7 +139,11 @@ class PublicationService[Session](
                 )
 
         await save_then_record(
-            self._files, str(illustration_id), chunks, self._max_illustration_bytes, record
+            self._files,
+            str(illustration_id),
+            chunks,
+            UploadRules.images(self._max_illustration_bytes),
+            record,
         )
         return illustration_id
 

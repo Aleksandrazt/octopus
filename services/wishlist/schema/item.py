@@ -30,6 +30,7 @@ Category = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 Currency = Annotated[str, StringConstraints(to_upper=True, pattern=r"^[A-Za-z]{3}$")]
 HttpLink = Annotated[str, AfterValidator(lambda value: str(HTTP_URL.validate_python(value)))]
 Price = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
+Search = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
 class WishFields(BaseModel):
@@ -84,6 +85,7 @@ class WishFilter(BaseModel):
     status: list[WishStatus] | None = None
     priority: list[WishPriority] | None = None
     category: Category | None = None
+    search: Search | None = None
 
 
 class WishSortField(SortField):
@@ -94,7 +96,8 @@ class WishSortField(SortField):
     TITLE = "title", str
     CREATED_AT = "created_at", cast(type, AwareDatetime)
     PRIORITY = "priority", WishPriority
-    PRICE = "price", Decimal, "price_rank"
+    PRICE = "price", str, "price_order"
+    CATEGORY = "category", str, "category_rank"
 
 
 class WishListQuery(WishFilter, SortedPagination[WishSortField]):
@@ -137,3 +140,22 @@ class WishPage(BaseModel):
 
     items: list[ReadWish]
     next_cursor: str | None
+
+
+class CategoryUsage(BaseModel):
+    """
+    Категория и число покупок в ней
+    """
+
+    name: str
+    count: int
+
+
+class CurrencyTotal(BaseModel):
+    """
+    Сумма цен и число покупок с ценой в одной валюте
+    """
+
+    currency: str
+    total: Decimal
+    count: int
