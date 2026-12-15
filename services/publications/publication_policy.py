@@ -1,39 +1,20 @@
 """
-Правила изменения и планирования публикаций
+Правила иллюстраций, версий текста и отметки «выложено»
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass
-from datetime import datetime, timedelta
 from typing import Final, Protocol
 
 from services.publications.enums import PublicationStatus
 
-# Telegram принимает отложенные сообщения не дальше чем на год вперёд
-MAX_SCHEDULE_AHEAD: Final = timedelta(days=365)
-# Запас, чтобы время не оказалось в прошлом к моменту отправки запроса
-MIN_SCHEDULE_LEAD: Final = timedelta(minutes=1)
-# Иллюстрации уходят отдельным сообщением после текста
-ILLUSTRATIONS_DELAY: Final = timedelta(minutes=1)
-# Ограничение Telegram на число файлов в одном альбоме
+# Столько картинок помещается в один альбом поста Telegram, куда пост выкладывают вручную
 MAX_ILLUSTRATIONS: Final = 10
-
-EDITABLE: Final = frozenset({PublicationStatus.DRAFT, PublicationStatus.FAILED})
-SCHEDULABLE: Final = frozenset({PublicationStatus.DRAFT, PublicationStatus.FAILED})
-CANCELLABLE: Final = frozenset(
-    {PublicationStatus.SCHEDULING, PublicationStatus.SCHEDULED, PublicationStatus.FAILED}
-)
+# Вычитка правит точечно: ответ заметно короче исходника означает, что модель его оборвала
+MIN_PROOFREAD_SHARE: Final = 0.8
 
 
 class PublicationConflictError(Exception):
     """
     Операция недопустима в текущем состоянии публикации
-    """
-
-
-class ScheduleTimeError(ValueError):
-    """
-    Время публикации не подходит для отложенной отправки
     """
 
 
@@ -43,98 +24,41 @@ class PublicationState(Protocol):
     """
 
     status: PublicationStatus
-    channel_id: int | None
-    publish_at: datetime | None
-    text_message_id: int | None
-    media_message_ids: Sequence[int]
 
 
-@dataclass(frozen=True, slots=True)
-class SchedulePlan:
+class VersionText(Protocol):
     """
-    Какие сообщения ещё нужно запланировать и на какое время
+    Текст сохранённой версии
     """
 
-    channel_id: int
-    publish_at: datetime
-    send_text: bool
-    send_illustrations: bool
-
-    @property
-    def illustrations_at(self) -> datetime:
-        """
-        Время альбома иллюстраций после текста
-        """
-        return self.publish_at + ILLUSTRATIONS_DELAY
+    text: str
 
 
-def ensure_text_editable(publication: PublicationState) -> None:
+def ensure_room_for_illustration(count: int) -> None:
     """
-    Разрешить правку текста, пока он не отправлен в отложенные Telegram
+    Разрешить ещё одну иллюстрацию, если альбом поста не переполнен
     """
-    if publication.status not in EDITABLE or publication.text_message_id is not None:
-        raise PublicationConflictError("Текст уже запланирован; сначала отмени публикацию")
-
-
-def ensure_illustrations_editable(publication: PublicationState, count: int = 0) -> None:
-    """
-    Разрешить менять иллюстрации, пока альбом не запланирован и не превышен лимит
-    """
-    if publication.status not in EDITABLE or publication.media_message_ids:
-        raise PublicationConflictError("Иллюстрации уже запланированы; сначала отмени публикацию")
     if count > MAX_ILLUSTRATIONS:
-        raise PublicationConflictError(f"В альбоме Telegram не больше {MAX_ILLUSTRATIONS} файлов")
+        raise PublicationConflictError(f"В посте не больше {MAX_ILLUSTRATIONS} картинок")
 
 
-def is_deletable(publication: PublicationState) -> bool:
+def ensure_published(publication: PublicationState) -> None:
     """
-    Сообщить, можно ли удалить публикацию без оставленных в Telegram сообщений
+    Разрешить запись в дневник только для выложенной публикации
     """
-    return publication.status in EDITABLE and not (
-        publication.text_message_id or publication.media_message_ids
-    )
+    if publication.status != PublicationStatus.PUBLISHED:
+        raise PublicationConflictError("В дневник попадает только выложенная публикация")
 
 
-def check_schedule_time(publish_at: datetime, now: datetime) -> None:
+def needs_snapshot(text: str, latest: VersionText | None) -> bool:
     """
-    Проверить, что время в будущем и не дальше срока, который принимает Telegram
+    Сохранять текст версией, только если он непустой и отличается от последней версии
     """
-    if publish_at < now + MIN_SCHEDULE_LEAD:
-        raise ScheduleTimeError("Время публикации должно быть хотя бы на минуту позже текущего")
-    if publish_at > now + MAX_SCHEDULE_AHEAD:
-        raise ScheduleTimeError("Telegram принимает отложенные сообщения не дальше чем на год")
+    return bool(text.strip()) and (latest is None or latest.text != text)
 
 
-def plan_schedule(
-    publication: PublicationState,
-    channel_id: int,
-    publish_at: datetime,
-    has_illustrations: bool,
-    now: datetime,
-) -> SchedulePlan:
+def is_complete_proofreading(source_length: int, result_length: int) -> bool:
     """
-    Определить недостающие сообщения; повтор после частичной ошибки не дублирует текст
+    Похож ли вычитанный текст на полный: его длина не меньше заданной доли исходной
     """
-    if publication.status not in SCHEDULABLE:
-        raise PublicationConflictError("Публикация уже запланирована или планируется")
-    partial = publication.text_message_id is not None or bool(publication.media_message_ids)
-    if partial and (publication.channel_id, publication.publish_at) != (channel_id, publish_at):
-        raise PublicationConflictError(
-            "Часть сообщений уже запланирована на другой канал или время; сначала отмени"
-        )
-    if not partial:
-        check_schedule_time(publish_at, now)
-    return SchedulePlan(
-        channel_id=channel_id,
-        publish_at=publish_at,
-        send_text=publication.text_message_id is None,
-        send_illustrations=has_illustrations and not publication.media_message_ids,
-    )
-
-
-def ensure_cancellable(publication: PublicationState) -> None:
-    """
-    Разрешить отмену, если в Telegram может быть хотя бы одно отложенное сообщение
-    """
-    if publication.status not in CANCELLABLE:
-        raise PublicationConflictError("Публикация не запланирована")
+    return result_length >= source_length * MIN_PROOFREAD_SHARE

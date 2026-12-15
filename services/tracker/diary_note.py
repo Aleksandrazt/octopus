@@ -6,11 +6,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Final
-from uuid import UUID
 
+from services.common.diary.delivery import DiaryNote, NoteImage, diary_title
 from services.tracker.enums import TitleKind
 
-DIARY_TITLE_LENGTH: Final = 200
 # Сколько первых кадров позиции прикрепить к записи дневника
 MAX_DIARY_IMAGES: Final = 3
 
@@ -36,17 +35,6 @@ CREATOR_LABELS: Final[Mapping[TitleKind, str]] = {
 
 
 @dataclass(frozen=True, slots=True)
-class NoteImage:
-    """
-    Изображение позиции для записи дневника
-    """
-
-    id_: UUID
-    content_type: str
-    caption: str | None
-
-
-@dataclass(frozen=True, slots=True)
 class FinishedItem:
     """
     Поля завершённой позиции, из которых собирается запись дневника
@@ -64,29 +52,16 @@ class FinishedItem:
     images: Sequence[NoteImage]
 
 
-@dataclass(frozen=True, slots=True)
-class DiaryNote:
-    """
-    Запись дневника: дата, заголовок, текст и прикрепляемые изображения
-    """
-
-    entry_date: date
-    title: str
-    text: str
-    images: Sequence[NoteImage]
-
-
 def note_title(item: FinishedItem) -> str:
     """
     Заголовок вида «Прочитала книгу «Тихий Дон»» в пределах длины заголовка дневника
     """
-    title = f"{DONE_VERBS[item.kind]} «{item.title}»"
-    return title if len(title) <= DIARY_TITLE_LENGTH else f"{title[: DIARY_TITLE_LENGTH - 1]}…"
+    return diary_title(f"{DONE_VERBS[item.kind]} «{item.title}»")
 
 
-def note_text(item: FinishedItem) -> str:
+def fact_lines(item: FinishedItem) -> list[str]:
     """
-    Сведения о позиции строками и мысли о ней отдельным абзацем
+    Сведения о позиции строками «Подпись: значение» без пустых значений
     """
     facts = [
         (CREATOR_LABELS[item.kind], item.creator),
@@ -95,8 +70,14 @@ def note_text(item: FinishedItem) -> str:
         ("Платформа", item.platform),
         ("Оценка", f"{item.rating}/10" if item.rating is not None else None),
     ]
-    lines = [f"{label}: {value}" for label, value in facts if value]
-    paragraphs = ["\n".join(lines), (item.comment or "").strip()]
+    return [f"{label}: {value}" for label, value in facts if value]
+
+
+def note_text(item: FinishedItem) -> str:
+    """
+    Сведения о позиции строками и мысли о ней отдельным абзацем
+    """
+    paragraphs = ["\n".join(fact_lines(item)), (item.comment or "").strip()]
     return "\n\n".join(paragraph for paragraph in paragraphs if paragraph)
 
 

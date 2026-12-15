@@ -1,0 +1,155 @@
+"""
+Доставка записи в дневник: создание один раз, догрузка изображений и сверка ссылок
+"""
+
+import logging
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from datetime import date
+from itertools import batched
+from pathlib import Path
+from typing import Final, Protocol
+from uuid import UUID
+
+from services.common.diary.client import DiaryEntryGoneError
+
+logger = logging.getLogger(__name__)
+
+# Сколько записей сверяется с дневником за один запрос; совпадает с пределом Diary
+DIARY_CHECK_BATCH: Final = 1000
+DIARY_TITLE_LENGTH: Final = 200
+
+
+@dataclass(frozen=True, slots=True)
+class NoteImage:
+    """
+    Изображение для записи дневника
+    """
+
+    id_: UUID
+    content_type: str
+    caption: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DiaryNote:
+    """
+    Запись дневника: дата, заголовок, текст и прикрепляемые изображения
+    """
+
+    entry_date: date
+    title: str
+    text: str
+    images: Sequence[NoteImage]
+
+
+class DiaryEntries(Protocol):
+    """
+    Записи дневника, нужные доставке
+    """
+
+    async def create_entry(self, entry_date: date, title: str, text: str) -> UUID:
+        """
+        Создаёт запись и возвращает её UUID
+        """
+        ...
+
+    async def add_photo(
+        self, entry_id: UUID, path: Path, content_type: str, caption: str | None
+    ) -> None:
+        """
+        Прикрепляет изображение к записи
+        """
+        ...
+
+    async def existing_entries(self, entry_ids: Sequence[UUID]) -> set[UUID]:
+        """
+        Возвращает те из записей, которые ещё есть в дневнике
+        """
+        ...
+
+
+class FilePaths(Protocol):
+    """
+    Пути к файлам изображений
+    """
+
+    def path(self, key: str) -> Path:
+        """
+        Возвращает путь к файлу
+        """
+        ...
+
+
+type RememberEntry = Callable[[UUID | None], Awaitable[None]]
+
+
+def diary_title(title: str) -> str:
+    """
+    Обрезать заголовок до длины заголовка дневника
+    """
+    return title if len(title) <= DIARY_TITLE_LENGTH else f"{title[: DIARY_TITLE_LENGTH - 1]}…"
+
+
+class DiaryDelivery:
+    """
+    Пишет запись в дневник так, чтобы повторный вызов её не дублировал
+
+    UUID записи запоминается до загрузки изображений, поэтому повтор только догружает
+    кадры, а одинаковые файлы Diary не дублирует. Если запись удалили в дневнике,
+    создаётся новая.
+    """
+
+    def __init__(self, diary: DiaryEntries, files: FilePaths) -> None:
+        """
+        Сохранить клиент дневника и хранилище файлов изображений
+        """
+        self._diary = diary
+        self._files = files
+
+    async def deliver(
+        self, note: DiaryNote, entry_id: UUID | None, remember: RememberEntry
+    ) -> UUID:
+        """
+        Создать или дополнить запись и вернуть её UUID
+
+        Недоступность Diary передаётся вызывающему как DiaryUnavailableError.
+        """
+        try:
+            return await self._deliver(note, entry_id, remember)
+        except DiaryEntryGoneError:
+            logger.warning("Запись дневника %s удалена, создаю новую", entry_id)
+            await remember(None)
+            return await self._deliver(note, None, remember)
+
+    async def gone(self, linked: Sequence[UUID]) -> set[UUID]:
+        """
+        Вернуть записи из переданных, которых в дневнике уже нет
+        """
+        existing: set[UUID] = set()
+        for batch in batched(linked, DIARY_CHECK_BATCH, strict=False):
+            existing |= await self._diary.existing_entries(batch)
+        return set(linked) - existing
+
+    async def _deliver(
+        self, note: DiaryNote, entry_id: UUID | None, remember: RememberEntry
+    ) -> UUID:
+        """
+        Создать запись, если её ещё нет, и прикрепить к ней изображения
+        """
+        if entry_id is None:
+            entry_id = await self._diary.create_entry(note.entry_date, note.title, note.text)
+            await remember(entry_id)
+        await self._attach_images(entry_id, note)
+        return entry_id
+
+    async def _attach_images(self, entry_id: UUID, note: DiaryNote) -> None:
+        """
+        Прикрепить изображения записи; пропавший с диска файл пропускается
+        """
+        for image in note.images:
+            path = self._files.path(str(image.id_))
+            if not path.is_file():
+                logger.warning("Файл изображения %s отсутствует в хранилище", image.id_)
+                continue
+            await self._diary.add_photo(entry_id, path, image.content_type, image.caption)

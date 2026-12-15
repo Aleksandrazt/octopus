@@ -21,8 +21,8 @@ MIGRATIONS = [
     ("diary", "0001_create_diary", "diary.photos", []),
     (
         "tracker",
-        "0003_add_playlist_kind",
-        "tracker.images",
+        "0005_item_quotes",
+        "tracker.quotes",
         ["DROP TYPE tracker.title_kind"],
     ),
     (
@@ -33,9 +33,9 @@ MIGRATIONS = [
     ),
     (
         "publications",
-        "0001_create_publications",
+        "0002_drafts_without_telegram",
         "publications.reviews",
-        ["DROP TYPE publications.review_mode"],
+        ["DROP TYPE publications.version_source", "DROP TYPE publications.review_mode"],
     ),
 ]
 

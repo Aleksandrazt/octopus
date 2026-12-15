@@ -36,3 +36,10 @@ def service_urls[S: StrEnum](services: Iterable[S]) -> dict[S, str]:
     Загружает настроенные адреса сервисов
     """
     return {service: url for service in services if (url := os.environ.get(f"{service.name}_URL"))}
+
+
+def optional_url(name: str) -> str:
+    """
+    Адрес из переменной окружения без завершающего «/»; пустая строка выключает связь
+    """
+    return os.getenv(name, "").strip().rstrip("/")

@@ -105,9 +105,10 @@ describe("трекер: страница", () => {
     const dialog = await screen.findByRole("dialog", { name: "Посмотрела: Фрирен" });
     await user.click(within(dialog).getByRole("radio", { name: "Оценка 9" }));
     await user.type(within(dialog).getByLabelText("Мысли и впечатления"), "Плакала");
-    await user.click(
-      within(dialog).getByRole("button", { name: "Сохранить и добавить в дневник" }),
-    );
+    expect(
+      within(dialog).getByRole("checkbox", { name: "Добавить запись в дневник" }),
+    ).toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
 
     await waitFor(() =>
       expect(trackerItems().find((item) => item.title === "Фрирен")).toMatchObject({
@@ -237,7 +238,7 @@ describe("трекер: страница", () => {
     await user.click(within(card).getByRole("button", { name: "Посмотрела: Фрирен" }));
     const dialog = await screen.findByRole("dialog", { name: "Посмотрела: Фрирен" });
     expect(
-      within(dialog).queryByRole("button", { name: "Сохранить и добавить в дневник" }),
+      within(dialog).queryByRole("checkbox", { name: "Добавить запись в дневник" }),
     ).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
     await waitFor(() =>
@@ -344,9 +345,8 @@ describe("трекер: страница", () => {
       within(dialog).getByLabelText("Добавить кадры"),
       new File(["png"], "frame.png", { type: "image/png" }),
     );
-    expect(within(dialog).getByText("Выбрано файлов: 1")).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
-
+    // Кнопки «Сохранить» нет: поля и кадры сохраняются сами, окно остаётся открытым
+    expect(within(dialog).queryByRole("button", { name: "Сохранить" })).not.toBeInTheDocument();
     await waitFor(() =>
       expect(trackerItems().find((item) => item.title === "Фрирен")).toMatchObject({
         status: "dropped",
@@ -358,9 +358,65 @@ describe("трекер: страница", () => {
     await waitFor(() =>
       expect(trackerItems().find((item) => item.title === "Фрирен")?.images).toHaveLength(1),
     );
+    expect(await within(dialog).findByText("Сохранено")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
     const card = await screen.findByRole("listitem", { name: "Фрирен" });
     expect(within(card).getByText("Бросила")).toBeInTheDocument();
     expect(within(card).getByText("С1 · серия 7 из 28")).toBeInTheDocument();
+  });
+
+  it("добавляет, правит и удаляет цитаты позиции", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("button", { name: "Открыть: Сталкер" }));
+    const dialog = await screen.findByRole("dialog", { name: "Сталкер" });
+    const quotes = within(dialog).getByRole("region", { name: "Цитаты" });
+    expect(within(quotes).getByText(/Цитат пока нет/)).toBeInTheDocument();
+
+    await user.type(within(quotes).getByLabelText("Цитата"), "Пусть исполнится то, что задумано");
+    await user.type(within(quotes).getByLabelText("Источник"), "Писатель");
+    await user.click(within(quotes).getByRole("button", { name: "Добавить цитату" }));
+    const first = await within(quotes).findByRole("listitem", { name: "Цитата 1" });
+    expect(first).toHaveTextContent("— Писатель");
+    const stored = () => trackerItems().find((item) => item.title === "Сталкер")?.quotes ?? [];
+    expect(stored()).toMatchObject([
+      { text: "Пусть исполнится то, что задумано", source: "Писатель" },
+    ]);
+    // Цитата сохраняется сразу: форма позиции не отправлялась и не закрылась
+    expect(dialog).toBeInTheDocument();
+
+    await user.click(within(first).getByRole("button", { name: "Изменить: Цитата 1" }));
+    const editing = within(quotes).getByRole("listitem", { name: "Цитата 1" });
+    const source = within(editing).getByLabelText("Источник");
+    await user.clear(source);
+    await user.type(source, "Сталкер");
+    await user.click(within(editing).getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(stored()[0]?.source).toBe("Сталкер"));
+
+    await user.click(await within(quotes).findByRole("button", { name: "Удалить: Цитата 1" }));
+    await waitFor(() => expect(stored()).toHaveLength(0));
+    expect(await within(quotes).findByText(/Цитат пока нет/)).toBeInTheDocument();
+  });
+
+  it("не сохраняет поле с ошибкой и досохраняет правку при закрытии окна", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("button", { name: "Открыть: Сталкер" }));
+    const dialog = await screen.findByRole("dialog", { name: "Сталкер" });
+    const stalker = () => trackerItems().find((item) => item.title === "Сталкер");
+
+    await user.clear(within(dialog).getByLabelText("Год"));
+    await user.type(within(dialog).getByLabelText("Год"), "19");
+    expect(
+      await within(dialog).findByText("Исправь поля, пока не сохраняется"),
+    ).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Год"), "80");
+    await waitFor(() => expect(stalker()?.year).toBe(1980));
+
+    // Закрыть раньше паузы во вводе: правка не теряется
+    await user.type(within(dialog).getByLabelText("Мысли и впечатления"), " Ещё раз.");
+    await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+    await waitFor(() => expect(stalker()?.comment).toMatch(/Ещё раз\.$/));
   });
 
   it("удаляет кадр, начинает и удаляет фильм", async () => {
@@ -372,7 +428,7 @@ describe("трекер: страница", () => {
     await waitFor(() =>
       expect(trackerItems().find((item) => item.title === "Сталкер")?.images).toHaveLength(0),
     );
-    await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
+    await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
 
     await user.click(screen.getByRole("button", { name: "Смотрю: Зеркало" }));
     await waitFor(() =>

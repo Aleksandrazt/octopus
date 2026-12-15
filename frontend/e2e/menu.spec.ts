@@ -14,7 +14,7 @@ test.describe("меню входа", () => {
 
     await page
       .getByRole("main")
-      .getByRole("link", { name: /Публикации/ })
+      .getByRole("link", { name: /Проекты/ })
       .click();
     await expect(page.getByText(/появится в следующих задачах/)).toBeVisible();
 

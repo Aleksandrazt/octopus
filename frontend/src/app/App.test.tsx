@@ -16,9 +16,9 @@ describe("приложение", () => {
   });
 
   it("показывает заглушку раздела, который ещё не готов", async () => {
-    renderApp("/publications");
+    renderApp("/workflow");
 
-    expect(await screen.findByRole("heading", { name: "Публикации" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Сценарии" })).toBeInTheDocument();
     expect(screen.getByText(/появится в следующих задачах/)).toBeInTheDocument();
   });
 

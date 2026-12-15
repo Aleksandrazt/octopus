@@ -1,0 +1,207 @@
+import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+
+import { Button, IconButton } from "@/components/ui/Button";
+import { Field, Input, Textarea } from "@/components/ui/Field";
+import { copyText } from "@/lib/clipboard";
+
+/** Совпадает с лимитами сервисов: длина цитаты и её источника */
+const QUOTE_LIMIT = 5000;
+const SOURCE_LIMIT = 300;
+
+export interface QuoteDraft {
+  readonly text: string;
+  readonly source: string | null;
+}
+
+export interface QuoteItem extends QuoteDraft {
+  readonly id: string;
+}
+
+interface QuoteListProps {
+  readonly quotes: ReadonlyArray<QuoteItem>;
+  readonly onAdd: (draft: QuoteDraft) => Promise<unknown>;
+  readonly onUpdate: (id: string, draft: QuoteDraft) => Promise<unknown>;
+  readonly onRemove: (id: string) => Promise<unknown>;
+  /** Подсказка под пустым списком */
+  readonly emptyText: string;
+  /** Подсказка в поле источника: «Автор, книга, серия» или «Персонаж, глава, таймкод» */
+  readonly sourcePlaceholder?: string;
+}
+
+/** Цитаты с источником: добавить, поправить, скопировать и удалить */
+export function QuoteList({
+  quotes,
+  onAdd,
+  onUpdate,
+  onRemove,
+  emptyText,
+  sourcePlaceholder = "Автор, книга, серия",
+}: QuoteListProps) {
+  return (
+    <div className="flex flex-col gap-4">
+      <QuoteForm submitLabel="Добавить цитату" placeholder={sourcePlaceholder} onSubmit={onAdd} />
+      {quotes.length ? (
+        <ul className="flex flex-col gap-2">
+          {quotes.map((quote, index) => (
+            <QuoteRow
+              key={quote.id}
+              quote={quote}
+              name={`Цитата ${index + 1}`}
+              placeholder={sourcePlaceholder}
+              onUpdate={(draft) => onUpdate(quote.id, draft)}
+              onRemove={() => onRemove(quote.id)}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="rounded-xl border border-dashed border-line px-6 py-8 text-center text-sm text-muted">
+          {emptyText}
+        </p>
+      )}
+    </div>
+  );
+}
+
+interface QuoteFormProps {
+  readonly initial?: QuoteDraft;
+  readonly submitLabel: string;
+  readonly placeholder: string;
+  readonly onSubmit: (draft: QuoteDraft) => Promise<unknown>;
+  readonly onCancel?: () => void;
+}
+
+function QuoteForm({ initial, submitLabel, placeholder, onSubmit, onCancel }: QuoteFormProps) {
+  const [text, setText] = useState(initial?.text ?? "");
+  const [source, setSource] = useState(initial?.source ?? "");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await onSubmit({ text: text.trim(), source: source.trim() || null });
+      if (!initial) {
+        setText("");
+        setSource("");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3"
+      onSubmit={(event) => {
+        // Форма может стоять рядом с формой позиции: отправка не должна всплывать к ней
+        event.preventDefault();
+        event.stopPropagation();
+        void submit().catch(() => undefined);
+      }}
+    >
+      <Field label="Цитата">
+        {(props) => (
+          <Textarea
+            {...props}
+            value={text}
+            maxLength={QUOTE_LIMIT}
+            onChange={(event) => setText(event.target.value)}
+          />
+        )}
+      </Field>
+      <Field label="Источник">
+        {(props) => (
+          <Input
+            {...props}
+            placeholder={placeholder}
+            value={source}
+            maxLength={SOURCE_LIMIT}
+            onChange={(event) => setSource(event.target.value)}
+          />
+        )}
+      </Field>
+      <div className="flex justify-end gap-2">
+        {onCancel ? <Button onClick={onCancel}>Отмена</Button> : null}
+        <Button type="submit" variant="primary" disabled={busy || !text.trim()}>
+          {initial ? null : <Plus className="size-4" />}
+          {submitLabel}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function quoteText(quote: QuoteDraft): string {
+  return quote.source ? `«${quote.text}»\n— ${quote.source}` : `«${quote.text}»`;
+}
+
+interface QuoteRowProps {
+  readonly quote: QuoteItem;
+  readonly name: string;
+  readonly placeholder: string;
+  readonly onUpdate: (draft: QuoteDraft) => Promise<unknown>;
+  readonly onRemove: () => Promise<unknown>;
+}
+
+function QuoteRow({ quote, name, placeholder, onUpdate, onRemove }: QuoteRowProps) {
+  const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+
+  if (editing) {
+    return (
+      <li aria-label={name}>
+        <QuoteForm
+          initial={{ text: quote.text, source: quote.source }}
+          submitLabel="Сохранить"
+          placeholder={placeholder}
+          onCancel={() => setEditing(false)}
+          onSubmit={async (draft) => {
+            await onUpdate(draft);
+            setEditing(false);
+          }}
+        />
+      </li>
+    );
+  }
+
+  const copy = () =>
+    copyText(quoteText(quote)).then(
+      () => toast.success("Цитата скопирована"),
+      (error: Error) => toast.error(error.message),
+    );
+
+  const remove = () => {
+    setRemoving(true);
+    onRemove()
+      .catch(() => undefined)
+      .finally(() => setRemoving(false));
+  };
+
+  return (
+    <li aria-label={name} className="flex gap-2 rounded-xl border border-line bg-panel px-3 py-2">
+      <blockquote className="min-w-0 flex-1 border-l-2 border-amber-400/60 pl-3">
+        <p className="text-sm whitespace-pre-wrap">{quote.text}</p>
+        {quote.source ? (
+          <footer className="mt-1 text-xs text-muted">— {quote.source}</footer>
+        ) : null}
+      </blockquote>
+      <div className="flex shrink-0 items-start">
+        <IconButton label={`Копировать: ${name}`} onClick={() => void copy()}>
+          <Copy className="size-3.5" />
+        </IconButton>
+        <IconButton label={`Изменить: ${name}`} onClick={() => setEditing(true)}>
+          <Pencil className="size-3.5" />
+        </IconButton>
+        <IconButton
+          label={`Удалить: ${name}`}
+          disabled={removing}
+          className="hover:text-red-300"
+          onClick={remove}
+        >
+          <Trash2 className="size-3.5" />
+        </IconButton>
+      </div>
+    </li>
+  );
+}

@@ -297,6 +297,16 @@ describe("день дневника", () => {
     expect(screen.getByText("Добавлено: 2 фото")).toBeInTheDocument();
     await waitFor(() => expect(diaryEntries()[0]?.photos).toHaveLength(2));
 
+    // Файлы можно перетащить на карточку записи вместо выбора в диалоге
+    const dropped = ["hail", "fog", "wind"].map(
+      (name) => new File([`${name}-bytes`], `${name}.png`, { type: "image/png" }),
+    );
+    fireEvent.drop(screen.getByRole("article", { name: "Утро" }), {
+      dataTransfer: { files: dropped, items: [], types: ["Files"] },
+    });
+    expect(await screen.findByText("Добавлено: 3 фото")).toBeInTheDocument();
+    await waitFor(() => expect(diaryEntries()[0]?.photos).toHaveLength(5));
+
     // Черновик только из такого файла не оставляет пустую запись
     await user.click(screen.getByRole("button", { name: "Ещё запись" }));
     await user.upload(

@@ -64,12 +64,12 @@ export const SECTIONS = {
   publications: {
     id: "publications",
     title: "Публикации",
-    description: "Отложенные посты в Telegram с AI-проверкой",
+    description: "Заготовки постов: редактор, картинки, цитаты, вычитка и рецензия агентом",
     icon: Megaphone,
     tone: "from-amber-300 to-orange-500",
     glow: "shadow-amber-500/30",
     services: ["publications"],
-    ready: false,
+    ready: true,
   },
   diary: {
     id: "diary",

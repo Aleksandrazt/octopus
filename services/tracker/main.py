@@ -29,6 +29,12 @@ from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.db.errors import integrity_error_response
 from services.common.dependencies import state_dependency
+from services.common.diary.client import (
+    DIARY_HTTP_TIMEOUT,
+    DiaryEntryGoneError,
+    DiaryUnavailableError,
+    HttpDiary,
+)
 from services.common.errors import bad_request_response
 from services.common.files import FileTooLargeError, LocalFileStorage, UploadError, UploadRules
 from services.common.health import health_router
@@ -36,16 +42,24 @@ from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord, DeletedRecords
 from services.common.uploads import UPLOAD_CHUNK_BYTES, upload_chunks, upload_error_response
-from services.tracker.config import DIARY_HTTP_TIMEOUT, TrackerConfig
-from services.tracker.contracts import Images, Items
-from services.tracker.db.repository import ImageRepository, ItemRepository
-from services.tracker.diary_client import DiaryEntryGoneError, DiaryUnavailableError, HttpDiary
+from services.tracker.config import TrackerConfig
+from services.tracker.contracts import Images, Items, Quotes
+from services.tracker.db.repository import ImageRepository, ItemRepository, QuoteRepository
 from services.tracker.diary_sync import DiaryWriter, ItemNotCompletedError
 from services.tracker.livelib import parse_read_shelf
+from services.tracker.publication_sync import PostDrafter
+from services.tracker.publications_client import (
+    PUBLICATIONS_HTTP_TIMEOUT,
+    HttpPublications,
+    PublicationsUnavailableError,
+)
+from services.tracker.quote_service import QuoteService
 from services.tracker.schema.item import (
     Caption,
     CreateItem,
+    CreateQuote,
     ForgottenDiaryEntries,
+    ForgottenPublications,
     ImportResult,
     ItemListQuery,
     ItemPage,
@@ -55,15 +69,19 @@ from services.tracker.schema.item import (
     TrackerFeatures,
     UpdateImage,
     UpdateItem,
+    UpdateQuote,
 )
 from services.tracker.service import ItemNotFoundError, TrackerService
 
 ITEM_NOT_FOUND: Final = "Позиция трекера не найдена"
 IMAGE_NOT_FOUND: Final = "Изображение не найдено"
+QUOTE_NOT_FOUND: Final = "Цитата не найдена"
 NO_BOOKS: Final = "В файле нет книг полки LiveLib"
 DIARY_DISABLED: Final = "Дневник не подключён к трекеру"
 DIARY_UNAVAILABLE: Final = "Дневник сейчас недоступен, попробуй позже"
 NOT_COMPLETED: Final = "В дневник можно добавить только завершённое"
+PUBLICATIONS_DISABLED: Final = "Публикации не подключены к трекеру"
+PUBLICATIONS_UNAVAILABLE: Final = "Публикации сейчас недоступны, попробуй позже"
 
 
 @asynccontextmanager
@@ -83,13 +101,23 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         files,
         UploadRules.images(config.max_image_bytes),
     )
+    app.state.quote_service = QuoteService(
+        engine, items_factory, cast(Callable[[AsyncSession], Quotes], QuoteRepository)
+    )
     app.state.max_import_bytes = config.max_import_bytes
     app.state.diary_writer = None
+    app.state.post_drafter = None
     async with AsyncExitStack() as stack:
         if config.diary_url:
             http = await stack.enter_async_context(httpx.AsyncClient(timeout=DIARY_HTTP_TIMEOUT))
             diary = HttpDiary(http, config.diary_url)
             app.state.diary_writer = DiaryWriter(engine, items_factory, diary, files)
+        if config.publications_url:
+            http = await stack.enter_async_context(
+                httpx.AsyncClient(timeout=PUBLICATIONS_HTTP_TIMEOUT)
+            )
+            publications = HttpPublications(http, config.publications_url)
+            app.state.post_drafter = PostDrafter(engine, items_factory, publications, files)
         try:
             yield
         finally:
@@ -103,14 +131,24 @@ def get_diary_writer(request: Request) -> DiaryWriter | None:
     return request.app.state.diary_writer
 
 
+def get_post_drafter(request: Request) -> PostDrafter | None:
+    """
+    Заготовки постов, если Publications подключён
+    """
+    return request.app.state.post_drafter
+
+
 get_tracker_service = state_dependency("tracker_service", TrackerService)
 TrackerDependency = Annotated[TrackerService, Depends(get_tracker_service)]
+QuoteDependency = Annotated[QuoteService, Depends(state_dependency("quote_service", QuoteService))]
 DiaryWriterDependency = Annotated[DiaryWriter | None, Depends(get_diary_writer)]
+PostDrafterDependency = Annotated[PostDrafter | None, Depends(get_post_drafter)]
 get_max_import_bytes = state_dependency("max_import_bytes", int)
 MaxImportBytes = Annotated[int, Depends(get_max_import_bytes)]
 
 items = APIRouter(prefix="/tracker/items", tags=["Tracker"])
 images = APIRouter(prefix="/tracker/images", tags=["Tracker"])
+quotes = APIRouter(prefix="/tracker/quotes", tags=["Tracker"])
 overview = APIRouter(prefix="/tracker", tags=["Tracker"])
 
 
@@ -144,11 +182,34 @@ async def creators_top(
 
 
 @overview.get("/features")
-async def features(writer: DiaryWriterDependency) -> TrackerFeatures:
+async def features(
+    writer: DiaryWriterDependency, drafter: PostDrafterDependency
+) -> TrackerFeatures:
     """
-    Сообщить, подключён ли дневник: от этого зависит кнопка «Добавить в дневник»
+    Сообщить, подключены ли дневник и публикации: от этого зависят их кнопки
     """
-    return TrackerFeatures(diary=writer is not None)
+    return TrackerFeatures(diary=writer is not None, publications=drafter is not None)
+
+
+def require_drafter(drafter: PostDrafter | None) -> PostDrafter:
+    """
+    Вернуть заготовки постов или отказать, если Publications не подключён
+    """
+    if drafter is None:
+        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, PUBLICATIONS_DISABLED)
+    return drafter
+
+
+@overview.post("/publication-links/sync")
+async def sync_publication_links(drafter: PostDrafterDependency) -> ForgottenPublications:
+    """
+    Убрать ссылки на удалённые заготовки: после этого заготовку можно создать снова
+    """
+    try:
+        cleared = await require_drafter(drafter).forget_deleted()
+    except PublicationsUnavailableError:
+        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, PUBLICATIONS_UNAVAILABLE) from None
+    return ForgottenPublications(cleared=cleared)
 
 
 @overview.post("/diary-links/sync")
@@ -248,6 +309,20 @@ async def add_to_diary(item_id: UUID, writer: DiaryWriterDependency) -> CreatedR
     return CreatedRecord(id=entry_id)
 
 
+@items.post("/{item_id}/publication-draft", status_code=HTTPStatus.CREATED)
+async def create_post_draft(item_id: UUID, drafter: PostDrafterDependency) -> CreatedRecord:
+    """
+    Создать заготовку поста о позиции; повторный вызов вернёт ту же заготовку
+    """
+    try:
+        publication_id = await require_drafter(drafter).draft(item_id)
+    except ItemNotFoundError:
+        raise not_found(ITEM_NOT_FOUND) from None
+    except PublicationsUnavailableError:
+        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, PUBLICATIONS_UNAVAILABLE) from None
+    return CreatedRecord(id=publication_id)
+
+
 @items.post("/{item_id}/images", status_code=HTTPStatus.CREATED)
 async def add_image(
     item_id: UUID,
@@ -298,6 +373,40 @@ async def delete_image(image_id: UUID, service: TrackerDependency) -> OperationS
     return OperationStatus(status=Status.OK)
 
 
+@items.post("/{item_id}/quotes", status_code=HTTPStatus.CREATED)
+async def add_quote(item_id: UUID, record: CreateQuote, service: QuoteDependency) -> CreatedRecord:
+    """
+    Добавить цитату в конец списка позиции
+    """
+    try:
+        quote_id = await service.add(item_id, record)
+    except ItemNotFoundError:
+        raise not_found(ITEM_NOT_FOUND) from None
+    return CreatedRecord(id=quote_id)
+
+
+@quotes.patch("/{quote_id}")
+async def update_quote(
+    quote_id: UUID, record: UpdateQuote, service: QuoteDependency
+) -> OperationStatus:
+    """
+    Изменить текст, источник или место цитаты
+    """
+    if not await service.update(quote_id, record):
+        raise not_found(QUOTE_NOT_FOUND)
+    return OperationStatus(status=Status.OK)
+
+
+@quotes.delete("/{quote_id}")
+async def delete_quote(quote_id: UUID, service: QuoteDependency) -> OperationStatus:
+    """
+    Удалить цитату
+    """
+    if not await service.delete(quote_id):
+        raise not_found(QUOTE_NOT_FOUND)
+    return OperationStatus(status=Status.OK)
+
+
 app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
@@ -305,4 +414,5 @@ app.add_exception_handler(UploadError, upload_error_response)
 app.include_router(health_router(Service.TRACKER))
 app.include_router(items)
 app.include_router(images)
+app.include_router(quotes)
 app.include_router(overview)

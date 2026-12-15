@@ -1,5 +1,5 @@
 """
-Описание таблиц трекера: позиции, их кадры и очередь записей в дневник
+Описание таблиц трекера: позиции, их кадры и цитаты
 """
 
 from datetime import date, datetime
@@ -34,6 +34,8 @@ GENRE_LENGTH: Final = 50
 PLATFORM_LENGTH: Final = 100
 RECOMMENDED_BY_LENGTH: Final = 100
 IMPORT_KEY_LENGTH: Final = 100
+QUOTE_LENGTH: Final = 5000
+QUOTE_SOURCE_LENGTH: Final = 300
 # Позиции без даты окончания при сортировке по ней идут первыми по возрастанию
 NO_FINISH_DATE: Final = "0001-01-01"
 
@@ -97,6 +99,8 @@ class TrackedItem(Base):
     import_key: Mapped[str | None] = mapped_column(String(IMPORT_KEY_LENGTH), unique=True)
     # Запись дневника о завершении: вторая отметка «завершено» новую запись не создаёт
     diary_entry_id: Mapped[UUID | None] = mapped_column(Uuid)
+    # Заготовка поста о позиции в Publications: повторный запрос открывает её же
+    publication_id: Mapped[UUID | None] = mapped_column(Uuid)
     # Колонки сортировки без NULL: курсор сравнивает только непустые значения
     rating_rank: Mapped[int] = mapped_column(
         SmallInteger, Computed("coalesce(rating, 0)", persisted=True)
@@ -116,6 +120,9 @@ class TrackedItem(Base):
     # Кадры нужны при каждом чтении позиции, поэтому загружаются вместе с ней
     images: Mapped[list["TrackedImage"]] = relationship(
         lazy="selectin", order_by="TrackedImage.position", passive_deletes=True
+    )
+    quotes: Mapped[list["TrackedQuote"]] = relationship(
+        lazy="selectin", order_by="TrackedQuote.position", passive_deletes=True
     )
 
 
@@ -139,5 +146,31 @@ class TrackedImage(Base):
     content_type: Mapped[str] = mapped_column(String(50))
     size: Mapped[int] = mapped_column(Integer)
     caption: Mapped[str | None] = mapped_column(Text)
+    position: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TrackedQuote(Base):
+    """
+    Цитата из позиции: реплика из фильма, строка из книги или игры
+    """
+
+    __tablename__ = "quotes"
+    __table_args__ = (
+        CheckConstraint("length(trim(text)) > 0", name="ck_quotes_text_not_blank"),
+        CheckConstraint("position >= 0", name="ck_quotes_position_not_negative"),
+        Index("ix_quotes_item_id", "item_id"),
+        {"schema": SCHEMA},
+    )
+
+    id_: Mapped[UUID] = mapped_column(
+        "id", Uuid, primary_key=True, server_default=func.gen_random_uuid()
+    )
+    item_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey(f"{SCHEMA}.items.id", ondelete="CASCADE")
+    )
+    text: Mapped[str] = mapped_column(String(QUOTE_LENGTH))
+    # Кто сказал или где найти: персонаж, глава, страница, таймкод
+    source: Mapped[str | None] = mapped_column(String(QUOTE_SOURCE_LENGTH))
     position: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

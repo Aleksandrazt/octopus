@@ -15,8 +15,10 @@ from services.tracker.schema.item import (
     ImageSlot,
     ImportedItem,
     ItemFilter,
+    QuoteSlot,
     UpdateImage,
     UpdateItem,
+    UpdateQuote,
 )
 
 
@@ -30,6 +32,19 @@ class ImageData(Protocol):
     content_type: str
     size: int
     caption: str | None
+    position: int
+    created_at: datetime
+
+
+class QuoteData(Protocol):
+    """
+    Цитата позиции независимо от способа хранения
+    """
+
+    id_: UUID
+    item_id: UUID
+    text: str
+    source: str | None
     position: int
     created_at: datetime
 
@@ -57,7 +72,9 @@ class ItemData(Protocol):
     started_at: date | None
     finished_at: date | None
     diary_entry_id: UUID | None
+    publication_id: UUID | None
     images: Sequence[ImageData]
+    quotes: Sequence[QuoteData]
     created_at: datetime
     updated_at: datetime
 
@@ -94,6 +111,24 @@ class Items(CrudStore[ItemData, CreateItem, UpdateItem, ItemFilter], Protocol):
     async def forget_diary_entries(self, entry_ids: Collection[UUID]) -> int:
         """
         Убирает ссылки на удалённые записи дневника и возвращает число позиций
+        """
+        ...
+
+    async def set_publication(self, item_id: UUID, publication_id: UUID | None) -> None:
+        """
+        Запоминает заготовку поста о позиции
+        """
+        ...
+
+    async def publications(self) -> list[UUID]:
+        """
+        Возвращает заготовки постов, на которые ссылаются позиции
+        """
+        ...
+
+    async def forget_publications(self, publication_ids: Collection[UUID]) -> int:
+        """
+        Убирает ссылки на удалённые заготовки и возвращает число позиций
         """
         ...
 
@@ -136,5 +171,35 @@ class Images(Protocol):
     async def ids_for_items(self, item_ids: Sequence[UUID]) -> list[UUID]:
         """
         Возвращает изображения позиций
+        """
+        ...
+
+
+class Quotes(Protocol):
+    """
+    Операции хранения цитат позиций
+    """
+
+    async def create(self, record: QuoteSlot) -> QuoteData:
+        """
+        Сохраняет цитату
+        """
+        ...
+
+    async def update(self, record_id: UUID, record: UpdateQuote) -> QuoteData | None:
+        """
+        Меняет текст, источник или место цитаты
+        """
+        ...
+
+    async def delete_many(self, record_ids: Sequence[UUID]) -> int:
+        """
+        Удаляет цитаты и возвращает их число
+        """
+        ...
+
+    async def next_position(self, item_id: UUID) -> int:
+        """
+        Возвращает место для новой цитаты в конце позиции
         """
         ...

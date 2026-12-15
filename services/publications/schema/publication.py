@@ -2,16 +2,18 @@
 Контракты API публикаций
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal, cast
 from uuid import UUID
 
 from pydantic import (
     MISSING,
+    AnyHttpUrl,
     AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
+    PlainSerializer,
     StringConstraints,
     computed_field,
 )
@@ -19,47 +21,116 @@ from pydantic import (
 from services.common.ai.base import AIProvider
 from services.common.schemas.schema import BaseObject, SortedPagination
 from services.common.schemas.sorting import SortField
-from services.publications.enums import ParseMode, PublicationStatus, ReviewKind, ReviewMode
+from services.publications.enums import PublicationStatus, ReviewKind, VersionSource
 
-# Ограничение Telegram на длину текста одного сообщения
-TELEGRAM_TEXT_LIMIT = 4096
+# Предел размера HTML поста: с запасом для длинного текста с разметкой
+TEXT_LIMIT = 200_000
+QUOTE_LIMIT = 5000
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-PublicationText = Annotated[str, StringConstraints(min_length=1, max_length=TELEGRAM_TEXT_LIMIT)]
+PublicationText = Annotated[str, StringConstraints(max_length=TEXT_LIMIT)]
+SourceKey = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+Caption = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+QuoteText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=QUOTE_LIMIT)
+]
+QuoteSource = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+# Ссылка проверяется как http(s)-адрес и хранится строкой
+PostUrl = Annotated[AnyHttpUrl, Field(max_length=2048), PlainSerializer(str, return_type=str)]
+ReviewProvider = Literal[AIProvider.OPENAI, AIProvider.DEEPSEEK]
+# Стадии, которые выбираются вручную; «выложено» ставится только публикацией
+EditableStatus = Literal[PublicationStatus.DRAFT, PublicationStatus.IN_PROGRESS]
 
 
 class CreatePublication(BaseModel):
     """
-    Создание черновика публикации
+    Создание заготовки; source_key делает создание из другого сервиса идемпотентным
     """
 
-    text: PublicationText
     title: Title | None = None
-    parse_mode: ParseMode = ParseMode.HTML
+    text: PublicationText = ""
+    source_key: SourceKey | None = None
 
 
 class UpdatePublication(BaseModel):
     """
-    Изменение черновика; пропущенные поля сохраняют значения
+    Изменение публикации; пропущенные поля сохраняют значения
     """
 
     # MISSING означает пропуск поля PATCH и исключается из JSON и схемы ответа
+    title: Title | None | MISSING = MISSING
     text: PublicationText | MISSING = MISSING
-    title: Title | None = None
-    parse_mode: ParseMode | MISSING = MISSING
+    status: EditableStatus | MISSING = MISSING
+    post_url: PostUrl | None | MISSING = MISSING
+
+
+class PublishPublication(BaseModel):
+    """
+    Отметка «выложено» со ссылкой на пост и датой публикации
+    """
+
+    post_url: PostUrl | None = None
+    published_on: date | None = None
+
+
+class PublishedState(BaseModel):
+    """
+    Поля публикации, которые меняет отметка «выложено»
+    """
+
+    status: PublicationStatus
+    post_url: str | None
+    published_at: datetime
+
+
+class DiaryLink(BaseModel):
+    """
+    Запись дневника публикации или её отсутствие
+    """
+
+    diary_entry_id: UUID | None
+
+
+class TextChange(BaseModel):
+    """
+    Замена текста публикации
+    """
+
+    text: str
 
 
 class UpdateIllustration(BaseModel):
     """
-    Изменение места иллюстрации в альбоме
+    Изменение места или подписи иллюстрации
     """
 
-    position: Annotated[int, Field(ge=0)]
+    position: Annotated[int, Field(ge=0)] | MISSING = MISSING
+    caption: Caption | None | MISSING = MISSING
+
+
+class CreateQuote(BaseModel):
+    """
+    Новая цитата публикации
+    """
+
+    text: QuoteText
+    source: QuoteSource | None = None
+    source_key: SourceKey | None = None
+
+
+class UpdateQuote(BaseModel):
+    """
+    Изменение цитаты; пропущенные поля сохраняют значения
+    """
+
+    text: QuoteText | MISSING = MISSING
+    source: QuoteSource | None | MISSING = MISSING
+    position: Annotated[int, Field(ge=0)] | MISSING = MISSING
 
 
 class PublicationFilter(BaseModel):
     """
-    Отбор публикаций по состоянию
+    Отбор публикаций по стадии
     """
 
     status: list[PublicationStatus] | None = None
@@ -95,6 +166,7 @@ class ReadIllustration(BaseObject):
 
     content_type: str
     size: int
+    caption: str | None
     position: int
     created_at: datetime
 
@@ -107,23 +179,35 @@ class ReadIllustration(BaseObject):
         return f"/publications/illustrations/{self.id_}/content"
 
 
+class ReadQuote(BaseObject):
+    """
+    Цитата публикации
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    text: str
+    source: str | None
+    position: int
+    created_at: datetime
+
+
 class ReadPublication(BaseObject):
     """
-    Публикация с иллюстрациями и состоянием планирования
+    Публикация с иллюстрациями и цитатами
     """
 
     model_config = ConfigDict(from_attributes=True)
 
     title: str | None
     text: str
-    parse_mode: ParseMode
     status: PublicationStatus
-    channel_id: int | None
-    publish_at: datetime | None
-    text_message_id: int | None
-    media_message_ids: list[int]
-    error: str | None
+    post_url: str | None
+    published_at: datetime | None
+    diary_entry_id: UUID | None
+    source_key: str | None
     illustrations: list[ReadIllustration]
+    quotes: list[ReadQuote]
     created_at: datetime
     updated_at: datetime
 
@@ -137,14 +221,38 @@ class PublicationPage(BaseModel):
     next_cursor: str | None
 
 
+class PublishResult(BaseModel):
+    """
+    Итог отметки «выложено»: запись дневника или причина, по которой её нет
+    """
+
+    diary_entry_id: UUID | None
+    diary_error: str | None
+
+
+class PublicationFeatures(BaseModel):
+    """
+    Подключённые к публикациям сервисы
+    """
+
+    diary: bool
+
+
+class ForgottenDiaryEntries(BaseModel):
+    """
+    Сколько публикаций потеряли ссылку на удалённую запись дневника
+    """
+
+    cleared: int
+
+
 class RequestReview(BaseModel):
     """
     Запрос AI-проверки текущего текста публикации
     """
 
-    provider: Literal[AIProvider.OPENAI, AIProvider.DEEPSEEK]
+    provider: ReviewProvider
     kind: ReviewKind
-    mode: ReviewMode = ReviewMode.RECOMMENDATIONS
 
 
 class ReadReview(BaseObject):
@@ -157,9 +265,9 @@ class ReadReview(BaseObject):
     publication_id: UUID
     provider: AIProvider
     kind: ReviewKind
-    mode: ReviewMode
     source_text: str
     result: str
+    notes: str | None
     created_at: datetime
 
 
@@ -171,31 +279,44 @@ class ReviewList(BaseModel):
     items: list[ReadReview]
 
 
-class SchedulePublication(BaseModel):
+class ReadProvider(BaseModel):
     """
-    Канал и время отложенной публикации
-    """
-
-    channel_id: int
-    publish_at: AwareDatetime
-
-
-class ReadChannel(BaseModel):
-    """
-    Канал, в который аккаунт может публиковать
+    AI-провайдер проверки и наличие ключа для него
     """
 
-    id: int
-    title: str
-    username: str | None
+    provider: AIProvider
+    name: str
+    configured: bool
 
 
-class ChannelList(BaseModel):
+class ProviderList(BaseModel):
     """
-    Доступные каналы
+    Провайдеры, которым можно отправить текст
     """
 
-    items: list[ReadChannel]
+    items: list[ReadProvider]
+
+
+class ReadVersion(BaseObject):
+    """
+    Сохранённая версия текста
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    publication_id: UUID
+    text: str
+    source: VersionSource
+    provider: AIProvider | None
+    created_at: datetime
+
+
+class VersionList(BaseModel):
+    """
+    Версии текста от новых к старым
+    """
+
+    items: list[ReadVersion]
 
 
 class IllustrationSlot(BaseModel):
@@ -208,6 +329,28 @@ class IllustrationSlot(BaseModel):
     content_type: str
     size: int
     position: int
+    caption: str | None = None
+    source_key: str | None = None
+
+
+class QuoteSlot(CreateQuote):
+    """
+    Цитата с местом в списке для сохранения в базе
+    """
+
+    publication_id: UUID
+    position: int
+
+
+class StoredVersion(BaseModel):
+    """
+    Версия текста для сохранения в базе
+    """
+
+    publication_id: UUID
+    text: str
+    source: VersionSource
+    provider: AIProvider | None = None
 
 
 class StoredReview(BaseModel):
@@ -218,19 +361,6 @@ class StoredReview(BaseModel):
     publication_id: UUID
     provider: AIProvider
     kind: ReviewKind
-    mode: ReviewMode
     source_text: str
     result: str
-
-
-class ScheduleState(BaseModel):
-    """
-    Изменение состояния планирования; содержит только переданные поля
-    """
-
-    status: PublicationStatus | MISSING = MISSING
-    channel_id: int | None = None
-    publish_at: datetime | None = None
-    text_message_id: int | None = None
-    media_message_ids: list[int] | MISSING = MISSING
-    error: str | None = None
+    notes: str | None = None
