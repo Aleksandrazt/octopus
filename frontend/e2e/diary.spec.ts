@@ -15,7 +15,9 @@ test.describe("дневник", () => {
       .getByRole("link", { name: /записей 1, фото 1/ })
       .first()
       .click();
-    await expect(page.getByLabel("Заголовок").first()).not.toHaveValue("");
+    // День открывается в режиме просмотра: правка — только по кнопке «Изменить»
+    await expect(page.getByRole("button", { name: "Изменить" }).first()).toBeVisible();
+    await expect(page.getByLabel("Заголовок")).toHaveCount(0);
 
     await page.getByRole("link", { name: "Год назад", exact: true }).click();
     await expect(page).toHaveURL(/\/diary\/day\/\d{4}-\d{2}-\d{2}$/);
@@ -27,6 +29,8 @@ test.describe("дневник", () => {
     await page.getByLabel("Заметка").fill("Катались на лыжах");
     await page.getByRole("button", { name: "Сохранить" }).click();
     await expect(page.getByText("Запись сохранена")).toBeVisible();
+    await expect(page.getByText("Катались на лыжах")).toBeVisible();
+    await page.getByRole("button", { name: "Изменить" }).click();
 
     await page.getByLabel("Файлы фото и видео").setInputFiles([
       { name: "ski.png", mimeType: "image/png", buffer: PIXEL_PNG },
