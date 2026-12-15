@@ -23,7 +23,9 @@ npm run dev
 
 Готовая сборка входит в стенд: `docker compose up -d --build --wait` из корня
 репозитория поднимает контейнер `web` на `http://127.0.0.1:3000`. Там nginx раздаёт
-статику и проксирует `/api/*` в Gateway так же, как Vite (см. `nginx.conf`).
+статику и проксирует `/api/*` в Gateway так же, как Vite (см. `nginx.conf`). Под Windows
+то же делает ярлык «Дирижёр» — см.
+[быстрый запуск](../docs/local-development.md#быстрый-запуск-под-windows).
 
 Проверки перед PR (то же запускает Frontend CI):
 

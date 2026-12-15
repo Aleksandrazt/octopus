@@ -54,6 +54,28 @@ Gateway указаны адреса сервисов внутри сети Compo
 docker compose run --rm --no-deps --entrypoint cat credentials /run/conductor/secrets/credentials_keys
 ```
 
+### Быстрый запуск под Windows
+
+Скрипт `scripts/windows/start-conductor.ps1` запускает Docker Desktop, если тот
+ещё не работает, ждёт готовности движка до пяти минут и поднимает стенд вместе с
+Web UI. Ярлыки для него создаются один раз:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\install-shortcuts.ps1
+```
+
+- Ярлык «Дирижёр» на рабочем столе пересобирает образы, в том числе Web UI,
+  поднимает стенд и открывает `http://127.0.0.1:3000`. Окно показывает ход запуска,
+  а при ошибке остаётся открытым.
+- Ярлык в папке «Автозагрузка» при входе в Windows скрыто запускает Docker Desktop и
+  стенд без пересборки. Недостающие образы Compose соберёт сам. Если стенд не
+  поднялся, появится окно с ошибкой.
+
+Два запуска одновременно не идут: второй ждёт завершения первого. Ход запуска пишется
+в `.local/logs/start-conductor.log`. После переноса репозитория в другую папку повтори
+установку ярлыков. Ключ `-NoAutostart` создаёт только ярлык на рабочем столе, а
+`-Uninstall` удаляет оба ярлыка.
+
 Если настройки Worker остались в прежнем каталоге `services/execution-worker`,
 перенеси их значения в `services/execution_worker/.env`. Имя сервиса в Compose
 по-прежнему `execution-worker`.
