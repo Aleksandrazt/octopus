@@ -165,6 +165,29 @@ services:
             - secrets-wishlist:/run/conductor/secrets:ro
         depends_on: *postgres-dependency
 
+    # Трекер фильмов, сериалов, игр и книг. Кнопка «Добавить в дневник» пишет в Diary
+    # через DIARY_URL; без него трекер работает сам по себе
+    tracker:
+        <<: *python-service
+        build:
+            context: .
+            dockerfile: ./services/images/python/Dockerfile
+            target: migrated
+            args:
+                SERVICE: tracker
+        env_file:
+            - ./services/tracker/.env.example
+            - path: ./services/tracker/.env
+              required: false
+        environment:
+            <<: *database
+            DB_USER: tracker
+            DB_PASSWORD_FILE: /run/conductor/secrets/tracker_db_password
+        volumes:
+            - tracker_files:/var/lib/conductor/files
+            - secrets-tracker:/run/conductor/secrets:ro
+        depends_on: *postgres-dependency
+
     # Планы проекта: читает docs/progress.md из репозитория, правка файла видна без пересборки
     roadmap:
         <<: *python-service
@@ -307,6 +330,7 @@ services:
             - secrets-development:/run/conductor/services/development
             - secrets-diary:/run/conductor/services/diary
             - secrets-publications:/run/conductor/services/publications
+            - secrets-tracker:/run/conductor/services/tracker
             - secrets-wishlist:/run/conductor/services/wishlist
             - secrets-workflow:/run/conductor/services/workflow
         restart: "no"
@@ -386,9 +410,11 @@ volumes:
     secrets-development:
     secrets-diary:
     secrets-publications:
+    secrets-tracker:
     secrets-wishlist:
     secrets-workflow:
     postgres_data:
     redis_data:
     diary_files:
+    tracker_files:
     publication_files:

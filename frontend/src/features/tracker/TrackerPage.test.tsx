@@ -1,0 +1,454 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+
+import {
+  deleteMockDiaryEntry,
+  mockImage,
+  mockItem,
+  MOCK_TODAY,
+  resetTracker,
+  trackerItems,
+} from "@/mocks/tracker";
+import { apiUrl } from "@/mocks/url";
+import { renderApp } from "@/test/renderApp";
+import { server } from "@/test/server";
+
+import { changedFields, toPayload, type ItemDraft } from "./api";
+import { progressText } from "./options";
+
+const stalker = mockItem({
+  kind: "movie",
+  title: "Сталкер",
+  creator: "Андрей Тарковский",
+  status: "completed",
+  rating: 10,
+  finished_at: "2026-11-02",
+  images: [mockImage("Зона")],
+});
+const mirror = mockItem({ kind: "movie", title: "Зеркало", creator: "Андрей Тарковский" });
+const frieren = mockItem({
+  kind: "anime",
+  title: "Фрирен",
+  status: "in_progress",
+  season: 1,
+  progress: 5,
+  progress_total: 28,
+});
+const elden = mockItem({ kind: "game", title: "Elden Ring", status: "dropped" });
+
+function open(path = "/tracker") {
+  resetTracker([stalker, mirror, frieren, elden]);
+  return renderApp(path);
+}
+
+const DRAFT: ItemDraft = {
+  kind: "book",
+  title: "Тихий Дон",
+  status: "planned",
+  rating: null,
+  creator: null,
+  year: null,
+  genres: ["роман"],
+  platform: null,
+  season: null,
+  progress: null,
+  progressTotal: null,
+  comment: null,
+  url: null,
+  recommendedBy: null,
+  startedAt: null,
+  finishedAt: null,
+};
+
+describe("трекер: правила клиента", () => {
+  it("переводит поля формы в формат API и отправляет только изменённое", () => {
+    expect(toPayload({ progressTotal: 12, recommendedBy: "Аня" })).toEqual({
+      progress_total: 12,
+      recommended_by: "Аня",
+    });
+    const changed = changedFields(DRAFT, { ...DRAFT, status: "completed", genres: ["роман"] });
+    expect(changed).toEqual({ status: "completed" });
+  });
+
+  it("пишет прогресс серий и страниц", () => {
+    expect(progressText("anime", 2, 5, 12)).toBe("С2 · серия 5 из 12");
+    expect(progressText("playlist", null, 7, 40)).toBe("ролик 7 из 40 · осталось 33");
+    expect(progressText("playlist", null, 40, 40)).toBe("ролик 40 из 40");
+    expect(progressText("book", null, 120, null)).toBe("стр. 120");
+    expect(progressText("movie", null, null, null)).toBeNull();
+  });
+});
+
+describe("трекер: страница", () => {
+  it("показывает фильмы с оценкой и статусом во вкладке «Кино»", async () => {
+    open();
+    const card = await screen.findByRole("listitem", { name: "Сталкер" });
+    expect(within(card).getByLabelText("Оценка 10 из 10")).toBeInTheDocument();
+    expect(within(card).getByText("Посмотрела")).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { name: "Зеркало" })).toBeInTheDocument();
+    expect(screen.queryByRole("listitem", { name: "Фрирен" })).not.toBeInTheDocument();
+  });
+
+  it("прибавляет серию и завершает аниме", async () => {
+    const user = userEvent.setup();
+    open("/tracker/shows");
+    const card = await screen.findByRole("listitem", { name: "Фрирен" });
+    expect(within(card).getByText("С1 · серия 5 из 28")).toBeInTheDocument();
+
+    await user.click(within(card).getByRole("button", { name: "+1 серия: Фрирен" }));
+    await waitFor(() =>
+      expect(trackerItems().find((item) => item.title === "Фрирен")?.progress).toBe(6),
+    );
+    await user.click(within(card).getByRole("button", { name: "Посмотрела: Фрирен" }));
+    const dialog = await screen.findByRole("dialog", { name: "Посмотрела: Фрирен" });
+    await user.click(within(dialog).getByRole("radio", { name: "Оценка 9" }));
+    await user.type(within(dialog).getByLabelText("Мысли и впечатления"), "Плакала");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Сохранить и добавить в дневник" }),
+    );
+
+    await waitFor(() =>
+      expect(trackerItems().find((item) => item.title === "Фрирен")).toMatchObject({
+        status: "completed",
+        rating: 9,
+        comment: "Плакала",
+        finished_at: MOCK_TODAY,
+        diary_entry_id: expect.any(String),
+      }),
+    );
+    expect(await screen.findByText("Запись добавлена в дневник")).toBeInTheDocument();
+    expect(await within(card).findByLabelText("Есть запись в дневнике")).toBeInTheDocument();
+  });
+
+  it("ставит оценку только у завершённого и добавляет в дневник по кнопке", async () => {
+    const user = userEvent.setup();
+    open("/tracker/movies");
+    await user.click(await screen.findByRole("button", { name: "Добавить" }));
+    const dialog = await screen.findByRole("dialog", { name: "Добавить: Кино" });
+    expect(within(dialog).queryByRole("radiogroup", { name: "Оценка" })).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Название"), "Солярис");
+    await user.selectOptions(within(dialog).getByLabelText("Статус"), "Посмотрела");
+    await user.click(within(dialog).getByRole("radio", { name: "Оценка 8" }));
+    await user.click(within(dialog).getByRole("button", { name: "Добавить" }));
+
+    const card = await screen.findByRole("listitem", { name: "Солярис" });
+    expect(trackerItems().find((item) => item.title === "Солярис")?.diary_entry_id).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "Добавить в дневник: Солярис" }));
+    await waitFor(() =>
+      expect(trackerItems().find((item) => item.title === "Солярис")?.diary_entry_id).toBeTruthy(),
+    );
+    expect(
+      within(card).queryByRole("button", { name: "Добавить в дневник: Солярис" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("показывает поля по разделу и статусу", async () => {
+    const user = userEvent.setup();
+    open("/tracker/games");
+    await user.click(await screen.findByRole("button", { name: "Добавить" }));
+    const dialog = await screen.findByRole("dialog", { name: "Добавить: Игры" });
+    expect(within(dialog).getByLabelText("Платформа")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Кто посоветовал")).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("Начала")).not.toBeInTheDocument();
+    await user.selectOptions(within(dialog).getByLabelText("Статус"), "Играю");
+    expect(within(dialog).getByLabelText("Начала")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+
+    await user.click(screen.getByRole("link", { name: /Сериалы и аниме/ }));
+    await user.click(await screen.findByRole("button", { name: "Добавить" }));
+    const shows = await screen.findByRole("dialog", { name: "Добавить: Сериалы и аниме" });
+    expect(within(shows).queryByLabelText("Сезон")).not.toBeInTheDocument();
+    expect(within(shows).queryByLabelText("Платформа")).not.toBeInTheDocument();
+    await user.selectOptions(within(shows).getByLabelText("Статус"), "Бросила");
+    expect(within(shows).getByLabelText("Сезон")).toBeInTheDocument();
+    expect(within(shows).getByLabelText("Серия")).toBeInTheDocument();
+    expect(within(shows).getByLabelText("Бросила")).toBeInTheDocument();
+  });
+
+  it("показывает платформу игры и не предлагает дневник импортированному", async () => {
+    resetTracker([
+      mockItem({ kind: "game", title: "Hades", platform: "Switch", status: "completed" }),
+      mockItem({ kind: "book", title: "На дне", status: "completed", imported: true }),
+    ]);
+    renderApp("/tracker/games");
+    const game = await screen.findByRole("listitem", { name: "Hades" });
+    expect(within(game).getByText(/Switch/)).toBeInTheDocument();
+    expect(
+      within(game).getByRole("button", { name: "Добавить в дневник: Hades" }),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("link", { name: /Книги/ }));
+    const book = await screen.findByRole("listitem", { name: "На дне" });
+    expect(
+      within(book).queryByRole("button", { name: "Добавить в дневник: На дне" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("ведёт плейлист: канал, ролик и сколько осталось", async () => {
+    const user = userEvent.setup();
+    open("/tracker/playlists");
+    await user.click(await screen.findByRole("button", { name: "Добавить" }));
+    const dialog = await screen.findByRole("dialog", { name: "Добавить: Плейлисты" });
+    await user.type(within(dialog).getByLabelText("Название"), "Лекции по алгоритмам");
+    await user.selectOptions(within(dialog).getByLabelText("Статус"), "Смотрю");
+    await user.type(within(dialog).getByLabelText("Канал"), "Computer Science Center");
+    await user.type(within(dialog).getByLabelText("Ролик"), "7");
+    await user.type(within(dialog).getByLabelText("Всего роликов"), "40");
+    expect(within(dialog).queryByLabelText("Сезон")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Добавить" }));
+
+    const card = await screen.findByRole("listitem", { name: "Лекции по алгоритмам" });
+    expect(within(card).getByText("ролик 7 из 40 · осталось 33")).toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "+1 ролик: Лекции по алгоритмам" }));
+    expect(await within(card).findByText("ролик 8 из 40 · осталось 32")).toBeInTheDocument();
+    expect(trackerItems().find((item) => item.title === "Лекции по алгоритмам")).toMatchObject({
+      kind: "playlist",
+      creator: "Computer Science Center",
+      progress: 8,
+      progress_total: 40,
+    });
+  });
+
+  it("снова предлагает дневник, если запись там удалили", async () => {
+    const solaris = mockItem({
+      kind: "movie",
+      title: "Солярис",
+      status: "completed",
+      diary_entry_id: "entry-solaris",
+    });
+    resetTracker([solaris]);
+    deleteMockDiaryEntry("entry-solaris");
+    renderApp("/tracker/movies");
+    const card = await screen.findByRole("listitem", { name: "Солярис" });
+    expect(
+      await within(card).findByRole("button", { name: "Добавить в дневник: Солярис" }),
+    ).toBeInTheDocument();
+    expect(within(card).queryByLabelText("Есть запись в дневнике")).not.toBeInTheDocument();
+  });
+
+  it("без дневника не предлагает добавить запись", async () => {
+    const user = userEvent.setup();
+    resetTracker([frieren], { diary: false });
+    renderApp("/tracker/shows");
+    const card = await screen.findByRole("listitem", { name: "Фрирен" });
+    await user.click(within(card).getByRole("button", { name: "Посмотрела: Фрирен" }));
+    const dialog = await screen.findByRole("dialog", { name: "Посмотрела: Фрирен" });
+    expect(
+      within(dialog).queryByRole("button", { name: "Сохранить и добавить в дневник" }),
+    ).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    await waitFor(() =>
+      expect(trackerItems().find((item) => item.title === "Фрирен")?.status).toBe("completed"),
+    );
+    expect(
+      within(card).queryByRole("button", { name: "Добавить в дневник: Фрирен" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("отбирает по статусу с глаголами раздела", async () => {
+    const user = userEvent.setup();
+    open("/tracker/games");
+    await screen.findByRole("listitem", { name: "Elden Ring" });
+    const statuses = screen.getByRole("group", { name: "Статус" });
+    await user.click(within(statuses).getByRole("button", { name: "Хочу пройти" }));
+    expect(await screen.findByText(/Здесь пусто/)).toBeInTheDocument();
+  });
+
+  it("добавляет книгу с оценкой и мыслями", async () => {
+    const user = userEvent.setup();
+    open("/tracker/books");
+    await user.click(await screen.findByRole("button", { name: "Добавить" }));
+    const dialog = await screen.findByRole("dialog", { name: "Добавить: Книги" });
+    await user.type(within(dialog).getByLabelText("Название"), "Мастер и Маргарита");
+    await user.type(within(dialog).getByLabelText("Автор"), "Михаил Булгаков");
+    await user.selectOptions(within(dialog).getByLabelText("Статус"), "Прочитала");
+    await user.click(within(dialog).getByRole("radio", { name: "Оценка 9" }));
+    await user.type(within(dialog).getByLabelText("Жанры"), "роман, мистика");
+    await user.type(within(dialog).getByLabelText("Мысли и впечатления"), "Перечитать");
+    await user.click(within(dialog).getByRole("button", { name: "Добавить" }));
+
+    await waitFor(() =>
+      expect(trackerItems().find((item) => item.title === "Мастер и Маргарита")).toMatchObject({
+        kind: "book",
+        status: "completed",
+        rating: 9,
+        creator: "Михаил Булгаков",
+        genres: ["роман", "мистика"],
+        comment: "Перечитать",
+        finished_at: MOCK_TODAY,
+      }),
+    );
+    expect(await screen.findByRole("listitem", { name: "Мастер и Маргарита" })).toBeInTheDocument();
+  });
+
+  it("показывает топ режиссёров и отбирает по выбранному", async () => {
+    const user = userEvent.setup();
+    resetTracker([
+      stalker,
+      mirror,
+      mockItem({ kind: "movie", title: "Солярис", creator: "Андрей Тарковский", rating: 9 }),
+      mockItem({ kind: "movie", title: "Рублёв", creator: "Андрей Тарковский", rating: 10 }),
+      mockItem({
+        kind: "movie",
+        title: "Иваново детство",
+        creator: "Андрей Тарковский",
+        rating: 9,
+      }),
+      mockItem({ kind: "movie", title: "Один фильм", creator: "Новичок", rating: 10 }),
+      ...[4, 4, 4].map((rating, index) =>
+        mockItem({ kind: "movie", title: `Проходной ${index}`, creator: "Середняк", rating }),
+      ),
+    ]);
+    renderApp("/tracker/movies");
+    await user.click(await screen.findByRole("button", { name: /Топ режиссёров/ }));
+    const top = await screen.findByRole("region", { name: "Топ режиссёров" });
+    const rows = await within(top).findAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Андрей Тарковский");
+    expect(rows[1]).toHaveTextContent("Новичок");
+
+    await user.click(within(top).getByRole("button", { name: /Андрей Тарковский/ }));
+    await waitFor(() =>
+      expect(screen.queryByRole("listitem", { name: "Один фильм" })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("listitem", { name: "Солярис" })).toBeInTheDocument();
+  });
+
+  it("импортирует прочитанное из LiveLib", async () => {
+    const user = userEvent.setup();
+    open("/tracker/books");
+    const html =
+      '<a href="https://www.livelib.ru/book/1" style="font-weight: bold">На дне</a>' +
+      '<a href="https://www.livelib.ru/book/2" style="font-weight: bold">Тихий Дон</a>';
+    await user.upload(
+      await screen.findByLabelText("Файл выгрузки LiveLib"),
+      new File([html], "shelf.html", { type: "text/html" }),
+    );
+    expect(await screen.findByText("Импортировано книг: 2, уже были: 0")).toBeInTheDocument();
+    expect(await screen.findByRole("listitem", { name: "Тихий Дон" })).toBeInTheDocument();
+  });
+
+  it("бросает сериал на серии через карточку и меняет кадры", async () => {
+    const user = userEvent.setup();
+    open("/tracker/shows");
+    await user.click(await screen.findByRole("button", { name: "Изменить: Фрирен" }));
+    const dialog = await screen.findByRole("dialog", { name: "Фрирен" });
+    expect(within(dialog).getByLabelText("Вид")).toHaveValue("anime");
+    await user.selectOptions(within(dialog).getByLabelText("Статус"), "Бросила");
+    await user.clear(within(dialog).getByLabelText("Серия"));
+    await user.type(within(dialog).getByLabelText("Серия"), "7");
+    await user.type(within(dialog).getByLabelText("Кто посоветовал"), "Аня");
+    await user.upload(
+      within(dialog).getByLabelText("Добавить кадры"),
+      new File(["png"], "frame.png", { type: "image/png" }),
+    );
+    expect(within(dialog).getByText("Выбрано файлов: 1")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() =>
+      expect(trackerItems().find((item) => item.title === "Фрирен")).toMatchObject({
+        status: "dropped",
+        progress: 7,
+        recommended_by: "Аня",
+        finished_at: MOCK_TODAY,
+      }),
+    );
+    await waitFor(() =>
+      expect(trackerItems().find((item) => item.title === "Фрирен")?.images).toHaveLength(1),
+    );
+    const card = await screen.findByRole("listitem", { name: "Фрирен" });
+    expect(within(card).getByText("Бросила")).toBeInTheDocument();
+    expect(within(card).getByText("С1 · серия 7 из 28")).toBeInTheDocument();
+  });
+
+  it("удаляет кадр, начинает и удаляет фильм", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("button", { name: "Открыть: Сталкер" }));
+    const dialog = await screen.findByRole("dialog", { name: "Сталкер" });
+    await user.click(within(dialog).getByRole("button", { name: "Удалить кадр" }));
+    await waitFor(() =>
+      expect(trackerItems().find((item) => item.title === "Сталкер")?.images).toHaveLength(0),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
+
+    await user.click(screen.getByRole("button", { name: "Смотрю: Зеркало" }));
+    await waitFor(() =>
+      expect(trackerItems().find((item) => item.title === "Зеркало")).toMatchObject({
+        status: "in_progress",
+        started_at: MOCK_TODAY,
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Удалить: Зеркало" }));
+    await user.click(await screen.findByRole("button", { name: "Удалить" }));
+    await waitFor(() =>
+      expect(trackerItems().some((item) => item.title === "Зеркало")).toBe(false),
+    );
+  });
+
+  it("ищет, сортирует и сбрасывает отбор по автору", async () => {
+    const user = userEvent.setup();
+    open("/tracker/movies?creator=Андрей Тарковский");
+    expect(await screen.findByText(/Только «Андрей Тарковский»/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "показать всех" }));
+    await waitFor(() =>
+      expect(screen.queryByText(/Только «Андрей Тарковский»/)).not.toBeInTheDocument(),
+    );
+    await user.selectOptions(screen.getByLabelText("Сортировка"), "По названию");
+    const cards = await screen.findAllByRole("listitem", { name: /Зеркало|Сталкер/ });
+    expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual(["Зеркало", "Сталкер"]);
+    await user.type(screen.getByLabelText("Поиск"), "стал");
+    await waitFor(() =>
+      expect(screen.queryByRole("listitem", { name: "Зеркало" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("сообщает об ошибке сохранения", async () => {
+    server.use(
+      http.patch(apiUrl("/tracker/items/:id"), () =>
+        HttpResponse.json({ detail: "Нельзя сохранить" }, { status: 400 }),
+      ),
+    );
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("button", { name: "Смотрю: Зеркало" }));
+    expect(await screen.findByText("Нельзя сохранить")).toBeInTheDocument();
+  });
+
+  it("не создаёт дубль, если кадр при добавлении не загрузился", async () => {
+    server.use(
+      http.post(apiUrl("/tracker/items/:id/images"), () =>
+        HttpResponse.json({ detail: "Файл слишком большой" }, { status: 400 }),
+      ),
+    );
+    const user = userEvent.setup();
+    open("/tracker/movies");
+    await user.click(await screen.findByRole("button", { name: "Добавить" }));
+    const dialog = await screen.findByRole("dialog", { name: "Добавить: Кино" });
+    await user.type(within(dialog).getByLabelText("Название"), "Солярис");
+    await user.upload(
+      within(dialog).getByLabelText("Добавить кадры"),
+      new File(["кадр"], "frame.png", { type: "image/png" }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Добавить" }));
+
+    expect(
+      await screen.findByText("Не загрузились кадры: 1. Добавь их в правке"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Добавить: Кино" })).not.toBeInTheDocument();
+    expect(trackerItems().filter((item) => item.title === "Солярис")).toHaveLength(1);
+  });
+
+  it("сообщает об ошибке загрузки", async () => {
+    server.use(
+      http.get(apiUrl("/tracker/items"), () =>
+        HttpResponse.json({ detail: "Tracker недоступен" }, { status: 400 }),
+      ),
+    );
+    open();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tracker недоступен");
+  });
+});

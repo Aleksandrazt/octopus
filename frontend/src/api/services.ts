@@ -5,6 +5,7 @@ export const SERVICES = [
   "publications",
   "diary",
   "wishlist",
+  "tracker",
   "credentials",
   "execution-worker",
   "task-manager",

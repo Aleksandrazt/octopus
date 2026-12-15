@@ -1,5 +1,5 @@
 """
-Проверки SQL миграций Wishlist, Diary, Credentials и Publications без подключения к базе
+Проверки SQL миграций Wishlist, Tracker, Diary, Credentials и Publications без подключения к базе
 """
 
 from io import StringIO
@@ -19,6 +19,12 @@ MIGRATIONS = [
         ["DROP TYPE wishlist.wish_status"],
     ),
     ("diary", "0001_create_diary", "diary.photos", []),
+    (
+        "tracker",
+        "0003_add_playlist_kind",
+        "tracker.images",
+        ["DROP TYPE tracker.title_kind"],
+    ),
     (
         "credentials",
         "0001_create_secrets",

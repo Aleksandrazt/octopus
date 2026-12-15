@@ -352,9 +352,9 @@ function withIds(fields: NewField[]): MockField[] {
   }));
 }
 
-/** Записи для воспоминаний: обычные и шаблонов, которые там показываются */
+/** Запись для воспоминаний: только обычная, без шаблона */
 function memorable(entry: MockEntry): boolean {
-  return !entry.template_id || Boolean(templates.get(entry.template_id)?.show_in_memories);
+  return !entry.template_id;
 }
 
 function allPhotos() {

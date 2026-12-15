@@ -91,7 +91,12 @@ export function WishlistPage() {
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
         <SectionIcon section={SECTIONS.wishlist} />
         <span className="text-sm font-medium">{SECTIONS.wishlist.title}</span>
-        <Button variant="primary" className="ml-auto" onClick={() => setCreating(true)}>
+        <Button
+          variant="primary"
+          className="ml-auto"
+          aria-label="Добавить"
+          onClick={() => setCreating(true)}
+        >
           <Plus className="size-4" />
           <span className="hidden sm:inline">Добавить</span>
         </Button>

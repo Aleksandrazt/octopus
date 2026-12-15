@@ -345,7 +345,7 @@ export function TemplateDialog({
             className="size-4 accent-accent"
             onChange={(event) => changeSettings({ showInMemories: event.target.checked })}
           />
-          Показывать записи в воспоминаниях
+          Фото записей могут быть обложкой дня в календаре
         </label>
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Отмена</Button>

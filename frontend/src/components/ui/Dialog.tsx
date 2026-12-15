@@ -14,16 +14,36 @@ interface DialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly title: string;
   readonly description?: string;
+  /** Закрывать кликом мимо окна: только для просмотра, где нечего потерять */
+  readonly closeOnOutsideClick?: boolean;
   readonly children: ReactNode;
 }
 
-/** Модальное окно на Radix: фокус, Esc и блокировку прокрутки берёт на себя библиотека */
-export function Dialog({ open, onOpenChange, title, description, children }: DialogProps) {
+/** Запретить закрытие кликом мимо: в окне может быть почти заполненная форма */
+function keepOpen(event: Event) {
+  event.preventDefault();
+}
+
+/**
+ * Модальное окно на Radix: фокус, Esc и блокировку прокрутки берёт на себя библиотека.
+ * По умолчанию клик мимо окна его не закрывает, закрывают крестик, «Отмена» и Esc
+ */
+export function Dialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  closeOnOutsideClick = false,
+  children,
+}: DialogProps) {
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
         <RadixDialog.Overlay className={OVERLAY} />
-        <RadixDialog.Content className={`${CONTENT} w-[min(560px,92vw)]`}>
+        <RadixDialog.Content
+          className={`${CONTENT} w-[min(560px,92vw)]`}
+          onInteractOutside={closeOnOutsideClick ? undefined : keepOpen}
+        >
           <div className="mb-5 flex items-start justify-between gap-4">
             <div>
               <RadixDialog.Title className="text-lg font-semibold">{title}</RadixDialog.Title>

@@ -313,6 +313,13 @@ class DiaryService[Session](
         await self._files.delete(str(photo_id) for photo_id in photo_ids)
         return deleted
 
+    async def existing(self, ids: Sequence[UUID]) -> list[UUID]:
+        """
+        Вернуть UUID записей, которые ещё не удалены: по ним другие сервисы сверяют ссылки
+        """
+        async with self._stores() as stores:
+            return await stores.entries.existing(ids)
+
     async def calendar(self, year: int, month: int) -> list[CalendarDay]:
         """
         Вернуть дни месяца, в которых есть записи
