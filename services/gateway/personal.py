@@ -73,6 +73,11 @@ diary = service_router(
         Route("/diary/photos/{photo_id}/content", GET, stream=True),
         Route("/diary/photos/{photo_id}", PATCH),
         Route("/diary/photos/{photo_id}", DELETE),
+        Route("/diary/templates", GET),
+        Route("/diary/templates", POST, CREATED),
+        Route("/diary/templates/{template_id}", GET),
+        Route("/diary/templates/{template_id}", PATCH),
+        Route("/diary/templates/{template_id}", DELETE),
     ],
 )
 

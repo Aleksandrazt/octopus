@@ -1,6 +1,8 @@
 import { format, subDays, subYears } from "date-fns";
 import { http, HttpResponse } from "msw";
 
+import { titleFromPattern } from "@/features/diary/templates";
+
 import { apiUrl } from "./url";
 
 /** Фото в формате ReadPhoto из services/diary/schema/entry.py */
@@ -22,9 +24,52 @@ export interface MockEntry {
   entry_date: string;
   title: string | null;
   text: string | null;
+  template_id: string | null;
+  values: Record<string, number | string | Record<string, number | string>[]>;
   photos: MockPhoto[];
   created_at: string;
   updated_at: string;
+}
+
+interface MockColumn {
+  id: string;
+  label: string;
+  kind: "number" | "text";
+  unit: string | null;
+}
+
+interface MockField extends Omit<MockColumn, "kind"> {
+  kind: "number" | "text" | "list";
+  columns: MockColumn[] | null;
+}
+
+/** Шаблон в формате ReadTemplate из services/diary/schema/template.py */
+export interface MockTemplate {
+  id_: string;
+  name: string;
+  fields: MockField[];
+  show_in_memories: boolean;
+  required_media: "photo" | "video" | null;
+  display: "default" | "quote";
+  title_pattern: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function mockTemplate(
+  fields: Partial<MockTemplate> & Pick<MockTemplate, "name" | "fields">,
+): MockTemplate {
+  const now = new Date().toISOString();
+  return {
+    id_: crypto.randomUUID(),
+    show_in_memories: false,
+    required_media: null,
+    display: "default",
+    title_pattern: null,
+    created_at: now,
+    updated_at: now,
+    ...fields,
+  };
 }
 
 const ISO_DATE = "yyyy-MM-dd";
@@ -57,6 +102,8 @@ export function mockEntry(fields: Partial<MockEntry> & Pick<MockEntry, "entry_da
     id_: crypto.randomUUID(),
     title: null,
     text: null,
+    template_id: null,
+    values: {},
     photos: [],
     created_at: now,
     updated_at: now,
@@ -67,8 +114,130 @@ export function mockEntry(fields: Partial<MockEntry> & Pick<MockEntry, "entry_da
 const daysAgo = (days: number) => format(subDays(new Date(), days), ISO_DATE);
 const yearsAgo = (years: number) => format(subYears(new Date(), years), ISO_DATE);
 
+const text = (id: string, label: string): MockField => ({
+  id,
+  label,
+  kind: "text",
+  unit: null,
+  columns: null,
+});
+const number = (id: string, label: string, unit: string | null = null): MockField => ({
+  id,
+  label,
+  kind: "number",
+  unit,
+  columns: null,
+});
+
+/** Типы по умолчанию, как в миграции services/diary 0004_entry_templates */
+const QUOTE = mockTemplate({
+  id_: "0d1a0000-0000-4000-8000-000000000001",
+  name: "Цитата",
+  display: "quote",
+  fields: [text("author", "Автор"), text("source", "Источник")],
+});
+const DANCE = mockTemplate({
+  id_: "0d1a0000-0000-4000-8000-000000000002",
+  name: "Танцы",
+  required_media: "video",
+  show_in_memories: true,
+  title_pattern: "{Подо что танцую}",
+  fields: [text("music", "Подо что танцую")],
+});
+const MUSIC = mockTemplate({
+  id_: "0d1a0000-0000-4000-8000-000000000003",
+  name: "Музыка",
+  required_media: "video",
+  show_in_memories: true,
+  title_pattern: "{Что пою или играю}",
+  fields: [text("piece", "Что пою или играю")],
+});
+const BODY = mockTemplate({
+  id_: "0d1a0000-0000-4000-8000-000000000004",
+  name: "Состояние тела",
+  required_media: "photo",
+  title_pattern: "Замер от {дата}",
+  fields: [
+    number("weight", "Вес", "кг"),
+    number("waist", "Талия", "см"),
+    number("hips", "Бёдра", "см"),
+  ],
+});
+const SPORT = mockTemplate({
+  id_: "0d1a0000-0000-4000-8000-000000000005",
+  name: "Спорт",
+  title_pattern: "Тренировка {дата}",
+  fields: [
+    {
+      id: "exercises",
+      label: "Упражнения",
+      kind: "list",
+      unit: null,
+      columns: [
+        { id: "name", label: "Упражнение", kind: "text", unit: null },
+        { id: "sets", label: "Подходы", kind: "number", unit: null },
+        { id: "reps", label: "Повторы", kind: "number", unit: null },
+        { id: "weight", label: "Рабочий вес", kind: "number", unit: "кг" },
+      ],
+    },
+  ],
+});
+
+export const DEFAULT_TEMPLATES = { QUOTE, DANCE, MUSIC, BODY, SPORT } as const;
+
+function demoTemplates(): MockTemplate[] {
+  return [QUOTE, DANCE, MUSIC, BODY, SPORT];
+}
+
 function demoEntries(): MockEntry[] {
+  const body = [
+    [56, 63.4, 72, 98],
+    [42, 62.8, 71, 97.5],
+    [28, 62.1, 70, 97],
+    [14, 61.7, 69.5, 96],
+    [1, 61.2, 68.5, 95.5],
+  ] as const;
+  const squat = [40, 42.5, 45, 47.5, 50];
   return [
+    ...body.map(([days, weight, waist, hips]) =>
+      mockEntry({
+        entry_date: daysAgo(days),
+        template_id: BODY.id_,
+        values: { weight, waist, hips },
+        photos: [mockPhoto({ caption: "Фигура", tags: ["прогресс"] })],
+      }),
+    ),
+    ...squat.map((weight, index) =>
+      mockEntry({
+        entry_date: daysAgo(57 - index * 14),
+        template_id: SPORT.id_,
+        values: {
+          exercises: [
+            { name: "Присед", sets: 4, reps: 8, weight },
+            { name: "Жим лёжа", sets: 3, reps: 10, weight: 25 + index * 2.5 },
+            { name: "Планка", sets: 3 },
+          ],
+        },
+      }),
+    ),
+    mockEntry({
+      entry_date: daysAgo(5),
+      text: "Счастье — это когда тебя понимают.",
+      template_id: QUOTE.id_,
+      values: { author: "Георгий Полонский", source: "«Доживём до понедельника»" },
+    }),
+    mockEntry({
+      entry_date: daysAgo(12),
+      text: "Делай, что должно, и будь что будет.",
+      template_id: QUOTE.id_,
+      values: { author: "Марк Аврелий" },
+    }),
+    mockEntry({
+      entry_date: daysAgo(2),
+      template_id: DANCE.id_,
+      values: { music: "Romeo Santos — Propuesta Indecente" },
+      photos: [mockPhoto({ content_type: "video/mp4", caption: "Связка", tags: ["танцы"] })],
+    }),
     mockEntry({
       entry_date: daysAgo(0),
       title: "Первый снег",
@@ -106,6 +275,7 @@ function demoEntries(): MockEntry[] {
 }
 
 const entries = new Map<string, MockEntry>();
+const templates = new Map<string, MockTemplate>();
 /** Загруженные в режиме моков файлы; у демо-фото картинка рисуется на лету */
 const uploads = new Map<string, Blob>();
 /** SHA-256 загруженных файлов, как у колонки sha256 в services/diary/models/entry.py */
@@ -116,18 +286,75 @@ async function sha256(file: Blob): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Заменить содержимое дневника; без аргумента — демонстрационные записи */
-export function resetDiary(items: ReadonlyArray<MockEntry> = demoEntries()): void {
+/** Заменить содержимое дневника; без аргументов — демонстрационные записи и шаблоны */
+/** Заголовок по шаблону типа записи, как его собирает Diary */
+function withTitle(entry: MockEntry): MockEntry {
+  const template = entry.template_id ? templates.get(entry.template_id) : undefined;
+  if (!template?.title_pattern) {
+    return entry;
+  }
+  const title = titleFromPattern(
+    {
+      id: template.id_,
+      name: template.name,
+      fields: template.fields,
+      showInMemories: template.show_in_memories,
+      requiredMedia: template.required_media,
+      display: template.display,
+      titlePattern: template.title_pattern,
+    },
+    entry.entry_date,
+    entry.values,
+  );
+  return { ...entry, title };
+}
+
+export function resetDiary(
+  items?: ReadonlyArray<MockEntry>,
+  itemTemplates: ReadonlyArray<MockTemplate> = items ? [] : demoTemplates(),
+): void {
+  templates.clear();
+  itemTemplates.forEach((template) => templates.set(template.id_, structuredClone(template)));
   entries.clear();
   uploads.clear();
   hashes.clear();
-  items.forEach((entry) => entries.set(entry.id_, structuredClone(entry)));
+  // Демо-записям заголовок собирается так же, как при сохранении в Diary
+  (items ?? demoEntries().map(withTitle)).forEach((entry) =>
+    entries.set(entry.id_, structuredClone(entry)),
+  );
 }
 
 resetDiary();
 
 export function diaryEntries(): MockEntry[] {
   return [...entries.values()];
+}
+
+export function diaryTemplates(): MockTemplate[] {
+  return [...templates.values()];
+}
+
+type NewField = Omit<MockField, "id" | "columns"> & {
+  id?: string;
+  columns: (Omit<MockColumn, "id"> & { id?: string })[] | null;
+};
+
+/** Идентификаторы новым полям и колонкам, как default_factory в services/diary */
+function withIds(fields: NewField[]): MockField[] {
+  return fields.map((field) => ({
+    ...field,
+    id: field.id ?? crypto.randomUUID().slice(0, 12),
+    columns:
+      field.columns?.map((column) => ({
+        ...column,
+        id: column.id ?? crypto.randomUUID().slice(0, 12),
+      })) ?? null,
+  }));
+}
+
+/** Записи для воспоминаний: обычные и шаблонов, которые там показываются */
+function memorable(entry: MockEntry): boolean {
+  return !entry.template_id || Boolean(templates.get(entry.template_id)?.show_in_memories);
 }
 
 function allPhotos() {
@@ -168,12 +395,17 @@ function calendar(year: number, month: number) {
     .map(([date, items]) => {
       const media = items.flatMap((entry) => entry.photos);
       const photos = media.filter((photo) => photo.kind === "photo");
+      // Как в Diary: фото скрытых из воспоминаний типов обложкой не становятся
+      const cover = items
+        .filter(memorable)
+        .flatMap((entry) => entry.photos)
+        .find((photo) => photo.kind === "photo");
       return {
         entry_date: date,
         entries: items.length,
         photos: photos.length,
         videos: media.length - photos.length,
-        cover_url: photos[0]?.content_url ?? null,
+        cover_url: cover?.content_url ?? null,
       };
     });
 }
@@ -209,8 +441,10 @@ export const diaryHandlers = [
     const params = new URL(request.url).searchParams;
     const from = params.get("date_from") ?? "0000-01-01";
     const to = params.get("date_to") ?? "9999-12-31";
+    const template = params.get("template_id");
     const items = diaryEntries()
       .filter((entry) => entry.entry_date >= from && entry.entry_date <= to)
+      .filter((entry) => !template || entry.template_id === template)
       .sort(byDate);
     return HttpResponse.json({
       items: params.get("direction") === "asc" ? items : items.reverse(),
@@ -218,8 +452,11 @@ export const diaryHandlers = [
     });
   }),
   http.post(url("/entries"), async ({ request }) => {
-    const body = (await request.json()) as Pick<MockEntry, "entry_date" | "title" | "text">;
-    const entry = mockEntry(body);
+    const body = (await request.json()) as Pick<
+      MockEntry,
+      "entry_date" | "title" | "text" | "template_id" | "values"
+    >;
+    const entry = withTitle(mockEntry(body));
     entries.set(entry.id_, entry);
     return HttpResponse.json({ id: entry.id_ }, { status: 201 });
   }),
@@ -233,6 +470,7 @@ export const diaryHandlers = [
       return notFound("Запись дневника не найдена");
     }
     Object.assign(entry, await request.json(), { updated_at: new Date().toISOString() });
+    Object.assign(entry, withTitle(entry));
     return ok();
   }),
   http.post(url("/entries/:id/photos"), async ({ params, request }) => {
@@ -303,13 +541,53 @@ export const diaryHandlers = [
   http.get(url("/memories/on-this-day"), ({ request }) => {
     const on = new URL(request.url).searchParams.get("on") ?? "";
     const items = diaryEntries()
+      .filter(memorable)
       .filter((entry) => entry.entry_date.slice(5) === on.slice(5) && entry.entry_date < on)
       .sort((a, b) => byDate(b, a));
     return HttpResponse.json(items);
   }),
   http.get(url("/memories/random"), ({ request }) => {
     const limit = Number(new URL(request.url).searchParams.get("limit") ?? 6);
-    return HttpResponse.json(shuffled(diaryEntries()).slice(0, limit));
+    return HttpResponse.json(shuffled(diaryEntries().filter(memorable)).slice(0, limit));
+  }),
+  http.get(url("/templates"), () =>
+    HttpResponse.json(diaryTemplates().sort((a, b) => a.name.localeCompare(b.name, "ru"))),
+  ),
+  http.post(url("/templates"), async ({ request }) => {
+    const body = (await request.json()) as Omit<MockTemplate, "id_" | "fields"> & {
+      fields: NewField[];
+    };
+    if (diaryTemplates().some((item) => item.name.toLowerCase() === body.name.toLowerCase())) {
+      return HttpResponse.json({ detail: "Шаблон с таким названием уже есть" }, { status: 409 });
+    }
+    const template = mockTemplate({
+      ...body,
+      fields: withIds(body.fields),
+    });
+    templates.set(template.id_, template);
+    return HttpResponse.json({ id: template.id_ }, { status: 201 });
+  }),
+  http.patch(url("/templates/:id"), async ({ params, request }) => {
+    const template = templates.get(String(params.id));
+    if (!template) {
+      return notFound("Шаблон записи не найден");
+    }
+    const body = (await request.json()) as Partial<Omit<MockTemplate, "fields">> & {
+      fields?: NewField[];
+    };
+    Object.assign(template, body, { fields: body.fields ? withIds(body.fields) : template.fields });
+    return ok();
+  }),
+  http.delete(url("/templates/:id"), ({ params }) => {
+    const id = String(params.id);
+    const used = diaryEntries().filter((entry) => entry.template_id === id).length;
+    if (used) {
+      return HttpResponse.json(
+        { detail: `По шаблону есть записи (${used}), сначала удали их или смени им тип` },
+        { status: 409 },
+      );
+    }
+    return templates.delete(id) ? ok() : notFound("Шаблон записи не найден");
   }),
   http.get(url("/tags"), () => HttpResponse.json(tagUsage())),
 ];

@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Confirm, Dialog } from "@/components/ui/Dialog";
 import { Field, Textarea } from "@/components/ui/Field";
+import { cn } from "@/lib/cn";
 
 import type { Photo } from "./api";
 import { useDeletePhoto, useUpdatePhoto } from "./hooks";
@@ -14,8 +15,17 @@ import { TagInput } from "./TagInput";
 const NOUNS = { photo: "фото", video: "видео" } as const;
 const TITLES = { photo: "Фото", video: "Видео" } as const;
 
-/** Фото или видео записи с подписью и тегами; теги ведут в поиск по теме */
-export function PhotoCard({ photo }: { readonly photo: Photo }) {
+/**
+ * Фото или видео записи с подписью и тегами; теги ведут в поиск по теме.
+ * lockedReason запрещает удаление, например последнего видео в записи «Танцы»
+ */
+export function PhotoCard({
+  photo,
+  lockedReason,
+}: {
+  readonly photo: Photo;
+  readonly lockedReason?: string;
+}) {
   const [editing, setEditing] = useState(false);
   const remove = useDeletePhoto();
   const noun = NOUNS[photo.kind];
@@ -39,38 +49,57 @@ export function PhotoCard({ photo }: { readonly photo: Photo }) {
         >
           <Pencil className="size-3.5" />
         </IconButton>
-        <Confirm
-          trigger={
-            <IconButton label={`Удалить ${noun}`} className="bg-black/60 text-white">
-              <Trash2 className="size-3.5" />
-            </IconButton>
-          }
-          title={`Удалить ${noun}?`}
-          description="Файл будет удалён из дневника без возможности восстановления."
-          confirmLabel="Удалить"
-          onConfirm={() => remove.mutate(photo.id)}
-        />
+        {lockedReason ? (
+          <IconButton
+            label={`Удалить ${noun}`}
+            title={lockedReason}
+            disabled
+            className="bg-black/60 text-white"
+          >
+            <Trash2 className="size-3.5" />
+          </IconButton>
+        ) : (
+          <Confirm
+            trigger={
+              <IconButton label={`Удалить ${noun}`} className="bg-black/60 text-white">
+                <Trash2 className="size-3.5" />
+              </IconButton>
+            }
+            title={`Удалить ${noun}?`}
+            description="Файл будет удалён из дневника без возможности восстановления."
+            confirmLabel="Удалить"
+            onConfirm={() => remove.mutate(photo.id)}
+          />
+        )}
       </span>
       {photo.caption || photo.tags.length ? (
         <figcaption className="flex flex-col gap-1 p-2 text-xs">
           {photo.caption ? <span className="line-clamp-2 text-ink">{photo.caption}</span> : null}
-          {photo.tags.length ? (
-            <span className="flex flex-wrap gap-1">
-              {photo.tags.map((tag) => (
-                <Link
-                  key={tag}
-                  to={`/diary/photos/${encodeURIComponent(tag)}`}
-                  className="text-rose-300 hover:underline"
-                >
-                  #{tag}
-                </Link>
-              ))}
-            </span>
-          ) : null}
+          <TagLinks tags={photo.tags} />
         </figcaption>
       ) : null}
       {editing ? <PhotoDialog photo={photo} onClose={() => setEditing(false)} /> : null}
     </figure>
+  );
+}
+
+/** Теги фото ссылками на поиск по теме */
+export function TagLinks({ tags }: { readonly tags: ReadonlyArray<string> }) {
+  if (!tags.length) {
+    return null;
+  }
+  return (
+    <span className="flex flex-wrap gap-1">
+      {tags.map((tag) => (
+        <Link
+          key={tag}
+          to={`/diary/photos/${encodeURIComponent(tag)}`}
+          className="text-rose-300 hover:underline"
+        >
+          #{tag}
+        </Link>
+      ))}
+    </span>
   );
 }
 
@@ -94,7 +123,7 @@ function PhotoDialog({ photo, onClose }: { readonly photo: Photo; readonly onClo
       description={photo.caption ?? undefined}
     >
       {photo.kind === "video" ? (
-        <VideoPlayer photo={photo} />
+        <VideoPlayer photo={photo} className="mb-5 max-h-[50vh]" />
       ) : (
         <img
           src={photo.src}
@@ -134,13 +163,22 @@ function PhotoDialog({ photo, onClose }: { readonly photo: Photo; readonly onClo
  * Проигрыватель с перемоткой. Видео HEVC с iPhone Chrome на Windows часто не показывает:
  * тогда файл остаётся в дневнике, и его можно скачать
  */
-function VideoPlayer({ photo }: { readonly photo: Photo }) {
+export function VideoPlayer({
+  photo,
+  className,
+}: {
+  readonly photo: Photo;
+  readonly className?: string;
+}) {
   const [unplayable, setUnplayable] = useState(false);
   if (unplayable) {
     return (
       <div
         role="alert"
-        className="mb-5 flex flex-col items-start gap-3 rounded-lg bg-raised p-4 text-sm"
+        className={cn(
+          "flex flex-col items-start gap-3 rounded-lg bg-raised p-4 text-sm",
+          className,
+        )}
       >
         <p>
           Браузер не может воспроизвести это видео. Так бывает с роликами iPhone в формате HEVC:
@@ -165,7 +203,7 @@ function VideoPlayer({ photo }: { readonly photo: Photo }) {
       playsInline
       preload="metadata"
       aria-label={photo.caption ?? "Видео"}
-      className="mb-5 max-h-[50vh] w-full rounded-lg bg-black"
+      className={cn("w-full rounded-lg bg-black", className)}
       onError={() => setUnplayable(true)}
     />
   );

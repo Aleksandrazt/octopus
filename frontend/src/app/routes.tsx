@@ -34,6 +34,12 @@ export const routes: RouteObject[] = [
         }),
       },
       {
+        path: "diary/progress/:templateId?",
+        lazy: async () => ({
+          Component: (await import("@/features/diary/ProgressPage")).ProgressPage,
+        }),
+      },
+      {
         path: "wishlist",
         lazy: async () => ({
           Component: (await import("@/features/wishlist/WishlistPage")).WishlistPage,

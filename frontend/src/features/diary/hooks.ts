@@ -3,7 +3,13 @@ import { toast } from "sonner";
 
 import { errorText } from "@/lib/errors";
 
-import { diaryApi, type EntryDraft, type NewPhoto, type PhotoChanges } from "./api";
+import {
+  diaryApi,
+  type EntryDraft,
+  type NewPhoto,
+  type PhotoChanges,
+  type TemplateDraft,
+} from "./api";
 import { describeUploaded, kindOf, type MediaKind } from "./media";
 
 /** Сколько случайных воспоминаний показывать в подборке */
@@ -17,6 +23,9 @@ export const diaryKeys = {
   random: () => [...diaryKeys.all, "random"] as const,
   tags: () => [...diaryKeys.all, "tags"] as const,
   photos: (tag: string) => [...diaryKeys.all, "photos", tag] as const,
+  templates: () => [...diaryKeys.all, "templates"] as const,
+  templateEntries: (id: string) => [...diaryKeys.all, "template-entries", id] as const,
+  quotes: (ids: ReadonlyArray<string>) => [...diaryKeys.all, "quotes", ...ids] as const,
 };
 
 export function useCalendar(year: number, month: number) {
@@ -58,6 +67,42 @@ export function usePhotosWithTag(tag: string | undefined) {
     queryKey: diaryKeys.photos(tag ?? ""),
     queryFn: ({ signal }) => diaryApi.photosWithTag(tag ?? "", signal),
     enabled: Boolean(tag),
+  });
+}
+
+export function useTemplates() {
+  return useQuery({
+    queryKey: diaryKeys.templates(),
+    queryFn: ({ signal }) => diaryApi.templates(signal),
+  });
+}
+
+export function useTemplateEntries(templateId: string | undefined) {
+  return useQuery({
+    queryKey: diaryKeys.templateEntries(templateId ?? ""),
+    queryFn: ({ signal }) => diaryApi.templateEntries(templateId ?? "", signal),
+    enabled: Boolean(templateId),
+  });
+}
+
+/** Все цитаты: записи шаблонов с видом «цитата» вместе с их шаблоном */
+export function useQuotes() {
+  const { data: templates = [] } = useTemplates();
+  const quoteTemplates = templates.filter(({ display }) => display === "quote");
+  return useQuery({
+    queryKey: diaryKeys.quotes(quoteTemplates.map(({ id }) => id)),
+    queryFn: async ({ signal }) => {
+      const lists = await Promise.all(
+        quoteTemplates.map(async (template) => ({
+          template,
+          entries: await diaryApi.templateEntries(template.id, signal),
+        })),
+      );
+      return lists.flatMap(({ template, entries }) =>
+        entries.map((entry) => ({ template, entry })),
+      );
+    },
+    enabled: quoteTemplates.length > 0,
   });
 }
 
@@ -198,6 +243,43 @@ export function useDeletePhoto() {
     mutationFn: (id: string) => diaryApi.deletePhoto(id),
     onSuccess: async () => {
       toast.success("Фото удалено");
+      await invalidate();
+    },
+    onError: notifyError,
+  });
+}
+
+/** Новый шаблон; onSuccess получает его UUID, чтобы сразу открыть прогресс по нему */
+export function useCreateTemplate() {
+  const invalidate = useInvalidateDiary();
+  return useMutation({
+    mutationFn: (draft: TemplateDraft) => diaryApi.createTemplate(draft),
+    onSuccess: async () => {
+      toast.success("Шаблон создан");
+      await invalidate();
+    },
+    onError: notifyError,
+  });
+}
+
+export function useUpdateTemplate(id: string) {
+  const invalidate = useInvalidateDiary();
+  return useMutation({
+    mutationFn: (draft: TemplateDraft) => diaryApi.updateTemplate(id, draft),
+    onSuccess: async () => {
+      toast.success("Шаблон сохранён");
+      await invalidate();
+    },
+    onError: notifyError,
+  });
+}
+
+export function useDeleteTemplate() {
+  const invalidate = useInvalidateDiary();
+  return useMutation({
+    mutationFn: (id: string) => diaryApi.deleteTemplate(id),
+    onSuccess: async () => {
+      toast.success("Шаблон удалён");
       await invalidate();
     },
     onError: notifyError,

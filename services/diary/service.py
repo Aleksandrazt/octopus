@@ -5,13 +5,22 @@
 import calendar
 import logging
 from collections import defaultdict
-from collections.abc import AsyncIterable, AsyncIterator, Callable, Sequence
+from collections.abc import (
+    AsyncIterable,
+    AsyncIterator,
+    Callable,
+    Collection,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Final, override
+from typing import Any, Final, override
 from uuid import UUID, uuid4
+
+from pydantic import BaseModel
 
 from services.common.crud import CrudService
 from services.common.db.transactions import Transactions
@@ -23,7 +32,15 @@ from services.common.files import (
     VideoType,
     save_then_record,
 )
-from services.diary.contracts import Entries, EntryData, MonthDay, PhotoData, Photos
+from services.diary.contracts import (
+    Entries,
+    EntryData,
+    MonthDay,
+    PhotoData,
+    Photos,
+    TemplateData,
+    Templates,
+)
 from services.diary.schema.entry import (
     AddedPhoto,
     CalendarDay,
@@ -34,6 +51,14 @@ from services.diary.schema.entry import (
     UpdateEntry,
     UpdatePhoto,
     photo_content_url,
+)
+from services.diary.schema.template import (
+    CreateTemplate,
+    InvalidValuesError,
+    TemplateField,
+    TemplateRules,
+    UpdateTemplate,
+    check_title_pattern,
 )
 
 LEAP_DAY: Final = MonthDay(2, 29)
@@ -57,6 +82,25 @@ class EntryNotFoundError(LookupError):
     """
     Запись дневника не найдена
     """
+
+
+class TemplateNotFoundError(LookupError):
+    """
+    Шаблон особой записи не найден
+    """
+
+
+class TemplateInUseError(Exception):
+    """
+    По шаблону есть записи, поэтому удалить его нельзя
+    """
+
+    def __init__(self, entries: int) -> None:
+        """
+        Запомнить число записей по шаблону
+        """
+        super().__init__(entries)
+        self.entries = entries
 
 
 class DuplicatePhotoError(Exception):
@@ -104,9 +148,14 @@ def anniversary_days(on: date) -> list[MonthDay]:
     return days
 
 
-def calendar_days(entries: Sequence[EntryData]) -> list[CalendarDay]:
+def calendar_days(
+    entries: Sequence[EntryData], hidden_templates: Collection[UUID] = frozenset()
+) -> list[CalendarDay]:
     """
     Сгруппировать записи по датам; обложка дня — первое фото дня, видео обложкой не бывает
+
+    Фото записей скрытых типов, например фигура из замеров, обложкой не становятся,
+    но учитываются в числе фото дня.
     """
     by_date: defaultdict[date, list[EntryData]] = defaultdict(list)
     for entry in entries:
@@ -115,26 +164,67 @@ def calendar_days(entries: Sequence[EntryData]) -> list[CalendarDay]:
     for entry_date, day_entries in sorted(by_date.items()):
         media = [photo for entry in day_entries for photo in entry.photos]
         photos = [photo for photo in media if MediaKind.of(photo.content_type) is MediaKind.PHOTO]
+        covers = [
+            photo
+            for entry in day_entries
+            if entry.template_id not in hidden_templates
+            for photo in entry.photos
+            if MediaKind.of(photo.content_type) is MediaKind.PHOTO
+        ]
         days.append(
             CalendarDay(
                 entry_date=entry_date,
                 entries=len(day_entries),
                 photos=len(photos),
                 videos=len(media) - len(photos),
-                cover_url=photo_content_url(photos[0].id_) if photos else None,
+                cover_url=photo_content_url(covers[0].id_) if covers else None,
             )
         )
     return days
 
 
+async def entry_rules(templates: Templates, template_id: UUID | None) -> TemplateRules | None:
+    """
+    Прочитать правила шаблона записи; у обычной записи шаблона нет
+    """
+    if template_id is None:
+        return None
+    template = await templates.get(template_id)
+    if template is None:
+        raise TemplateNotFoundError(template_id)
+    return TemplateRules.of(template.fields, template.title_pattern)
+
+
+def check_entry_values(rules: TemplateRules | None, values: Mapping[str, Any]) -> None:
+    """
+    Проверить значения записи по полям её шаблона; у обычной записи значений нет
+    """
+    if rules is not None:
+        rules.check(values)
+    elif values:
+        raise InvalidValuesError("У обычной записи нет полей шаблона")
+
+
+def with_title[RecordT: CreateEntry | UpdateEntry](
+    record: RecordT, rules: TemplateRules | None, entry_date: date, values: Mapping[str, Any]
+) -> RecordT:
+    """
+    Подставить заголовок из шаблона типа записи; без шаблона заголовка он остаётся введённым
+    """
+    if rules is None or rules.title_pattern is None:
+        return record
+    return record.model_copy(update={"title": rules.title(entry_date, values)})
+
+
 @dataclass(frozen=True, slots=True)
 class DiaryStores:
     """
-    Репозитории записей и фотографий одной транзакции
+    Репозитории записей, фотографий и шаблонов одной транзакции
     """
 
     entries: Entries
     photos: Photos
+    templates: Templates
 
 
 class DiaryService[Session](
@@ -152,6 +242,7 @@ class DiaryService[Session](
         engine: Transactions[Session],
         entries_factory: Callable[[Session], Entries],
         photos_factory: Callable[[Session], Photos],
+        templates_factory: Callable[[Session], Templates],
         files: MediaFiles,
         upload_rules: UploadRules,
     ) -> None:
@@ -160,16 +251,56 @@ class DiaryService[Session](
         """
         super().__init__(engine, entries_factory)
         self._photos_factory = photos_factory
+        self._templates_factory = templates_factory
         self._files = files
         self._upload_rules = upload_rules
 
     @asynccontextmanager
     async def _stores(self) -> AsyncIterator[DiaryStores]:
         """
-        Открыть репозитории записей и фотографий в одной транзакции
+        Открыть репозитории записей, фотографий и шаблонов в одной транзакции
         """
         async with self._engine.transaction() as session:
-            yield DiaryStores(self._repository_factory(session), self._photos_factory(session))
+            yield DiaryStores(
+                self._repository_factory(session),
+                self._photos_factory(session),
+                self._templates_factory(session),
+            )
+
+    @override
+    async def create(self, record: CreateEntry) -> UUID:
+        """
+        Сохранить запись, проверив значения полей её шаблона и собрав заголовок по нему
+        """
+        async with self._stores() as stores:
+            rules = await entry_rules(stores.templates, record.template_id)
+            check_entry_values(rules, record.values)
+            record = with_title(record, rules, record.entry_date, record.values)
+            return (await stores.entries.create(record)).id_
+
+    @override
+    async def update(self, record_id: UUID, record: UpdateEntry) -> bool:
+        """
+        Изменить запись; новый шаблон или значения проверяются вместе с прежними данными
+
+        Значения полей, убранных из шаблона, остаются в записи, пока её не изменят.
+        Если у типа записи есть шаблон заголовка, заголовок собирается заново при любой правке.
+        """
+        async with self._stores() as stores:
+            entry = await stores.entries.get(record_id)
+            if entry is None:
+                return False
+            changed = record.model_dump(
+                include={"entry_date", "template_id", "values"}, exclude_unset=True
+            )
+            values = changed.get("values", entry.values)
+            rules = await entry_rules(
+                stores.templates, changed.get("template_id", entry.template_id)
+            )
+            if record.changes_values():
+                check_entry_values(rules, values)
+            record = with_title(record, rules, changed.get("entry_date", entry.entry_date), values)
+            return await stores.entries.update(record_id, record) is not None
 
     @override
     async def delete_many(self, record_ids: Sequence[UUID]) -> int:
@@ -185,13 +316,20 @@ class DiaryService[Session](
     async def calendar(self, year: int, month: int) -> list[CalendarDay]:
         """
         Вернуть дни месяца, в которых есть записи
+
+        Типы, скрытые из воспоминаний, не дают и обложек дней.
         """
         last_day = calendar.monthrange(year, month)[1]
         async with self._stores() as stores:
             entries = await stores.entries.between(
                 date(year, month, 1), date(year, month, last_day)
             )
-            return calendar_days(entries)
+            hidden = {
+                template.id_
+                for template in await stores.templates.all()
+                if not template.show_in_memories
+            }
+            return calendar_days(entries, hidden)
 
     async def on_this_day(self, on: date) -> list[EntryData]:
         """
@@ -316,3 +454,50 @@ class DiaryService[Session](
         if deleted:
             await self._files.delete([str(photo_id)])
         return bool(deleted)
+
+
+class TemplateService[Session](
+    CrudService[Session, TemplateData, CreateTemplate, UpdateTemplate, BaseModel, Templates]
+):
+    """
+    Управление шаблонами особых записей
+    """
+
+    async def all(self) -> list[TemplateData]:
+        """
+        Вернуть все шаблоны по алфавиту
+        """
+        async with self._repository() as repository:
+            return list(await repository.all())
+
+    @override
+    async def update(self, record_id: UUID, record: UpdateTemplate) -> bool:
+        """
+        Изменить шаблон; заголовок проверяется по полям, которые останутся после правки
+
+        Заголовки уже сохранённых записей обновятся при их следующей правке.
+        """
+        async with self._repository() as repository:
+            if {"fields", "title_pattern"} & record.model_fields_set:
+                template = await repository.get(record_id)
+                if template is None:
+                    return False
+                changed = record.model_dump(include={"fields", "title_pattern"}, exclude_unset=True)
+                fields = changed.get("fields", template.fields)
+                check_title_pattern(
+                    changed.get("title_pattern", template.title_pattern),
+                    [TemplateField.model_validate(field) for field in fields],
+                )
+            return await repository.update(record_id, record) is not None
+
+    async def delete(self, record_id: UUID) -> bool:
+        """
+        Удалить шаблон, по которому ещё нет записей
+
+        Ограничение внешнего ключа не даёт удалить шаблон и при одновременном
+        создании записи по нему.
+        """
+        async with self._repository() as repository:
+            if entries := await repository.entries_count(record_id):
+                raise TemplateInUseError(entries)
+            return bool(await repository.delete_many([record_id]))

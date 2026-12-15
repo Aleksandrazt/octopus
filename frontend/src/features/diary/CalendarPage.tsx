@@ -19,7 +19,7 @@ import {
 import { MonthPicker } from "./DatePickers";
 import { DiaryLayout } from "./DiaryLayout";
 import { useCalendar } from "./hooks";
-import { OnThisDay, RandomMemories } from "./Memories";
+import { OnThisDay, RandomMemories, RandomQuote } from "./Memories";
 
 /** Календарь месяца и воспоминания: «в этот день» и случайная подборка */
 export function CalendarPage() {
@@ -50,6 +50,7 @@ export function CalendarPage() {
           <MonthGrid month={month} />
         </section>
         <aside className="flex flex-col gap-6">
+          <RandomQuote />
           <OnThisDay on={today()} title="В этот день" />
           <RandomMemories />
         </aside>

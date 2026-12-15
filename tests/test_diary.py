@@ -24,7 +24,13 @@ from services.common.files import (
 )
 from services.diary.contracts import MonthDay
 from services.diary.main import app
-from services.diary.schema.entry import MAX_TAGS_PER_PHOTO, EntryListQuery, UpdatePhoto
+from services.diary.schema.entry import MAX_TAGS_PER_PHOTO, EntryListQuery, UpdateEntry, UpdatePhoto
+from services.diary.schema.template import (
+    CreateTemplate,
+    InvalidValuesError,
+    TemplateField,
+    TemplateRules,
+)
 from services.diary.service import anniversary_days, calendar_days, media_rules
 from tests.postgres import migrate_service
 
@@ -164,10 +170,10 @@ def test_calendar_days_group_entries_and_pick_cover():
     video = SimpleNamespace(id_=uuid4(), content_type="video/mp4")
     day = date(2026, 3, 8)
     entries = [
-        SimpleNamespace(entry_date=day, photos=[]),
-        SimpleNamespace(entry_date=day, photos=[video, photo, video]),
-        SimpleNamespace(entry_date=date(2026, 3, 1), photos=[]),
-        SimpleNamespace(entry_date=date(2026, 3, 2), photos=[video]),
+        SimpleNamespace(entry_date=day, template_id=None, photos=[]),
+        SimpleNamespace(entry_date=day, template_id=None, photos=[video, photo, video]),
+        SimpleNamespace(entry_date=date(2026, 3, 1), template_id=None, photos=[]),
+        SimpleNamespace(entry_date=date(2026, 3, 2), template_id=None, photos=[video]),
     ]
     days = calendar_days(entries)
     assert [(item.entry_date, item.entries, item.photos, item.videos) for item in days] == [
@@ -179,6 +185,22 @@ def test_calendar_days_group_entries_and_pick_cover():
     assert days[2].cover_url == f"/diary/photos/{photo.id_}/content"
 
 
+def test_calendar_cover_skips_hidden_templates():
+    """
+    Не брать обложкой фото записи скрытого типа, но считать его среди фото дня
+    """
+    body, plain = uuid4(), uuid4()
+    figure = SimpleNamespace(id_=uuid4(), content_type="image/png")
+    walk = SimpleNamespace(id_=uuid4(), content_type="image/jpeg")
+    day = date(2026, 3, 8)
+    only_body = [SimpleNamespace(entry_date=day, template_id=body, photos=[figure])]
+    [hidden_day] = calendar_days(only_body, {body})
+    assert (hidden_day.photos, hidden_day.cover_url) == (1, None)
+    both = [*only_body, SimpleNamespace(entry_date=day, template_id=plain, photos=[walk])]
+    [mixed_day] = calendar_days(both, {body})
+    assert (mixed_day.photos, mixed_day.cover_url) == (2, f"/diary/photos/{walk.id_}/content")
+
+
 def test_photo_tags_are_normalized():
     """
     Привести теги к нижнему регистру, убрать пробелы и повторы, ограничить число
@@ -188,6 +210,107 @@ def test_photo_tags_are_normalized():
         UpdatePhoto(tags=[" "])
     with pytest.raises(ValidationError):
         UpdatePhoto(tags=[f"t{index}" for index in range(MAX_TAGS_PER_PHOTO + 1)])
+
+
+def test_template_rules_check_values_by_field_kind():
+    """
+    Принять число в числовом поле и текст в текстовом, отклонить чужие поля и виды
+    """
+    rules = TemplateRules(
+        fields=[
+            TemplateField(id="weight", label="Вес", unit="кг"),
+            TemplateField(id="mood", label="Самочувствие", kind="text"),
+        ]
+    )
+    rules.check({"weight": 61.5, "mood": "бодро"})
+    rules.check({})
+    for values in ({"waist": 70}, {"weight": "много"}, {"mood": 5}, {"weight": True}):
+        with pytest.raises(InvalidValuesError):
+            rules.check(values)
+
+
+def test_template_rules_check_list_rows_by_columns():
+    """
+    Принять строки списка со значениями своих колонок и отклонить чужие колонки и виды
+    """
+    exercises = TemplateField(
+        id="exercises",
+        label="Упражнения",
+        kind="list",
+        columns=[
+            {"id": "name", "label": "Упражнение", "kind": "text"},
+            {"id": "reps", "label": "Повторы"},
+        ],
+    )
+    rules = TemplateRules(fields=[exercises])
+    rules.check({"exercises": [{"name": "Присед", "reps": 10}, {"name": "Тяга"}]})
+    rules.check({"exercises": []})
+    for value in ("Присед", [{"name": 5}], [{"sets": 3}], ["Присед"]):
+        with pytest.raises(InvalidValuesError):
+            rules.check({"exercises": value})
+    with pytest.raises(ValidationError):
+        TemplateField(label="Упражнения", kind="list")
+    with pytest.raises(ValidationError):
+        TemplateField(label="Вес", columns=[{"label": "Кг"}])
+
+
+def test_template_fields_get_ids_and_must_differ():
+    """
+    Выдать полям идентификаторы и не допустить повторов подписей и идентификаторов
+    """
+    template = CreateTemplate(name="Спорт", fields=[{"label": "Вес"}, {"label": "Талия"}])
+    assert len({field.id for field in template.fields}) == 2
+    assert template.show_in_memories is False
+    with pytest.raises(ValidationError):
+        CreateTemplate(name="Спорт", fields=[{"label": "Вес"}, {"label": " вес "}])
+    with pytest.raises(ValidationError):
+        CreateTemplate(
+            name="Спорт", fields=[{"id": "a", "label": "Вес"}, {"id": "a", "label": "Б"}]
+        )
+    with pytest.raises(ValidationError):
+        CreateTemplate(name="Спорт", fields=[])
+
+
+def test_template_rules_build_title_from_pattern():
+    """
+    Собрать заголовок из даты и значений полей по подписям без учёта регистра
+    """
+    fields = [
+        TemplateField(id="music", label="Подо что танцую", kind="text"),
+        TemplateField(id="weight", label="Вес", unit="кг"),
+    ]
+    day = date(2026, 12, 15)
+    assert TemplateRules(fields=fields).title(day, {"music": "Paparazzi"}) is None
+    by_pattern = TemplateRules(fields=fields, title_pattern="Замер от {дата}: {вес} кг")
+    assert by_pattern.title(day, {"weight": 61.5}) == "Замер от 15 декабря 2026: 61,5 кг"
+    assert by_pattern.title(day, {"weight": 62}) == "Замер от 15 декабря 2026: 62 кг"
+    song = TemplateRules(fields=fields, title_pattern="{Подо что танцую}")
+    assert song.title(day, {"music": "Paparazzi"}) == "Paparazzi"
+    assert song.title(day, {}) is None
+
+
+def test_title_pattern_uses_known_scalar_fields():
+    """
+    Не принять заголовок с подстановкой неизвестного поля или списка
+    """
+    fields = [
+        {"label": "Вес"},
+        {"label": "Упражнения", "kind": "list", "columns": [{"label": "Повторы"}]},
+    ]
+    template = CreateTemplate(name="Тело", fields=fields, title_pattern="Замер {Дата}, {вес}")
+    assert template.title_pattern == "Замер {Дата}, {вес}"
+    for pattern in ("{Талия}", "{Упражнения}"):
+        with pytest.raises(ValidationError, match="В заголовке нет таких полей"):
+            CreateTemplate(name="Тело", fields=fields, title_pattern=pattern)
+
+
+def test_update_entry_reports_value_changes():
+    """
+    Проверять значения только при смене шаблона или значений
+    """
+    assert not UpdateEntry(title="Утро").changes_values()
+    assert UpdateEntry(values={}).changes_values()
+    assert UpdateEntry(template_id=None).changes_values()
 
 
 @pytest.fixture(scope="module")
@@ -572,3 +695,305 @@ async def test_diary_photo_tags_search(client):
         assert (await client.get("/diary/photos", params={"tag": " "})).status_code == 422
     finally:
         await client.post("/diary/entries/bulk-delete", json=ids)
+
+
+async def create_template(client, **fields) -> str:
+    """
+    Создать шаблон с уникальным названием и вернуть его UUID
+    """
+    body = {"name": f"Спорт {uuid4().hex[:8]}", "fields": [], **fields}
+    created = await client.post("/diary/templates", json=body)
+    assert created.status_code == 201, created.text
+    return created.json()["id"]
+
+
+@pytest.mark.anyio
+async def test_diary_template_entries_track_progress(client):
+    """
+    Создать шаблон, вести по нему записи со значениями и получить их историю по шаблону
+    """
+    fields = [
+        {"id": "weight", "label": "Вес", "unit": "кг"},
+        {"id": "note", "label": "Комментарий", "kind": "text"},
+    ]
+    template_id = await create_template(client, fields=fields)
+    url = f"/diary/templates/{template_id}"
+    ids = []
+    try:
+        template = (await client.get(url)).json()
+        assert template["fields"][0] == {**fields[0], "kind": "number", "columns": None}
+        assert template["show_in_memories"] is False
+
+        for day, weight in (("2047-01-10", 62), ("2047-01-01", 63.5)):
+            created = await client.post(
+                "/diary/entries",
+                json={"entry_date": day, "template_id": template_id, "values": {"weight": weight}},
+            )
+            assert created.status_code == 201, created.text
+            ids.append(created.json()["id"])
+        ids.append(
+            (await client.post("/diary/entries", json={"entry_date": "2047-01-05"})).json()["id"]
+        )
+
+        history = await client.get(
+            "/diary/entries", params={"template_id": template_id, "direction": "asc"}
+        )
+        items = history.json()["items"]
+        assert [(item["entry_date"], item["values"]) for item in items] == [
+            ("2047-01-01", {"weight": 63.5}),
+            ("2047-01-10", {"weight": 62.0}),
+        ]
+        assert all(item["template_id"] == template_id for item in items)
+        plain = (await client.get(f"/diary/entries/{ids[2]}")).json()
+        assert (plain["template_id"], plain["values"]) == (None, {})
+
+        changed = await client.patch(
+            f"/diary/entries/{ids[0]}", json={"values": {"weight": 61, "note": "после отпуска"}}
+        )
+        assert changed.status_code == 200
+        title_only = await client.patch(f"/diary/entries/{ids[0]}", json={"title": "Замер"})
+        assert title_only.status_code == 200
+        entry = (await client.get(f"/diary/entries/{ids[0]}")).json()
+        assert entry["values"] == {"weight": 61.0, "note": "после отпуска"}
+        assert entry["title"] == "Замер"
+
+        renamed = await client.patch(url, json={"fields": [{**fields[0], "label": "Вес утром"}]})
+        assert renamed.status_code == 200
+        assert (await client.get(url)).json()["fields"][0]["label"] == "Вес утром"
+        # Значение убранного поля остаётся в записи, пока её значения не меняют
+        assert (await client.get(f"/diary/entries/{ids[0]}")).json()["values"]["note"]
+        listed = (await client.get("/diary/templates")).json()
+        assert template_id in {item["id_"] for item in listed}
+    finally:
+        await client.post("/diary/entries/bulk-delete", json=ids)
+        await client.delete(url)
+
+
+@pytest.mark.anyio
+async def test_diary_template_values_are_validated(client):
+    """
+    Отклонить значения не по шаблону, несуществующий шаблон и значения у обычной записи
+    """
+    template_id = await create_template(client, fields=[{"id": "reps", "label": "Повторы"}])
+    entry_id = None
+    try:
+        day = {"entry_date": "2047-02-01"}
+        cases = [
+            {**day, "template_id": template_id, "values": {"reps": "много"}},
+            {**day, "template_id": template_id, "values": {"sets": 3}},
+            {**day, "template_id": str(uuid4())},
+            {**day, "values": {"reps": 10}},
+        ]
+        for body in cases:
+            assert (await client.post("/diary/entries", json=body)).status_code == 422, body
+
+        entry_id = (
+            await client.post("/diary/entries", json={**day, "template_id": template_id})
+        ).json()["id"]
+        bad_patch = await client.patch(f"/diary/entries/{entry_id}", json={"values": {"x": 1}})
+        assert bad_patch.status_code == 422
+        to_plain = await client.patch(f"/diary/entries/{entry_id}", json={"template_id": None})
+        assert to_plain.status_code == 200
+        missing = await client.patch(f"/diary/entries/{uuid4()}", json={"values": {}})
+        assert missing.status_code == 404
+    finally:
+        if entry_id:
+            await client.post("/diary/entries/bulk-delete", json=[entry_id])
+        await client.delete(f"/diary/templates/{template_id}")
+
+
+@pytest.mark.anyio
+async def test_diary_template_name_and_delete_rules(client):
+    """
+    Не дать завести два шаблона с одним названием и удалить шаблон с записями
+    """
+    name = f"Замеры {uuid4().hex[:8]}"
+    fields = [{"label": "Талия", "unit": "см"}]
+    template_id = await create_template(client, name=name, fields=fields)
+    url = f"/diary/templates/{template_id}"
+    entry_id = None
+    try:
+        same = await client.post("/diary/templates", json={"name": name.upper(), "fields": fields})
+        assert same.status_code == 409 and "названием" in same.json()["detail"]
+
+        entry_id = (
+            await client.post(
+                "/diary/entries", json={"entry_date": "2047-03-01", "template_id": template_id}
+            )
+        ).json()["id"]
+        in_use = await client.delete(url)
+        assert in_use.status_code == 409 and "(1)" in in_use.json()["detail"]
+        await client.post("/diary/entries/bulk-delete", json=[entry_id])
+        entry_id = None
+        assert (await client.delete(url)).status_code == 200
+        assert (await client.delete(url)).status_code == 404
+        assert (await client.get(url)).status_code == 404
+        assert (await client.patch(url, json={"name": "Новое"})).status_code == 404
+    finally:
+        if entry_id:
+            await client.post("/diary/entries/bulk-delete", json=[entry_id])
+        await client.delete(url)
+
+
+@pytest.mark.anyio
+async def test_diary_memories_skip_hidden_templates(client):
+    """
+    Не показывать в воспоминаниях записи шаблонов, скрытых оттуда
+    """
+    fields = [{"label": "Вес"}]
+    hidden = await create_template(client, fields=fields)
+    shown = await create_template(client, fields=fields, show_in_memories=True)
+    day = "2048-06-15"
+    ids = [
+        (await client.post("/diary/entries", json={"entry_date": day, **extra})).json()["id"]
+        for extra in ({}, {"template_id": hidden}, {"template_id": shown})
+    ]
+    try:
+        found = await client.get("/diary/memories/on-this-day", params={"on": "2049-06-15"})
+        assert {item["id_"] for item in found.json()} & set(ids) == {ids[0], ids[2]}
+        memories = await client.get("/diary/memories/random", params={"limit": 20})
+        assert ids[1] not in {item["id_"] for item in memories.json()}
+
+        # Фото записи скрытого типа считается, но обложкой дня не становится
+        await client.post(f"/diary/entries/{ids[1]}/photos", files={"file": ("a", PNG)})
+        month = await client.get("/diary/calendar", params={"year": 2048, "month": 6})
+        [cell] = [item for item in month.json() if item["entry_date"] == day]
+        assert (cell["photos"], cell["cover_url"]) == (1, None)
+
+        assert (
+            await client.patch(f"/diary/templates/{hidden}", json={"show_in_memories": True})
+        ).status_code == 200
+        found = await client.get("/diary/memories/on-this-day", params={"on": "2049-06-15"})
+        assert {item["id_"] for item in found.json()} >= set(ids)
+    finally:
+        await client.post("/diary/entries/bulk-delete", json=ids)
+        for template_id in (hidden, shown):
+            await client.delete(f"/diary/templates/{template_id}")
+
+
+@pytest.mark.anyio
+async def test_diary_default_templates(client):
+    """
+    Создать при миграции типы записей по умолчанию и вести по ним записи
+    """
+    templates = {item["name"]: item for item in (await client.get("/diary/templates")).json()}
+    assert {"Цитата", "Танцы", "Музыка", "Состояние тела", "Спорт"} <= templates.keys()
+    assert templates["Цитата"]["display"] == "quote"
+    assert templates["Танцы"]["required_media"] == "video"
+    assert templates["Состояние тела"]["required_media"] == "photo"
+    assert templates["Состояние тела"]["title_pattern"] == "Замер от {дата}"
+    assert [field["id"] for field in templates["Состояние тела"]["fields"]] == [
+        "weight",
+        "waist",
+        "hips",
+    ]
+    assert templates["Цитата"]["title_pattern"] is None
+    [exercises] = templates["Спорт"]["fields"]
+    assert exercises["kind"] == "list"
+    assert [column["id"] for column in exercises["columns"]] == ["name", "sets", "reps", "weight"]
+
+    created = await client.post(
+        "/diary/entries",
+        json={
+            "entry_date": "2049-01-01",
+            "template_id": templates["Спорт"]["id_"],
+            "values": {"exercises": [{"name": "Присед", "sets": 3, "reps": 10, "weight": 50}]},
+        },
+    )
+    assert created.status_code == 201, created.text
+    entry_id = created.json()["id"]
+    try:
+        entry = (await client.get(f"/diary/entries/{entry_id}")).json()
+        assert entry["values"]["exercises"] == [
+            {"name": "Присед", "sets": 3.0, "reps": 10.0, "weight": 50.0}
+        ]
+        assert entry["title"] == "Тренировка 1 января 2049"
+    finally:
+        await client.post("/diary/entries/bulk-delete", json=[entry_id])
+
+
+@pytest.mark.anyio
+async def test_diary_template_media_and_display_settings(client):
+    """
+    Сохранить у шаблона обязательное вложение и вид показа и изменить их
+    """
+    template_id = await create_template(
+        client, fields=[{"label": "Автор", "kind": "text"}], display="quote", required_media="photo"
+    )
+    url = f"/diary/templates/{template_id}"
+    try:
+        template = (await client.get(url)).json()
+        assert (template["display"], template["required_media"]) == ("quote", "photo")
+        assert (await client.patch(url, json={"required_media": None})).status_code == 200
+        assert (await client.get(url)).json()["required_media"] is None
+        assert (await client.patch(url, json={"display": "poster"})).status_code == 422
+    finally:
+        await client.delete(url)
+
+
+@pytest.mark.anyio
+async def test_diary_entry_title_comes_from_template(client):
+    """
+    Собирать заголовок записи по шаблону типа при создании и правке, а не брать введённый
+    """
+    template_id = await create_template(
+        client,
+        fields=[{"id": "weight", "label": "Вес", "unit": "кг"}],
+        title_pattern="Замер от {дата}",
+    )
+    url = f"/diary/templates/{template_id}"
+    created = await client.post(
+        "/diary/entries",
+        json={
+            "entry_date": "2051-03-08",
+            "title": "Своё",
+            "template_id": template_id,
+            "values": {"weight": 60},
+        },
+    )
+    assert created.status_code == 201, created.text
+    entry_url = f"/diary/entries/{created.json()['id']}"
+    try:
+        assert (await client.get(entry_url)).json()["title"] == "Замер от 8 марта 2051"
+        moved = await client.patch(entry_url, json={"entry_date": "2051-03-09", "title": "Ещё"})
+        assert moved.status_code == 200, moved.text
+        assert (await client.get(entry_url)).json()["title"] == "Замер от 9 марта 2051"
+        plain = await client.patch(
+            entry_url, json={"template_id": None, "values": {}, "title": "Своё"}
+        )
+        assert plain.status_code == 200, plain.text
+        assert (await client.get(entry_url)).json()["title"] == "Своё"
+    finally:
+        await client.post("/diary/entries/bulk-delete", json=[created.json()["id"]])
+        await client.delete(url)
+
+
+@pytest.mark.anyio
+async def test_diary_template_title_pattern_is_checked(client):
+    """
+    Отклонить заголовок с неизвестным полем при создании шаблона и после правки полей
+    """
+    rejected = await client.post(
+        "/diary/templates",
+        json={
+            "name": f"Тело {uuid4().hex[:8]}",
+            "fields": [{"label": "Вес"}],
+            "title_pattern": "{Талия}",
+        },
+    )
+    assert rejected.status_code == 422
+    template_id = await create_template(client, fields=[{"label": "Вес"}], title_pattern="{Вес} кг")
+    url = f"/diary/templates/{template_id}"
+    try:
+        renamed = await client.patch(url, json={"fields": [{"label": "Масса"}]})
+        assert renamed.status_code == 422
+        assert "Вес" in renamed.json()["detail"]
+        fixed = await client.patch(
+            url, json={"fields": [{"label": "Масса"}], "title_pattern": "{Масса} кг"}
+        )
+        assert fixed.status_code == 200, fixed.text
+        assert (await client.get(url)).json()["title_pattern"] == "{Масса} кг"
+        missing = await client.patch(f"/diary/templates/{uuid4()}", json={"title_pattern": None})
+        assert missing.status_code == 404
+    finally:
+        await client.delete(url)

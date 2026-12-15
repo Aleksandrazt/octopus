@@ -1,0 +1,353 @@
+import type {
+  Column,
+  Entry,
+  FieldValue,
+  FieldValues,
+  ListRow,
+  ScalarValue,
+  Template,
+  TemplateField,
+} from "./api";
+import { formatShortDay } from "./dates";
+
+/** Строка списка в форме: значения колонок строками, как их набирает пользователь */
+export type RowInput = Readonly<Record<string, string>>;
+/** Значения полей в форме: строка у простого поля, строки у списка */
+export type FieldInputs = Readonly<Record<string, string | ReadonlyArray<RowInput>>>;
+
+const NUMBER = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
+
+/** Число из поля ввода: запятая и точка одинаково отделяют дробную часть */
+export function parseNumber(input: string): number | null {
+  const normalized = input.trim().replace(/\s/g, "").replace(",", ".");
+  if (!normalized) {
+    return null;
+  }
+  const value = Number(normalized);
+  return Number.isFinite(value) ? value : null;
+}
+
+export function formatNumber(value: number): string {
+  return NUMBER.format(value);
+}
+
+/** Простое значение для показа: число с единицей измерения или текст */
+export function formatScalar(column: Pick<Column, "unit">, value: ScalarValue): string {
+  if (typeof value === "number") {
+    return column.unit ? `${formatNumber(value)} ${column.unit}` : formatNumber(value);
+  }
+  return value;
+}
+
+/** Строка списка одной строкой: «Присед · 3 · 10 · 50 кг» */
+export function formatRow(columns: ReadonlyArray<Column>, row: ListRow): string {
+  return columns
+    .flatMap((column) => {
+      const value = row[column.id];
+      return value === undefined ? [] : [formatScalar(column, value)];
+    })
+    .join(" · ");
+}
+
+/** Значение поля для показа; строки списка разделены точкой с запятой */
+export function formatValue(field: TemplateField, value: FieldValue): string {
+  if (Array.isArray(value)) {
+    return value.map((row) => formatRow(field.columns ?? [], row)).join("; ");
+  }
+  return formatScalar(field, value);
+}
+
+/** Значение в поле ввода: дробная часть через запятую, как её вводят и показывают */
+function scalarInput(value: ScalarValue): string {
+  return typeof value === "number" ? String(value).replace(".", ",") : value;
+}
+
+function rowInput(row: ListRow): RowInput {
+  return Object.fromEntries(Object.entries(row).map(([key, value]) => [key, scalarInput(value)]));
+}
+
+/** Значения записи в строки формы по полям шаблона */
+export function inputsFromValues(
+  fields: ReadonlyArray<TemplateField>,
+  values: FieldValues,
+): FieldInputs {
+  return Object.fromEntries(
+    fields.map(({ id, kind }) => {
+      const value = values[id];
+      if (kind === "list") {
+        return [id, Array.isArray(value) ? value.map(rowInput) : []];
+      }
+      return [id, value === undefined || Array.isArray(value) ? "" : scalarInput(value)];
+    }),
+  );
+}
+
+/** Одинаковы ли значения формы без учёта пробелов по краям и пустых строк списка */
+export function sameInputs(a: FieldInputs, b: FieldInputs): boolean {
+  const normalize = (inputs: FieldInputs) =>
+    JSON.stringify(
+      Object.entries(inputs)
+        .map(([key, value]) => [
+          key,
+          typeof value === "string"
+            ? value.trim()
+            : value.map((row) => Object.values(row).map((cell) => cell.trim())),
+        ])
+        .filter(([, value]) => value !== "" && !(Array.isArray(value) && !value.length))
+        .sort(([x], [y]) => String(x).localeCompare(String(y))),
+    );
+  return normalize(a) === normalize(b);
+}
+
+export interface ParsedValues {
+  readonly values: FieldValues;
+  /** Подписи числовых полей и колонок, где набрано не число */
+  readonly invalid: string[];
+}
+
+interface ParsedScalar {
+  readonly value?: ScalarValue;
+  readonly invalid: boolean;
+}
+
+function parseScalar(column: { readonly kind: string }, input: string): ParsedScalar {
+  const trimmed = input.trim();
+  if (!trimmed) {
+    return { invalid: false };
+  }
+  if (column.kind === "text") {
+    return { value: trimmed, invalid: false };
+  }
+  const number = parseNumber(trimmed);
+  return number === null ? { invalid: true } : { value: number, invalid: false };
+}
+
+/** Строки списка в значения: пустые строки пропускаются, числа проверяются */
+function parseRows(field: TemplateField, rows: ReadonlyArray<RowInput>, invalid: string[]) {
+  const parsed: ListRow[] = [];
+  for (const row of rows) {
+    const values: Record<string, ScalarValue> = {};
+    for (const column of field.columns ?? []) {
+      const { value, invalid: wrong } = parseScalar(column, row[column.id] ?? "");
+      if (wrong) {
+        invalid.push(`${field.label}: ${column.label}`);
+      } else if (value !== undefined) {
+        values[column.id] = value;
+      }
+    }
+    if (Object.keys(values).length) {
+      parsed.push(values);
+    }
+  }
+  return parsed;
+}
+
+/** Строки формы в значения записи: пустые поля пропускаются, числа проверяются */
+export function valuesFromInputs(
+  fields: ReadonlyArray<TemplateField>,
+  inputs: FieldInputs,
+): ParsedValues {
+  const values: Record<string, FieldValue> = {};
+  const invalid: string[] = [];
+  for (const field of fields) {
+    const input = inputs[field.id] ?? "";
+    if (field.kind === "list") {
+      const rows = parseRows(field, typeof input === "string" ? [] : input, invalid);
+      if (rows.length) {
+        values[field.id] = rows;
+      }
+      continue;
+    }
+    const { value, invalid: wrong } = parseScalar(field, typeof input === "string" ? input : "");
+    if (wrong) {
+      invalid.push(field.label);
+    } else if (value !== undefined) {
+      values[field.id] = value;
+    }
+  }
+  return { values, invalid };
+}
+
+/** Поля шаблона, у которых в записи есть значение, в порядке шаблона */
+export function filledFields(template: Template, values: FieldValues) {
+  return template.fields.flatMap((field) => {
+    const value = values[field.id];
+    const empty = value === undefined || (Array.isArray(value) && !value.length);
+    return empty ? [] : [{ field, value }];
+  });
+}
+
+/** Точка динамики: дата записи и значение числового поля */
+export interface ProgressPoint {
+  readonly date: string;
+  readonly value: number;
+}
+
+/** Изменение от первого замера к последнему со знаком: «−1,5 кг», «+2» */
+export function changeLabel(
+  column: Pick<Column, "unit">,
+  points: ReadonlyArray<ProgressPoint>,
+): string {
+  const first = points[0];
+  const last = points.at(-1);
+  if (!first || !last || points.length < 2) {
+    return "";
+  }
+  const delta = last.value - first.value;
+  const sign = delta > 0 ? "+" : delta < 0 ? "−" : "±";
+  const amount = formatNumber(Math.abs(delta));
+  return column.unit ? `${sign}${amount} ${column.unit}` : `${sign}${amount}`;
+}
+
+/** График динамики: подпись, единица и точки по датам */
+export interface ProgressSeries {
+  readonly key: string;
+  readonly label: string;
+  readonly unit: string | null;
+  readonly points: ProgressPoint[];
+}
+
+/**
+ * Колонка списка, по которой видно развитие: числовая с единицей (рабочий вес),
+ * иначе последняя числовая
+ */
+function trackedColumn(columns: ReadonlyArray<Column>): Column | undefined {
+  const numbers = columns.filter(({ kind }) => kind === "number");
+  return numbers.find(({ unit }) => unit) ?? numbers.at(-1);
+}
+
+/**
+ * Графики по записям шаблона: по одному на числовое поле и по одному на каждое
+ * название в списке (упражнение) с лучшим значением отслеживаемой колонки за день
+ */
+export function progressSeries(
+  template: Template,
+  entries: ReadonlyArray<Entry>,
+): ProgressSeries[] {
+  return template.fields.flatMap((field): ProgressSeries[] => {
+    if (field.kind === "number") {
+      const points = entries.flatMap(({ date, values }) => {
+        const value = values[field.id];
+        return typeof value === "number" ? [{ date, value }] : [];
+      });
+      return [{ key: field.id, label: field.label, unit: field.unit, points }];
+    }
+    if (field.kind !== "list") {
+      return [];
+    }
+    const columns = field.columns ?? [];
+    const name = columns.find(({ kind }) => kind === "text");
+    const tracked = trackedColumn(columns);
+    if (!name || !tracked) {
+      return [];
+    }
+    const byName = new Map<string, ProgressPoint[]>();
+    for (const { date, values } of entries) {
+      const rows = values[field.id];
+      const best = new Map<string, number>();
+      for (const row of Array.isArray(rows) ? rows : []) {
+        const title = row[name.id];
+        const value = row[tracked.id];
+        if (typeof title === "string" && typeof value === "number") {
+          best.set(title, Math.max(value, best.get(title) ?? -Infinity));
+        }
+      }
+      best.forEach((value, title) =>
+        byName.set(title, [...(byName.get(title) ?? []), { date, value }]),
+      );
+    }
+    return [...byName].map(([title, points]) => ({
+      key: `${field.id}:${title}`,
+      label: `${title}: ${tracked.label.toLocaleLowerCase("ru")}`,
+      unit: tracked.unit,
+      points,
+    }));
+  });
+}
+
+/** Цитата из записи: текст записи и подпись из текстовых полей (автор, источник) */
+export interface QuoteParts {
+  readonly text: string;
+  readonly signature: string;
+}
+
+export function quoteOf(template: Template, entry: Entry): QuoteParts | null {
+  if (template.display !== "quote" || !entry.text?.trim()) {
+    return null;
+  }
+  const signature = template.fields
+    .filter(({ kind }) => kind === "text")
+    .flatMap(({ id }) => {
+      const value = entry.values[id];
+      return typeof value === "string" && value ? [value] : [];
+    })
+    .join(", ");
+  return { text: entry.text.trim(), signature };
+}
+
+/** Подстановка в шаблоне заголовка: {дата} или {подпись поля} */
+const PLACEHOLDER = /\{([^{}]+)\}/g;
+const DATE_PLACEHOLDER = "дата";
+
+/** Подписи из шаблона заголовка, как их набрали */
+function placeholderNames(pattern: string): string[] {
+  return [...pattern.matchAll(PLACEHOLDER)].map(([, name = ""]) => name.trim());
+}
+
+/**
+ * Заголовок записи по шаблону её типа, как его соберёт Diary: дата словами и значения
+ * полей по подписям. null — у типа заголовок вводится вручную или получился пустым
+ */
+export function titleFromPattern(
+  template: Template,
+  day: string,
+  values: FieldValues,
+): string | null {
+  if (!template.titlePattern) {
+    return null;
+  }
+  const byLabel = new Map(template.fields.map((field) => [field.label.toLowerCase(), field]));
+  const title = template.titlePattern.replace(PLACEHOLDER, (_, name: string) => {
+    const key = name.trim().toLowerCase();
+    if (key === DATE_PLACEHOLDER) {
+      return formatShortDay(day);
+    }
+    const field = byLabel.get(key);
+    const value = field ? values[field.id] : undefined;
+    // Как в Diary: число без разделителя разрядов и с запятой
+    return value === undefined || Array.isArray(value) ? "" : String(value).replace(".", ",");
+  });
+  return title.split(/\s+/).filter(Boolean).join(" ") || null;
+}
+
+/** Поля, которые уже есть в заголовке записи: при просмотре их незачем повторять */
+export function titleFieldIds(template: Template): Set<string> {
+  const names = new Set(
+    placeholderNames(template.titlePattern ?? "").map((name) => name.toLowerCase()),
+  );
+  return new Set(
+    template.fields.filter(({ label }) => names.has(label.toLowerCase())).map(({ id }) => id),
+  );
+}
+
+/** Подписи из шаблона заголовка, которых нет среди простых полей типа */
+export function unknownTitleFields(
+  pattern: string,
+  fields: ReadonlyArray<Pick<TemplateField, "label" | "kind">>,
+): string[] {
+  const allowed = new Set([
+    DATE_PLACEHOLDER,
+    ...fields.filter(({ kind }) => kind !== "list").map(({ label }) => label.trim().toLowerCase()),
+  ]);
+  return placeholderNames(pattern).filter((name) => !allowed.has(name.toLowerCase()));
+}
+
+/** Как вводится заголовок: вручную, по шаблону типа или не нужен, как у цитаты */
+export type TitleMode = "manual" | "pattern" | "none";
+
+export function titleMode(template: Template | undefined): TitleMode {
+  if (template?.titlePattern) {
+    return "pattern";
+  }
+  return template?.display === "quote" ? "none" : "manual";
+}

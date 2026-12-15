@@ -2,7 +2,14 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { diaryEntries, mockEntry, mockPhoto, resetDiary } from "@/mocks/diary";
+import {
+  DEFAULT_TEMPLATES,
+  diaryEntries,
+  diaryTemplates,
+  mockEntry,
+  mockPhoto,
+  resetDiary,
+} from "@/mocks/diary";
 import { apiUrl } from "@/mocks/url";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
@@ -32,6 +39,12 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
+
+/** Открыть запись дня в редакторе: по умолчанию записи показываются только для чтения */
+async function openEditor(user: ReturnType<typeof renderApp>["user"], scope?: HTMLElement) {
+  const root = scope ? within(scope) : screen;
+  await user.click(await root.findByRole("button", { name: "Изменить" }));
+}
 
 describe("календарь дневника", () => {
   it("показывает дни месяца с записями и пустые дни", async () => {
@@ -172,8 +185,10 @@ describe("день дневника", () => {
     expect(
       await screen.findByRole("heading", { name: "15 декабря 2026, вторник" }),
     ).toBeInTheDocument();
-    expect(await screen.findByLabelText("Заголовок")).toHaveValue("Первый снег");
-    expect(screen.getByLabelText("Заметка")).toHaveValue("Гуляли в парке");
+    expect(await screen.findByRole("heading", { name: "Первый снег" })).toBeInTheDocument();
+    expect(screen.getByText("Гуляли в парке")).toBeInTheDocument();
+    // Запись открывается для чтения: полей ввода нет, пока не нажата «Изменить»
+    expect(screen.queryByLabelText("Заголовок")).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Барсик" })).toHaveAttribute(
       "src",
       `/api/diary/photos/${cat.id_}/content`,
@@ -189,7 +204,7 @@ describe("день дневника", () => {
 
     await user.click(await screen.findByRole("link", { name: "Год назад" }));
     expect(router.state.location.pathname).toBe("/diary/day/2025-12-15");
-    expect(await screen.findByLabelText("Заголовок")).toHaveValue("Ужин с семьёй");
+    expect(await screen.findByRole("heading", { name: "Ужин с семьёй" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: "Следующий день" }));
     expect(router.state.location.pathname).toBe("/diary/day/2025-12-16");
@@ -218,10 +233,13 @@ describe("день дневника", () => {
   it("очищает поля пустыми значениями, а брошенный черновик не сохраняет", async () => {
     const { user } = renderApp(`/diary/day/${TODAY}`);
 
+    await openEditor(user);
     await user.clear(await screen.findByLabelText("Заголовок"));
     await user.clear(screen.getByLabelText("Заметка"));
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
     await waitFor(() => expect(diaryEntries()[0]).toMatchObject({ title: null, text: null }));
+    // После сохранения запись возвращается к просмотру
+    expect(await screen.findByRole("button", { name: "Изменить" })).toBeInTheDocument();
     const before = diaryEntries().length;
 
     await user.click(screen.getByRole("button", { name: "Ещё запись" }));
@@ -257,7 +275,7 @@ describe("день дневника", () => {
     await waitFor(() =>
       expect(screen.queryByRole("article", { name: "Новая запись" })).not.toBeInTheDocument(),
     );
-    expect(await screen.findByRole("button", { name: /Открыть фото/ })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Фото и видео записи" })).toBeInTheDocument();
   });
 
   it("не сохраняет второй раз файл, который уже есть в этом дне", async () => {
@@ -268,7 +286,8 @@ describe("день дневника", () => {
     await user.click(await screen.findByRole("button", { name: "Новая запись" }));
     await user.type(screen.getByLabelText("Заголовок"), "Утро");
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
-    const card = await screen.findByRole("article", { name: "Утро" });
+    await openEditor(user, await screen.findByRole("article", { name: "Утро" }));
+    const card = screen.getByRole("article", { name: "Утро" });
     // Один и тот же файл выбран дважды за раз: сохраняется только первый.
     // Тосты sonner переживают тест, поэтому подписи здесь не совпадают с соседними тестами
     const rain = new File(["other-bytes"], "rain.png", { type: "image/png" });
@@ -303,6 +322,7 @@ describe("день дневника", () => {
     );
     const { user } = renderApp(`/diary/day/${TODAY}`);
 
+    await openEditor(user);
     await user.upload(await screen.findByLabelText("Файлы фото и видео"), [
       new File(["png"], "a.png", { type: "image/png" }),
       new File(["bad"], "bad.png", { type: "image/png" }),
@@ -320,7 +340,8 @@ describe("день дневника", () => {
         return HttpResponse.json({ id: crypto.randomUUID() }, { status: 201 });
       }),
     );
-    renderApp(`/diary/day/${TODAY}`);
+    const { user } = renderApp(`/diary/day/${TODAY}`);
+    await openEditor(user);
     const input = await screen.findByLabelText("Файлы фото и видео");
     expect(input).toHaveAttribute(
       "accept",
@@ -346,6 +367,7 @@ describe("день дневника", () => {
   it("добавляет фото в мок и показывает его в записи", async () => {
     const { user } = renderApp(`/diary/day/${TODAY}`);
 
+    await openEditor(user);
     await user.upload(
       await screen.findByLabelText("Файлы фото и видео"),
       new File(["png"], "garden.png", { type: "image/png" }),
@@ -359,6 +381,7 @@ describe("день дневника", () => {
   it("загружает видео по порядку выбора и показывает его в записи и календаре", async () => {
     const { user } = renderApp(`/diary/day/${TODAY}`);
 
+    await openEditor(user);
     await user.upload(await screen.findByLabelText("Файлы фото и видео"), [
       new File(["mp4"], "first.mp4", { type: "video/mp4" }),
       new File(["png"], "second.png", { type: "image/png" }),
@@ -393,7 +416,8 @@ describe("день дневника", () => {
         return HttpResponse.json({ id: crypto.randomUUID() }, { status: 201 });
       }),
     );
-    renderApp(`/diary/day/${TODAY}`);
+    const { user } = renderApp(`/diary/day/${TODAY}`);
+    await openEditor(user);
     const big = new File(["x"], "trip.mp4", { type: "video/mp4" });
     Object.defineProperty(big, "size", { value: 501 * 1024 * 1024 });
 
@@ -410,6 +434,7 @@ describe("день дневника", () => {
     resetDiary([mockEntry({ entry_date: TODAY, title: "Новый год", photos: [video] })]);
     const { user } = renderApp(`/diary/day/${TODAY}`);
 
+    await openEditor(user);
     await user.click(await screen.findByRole("button", { name: "Открыть видео: Салют" }));
     const dialog = await screen.findByRole("dialog", { name: "Видео" });
     const player = within(dialog).getByLabelText("Салют");
@@ -440,6 +465,7 @@ describe("день дневника", () => {
   it("меняет подпись и теги фото", async () => {
     const { user } = renderApp(`/diary/day/${TODAY}`);
 
+    await openEditor(user);
     await user.click(await screen.findByRole("button", { name: "Изменить фото" }));
     const dialog = await screen.findByRole("dialog");
     const caption = within(dialog).getByLabelText("Подпись");
@@ -462,6 +488,7 @@ describe("день дневника", () => {
   it("убирает последний тег клавишей Backspace и закрывает окно без сохранения", async () => {
     const { user } = renderApp(`/diary/day/${TODAY}`);
 
+    await openEditor(user);
     await user.click(await screen.findByRole("button", { name: "Открыть фото: Барсик" }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("Теги"), "{Backspace}");
@@ -480,6 +507,7 @@ describe("день дневника", () => {
     );
     const { user } = renderApp(`/diary/day/${TODAY}`);
 
+    await openEditor(user);
     await user.click(await screen.findByRole("button", { name: "Изменить фото" }));
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "Сохранить" }),
@@ -492,6 +520,7 @@ describe("день дневника", () => {
   it("удаляет фото и запись после подтверждения", async () => {
     const { user } = renderApp(`/diary/day/${TODAY}`);
 
+    await openEditor(user);
     await user.click(await screen.findByRole("button", { name: "Удалить фото" }));
     await user.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Удалить" }),
@@ -583,5 +612,462 @@ describe("фото по тегам", () => {
 
     expect(await screen.findByText("Не удалось загрузить теги: Сбой")).toBeInTheDocument();
     expect(await screen.findByText("Не удалось найти фото: Сбой")).toBeInTheDocument();
+  });
+});
+
+describe("типы записей", () => {
+  const { BODY, DANCE, QUOTE, SPORT } = DEFAULT_TEMPLATES;
+  const templates = [QUOTE, DANCE, BODY, SPORT];
+
+  it("показывает особую запись со значениями, списком и каруселью", async () => {
+    const front = mockPhoto({ caption: "Спереди", tags: ["фигура"] });
+    const side = mockPhoto({ position: 1, caption: "Сбоку" });
+    resetDiary(
+      [
+        mockEntry({
+          entry_date: TODAY,
+          title: "Замеры",
+          template_id: BODY.id_,
+          values: { weight: 61.5, waist: 68 },
+          photos: [front, side],
+        }),
+        mockEntry({
+          entry_date: TODAY,
+          title: "Тренировка",
+          template_id: SPORT.id_,
+          values: { exercises: [{ name: "Присед", sets: 4, reps: 8, weight: 50 }] },
+        }),
+      ],
+      templates,
+    );
+    const { user } = renderApp(`/diary/day/${TODAY}`);
+
+    const body = await screen.findByRole("article", { name: "Замеры" });
+    expect(await within(body).findByRole("link", { name: "Состояние тела" })).toHaveAttribute(
+      "href",
+      `/diary/progress/${BODY.id_}`,
+    );
+    const values = within(body).getByLabelText("Значения");
+    expect(values).toHaveTextContent("Вес61,5 кг");
+    expect(values).toHaveTextContent("Талия68 см");
+
+    const carousel = within(body).getByRole("region", { name: "Фото и видео записи" });
+    expect(within(carousel).getByText("1 / 2")).toBeInTheDocument();
+    expect(within(carousel).getByText("Спереди")).toBeInTheDocument();
+    expect(within(carousel).getByRole("link", { name: "#фигура" })).toBeInTheDocument();
+    await user.click(within(carousel).getByRole("button", { name: "Следующее фото" }));
+    expect(within(carousel).getByText("Сбоку")).toBeInTheDocument();
+    await user.click(within(carousel).getByRole("button", { name: "Слайд 1" }));
+    expect(within(carousel).getByText("Спереди")).toBeInTheDocument();
+
+    const sport = screen.getByRole("article", { name: "Тренировка" });
+    const table = within(sport).getByRole("table", { name: "Упражнения" });
+    expect(table).toHaveTextContent("Присед");
+    expect(table).toHaveTextContent("50 кг");
+  });
+
+  it("показывает цитату крупно с автором и случайную цитату в календаре", async () => {
+    resetDiary(
+      [
+        mockEntry({
+          entry_date: "2026-12-10",
+          text: "Делай, что должно",
+          template_id: QUOTE.id_,
+          values: { author: "Марк Аврелий", source: "Размышления" },
+        }),
+      ],
+      templates,
+    );
+    const { unmount } = renderApp("/diary/day/2026-12-10");
+
+    // Пока шаблоны грузятся, запись показывается обычным текстом
+    expect(await screen.findByText("— Марк Аврелий, Размышления")).toBeInTheDocument();
+    expect(screen.getByText("Делай, что должно").tagName).toBe("BLOCKQUOTE");
+    expect(screen.queryByLabelText("Значения")).not.toBeInTheDocument();
+    unmount();
+
+    renderApp("/diary");
+    const card = await screen.findByRole("region", { name: "Цитата" });
+    expect(await within(card).findByText("Делай, что должно")).toBeInTheDocument();
+  });
+
+  it("не показывает в воспоминаниях записи скрытых оттуда типов", async () => {
+    resetDiary(
+      [
+        mockEntry({ entry_date: "2025-12-15", title: "Ёлка" }),
+        mockEntry({
+          entry_date: "2024-12-15",
+          title: "Замеры",
+          template_id: BODY.id_,
+          values: { weight: 60 },
+        }),
+        mockEntry({ entry_date: "2023-12-15", title: "Вальс", template_id: DANCE.id_ }),
+      ],
+      templates,
+    );
+    renderApp("/diary");
+
+    const section = await screen.findByRole("region", { name: "В этот день" });
+    expect(await within(section).findByRole("link", { name: /Ёлка/ })).toBeInTheDocument();
+    expect(within(section).getByRole("link", { name: /Вальс/ })).toBeInTheDocument();
+    expect(within(section).queryByRole("link", { name: /Замеры/ })).not.toBeInTheDocument();
+  });
+
+  it("не берёт обложкой дня фото скрытого из воспоминаний типа", async () => {
+    resetDiary(
+      [
+        mockEntry({
+          entry_date: "2026-12-10",
+          template_id: BODY.id_,
+          photos: [mockPhoto({ caption: "Фигура" })],
+        }),
+        mockEntry({
+          entry_date: "2026-12-11",
+          template_id: BODY.id_,
+          photos: [mockPhoto({ caption: "Фигура" })],
+        }),
+        mockEntry({ entry_date: "2026-12-11", photos: [mockPhoto({ caption: "Прогулка" })] }),
+      ],
+      templates,
+    );
+    renderApp("/diary");
+
+    const hidden = await screen.findByRole("link", { name: "2026-12-10: записей 1, фото 1" });
+    expect(hidden.querySelector("img")).toBeNull();
+    const mixed = screen.getByRole("link", { name: "2026-12-11: записей 2, фото 2" });
+    expect(mixed.querySelector("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining(String(diaryEntries()[2]?.photos[0]?.id_)),
+    );
+  });
+
+  it("сохраняет запись с обязательным фото только вместе с фото", async () => {
+    resetDiary([], templates);
+    const { user } = renderApp("/diary/day/2026-12-05");
+
+    await user.click(await screen.findByRole("button", { name: "Новая запись" }));
+    await user.selectOptions(await screen.findByLabelText("Тип записи"), "Состояние тела");
+    await user.type(screen.getByLabelText("Вес, кг"), "61,4");
+    await user.type(screen.getByLabelText("Талия, см"), "68");
+    expect(screen.getByRole("note")).toHaveTextContent("Для записи «Состояние тела» нужно фото");
+    expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
+
+    await user.upload(
+      screen.getByLabelText("Файлы фото и видео"),
+      new File(["body"], "body.png", { type: "image/png" }),
+    );
+
+    await waitFor(() => expect(diaryEntries()[0]?.photos).toHaveLength(1));
+    const [saved] = diaryEntries();
+    expect(saved).toMatchObject({ template_id: BODY.id_, values: { weight: 61.4, waist: 68 } });
+    expect(saved?.photos).toHaveLength(1);
+  });
+
+  it("не сохраняет танец без видео", async () => {
+    resetDiary([], templates);
+    const { user } = renderApp("/diary/day/2026-12-06");
+
+    await user.click(await screen.findByRole("button", { name: "Новая запись" }));
+    await user.selectOptions(await screen.findByLabelText("Тип записи"), "Танцы");
+    await user.type(screen.getByLabelText("Подо что танцую"), "Вальс");
+    await user.upload(
+      screen.getByLabelText("Файлы фото и видео"),
+      new File(["png"], "dance.png", { type: "image/png" }),
+    );
+
+    expect(await screen.findByText("Для записи «Танцы» нужно видео")).toBeInTheDocument();
+    expect(diaryEntries()).toHaveLength(0);
+
+    await user.upload(
+      screen.getByLabelText("Файлы фото и видео"),
+      new File(["mp4"], "dance.mp4", { type: "video/mp4" }),
+    );
+    await waitFor(() => expect(diaryEntries()).toHaveLength(1));
+    expect(diaryEntries()[0]).toMatchObject({ values: { music: "Вальс" } });
+  });
+
+  it("записывает упражнения списком и проверяет числа", async () => {
+    resetDiary([], templates);
+    const { user, router } = renderApp(`/diary/day/2026-12-07?template=${SPORT.id_}`);
+
+    expect(await screen.findByLabelText("Тип записи")).toHaveValue(SPORT.id_);
+    await user.type(screen.getByLabelText("Упражнение, строка 1"), "Присед");
+    await user.type(screen.getByLabelText("Подходы, строка 1"), "4");
+    await user.type(screen.getByLabelText("Рабочий вес, строка 1"), "много");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("Нужно число: Упражнения: Рабочий вес")).toBeInTheDocument();
+    expect(diaryEntries()).toHaveLength(0);
+
+    await user.clear(screen.getByLabelText("Рабочий вес, строка 1"));
+    await user.type(screen.getByLabelText("Рабочий вес, строка 1"), "52,5");
+    await user.click(screen.getByRole("button", { name: "Добавить строку" }));
+    await user.type(screen.getByLabelText("Упражнение, строка 2"), "Тяга");
+    await user.click(screen.getByRole("button", { name: "Добавить строку" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => expect(diaryEntries()).toHaveLength(1));
+    // После сохранения параметр уходит из адреса, и обновление не откроет черновик снова
+    await waitFor(() => expect(router.state.location.search).toBe(""));
+    expect(diaryEntries()[0]?.values).toEqual({
+      exercises: [{ name: "Присед", sets: 4, weight: 52.5 }, { name: "Тяга" }],
+    });
+    expect(await screen.findByRole("table", { name: "Упражнения" })).toHaveTextContent("52,5 кг");
+  });
+
+  it("не даёт удалить последнее обязательное видео", async () => {
+    const clip = () => mockPhoto({ content_type: "video/mp4", caption: "Связка" });
+    resetDiary(
+      [mockEntry({ entry_date: TODAY, title: "Вальс", template_id: DANCE.id_, photos: [clip()] })],
+      templates,
+    );
+    const { user } = renderApp(`/diary/day/${TODAY}`);
+
+    await openEditor(user);
+    const locked = await screen.findByRole("button", { name: "Удалить видео" });
+    expect(locked).toBeDisabled();
+    expect(locked).toHaveAttribute("title", expect.stringContaining("сначала добавь другое видео"));
+
+    await user.upload(
+      screen.getByLabelText("Файлы фото и видео"),
+      new File(["second"], "second.mp4", { type: "video/mp4" }),
+    );
+    await waitFor(() =>
+      screen.getAllByRole("button", { name: "Удалить видео" }).forEach((button) => {
+        expect(button).toBeEnabled();
+      }),
+    );
+  });
+
+  it("меняет тип записи и выходит из редактора без сохранения", async () => {
+    resetDiary([mockEntry({ entry_date: TODAY, title: "Утро" })], templates);
+    const { user } = renderApp(`/diary/day/${TODAY}`);
+
+    await openEditor(user);
+    await user.type(await screen.findByLabelText("Заголовок"), " у моря");
+    await user.click(screen.getByRole("button", { name: "Закончить редактирование" }));
+    expect(await screen.findByRole("heading", { name: "Утро" })).toBeInTheDocument();
+
+    await openEditor(user);
+    await user.selectOptions(screen.getByLabelText("Тип записи"), "Цитата");
+    // У цитаты вместо заголовка сразу её текст
+    expect(screen.queryByLabelText("Заголовок")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Заметка")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Текст цитаты"), "Я помню чудное мгновенье");
+    await user.type(screen.getByLabelText("Автор"), "Пушкин");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    await waitFor(() =>
+      expect(diaryEntries()[0]).toMatchObject({
+        title: null,
+        text: "Я помню чудное мгновенье",
+        template_id: QUOTE.id_,
+        values: { author: "Пушкин" },
+      }),
+    );
+  });
+
+  it("собирает заголовок по типу записи вместо поля «Заголовок»", async () => {
+    resetDiary([], templates);
+    const { user } = renderApp(`/diary/day/${TODAY}`);
+
+    await user.click(await screen.findByRole("button", { name: "Новая запись" }));
+    await user.selectOptions(screen.getByLabelText("Тип записи"), "Состояние тела");
+    expect(screen.queryByLabelText("Заголовок")).not.toBeInTheDocument();
+    expect(screen.getByText(/^Заголовок:/)).toHaveTextContent(
+      "Заголовок: Замер от 15 декабря 2026",
+    );
+    await user.type(screen.getByLabelText("Бёдра, см"), "96");
+
+    await user.selectOptions(screen.getByLabelText("Тип записи"), "Танцы");
+    expect(screen.getByText(/^Заголовок:/)).toHaveTextContent("появится, когда заполнишь поля");
+    await user.type(screen.getByLabelText("Подо что танцую"), "Paparazzi");
+    expect(screen.getByText(/^Заголовок:/)).toHaveTextContent("Заголовок: Paparazzi");
+    await user.upload(
+      screen.getByLabelText("Файлы фото и видео"),
+      new File(["clip"], "clip.mp4", { type: "video/mp4" }),
+    );
+
+    await waitFor(() => expect(diaryEntries()).toHaveLength(1));
+    expect(diaryEntries()[0]).toMatchObject({
+      title: "Paparazzi",
+      template_id: DANCE.id_,
+      values: { music: "Paparazzi" },
+    });
+    const card = await screen.findByRole("article", { name: "Paparazzi" });
+    expect(within(card).getByRole("heading", { name: "Paparazzi" })).toBeInTheDocument();
+    // Песня уже в заголовке и не повторяется в значениях
+    expect(within(card).queryByLabelText("Значения")).not.toBeInTheDocument();
+  });
+});
+
+describe("прогресс", () => {
+  const { BODY, SPORT } = DEFAULT_TEMPLATES;
+
+  function progressEntries() {
+    return [
+      mockEntry({
+        entry_date: "2026-11-01",
+        template_id: BODY.id_,
+        values: { weight: 63 },
+        photos: [mockPhoto({ caption: "Было" })],
+      }),
+      mockEntry({ entry_date: "2026-12-01", template_id: BODY.id_, values: { weight: 61.5 } }),
+      mockEntry({
+        entry_date: "2026-11-02",
+        template_id: SPORT.id_,
+        values: { exercises: [{ name: "Присед", weight: 40 }] },
+      }),
+      mockEntry({
+        entry_date: "2026-12-02",
+        template_id: SPORT.id_,
+        values: {
+          exercises: [
+            { name: "Присед", weight: 45 },
+            { name: "Присед", weight: 50 },
+          ],
+        },
+      }),
+    ];
+  }
+
+  it("показывает динамику полей и историю записей шаблона", async () => {
+    resetDiary(progressEntries(), [BODY, SPORT]);
+    const { user } = renderApp(`/diary/progress/${BODY.id_}`);
+
+    const weight = await screen.findByRole("figure", { name: "Динамика: Вес" });
+    expect(weight).toHaveTextContent("61,5 кг");
+    expect(weight).toHaveTextContent("−1,5 кг");
+    const history = screen.getByRole("table", { name: "История записей «Состояние тела»" });
+    const rows = within(history).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("1 декабря 2026");
+    expect(within(rows[2] as HTMLElement).getByRole("img", { name: "Было" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Спорт" }));
+    const squat = await screen.findByRole("figure", { name: "Динамика: Присед: рабочий вес" });
+    // За день берётся лучший подход
+    expect(squat).toHaveTextContent("50 кг");
+    expect(squat).toHaveTextContent("+10 кг");
+    expect(screen.getByRole("link", { name: "Запись за сегодня" })).toHaveAttribute(
+      "href",
+      `/diary/day/${TODAY}?template=${SPORT.id_}`,
+    );
+  });
+
+  it("создаёт шаблон со списком и правилами", async () => {
+    resetDiary([], []);
+    const { user, router } = renderApp("/diary/progress");
+
+    await user.click(await screen.findByRole("button", { name: "Создать шаблон" }));
+    const dialog = await screen.findByRole("dialog", { name: "Новый шаблон" });
+    await user.type(within(dialog).getByLabelText("Название"), "Растяжка");
+    await user.type(within(dialog).getByLabelText("Поле 1: подпись"), "Шпагат");
+    await user.type(within(dialog).getByLabelText("Поле 1: единица"), "см");
+    await user.click(within(dialog).getByRole("button", { name: "Добавить поле" }));
+    await user.type(within(dialog).getByLabelText("Поле 2: подпись"), "Упражнения");
+    await user.selectOptions(within(dialog).getByLabelText("Поле 2: вид"), "Список");
+    await user.type(within(dialog).getByLabelText("Колонка 1: подпись"), "Название");
+    await user.click(within(dialog).getByRole("button", { name: "Добавить колонку" }));
+    await user.type(within(dialog).getByLabelText("Колонка 2: подпись"), "Секунды");
+    await user.selectOptions(within(dialog).getByLabelText("Фото или видео"), "Нужно видео");
+    await user.click(within(dialog).getByLabelText("Показывать записи в воспоминаниях"));
+    // «{{» в user-event набирает одну фигурную скобку
+    await user.type(within(dialog).getByLabelText("Заголовок записи"), "Шпагат {{шпагат} см");
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => expect(diaryTemplates()).toHaveLength(1));
+    const [saved] = diaryTemplates();
+    expect(saved).toMatchObject({
+      name: "Растяжка",
+      title_pattern: "Шпагат {шпагат} см",
+      required_media: "video",
+      show_in_memories: true,
+      display: "default",
+      fields: [
+        { label: "Шпагат", kind: "number", unit: "см", columns: null },
+        {
+          label: "Упражнения",
+          kind: "list",
+          columns: [
+            { label: "Название", kind: "text" },
+            { label: "Секунды", kind: "number", unit: null },
+          ],
+        },
+      ],
+    });
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/diary/progress/${saved?.id_}`),
+    );
+    expect(await screen.findByRole("heading", { name: "Растяжка" })).toBeInTheDocument();
+  });
+
+  it("не даёт сохранить шаблон с повторами и объясняет, почему не удаляется", async () => {
+    resetDiary(progressEntries(), [BODY]);
+    const { user } = renderApp(`/diary/progress/${BODY.id_}`);
+
+    await user.click(await screen.findByRole("button", { name: "Изменить шаблон" }));
+    const dialog = await screen.findByRole("dialog", { name: "Шаблон записи" });
+    await user.clear(within(dialog).getByLabelText("Поле 2: подпись"));
+    await user.type(within(dialog).getByLabelText("Поле 2: подпись"), "вес");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Подписи полей повторяются: вес");
+    expect(within(dialog).getByRole("button", { name: "Сохранить" })).toBeDisabled();
+    const title = within(dialog).getByLabelText("Заголовок записи");
+    expect(title).toHaveValue("Замер от {дата}");
+    expect(title).toHaveAccessibleDescription(/Пусто — заголовок вводится вручную/);
+    await user.clear(title);
+    await user.type(title, "{{Талия} и {{Пульс}");
+    expect(within(dialog).getAllByRole("alert").at(-1)).toHaveTextContent(
+      "В заголовке нет таких полей: Талия, Пульс",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
+
+    await user.click(screen.getByRole("button", { name: "Удалить шаблон" }));
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Удалить" }),
+    );
+    expect(await screen.findByText(/По шаблону есть записи \(2\)/)).toBeInTheDocument();
+    expect(diaryTemplates()).toHaveLength(1);
+  });
+
+  it("переименовывает шаблон и удаляет шаблон без записей", async () => {
+    resetDiary([], [BODY, SPORT]);
+    const { user, router } = renderApp(`/diary/progress/${BODY.id_}`);
+
+    expect(await screen.findByText(/По этому шаблону записей пока нет/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Изменить шаблон" }));
+    const dialog = await screen.findByRole("dialog", { name: "Шаблон записи" });
+    await user.clear(within(dialog).getByLabelText("Название"));
+    await user.type(within(dialog).getByLabelText("Название"), "Тело");
+    await user.selectOptions(within(dialog).getByLabelText("Вид записи"), "quote");
+    await user.click(within(dialog).getByRole("button", { name: "Убрать поле 2" }));
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+
+    expect(await screen.findByRole("heading", { name: "Тело" })).toBeInTheDocument();
+    expect(diaryTemplates().find(({ id_ }) => id_ === BODY.id_)).toMatchObject({
+      display: "quote",
+      fields: [{ id: "weight" }, { id: "hips" }],
+    });
+
+    await user.click(screen.getByRole("button", { name: "Удалить шаблон" }));
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Удалить" }),
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe("/diary/progress"));
+    expect(diaryTemplates().map(({ name }) => name)).toEqual(["Спорт"]);
+  });
+
+  it("показывает другую цитату по кнопке", async () => {
+    const { QUOTE } = DEFAULT_TEMPLATES;
+    resetDiary(
+      ["Первая мысль", "Вторая мысль"].map((text, index) =>
+        mockEntry({ entry_date: `2026-12-0${index + 1}`, text, template_id: QUOTE.id_ }),
+      ),
+      [QUOTE],
+    );
+    const { user } = renderApp("/diary");
+
+    const card = await screen.findByRole("region", { name: "Цитата" });
+    const shown = await within(card).findByText(/мысль/);
+    const first = shown.textContent;
+    await user.click(within(card).getByRole("button", { name: "Другая цитата" }));
+    expect(within(card).getByText(/мысль/).textContent).not.toBe(first);
   });
 });

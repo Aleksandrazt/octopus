@@ -12,7 +12,7 @@ from sqlalchemy import Select, extract, func, or_, select, tuple_, update
 
 from services.common.db.repository import Repository
 from services.diary.contracts import MonthDay
-from services.diary.models.entry import DiaryEntry, DiaryPhoto
+from services.diary.models.entry import DiaryEntry, DiaryPhoto, DiaryTemplate
 from services.diary.schema.entry import (
     CreateEntry,
     EntryFilter,
@@ -20,6 +20,7 @@ from services.diary.schema.entry import (
     UpdateEntry,
     UpdatePhoto,
 )
+from services.diary.schema.template import CreateTemplate, UpdateTemplate
 
 # Пространство рекомендательных блокировок дневника: второй ключ — порядковый номер дня
 DAY_LOCK_NAMESPACE: Final = 0x0D1A
@@ -31,6 +32,16 @@ class EntryRepository(Repository[DiaryEntry, UUID, CreateEntry, UpdateEntry, Ent
     """
 
     table = DiaryEntry
+
+    def _memories(self) -> Select[tuple[DiaryEntry]]:
+        """
+        Запрос записей для воспоминаний: обычные и по шаблонам, которые там показываются
+        """
+        return (
+            select(self.table)
+            .outerjoin(DiaryTemplate, DiaryTemplate.id_ == self.table.template_id)
+            .where(or_(self.table.template_id.is_(None), DiaryTemplate.show_in_memories))
+        )
 
     async def lock_day(self, entry_id: UUID) -> date | None:
         """
@@ -70,7 +81,7 @@ class EntryRepository(Repository[DiaryEntry, UUID, CreateEntry, UpdateEntry, Ent
             extract("month", self.table.entry_date), extract("day", self.table.entry_date)
         )
         statement = (
-            select(self.table)
+            self._memories()
             .where(self.table.entry_date < before)
             .where(or_(*(month_day == tuple_(day.month, day.day) for day in days)))
             .order_by(self.table.entry_date.desc(), self.table.created_at, self.table.id_)
@@ -81,7 +92,7 @@ class EntryRepository(Repository[DiaryEntry, UUID, CreateEntry, UpdateEntry, Ent
         """
         Вернуть случайные записи; на личном объёме дневника сортировка random() дешева
         """
-        statement = select(self.table).order_by(func.random()).limit(limit)
+        statement = self._memories().order_by(func.random()).limit(limit)
         return list(await self._session.scalars(statement))
 
     @override
@@ -95,7 +106,33 @@ class EntryRepository(Repository[DiaryEntry, UUID, CreateEntry, UpdateEntry, Ent
             statement = statement.where(self.table.entry_date >= filters.date_from)
         if filters.date_to is not None:
             statement = statement.where(self.table.entry_date <= filters.date_to)
+        if filters.template_id is not None:
+            statement = statement.where(self.table.template_id == filters.template_id)
         return statement
+
+
+class TemplateRepository(
+    Repository[DiaryTemplate, UUID, CreateTemplate, UpdateTemplate, BaseModel]
+):
+    """
+    Репозиторий шаблонов особых записей
+    """
+
+    table = DiaryTemplate
+
+    async def all(self) -> list[DiaryTemplate]:
+        """
+        Вернуть все шаблоны по алфавиту без учёта регистра
+        """
+        statement = select(self.table).order_by(func.lower(self.table.name), self.table.id_)
+        return list(await self._session.scalars(statement))
+
+    async def entries_count(self, record_id: UUID) -> int:
+        """
+        Посчитать записи по шаблону
+        """
+        statement = select(func.count()).where(DiaryEntry.template_id == record_id)
+        return await self._session.scalar(statement) or 0
 
 
 class PhotoRepository(Repository[DiaryPhoto, UUID, PhotoSlot, UpdatePhoto, BaseModel]):

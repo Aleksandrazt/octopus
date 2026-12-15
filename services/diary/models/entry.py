@@ -3,10 +3,11 @@
 """
 
 from datetime import date, datetime
-from typing import Final
+from typing import Any, Final
 from uuid import UUID
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -16,10 +17,12 @@ from sqlalchemy import (
     String,
     Text,
     Uuid,
+    false,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy import text as sql_text
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 SCHEMA: Final = "diary"
@@ -31,14 +34,46 @@ class Base(DeclarativeBase):
     """
 
 
+class DiaryTemplate(Base):
+    """
+    Шаблон особой записи: название и набор полей, которые заполняются в каждой записи
+    """
+
+    __tablename__ = "templates"
+    __table_args__ = (
+        Index("ux_templates_name", text("lower(name)"), unique=True),
+        {"schema": SCHEMA},
+    )
+
+    id_: Mapped[UUID] = mapped_column(
+        "id", Uuid, primary_key=True, server_default=func.gen_random_uuid()
+    )
+    name: Mapped[str] = mapped_column(String(100))
+    # Поля шаблона по порядку показа: идентификатор, подпись, вид значения и единица
+    fields: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    # Попадают ли записи по шаблону в «В этот день» и случайные воспоминания
+    show_in_memories: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    # Вложение, без которого запись не сохраняется в форме: photo или video
+    required_media: Mapped[str | None] = mapped_column(String(10))
+    # Вид показа записи: default или quote
+    display: Mapped[str] = mapped_column(String(10), server_default=text("'default'"))
+    # Шаблон заголовка записи, например «Замер от {дата}»; без него заголовок вводится вручную
+    title_pattern: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class DiaryEntry(Base):
     """
-    Запись дневника за календарную дату
+    Запись дневника за календарную дату: обычная или по шаблону со значениями его полей
     """
 
     __tablename__ = "entries"
     __table_args__ = (
         Index("ix_entries_entry_date", "entry_date"),
+        Index("ix_entries_template_id", "template_id"),
         {"schema": SCHEMA},
     )
 
@@ -48,6 +83,13 @@ class DiaryEntry(Base):
     entry_date: Mapped[date] = mapped_column(Date)
     title: Mapped[str | None] = mapped_column(String(200))
     text: Mapped[str | None] = mapped_column(Text)
+    # Шаблон с записями нельзя удалить, поэтому значения особой записи не теряют подписей
+    template_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey(f"{SCHEMA}.templates.id", ondelete="RESTRICT")
+    )
+    # Значения полей шаблона по их идентификаторам: число или текст
+    # В теле класса имя text занято колонкой, поэтому выражение берётся через псевдоним
+    values: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=sql_text("'{}'"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
