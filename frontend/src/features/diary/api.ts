@@ -34,20 +34,110 @@ const photoSchema = z
 
 export type Photo = z.output<typeof photoSchema>;
 
+const scalarValueSchema = z.union([z.number(), z.string()]);
+/** Строка поля-списка: значения колонок по их идентификаторам */
+const listRowSchema = z.record(z.string(), scalarValueSchema);
+/** Значение поля шаблона в записи: число, текст или строки списка */
+const fieldValueSchema = z.union([scalarValueSchema, z.array(listRowSchema)]);
+
+export type ScalarValue = z.output<typeof scalarValueSchema>;
+export type ListRow = z.output<typeof listRowSchema>;
+export type FieldValue = z.output<typeof fieldValueSchema>;
+export type FieldValues = Readonly<Record<string, FieldValue>>;
+
+export const COLUMN_KINDS = ["number", "text"] as const;
+export const FIELD_KINDS = [...COLUMN_KINDS, "list"] as const;
+export type ColumnKind = (typeof COLUMN_KINDS)[number];
+export type FieldKind = (typeof FIELD_KINDS)[number];
+
+export const REQUIRED_MEDIA = ["photo", "video"] as const;
+export type RequiredMedia = (typeof REQUIRED_MEDIA)[number];
+export const DISPLAYS = ["default", "quote"] as const;
+export type Display = (typeof DISPLAYS)[number];
+
+const columnSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  kind: z.enum(COLUMN_KINDS),
+  unit: z.string().nullable(),
+});
+
+export type Column = z.output<typeof columnSchema>;
+
+const templateFieldSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  kind: z.enum(FIELD_KINDS),
+  unit: z.string().nullable(),
+  columns: z.array(columnSchema).nullable().default(null),
+});
+
+export type TemplateField = z.output<typeof templateFieldSchema>;
+
+const templateSchema = z
+  .object({
+    id_: z.uuid(),
+    name: z.string(),
+    fields: z.array(templateFieldSchema),
+    show_in_memories: z.boolean(),
+    required_media: z.enum(REQUIRED_MEDIA).nullable(),
+    display: z.enum(DISPLAYS),
+    // Шаблон заголовка, например «Замер от {дата}»; без него заголовок вводится вручную
+    title_pattern: z.string().nullable().default(null),
+  })
+  .transform(({ id_, show_in_memories, required_media, title_pattern, ...rest }) => ({
+    ...rest,
+    id: id_,
+    showInMemories: show_in_memories,
+    requiredMedia: required_media,
+    titlePattern: title_pattern,
+  }));
+
+export type Template = z.output<typeof templateSchema>;
+
+type WithOptionalId<T> = Omit<T, "id"> & { readonly id?: string };
+
+/** Шаблон, как его отправляет форма: у нового поля идентификатора ещё нет */
+export interface TemplateDraft {
+  readonly name: string;
+  readonly fields: ReadonlyArray<
+    WithOptionalId<Omit<TemplateField, "columns">> & {
+      readonly columns: ReadonlyArray<WithOptionalId<Column>> | null;
+    }
+  >;
+  readonly showInMemories: boolean;
+  readonly requiredMedia: RequiredMedia | null;
+  readonly display: Display;
+  readonly titlePattern: string | null;
+}
+
+function templateBody({ showInMemories, requiredMedia, titlePattern, ...rest }: TemplateDraft) {
+  return {
+    ...rest,
+    show_in_memories: showInMemories,
+    required_media: requiredMedia,
+    title_pattern: titlePattern,
+  };
+}
+
 const entrySchema = z
   .object({
     id_: z.uuid(),
     entry_date: isoDateSchema,
     title: z.string().nullable(),
     text: z.string().nullable(),
+    // Старый Diary без шаблонов не присылает этих полей: тогда запись обычная
+    template_id: z.uuid().nullable().default(null),
+    values: z.record(z.string(), fieldValueSchema).default({}),
     photos: z.array(photoSchema),
     created_at: z.iso.datetime({ offset: true }),
     updated_at: z.iso.datetime({ offset: true }),
   })
-  .transform(({ id_, entry_date, created_at, updated_at, ...rest }) => ({
+  .transform(({ id_, entry_date, template_id, created_at, updated_at, ...rest }) => ({
     ...rest,
     id: id_,
     date: entry_date,
+    templateId: template_id,
     createdAt: new Date(created_at),
     updatedAt: new Date(updated_at),
   }));
@@ -93,6 +183,15 @@ export type TagUsage = z.output<typeof tagsSchema>[number];
 export interface EntryDraft {
   readonly title: string | null;
   readonly text: string | null;
+  /** Шаблон особой записи; null — обычная запись */
+  readonly templateId: string | null;
+  readonly values: FieldValues;
+}
+
+export const EMPTY_DRAFT: EntryDraft = { title: null, text: null, templateId: null, values: {} };
+
+function entryBody({ templateId, ...rest }: EntryDraft) {
+  return { ...rest, template_id: templateId };
 }
 
 export interface PhotoChanges {
@@ -108,6 +207,8 @@ export interface NewPhoto {
 
 /** Записей за один день немного; страница с запасом забирает их одним запросом */
 const DAY_PAGE_SIZE = 100;
+/** Наибольшая страница истории в services/common/schemas/schema.py */
+const MAX_PAGE_SIZE = 100;
 
 /** Адрес файла фотографии для img: сервис отдаёт путь от корня Gateway */
 export function photoSrc(contentUrl: string): string {
@@ -134,14 +235,54 @@ export class DiaryApi {
     return [...page.items];
   }
 
-  create(date: string, draft: EntryDraft = { title: null, text: null }): Promise<string> {
+  /** Все записи по шаблону от старых к новым: личный дневник читается целиком постранично */
+  async templateEntries(templateId: string, signal?: AbortSignal): Promise<Entry[]> {
+    const entries: Entry[] = [];
+    let cursor: string | null = null;
+    do {
+      const query: Record<string, string | number> = {
+        template_id: templateId,
+        direction: "asc",
+        limit: MAX_PAGE_SIZE,
+        ...(cursor ? { cursor } : {}),
+      };
+      const page = await this.client.get("/diary/entries", entryPageSchema, { query, signal });
+      entries.push(...page.items);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return entries;
+  }
+
+  create(date: string, draft: EntryDraft = EMPTY_DRAFT): Promise<string> {
     return this.client.post("/diary/entries", createdRecordSchema, {
-      body: { entry_date: date, ...draft },
+      body: { entry_date: date, ...entryBody(draft) },
     });
   }
 
   update(id: string, draft: EntryDraft): Promise<void> {
-    return this.client.patch(`/diary/entries/${id}`, operationStatusSchema, { body: draft });
+    return this.client.patch(`/diary/entries/${id}`, operationStatusSchema, {
+      body: entryBody(draft),
+    });
+  }
+
+  templates(signal?: AbortSignal): Promise<Template[]> {
+    return this.client.get("/diary/templates", z.array(templateSchema), { signal });
+  }
+
+  createTemplate(draft: TemplateDraft): Promise<string> {
+    return this.client.post("/diary/templates", createdRecordSchema, {
+      body: templateBody(draft),
+    });
+  }
+
+  updateTemplate(id: string, draft: TemplateDraft): Promise<void> {
+    return this.client.patch(`/diary/templates/${id}`, operationStatusSchema, {
+      body: templateBody(draft),
+    });
+  }
+
+  deleteTemplate(id: string): Promise<void> {
+    return this.client.delete(`/diary/templates/${id}`, operationStatusSchema);
   }
 
   remove(ids: ReadonlyArray<string>): Promise<number> {

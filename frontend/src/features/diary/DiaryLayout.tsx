@@ -1,4 +1,4 @@
-import { CalendarDays, CalendarPlus, Tags } from "lucide-react";
+import { Activity, CalendarDays, CalendarPlus, Tags } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, NavLink } from "react-router";
 
@@ -11,6 +11,7 @@ import { today } from "./dates";
 const TABS = [
   { to: "/diary", label: "Календарь", icon: CalendarDays, end: true },
   { to: "/diary/photos", label: "Фото по тегам", icon: Tags, end: false },
+  { to: "/diary/progress", label: "Прогресс", icon: Activity, end: false },
 ] as const;
 
 /** Шапка дневника с вкладками и общая прокручиваемая область содержимого */

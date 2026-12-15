@@ -1,13 +1,15 @@
-import { History, ImageOff, Shuffle, Sparkles } from "lucide-react";
-import type { ReactNode } from "react";
+import { History, ImageOff, Quote as QuoteIcon, Shuffle, Sparkles } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { IconButton } from "@/components/ui/Button";
 
 import type { Entry } from "./api";
 import { formatShortDay, yearsAgoLabel, yearsBetween } from "./dates";
-import { useOnThisDay, useRandomMemories } from "./hooks";
+import { useOnThisDay, useQuotes, useRandomMemories } from "./hooks";
 import { MediaPreview } from "./MediaPreview";
+import { Quote } from "./Quote";
+import { quoteOf } from "./templates";
 
 interface OnThisDayProps {
   /** День, для которого ищутся записи прошлых лет */
@@ -53,6 +55,49 @@ export function RandomMemories() {
       {entries?.map((entry) => (
         <MemoryCard key={entry.id} entry={entry} badge={formatShortDay(entry.date)} />
       ))}
+    </MemoriesSection>
+  );
+}
+
+/** Случайный номер, отличный от текущего, если есть из чего выбирать */
+function anotherIndex(current: number, length: number): number {
+  if (length < 2) {
+    return 0;
+  }
+  const next = Math.floor(Math.random() * (length - 1));
+  return next >= current ? next + 1 : next;
+}
+
+/** Случайная цитата из записей вида «цитата»; «Другая цитата» показывает следующую */
+export function RandomQuote() {
+  const { data: found = [] } = useQuotes();
+  const quotes = found.flatMap(({ template, entry }) => {
+    const quote = quoteOf(template, entry);
+    return quote ? [{ quote, entry }] : [];
+  });
+  const [index, setIndex] = useState(() => Math.floor(Math.random() * 1000));
+  const current = quotes.length ? quotes[index % quotes.length] : undefined;
+  if (!current) {
+    return null;
+  }
+  return (
+    <MemoriesSection
+      icon={<QuoteIcon className="size-4 text-violet-300" />}
+      title="Цитата"
+      action={
+        quotes.length > 1 ? (
+          <IconButton
+            label="Другая цитата"
+            onClick={() => setIndex(anotherIndex(index % quotes.length, quotes.length))}
+          >
+            <Shuffle className="size-4" />
+          </IconButton>
+        ) : null
+      }
+    >
+      <Link to={`/diary/day/${current.entry.date}`} className="block hover:opacity-90">
+        <Quote quote={current.quote} />
+      </Link>
     </MemoriesSection>
   );
 }

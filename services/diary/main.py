@@ -18,10 +18,11 @@ from fastapi import (
     Form,
     HTTPException,
     Query,
+    Request,
     Response,
     UploadFile,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,7 +31,7 @@ from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.db.errors import integrity_error_response
 from services.common.dependencies import state_dependency
-from services.common.errors import bad_request_response
+from services.common.errors import bad_request_response, http_error
 from services.common.files import LocalFileStorage, UploadError
 from services.common.health import health_router
 from services.common.schemas.cursor import InvalidCursor
@@ -38,8 +39,8 @@ from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord, DeletedRecords
 from services.common.uploads import upload_chunks, upload_error_response
 from services.diary.config import DiaryConfig
-from services.diary.contracts import Entries, EntryData, Photos
-from services.diary.db.repository import EntryRepository, PhotoRepository
+from services.diary.contracts import Entries, EntryData, Photos, Templates
+from services.diary.db.repository import EntryRepository, PhotoRepository, TemplateRepository
 from services.diary.schema.entry import (
     AddedPhoto,
     CalendarDay,
@@ -59,12 +60,29 @@ from services.diary.schema.entry import (
     UpdateEntry,
     UpdatePhoto,
 )
-from services.diary.service import DiaryService, EntryNotFoundError, TaggedPhoto, media_rules
+from services.diary.schema.template import (
+    CreateTemplate,
+    InvalidTitlePatternError,
+    InvalidValuesError,
+    ReadTemplate,
+    UpdateTemplate,
+)
+from services.diary.service import (
+    DiaryService,
+    EntryNotFoundError,
+    TaggedPhoto,
+    TemplateInUseError,
+    TemplateNotFoundError,
+    TemplateService,
+    media_rules,
+)
 
 logger = logging.getLogger(__name__)
 
 ENTRY_NOT_FOUND: Final = "Запись дневника не найдена"
 PHOTO_NOT_FOUND: Final = "Фотография не найдена"
+TEMPLATE_NOT_FOUND: Final = "Шаблон записи не найден"
+TEMPLATE_NAME_TAKEN: Final = "Шаблон с таким названием уже есть"
 
 
 async def fill_missing_sha256(service: DiaryService) -> None:
@@ -88,13 +106,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     config = DiaryConfig.from_env()
     engine = DatabaseEngine(database_url())
     # На экземплярах ORM поля Mapped возвращают значения, описанные в контрактах.
+    templates_factory = cast(Callable[[AsyncSession], Templates], TemplateRepository)
     app.state.diary_service = DiaryService(
         engine,
         cast(Callable[[AsyncSession], Entries], EntryRepository),
         cast(Callable[[AsyncSession], Photos], PhotoRepository),
+        templates_factory,
         LocalFileStorage(config.files_dir),
         media_rules(config.max_photo_bytes, config.max_video_bytes),
     )
+    app.state.template_service = TemplateService(engine, templates_factory)
     # Хеши старых фото считаются в фоне: большие видео не задерживают запуск сервиса
     hashing = asyncio.create_task(fill_missing_sha256(app.state.diary_service))
     try:
@@ -108,9 +129,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 get_diary_service = state_dependency("diary_service", DiaryService)
 DiaryDependency = Annotated[DiaryService, Depends(get_diary_service)]
+get_template_service = state_dependency("template_service", TemplateService)
+TemplateDependency = Annotated[TemplateService, Depends(get_template_service)]
 
 entries = APIRouter(prefix="/diary/entries", tags=["Diary"])
 photos = APIRouter(prefix="/diary/photos", tags=["Diary"])
+templates = APIRouter(prefix="/diary/templates", tags=["Diary"])
 overview = APIRouter(prefix="/diary", tags=["Diary"])
 
 
@@ -119,6 +143,22 @@ def not_found(detail: str) -> HTTPException:
     Формирует ответ об отсутствующем объекте дневника
     """
     return HTTPException(HTTPStatus.NOT_FOUND, detail)
+
+
+async def unprocessable_response(request: Request, exc: Exception) -> JSONResponse:
+    """
+    Значения записи не подходят к полям её шаблона или заголовок — к полям шаблона
+    """
+    return JSONResponse(status_code=HTTPStatus.UNPROCESSABLE_ENTITY, content={"detail": str(exc)})
+
+
+async def template_not_found_response(request: Request, exc: Exception) -> JSONResponse:
+    """
+    Запись ссылается на шаблон, которого нет
+    """
+    return JSONResponse(
+        status_code=HTTPStatus.UNPROCESSABLE_ENTITY, content={"detail": TEMPLATE_NOT_FOUND}
+    )
 
 
 def read_entries(found: Iterable[EntryData]) -> list[ReadEntry]:
@@ -246,6 +286,64 @@ async def add_photo(
     return added
 
 
+@templates.get("")
+async def list_templates(service: TemplateDependency) -> list[ReadTemplate]:
+    """
+    Получить все шаблоны особых записей по алфавиту
+    """
+    return [ReadTemplate.model_validate(template) for template in await service.all()]
+
+
+@templates.post("", status_code=HTTPStatus.CREATED)
+@http_error((IntegrityError,), HTTPStatus.CONFLICT, TEMPLATE_NAME_TAKEN)
+async def create_template(record: CreateTemplate, service: TemplateDependency) -> CreatedRecord:
+    """
+    Создать шаблон с полями
+    """
+    return CreatedRecord(id=await service.create(record))
+
+
+@templates.get("/{template_id}")
+async def read_template(template_id: UUID, service: TemplateDependency) -> ReadTemplate:
+    """
+    Прочитать шаблон
+    """
+    template = await service.get(template_id)
+    if template is None:
+        raise not_found(TEMPLATE_NOT_FOUND)
+    return ReadTemplate.model_validate(template)
+
+
+@templates.patch("/{template_id}")
+@http_error((IntegrityError,), HTTPStatus.CONFLICT, TEMPLATE_NAME_TAKEN)
+async def update_template(
+    template_id: UUID, record: UpdateTemplate, service: TemplateDependency
+) -> OperationStatus:
+    """
+    Изменить название, поля или показ в воспоминаниях; значения убранных полей остаются
+    """
+    if not await service.update(template_id, record):
+        raise not_found(TEMPLATE_NOT_FOUND)
+    return OperationStatus(status=Status.OK)
+
+
+@templates.delete("/{template_id}")
+async def delete_template(template_id: UUID, service: TemplateDependency) -> OperationStatus:
+    """
+    Удалить шаблон, по которому нет записей
+    """
+    try:
+        deleted = await service.delete(template_id)
+    except TemplateInUseError as in_use:
+        raise HTTPException(
+            HTTPStatus.CONFLICT,
+            f"По шаблону есть записи ({in_use.entries}), сначала удали их или смени им тип",
+        ) from None
+    if not deleted:
+        raise not_found(TEMPLATE_NOT_FOUND)
+    return OperationStatus(status=Status.OK)
+
+
 @photos.get("")
 async def photos_with_tag(
     query: Annotated[TaggedPhotosQuery, Query()], service: DiaryDependency
@@ -293,7 +391,11 @@ app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
 app.add_exception_handler(UploadError, upload_error_response)
+app.add_exception_handler(InvalidValuesError, unprocessable_response)
+app.add_exception_handler(InvalidTitlePatternError, unprocessable_response)
+app.add_exception_handler(TemplateNotFoundError, template_not_found_response)
 app.include_router(health_router(Service.DIARY))
 app.include_router(entries)
 app.include_router(photos)
+app.include_router(templates)
 app.include_router(overview)

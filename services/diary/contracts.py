@@ -2,10 +2,12 @@
 Контракты хранения, нужные сценариям Diary
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
-from typing import NamedTuple, Protocol
+from typing import Any, NamedTuple, Protocol
 from uuid import UUID
+
+from pydantic import BaseModel
 
 from services.common.crud import CrudStore
 from services.diary.schema.entry import (
@@ -15,6 +17,7 @@ from services.diary.schema.entry import (
     UpdateEntry,
     UpdatePhoto,
 )
+from services.diary.schema.template import CreateTemplate, UpdateTemplate
 
 
 class MonthDay(NamedTuple):
@@ -51,9 +54,45 @@ class EntryData(Protocol):
     entry_date: date
     title: str | None
     text: str | None
+    template_id: UUID | None
+    values: Mapping[str, Any]
     photos: Sequence[PhotoData]
     created_at: datetime
     updated_at: datetime
+
+
+class TemplateData(Protocol):
+    """
+    Поля шаблона особой записи независимо от способа хранения
+    """
+
+    id_: UUID
+    name: str
+    fields: Sequence[Mapping[str, Any]]
+    show_in_memories: bool
+    required_media: str | None
+    display: str
+    title_pattern: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class Templates(CrudStore[TemplateData, CreateTemplate, UpdateTemplate, BaseModel], Protocol):
+    """
+    Операции хранения шаблонов особых записей
+    """
+
+    async def all(self) -> Sequence[TemplateData]:
+        """
+        Возвращает все шаблоны по алфавиту
+        """
+        ...
+
+    async def entries_count(self, record_id: UUID) -> int:
+        """
+        Возвращает число записей по шаблону
+        """
+        ...
 
 
 class Entries(CrudStore[EntryData, CreateEntry, UpdateEntry, EntryFilter], Protocol):
@@ -75,13 +114,13 @@ class Entries(CrudStore[EntryData, CreateEntry, UpdateEntry, EntryFilter], Proto
 
     async def on_days(self, days: Sequence[MonthDay], before: date) -> Sequence[EntryData]:
         """
-        Возвращает записи раньше даты, попавшие на указанные дни года, новые первыми
+        Возвращает записи для воспоминаний раньше даты, попавшие на дни года, новые первыми
         """
         ...
 
     async def random(self, limit: int) -> Sequence[EntryData]:
         """
-        Возвращает случайные записи
+        Возвращает случайные записи для воспоминаний
         """
         ...
 

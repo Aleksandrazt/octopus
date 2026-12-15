@@ -1,6 +1,6 @@
 import { CalendarDays, ChevronLeft, ChevronRight, History, NotebookPen, Plus } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { Button } from "@/components/ui/Button";
 
@@ -40,7 +40,10 @@ export function DayPage() {
 function Day({ date }: { readonly date: Date }) {
   const iso = toIsoDate(date);
   const { data: entries, isPending, isError, error } = useDay(iso);
-  const [drafting, setDrafting] = useState(false);
+  // ?template= открывает черновик особой записи, например со страницы прогресса
+  const [params, setParams] = useSearchParams();
+  const templateId = params.get("template") ?? undefined;
+  const [drafting, setDrafting] = useState(Boolean(templateId));
   const navigate = useNavigate();
 
   return (
@@ -109,7 +112,17 @@ function Day({ date }: { readonly date: Date }) {
         {entries?.map((entry) => (
           <EntryCard key={entry.id} entry={entry} />
         ))}
-        {drafting ? <DraftEntryCard date={iso} onClose={() => setDrafting(false)} /> : null}
+        {drafting ? (
+          <DraftEntryCard
+            date={iso}
+            templateId={templateId}
+            onClose={() => {
+              setDrafting(false);
+              // Иначе обновление страницы снова открыло бы черновик этого типа
+              setParams({}, { replace: true });
+            }}
+          />
+        ) : null}
       </section>
       <aside>
         <OnThisDay on={iso} title="В этот день раньше" />

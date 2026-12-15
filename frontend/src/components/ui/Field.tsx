@@ -68,6 +68,8 @@ interface FieldProps {
   /** REQUIRED подсвечивает поле без всплывающего текста */
   readonly error?: string;
   readonly hint?: string;
+  /** Место поля в сетке формы, например на всю строку */
+  readonly className?: string;
   /** Получает атрибуты для поля; для группы кнопок — ещё и id подписи */
   readonly children: (control: ControlProps, labelId: string) => ReactNode;
 }
@@ -77,7 +79,7 @@ interface FieldProps {
  * текст и подсказка всплывают при наведении и фокусе, не сдвигая соседние поля.
  * Подпись связана с полем через htmlFor, подсказка и ошибка — через aria-describedby
  */
-export function Field({ label, required, error, hint, children }: FieldProps) {
+export function Field({ label, required, error, hint, className, children }: FieldProps) {
   const id = useId();
   const labelId = `${id}-label`;
   const messageId = `${id}-message`;
@@ -91,7 +93,7 @@ export function Field({ label, required, error, hint, children }: FieldProps) {
     "aria-required": required || undefined,
   };
   return (
-    <div className="group relative flex flex-col gap-1.5">
+    <div className={cn("group relative flex flex-col gap-1.5", className)}>
       {/* Звёздочка вне label, чтобы имя поля оставалось без неё */}
       <span className="flex gap-0.5 text-xs font-medium">
         <label id={labelId} htmlFor={id} className="text-muted">

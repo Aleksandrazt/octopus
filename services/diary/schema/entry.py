@@ -21,6 +21,7 @@ from pydantic import (
 from services.common.constant.enums import SortDirection
 from services.common.schemas.schema import BaseObject, CursorPagination
 from services.common.schemas.sorting import SortField, SortSpec
+from services.diary.schema.template import FieldValue, FieldValues
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Caption = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
@@ -71,12 +72,14 @@ def photo_content_url(photo_id: UUID) -> str:
 
 class CreateEntry(BaseModel):
     """
-    Контракт создания записи; текст и заголовок необязательны
+    Контракт создания записи; без шаблона запись обычная, с шаблоном — особая
     """
 
     entry_date: date
     title: Title | None = None
     text: str | None = None
+    template_id: UUID | None = None
+    values: FieldValues = Field(default_factory=dict)
 
 
 class UpdateEntry(BaseModel):
@@ -88,6 +91,14 @@ class UpdateEntry(BaseModel):
     entry_date: date | MISSING = MISSING
     title: Title | None = None
     text: str | None = None
+    template_id: UUID | None | MISSING = MISSING
+    values: FieldValues | MISSING = MISSING
+
+    def changes_values(self) -> bool:
+        """
+        Меняет ли правка шаблон или значения его полей
+        """
+        return bool({"template_id", "values"} & self.model_fields_set)
 
 
 class UpdatePhoto(BaseModel):
@@ -102,11 +113,12 @@ class UpdatePhoto(BaseModel):
 
 class EntryFilter(BaseModel):
     """
-    Диапазон дат записей включительно
+    Диапазон дат записей включительно и шаблон особых записей
     """
 
     date_from: date | None = None
     date_to: date | None = None
+    template_id: UUID | None = None
 
     @model_validator(mode="after")
     def ordered_range(self) -> Self:
@@ -137,7 +149,9 @@ class EntryListQuery(EntryFilter, CursorPagination):
         """
         Выделить диапазон дат из параметров списка
         """
-        return EntryFilter(date_from=self.date_from, date_to=self.date_to)
+        return EntryFilter(
+            date_from=self.date_from, date_to=self.date_to, template_id=self.template_id
+        )
 
     def sort(self) -> SortSpec[EntrySortField]:
         """
@@ -179,7 +193,7 @@ class ReadPhoto(BaseObject):
 
 class ReadEntry(BaseObject):
     """
-    Запись дневника с фотографиями
+    Запись дневника с фотографиями, шаблоном и значениями его полей
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -187,6 +201,8 @@ class ReadEntry(BaseObject):
     entry_date: date
     title: str | None
     text: str | None
+    template_id: UUID | None
+    values: dict[str, FieldValue]
     photos: list[ReadPhoto]
     created_at: datetime
     updated_at: datetime
