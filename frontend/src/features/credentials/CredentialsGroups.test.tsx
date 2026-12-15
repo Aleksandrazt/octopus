@@ -5,6 +5,7 @@ import { mockSecret, resetSecrets } from "@/mocks/credentials";
 import { renderApp } from "@/test/renderApp";
 
 import type { Secret } from "./api";
+import { COLLAPSED_GROUPS_KEY } from "./collapsedGroups";
 import { groupSecrets, NO_GROUP } from "./grouping";
 
 const portal = mockSecret({
@@ -40,6 +41,46 @@ describe("группы записей", () => {
     expect(
       within(screen.getByRole("list", { name: NO_GROUP })).getByRole("link", { name: /Wi-Fi/ }),
     ).toBeInTheDocument();
+  });
+
+  it("сворачивает группу, запоминает это и раскрывает найденное при поиске", async () => {
+    const { user } = openList();
+
+    const toggle = await screen.findByRole("button", { name: "Битрикс24 (2)" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("list", { name: "Битрикс24" })).not.toBeInTheDocument();
+    expect(screen.getByRole("list", { name: NO_GROUP })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(COLLAPSED_GROUPS_KEY) ?? "")).toEqual(["Битрикс24"]);
+
+    await user.type(screen.getByPlaceholderText(/Поиск/), "Портал");
+    expect(await screen.findByRole("list", { name: "Битрикс24" })).toBeInTheDocument();
+    await user.clear(screen.getByPlaceholderText(/Поиск/));
+    await waitFor(() =>
+      expect(screen.queryByRole("list", { name: "Битрикс24" })).not.toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Битрикс24 (2)" }));
+    expect(screen.getByRole("list", { name: "Битрикс24" })).toBeInTheDocument();
+    expect(localStorage.getItem(COLLAPSED_GROUPS_KEY)).toBe("[]");
+  });
+
+  it("берёт свёрнутые группы из прошлого визита и не падает на испорченном значении", async () => {
+    localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify(["Битрикс24", 7]));
+    openList();
+    expect(await screen.findByRole("button", { name: "Битрикс24 (2)" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(screen.queryByRole("list", { name: "Битрикс24" })).not.toBeInTheDocument();
+  });
+
+  it("открывает все группы, если сохранённое значение не читается", async () => {
+    localStorage.setItem(COLLAPSED_GROUPS_KEY, "{broken");
+    openList();
+    expect(await screen.findByRole("list", { name: "Битрикс24" })).toBeInTheDocument();
   });
 
   it("отбирает записи одной группы", async () => {

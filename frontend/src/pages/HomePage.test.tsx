@@ -3,6 +3,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { SERVICES } from "@/api/services";
+import { SECTION_IDS } from "@/app/sections";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
 
@@ -21,7 +22,7 @@ describe("меню входа", () => {
     renderApp("/");
 
     expect(await screen.findByText("Gateway недоступен")).toBeInTheDocument();
-    expect(await screen.findAllByText("нет связи")).toHaveLength(6);
+    expect(await screen.findAllByText("нет связи")).toHaveLength(SECTION_IDS.length);
   });
 
   it("помечает только раздел, сервис которого не отвечает", async () => {

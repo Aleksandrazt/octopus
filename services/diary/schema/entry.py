@@ -3,11 +3,13 @@
 """
 
 from datetime import date, datetime
-from typing import Annotated, Self
+from enum import StrEnum
+from typing import Annotated, Final, Self
 from uuid import UUID
 
 from pydantic import (
     MISSING,
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -22,6 +24,49 @@ from services.common.schemas.sorting import SortField, SortSpec
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Caption = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+
+MAX_TAGS_PER_PHOTO: Final = 20
+MAX_RANDOM_MEMORIES: Final = 20
+DEFAULT_RANDOM_MEMORIES: Final = 6
+MAX_TAGGED_PHOTOS: Final = 200
+DEFAULT_TAGGED_PHOTOS: Final = 100
+
+Tag = Annotated[
+    str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=50)
+]
+
+
+def unique_tags(tags: list[str]) -> list[str]:
+    """
+    Убрать повторы тегов, сохранив порядок ввода
+    """
+    return list(dict.fromkeys(tags))
+
+
+Tags = Annotated[list[Tag], Field(max_length=MAX_TAGS_PER_PHOTO), AfterValidator(unique_tags)]
+
+
+class MediaKind(StrEnum):
+    """
+    Вид вложения записи: фотография или видео
+    """
+
+    PHOTO = "photo"
+    VIDEO = "video"
+
+    @classmethod
+    def of(cls, content_type: str) -> Self:
+        """
+        Определить вид вложения по MIME-типу файла
+        """
+        return cls(cls.VIDEO if content_type.startswith("video/") else cls.PHOTO)
+
+
+def photo_content_url(photo_id: UUID) -> str:
+    """
+    Путь загрузки файла фотографии
+    """
+    return f"/diary/photos/{photo_id}/content"
 
 
 class CreateEntry(BaseModel):
@@ -52,6 +97,7 @@ class UpdatePhoto(BaseModel):
 
     caption: Caption | None = None
     position: Annotated[int, Field(ge=0)] | MISSING = MISSING
+    tags: Tags | MISSING = MISSING
 
 
 class EntryFilter(BaseModel):
@@ -111,6 +157,7 @@ class ReadPhoto(BaseObject):
     size: int
     caption: str | None
     position: int
+    tags: list[str]
     created_at: datetime
 
     @computed_field
@@ -119,7 +166,15 @@ class ReadPhoto(BaseObject):
         """
         Путь загрузки файла фотографии
         """
-        return f"/diary/photos/{self.id_}/content"
+        return photo_content_url(self.id_)
+
+    @computed_field
+    @property
+    def kind(self) -> MediaKind:
+        """
+        Вид вложения: фото или видео
+        """
+        return MediaKind.of(self.content_type)
 
 
 class ReadEntry(BaseObject):
@@ -157,3 +212,78 @@ class PhotoSlot(BaseModel):
     size: int
     caption: str | None
     position: int
+    tags: list[str]
+    sha256: str | None = None
+
+
+class AddedPhoto(BaseModel):
+    """
+    Результат загрузки: новая фотография или уже имеющаяся в этом дне такая же
+    """
+
+    id: UUID
+    duplicate: bool = False
+
+
+class CalendarQuery(BaseModel):
+    """
+    Месяц календаря дневника
+    """
+
+    year: Annotated[int, Field(ge=1, le=9999)]
+    month: Annotated[int, Field(ge=1, le=12)]
+
+
+class CalendarDay(BaseModel):
+    """
+    День календаря с записями: их число, число фото и видео и обложка из первого фото
+    """
+
+    entry_date: date
+    entries: int
+    photos: int
+    videos: int
+    cover_url: str | None
+
+
+class OnThisDayQuery(BaseModel):
+    """
+    День, для которого ищутся записи прошлых лет; задаётся клиентом в его часовом поясе
+    """
+
+    on: date
+
+
+class RandomMemoriesQuery(BaseModel):
+    """
+    Число случайных записей для подборки воспоминаний
+    """
+
+    limit: Annotated[int, Field(ge=1, le=MAX_RANDOM_MEMORIES)] = DEFAULT_RANDOM_MEMORIES
+
+
+class TaggedPhotosQuery(BaseModel):
+    """
+    Тег и наибольшее число фотографий в ответе
+    """
+
+    tag: Tag
+    limit: Annotated[int, Field(ge=1, le=MAX_TAGGED_PHOTOS)] = DEFAULT_TAGGED_PHOTOS
+
+
+class FoundPhoto(ReadPhoto):
+    """
+    Фотография из поиска вместе с записью и её датой
+    """
+
+    entry_id: UUID
+    entry_date: date
+
+
+class TagUsage(BaseModel):
+    """
+    Тег и число фотографий с ним
+    """
+
+    name: str
+    count: int

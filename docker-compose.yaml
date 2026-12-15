@@ -165,6 +165,20 @@ services:
             - secrets-wishlist:/run/conductor/secrets:ro
         depends_on: *postgres-dependency
 
+    # Планы проекта: читает docs/progress.md из репозитория, правка файла видна без пересборки
+    roadmap:
+        <<: *python-service
+        build:
+            context: .
+            dockerfile: ./services/images/python/Dockerfile
+            target: api
+            args:
+                SERVICE: roadmap
+        environment:
+            ROADMAP_FILE: /app/docs/progress.md
+        volumes:
+            - ./docs:/app/docs:ro
+
     credentials:
         <<: *python-service
         build:

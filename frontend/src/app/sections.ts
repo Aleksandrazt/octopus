@@ -2,6 +2,7 @@ import {
   BookHeart,
   FolderGit2,
   KeyRound,
+  ListChecks,
   type LucideIcon,
   Megaphone,
   ShoppingBag,
@@ -17,6 +18,7 @@ export const SECTION_IDS = [
   "diary",
   "wishlist",
   "credentials",
+  "roadmap",
 ] as const;
 
 export type SectionId = (typeof SECTION_IDS)[number];
@@ -70,22 +72,22 @@ export const SECTIONS = {
   diary: {
     id: "diary",
     title: "Дневник",
-    description: "Записи по датам с фотографиями",
+    description: "Календарь заметок и фото, воспоминания и поиск фото по тегам",
     icon: BookHeart,
     tone: "from-rose-400 to-pink-600",
     glow: "shadow-rose-500/30",
     services: ["diary"],
-    ready: false,
+    ready: true,
   },
   wishlist: {
     id: "wishlist",
     title: "Покупки",
-    description: "Список желаний по категориям и брендам",
+    description: "Список желаний с ценами и ссылками, сортировка по цене, категории и приоритету",
     icon: ShoppingBag,
     tone: "from-emerald-300 to-teal-600",
     glow: "shadow-emerald-500/30",
     services: ["wishlist"],
-    ready: false,
+    ready: true,
   },
   credentials: {
     id: "credentials",
@@ -95,6 +97,16 @@ export const SECTIONS = {
     tone: "from-cyan-300 to-sky-600",
     glow: "shadow-cyan-500/30",
     services: ["credentials"],
+    ready: true,
+  },
+  roadmap: {
+    id: "roadmap",
+    title: "Планы",
+    description: "Что сделано, что в работе и что впереди по документу прогресса проекта",
+    icon: ListChecks,
+    tone: "from-lime-300 to-green-600",
+    glow: "shadow-lime-500/30",
+    services: ["roadmap"],
     ready: true,
   },
 } as const satisfies Record<SectionId, Section>;

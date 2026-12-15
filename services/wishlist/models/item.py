@@ -27,8 +27,15 @@ from services.wishlist.enums import WishPriority, WishStatus
 SCHEMA: Final = "wishlist"
 PRICE_PRECISION: Final = 12
 PRICE_SCALE: Final = 2
-# Позиции без цены при сортировке по цене считаются самыми дешёвыми
-NO_PRICE_RANK: Final = -1
+CATEGORY_LENGTH: Final = 100
+# Ключ сортировки по цене: валюта и цена в копейках с нулями слева, например RUB:0000001849050.
+# Цены в разных валютах без курса не сравнить, поэтому сначала группа валюты, внутри — цена;
+# позиции без цены получают пустой ключ и при сортировке по возрастанию идут первыми
+PRICE_CENTS_DIGITS: Final = PRICE_PRECISION + 1
+PRICE_ORDER_EXPRESSION: Final = (
+    f"coalesce(currency || ':' || lpad((price * 100)::bigint::text, {PRICE_CENTS_DIGITS}, '0'), '')"
+)
+PRICE_ORDER_LENGTH: Final = 3 + 1 + PRICE_CENTS_DIGITS
 
 
 class Base(DeclarativeBase):
@@ -65,7 +72,7 @@ class WishlistItem(Base):
     url: Mapped[str | None] = mapped_column(Text)
     price: Mapped[Decimal | None] = mapped_column(Numeric(PRICE_PRECISION, PRICE_SCALE))
     currency: Mapped[str | None] = mapped_column(String(3))
-    category: Mapped[str | None] = mapped_column(String(100))
+    category: Mapped[str | None] = mapped_column(String(CATEGORY_LENGTH))
     priority: Mapped[WishPriority] = mapped_column(
         pg_enum(WishPriority, "wish_priority", SCHEMA), server_default=WishPriority.MEDIUM.value
     )
@@ -74,9 +81,13 @@ class WishlistItem(Base):
     )
     target_date: Mapped[date | None] = mapped_column(Date)
     purchased_at: Mapped[date | None] = mapped_column(Date)
-    price_rank: Mapped[Decimal] = mapped_column(
-        Numeric(PRICE_PRECISION, PRICE_SCALE),
-        Computed(f"coalesce(price, {NO_PRICE_RANK})", persisted=True),
+    price_order: Mapped[str] = mapped_column(
+        String(PRICE_ORDER_LENGTH, collation="C"),
+        Computed(PRICE_ORDER_EXPRESSION, persisted=True),
+    )
+    # Позиции без категории при сортировке по категории идут первыми
+    category_rank: Mapped[str] = mapped_column(
+        String(CATEGORY_LENGTH), Computed("coalesce(category, '')", persisted=True)
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

@@ -25,9 +25,12 @@ from services.common.schemas.schema import CreatedRecord, DeletedRecords
 from services.wishlist.contracts import Wishes
 from services.wishlist.db.repository import WishRepository
 from services.wishlist.schema.item import (
+    CategoryUsage,
     CreateWish,
+    CurrencyTotal,
     ReadWish,
     UpdateWish,
+    WishFilter,
     WishListQuery,
     WishPage,
 )
@@ -55,6 +58,7 @@ get_wish_service = state_dependency("wish_service", WishService)
 WishServiceDependency = Annotated[WishService, Depends(get_wish_service)]
 
 router = APIRouter(prefix="/wishlist/items", tags=["Wishlist"])
+overview = APIRouter(prefix="/wishlist", tags=["Wishlist"])
 
 
 def wish_not_found() -> HTTPException:
@@ -62,6 +66,27 @@ def wish_not_found() -> HTTPException:
     Формирует ответ об отсутствующей покупке
     """
     return HTTPException(HTTPStatus.NOT_FOUND, WISH_NOT_FOUND)
+
+
+@overview.get("/categories")
+async def categories(service: WishServiceDependency) -> list[CategoryUsage]:
+    """
+    Получить категории покупок с числом покупок в каждой
+    """
+    return [CategoryUsage(name=name, count=count) for name, count in await service.categories()]
+
+
+@overview.get("/totals")
+async def totals(
+    filters: Annotated[WishFilter, Query()], service: WishServiceDependency
+) -> list[CurrencyTotal]:
+    """
+    Получить сумму цен отобранных покупок по валютам
+    """
+    return [
+        CurrencyTotal(currency=currency, total=total, count=count)
+        for currency, total, count in await service.totals(filters)
+    ]
 
 
 @router.post("", status_code=HTTPStatus.CREATED)
@@ -127,3 +152,4 @@ app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
 app.include_router(health_router(Service.WISHLIST))
 app.include_router(router)
+app.include_router(overview)

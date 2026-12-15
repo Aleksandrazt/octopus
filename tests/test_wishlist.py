@@ -87,14 +87,17 @@ def test_list_query_sort_and_filters():
     """
     Выделить фильтры и сортировку из параметров списка
     """
-    query = WishListQuery(status=["planned"], sort_by="price", direction="desc", limit=5)
+    query = WishListQuery(
+        status=["planned"], sort_by="price", direction="desc", limit=5, search=" наушники "
+    )
     assert query.filters().model_dump() == {
         "status": [WishStatus.PLANNED],
         "priority": None,
         "category": None,
+        "search": "наушники",
     }
     sort = query.sort()
-    assert sort is not None and sort.field.attribute == "price_rank" and sort.descending
+    assert sort is not None and sort.field.attribute == "price_order" and sort.descending
     assert WishListQuery().sort() is None
 
 
@@ -151,6 +154,58 @@ async def test_wishlist_api_crud(client):
     assert (await client.get(url)).status_code == 404
 
 
+async def titles_by_pages(client, params: dict) -> list[str]:
+    """
+    Собрать названия всех страниц списка, проходя курсором по одной позиции
+    """
+    titles, cursor = [], None
+    while True:
+        page = (
+            await client.get(
+                "/wishlist/items",
+                params={**params, "limit": 1, **({"cursor": cursor} if cursor else {})},
+            )
+        ).json()
+        titles.extend(item["title"] for item in page["items"])
+        if (cursor := page["next_cursor"]) is None:
+            return titles
+
+
+@pytest.mark.anyio
+async def test_wishlist_price_sort_keeps_currencies_apart(client):
+    """
+    Не сравнивать цены разных валют: группа валюты, внутри неё цена, без цены — первыми
+    """
+    category = f"test-{uuid4()}"
+    payloads = {
+        "объектив $": ("189.99", "USD"),
+        "книга ₽": ("990", "RUB"),
+        "дача ₽": ("1500000000.50", "RUB"),
+        "наушники ₽": ("18490.50", "RUB"),
+        "подарок": (None, None),
+        "сумка €": ("120", "EUR"),
+    }
+    ids = []
+    try:
+        for title, (price, currency) in payloads.items():
+            body = {"title": title, "category": category, "price": price, "currency": currency}
+            ids.append((await client.post("/wishlist/items", json=body)).json()["id"])
+        params = {"category": category, "sort_by": "price"}
+        cheap_first = await titles_by_pages(client, {**params, "direction": "asc"})
+        assert cheap_first == [
+            "подарок",
+            "сумка €",
+            "книга ₽",
+            "наушники ₽",
+            "дача ₽",
+            "объектив $",
+        ]
+        dear_first = await titles_by_pages(client, {**params, "direction": "desc"})
+        assert dear_first == cheap_first[::-1]
+    finally:
+        await client.post("/wishlist/items/bulk-delete", json=ids)
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     ("sort_by", "direction", "expected"),
@@ -197,5 +252,73 @@ async def test_wishlist_api_sorting_and_cursor(client, sort_by, direction, expec
             "/wishlist/items", params={"category": category, "priority": ["low", "high"]}
         )
         assert {item["title"] for item in filtered.json()["items"]} == {"cheap", "expensive"}
+    finally:
+        await client.post("/wishlist/items/bulk-delete", json=ids)
+
+
+@pytest.mark.anyio
+async def test_wishlist_search_categories_and_totals(client):
+    """
+    Найти покупку по тексту, посчитать категории и сложить цены по валютам с фильтрами
+    """
+    marker = uuid4().hex[:8]
+    gadgets, books = f"Гаджеты {marker}", f"Книги {marker}"
+    payloads = [
+        {"title": f"Наушники {marker}", "price": "15000", "currency": "RUB", "category": gadgets},
+        {
+            "title": "Планшет",
+            "price": "500.50",
+            "currency": "USD",
+            "category": gadgets,
+            "description": f"Для чтения {marker}",
+        },
+        {
+            "title": "Роман 50%_скидка",
+            "price": "700",
+            "currency": "RUB",
+            "category": books,
+            "url": f"https://books.example/{marker}",
+        },
+        {"title": f"Подарок {marker}", "category": books, "status": "purchased"},
+    ]
+    ids = [
+        (await client.post("/wishlist/items", json=payload)).json()["id"] for payload in payloads
+    ]
+    try:
+        found = await client.get("/wishlist/items", params={"search": marker.upper()})
+        assert len(found.json()["items"]) == 4
+        literal = await client.get("/wishlist/items", params={"search": "50%_", "category": books})
+        assert [item["title"] for item in literal.json()["items"]] == ["Роман 50%_скидка"]
+
+        usage = {
+            item["name"]: item["count"]
+            for item in (await client.get("/wishlist/categories")).json()
+        }
+        assert usage[gadgets] == 2 and usage[books] == 2
+
+        totals = await client.get("/wishlist/totals", params={"search": marker})
+        assert totals.json() == [
+            {"currency": "RUB", "total": "15700.00", "count": 2},
+            {"currency": "USD", "total": "500.50", "count": 1},
+        ]
+        gadgets_rub = await client.get(
+            "/wishlist/totals",
+            params={"category": gadgets, "status": ["planned", "in_progress"]},
+        )
+        assert [item["currency"] for item in gadgets_rub.json()] == ["RUB", "USD"]
+        purchased = await client.get(
+            "/wishlist/totals", params={"category": books, "status": "purchased"}
+        )
+        assert purchased.json() == []
+        by_category = await client.get(
+            "/wishlist/items", params={"search": marker, "sort_by": "category", "direction": "asc"}
+        )
+        assert [item["category"] for item in by_category.json()["items"]] == [
+            gadgets,
+            gadgets,
+            books,
+            books,
+        ]
+        assert (await client.get("/wishlist/items", params={"search": " "})).status_code == 422
     finally:
         await client.post("/wishlist/items/bulk-delete", json=ids)

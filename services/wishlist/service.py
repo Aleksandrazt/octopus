@@ -4,6 +4,7 @@
 
 from collections.abc import Callable
 from datetime import date
+from decimal import Decimal
 from typing import override
 from uuid import UUID
 
@@ -46,3 +47,17 @@ class WishService[Session](
         Обновить покупку с датой приобретения по новому статусу
         """
         return await super().update(record_id, with_purchase_date(record, self._today()))
+
+    async def categories(self) -> list[tuple[str, int]]:
+        """
+        Вернуть категории покупок с числом покупок
+        """
+        async with self._repository() as repository:
+            return list(await repository.categories())
+
+    async def totals(self, filters: WishFilter) -> list[tuple[str, Decimal, int]]:
+        """
+        Вернуть суммы цен отобранных покупок по валютам
+        """
+        async with self._repository() as repository:
+            return list(await repository.totals(filters))

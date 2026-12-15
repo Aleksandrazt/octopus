@@ -78,12 +78,7 @@ export class HttpClient {
     schema: z.ZodType<T>,
     { query, body, signal }: RequestOptions = {},
   ): Promise<T> {
-    const response = await this.send(this.url(path, query), {
-      method,
-      signal,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    const response = await this.send(this.url(path, query), { method, signal, ...encode(body) });
     if (!response.ok) {
       throw new HttpError(response.status, await errorMessage(response));
     }
@@ -110,6 +105,20 @@ export class HttpClient {
       throw new GatewayUnavailableError(error);
     }
   }
+}
+
+/**
+ * Тело запроса: FormData уходит как multipart, и границу частей браузер пишет в заголовок сам,
+ * остальное — JSON
+ */
+function encode(body: unknown): Pick<RequestInit, "headers" | "body"> {
+  if (body === undefined) {
+    return {};
+  }
+  if (body instanceof FormData) {
+    return { body };
+  }
+  return { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
 }
 
 async function readJson(response: Response): Promise<unknown> {

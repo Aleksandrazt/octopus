@@ -1,4 +1,4 @@
-import { Copy, Search, SquareTerminal, UserRound } from "lucide-react";
+import { ChevronDown, Copy, Search, SquareTerminal, UserRound } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
 import { toast } from "sonner";
@@ -11,6 +11,7 @@ import { errorText } from "@/lib/errors";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 import { SECRET_KINDS, type Secret, type SecretKind } from "./api";
+import { useCollapsedGroups } from "./collapsedGroups";
 import { groupSecrets, NO_GROUP } from "./grouping";
 import { useCopySecretValue, useSecretGroups, useSecretList } from "./hooks";
 import { KindIcon } from "./KindIcon";
@@ -33,6 +34,9 @@ export function SecretList({ className }: { readonly className?: string }) {
   const sections = groupSecrets(secrets);
   // Заголовки нужны, только когда в списке есть что разделять
   const showTitles = !group && sections.some((section) => section.title !== NO_GROUP);
+  const { collapsed, toggle } = useCollapsedGroups();
+  // При поиске найденное видно и в свёрнутых группах
+  const isCollapsed = (title: string) => showTitles && !debouncedSearch && collapsed.has(title);
 
   return (
     <div
@@ -84,18 +88,23 @@ export function SecretList({ className }: { readonly className?: string }) {
         {sections.map((section) => (
           <section key={section.title} className="mb-2">
             {showTitles ? (
-              <h3 className="px-2 pt-2 pb-1 text-xs font-medium tracking-wide text-faint uppercase">
-                {section.title}
-              </h3>
+              <GroupTitle
+                title={section.title}
+                count={section.secrets.length}
+                collapsed={isCollapsed(section.title)}
+                onToggle={() => toggle(section.title)}
+              />
             ) : null}
-            <ul
-              aria-label={showTitles ? section.title : "Записи"}
-              className="flex flex-col gap-0.5"
-            >
-              {section.secrets.map((secret) => (
-                <SecretRow key={secret.id} secret={secret} />
-              ))}
-            </ul>
+            {isCollapsed(section.title) ? null : (
+              <ul
+                aria-label={showTitles ? section.title : "Записи"}
+                className="flex flex-col gap-0.5"
+              >
+                {section.secrets.map((secret) => (
+                  <SecretRow key={secret.id} secret={secret} />
+                ))}
+              </ul>
+            )}
           </section>
         ))}
         {hasNextPage ? (
@@ -110,6 +119,35 @@ export function SecretList({ className }: { readonly className?: string }) {
         ) : null}
       </div>
     </div>
+  );
+}
+
+interface GroupTitleProps {
+  readonly title: string;
+  readonly count: number;
+  readonly collapsed: boolean;
+  readonly onToggle: () => void;
+}
+
+/** Заголовок группы: нажатие сворачивает и разворачивает её записи */
+function GroupTitle({ title, count, collapsed, onToggle }: GroupTitleProps) {
+  return (
+    <h3>
+      <button
+        type="button"
+        aria-expanded={!collapsed}
+        aria-label={`${title} (${count})`}
+        onClick={onToggle}
+        className="flex w-full items-center gap-1 rounded-md px-2 pt-2 pb-1 text-left text-xs font-medium tracking-wide text-faint uppercase hover:text-ink"
+      >
+        <ChevronDown
+          aria-hidden
+          className={cn("size-3.5 shrink-0 transition-transform", collapsed && "-rotate-90")}
+        />
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        <span className="tabular-nums normal-case">{count}</span>
+      </button>
+    </h3>
   );
 }
 

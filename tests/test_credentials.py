@@ -11,9 +11,9 @@ from sqlalchemy import create_engine, text
 
 from services.common.constant.enums import Service
 from services.common.db.config import database_url
+from services.common.db.search import contains_pattern
 from services.credentials.access_policy import ServiceAccess
 from services.credentials.cipher import CipherError, SecretCipher
-from services.credentials.db.repository import contains_pattern
 from services.credentials.main import app
 from services.credentials.schema.secret import CreateSecret
 from tests.postgres import migrate_service

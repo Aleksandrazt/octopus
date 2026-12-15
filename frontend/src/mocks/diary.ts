@@ -1,0 +1,315 @@
+import { format, subDays, subYears } from "date-fns";
+import { http, HttpResponse } from "msw";
+
+import { apiUrl } from "./url";
+
+/** Фото в формате ReadPhoto из services/diary/schema/entry.py */
+export interface MockPhoto {
+  id_: string;
+  content_type: string;
+  size: number;
+  caption: string | null;
+  position: number;
+  tags: string[];
+  created_at: string;
+  content_url: string;
+  kind: "photo" | "video";
+}
+
+/** Запись в формате ReadEntry */
+export interface MockEntry {
+  id_: string;
+  entry_date: string;
+  title: string | null;
+  text: string | null;
+  photos: MockPhoto[];
+  created_at: string;
+  updated_at: string;
+}
+
+const ISO_DATE = "yyyy-MM-dd";
+const PALETTE = ["#f472b6", "#fb923c", "#38bdf8", "#34d399", "#a78bfa", "#facc15"];
+
+function kindOf(contentType: string): MockPhoto["kind"] {
+  return contentType.startsWith("video/") ? "video" : "photo";
+}
+
+export function mockPhoto(fields: Partial<MockPhoto> = {}): MockPhoto {
+  const id = fields.id_ ?? crypto.randomUUID();
+  const contentType = fields.content_type ?? "image/svg+xml";
+  return {
+    id_: id,
+    kind: kindOf(contentType),
+    content_type: contentType,
+    size: 1024,
+    caption: null,
+    position: 0,
+    tags: [],
+    created_at: new Date().toISOString(),
+    content_url: `/diary/photos/${id}/content`,
+    ...fields,
+  };
+}
+
+export function mockEntry(fields: Partial<MockEntry> & Pick<MockEntry, "entry_date">): MockEntry {
+  const now = new Date().toISOString();
+  return {
+    id_: crypto.randomUUID(),
+    title: null,
+    text: null,
+    photos: [],
+    created_at: now,
+    updated_at: now,
+    ...fields,
+  };
+}
+
+const daysAgo = (days: number) => format(subDays(new Date(), days), ISO_DATE);
+const yearsAgo = (years: number) => format(subYears(new Date(), years), ISO_DATE);
+
+function demoEntries(): MockEntry[] {
+  return [
+    mockEntry({
+      entry_date: daysAgo(0),
+      title: "Первый снег",
+      text: "Утром всё побелело, гуляли в парке до темноты.",
+      photos: [mockPhoto({ caption: "Парк", tags: ["зима", "прогулка"] })],
+    }),
+    mockEntry({
+      entry_date: daysAgo(3),
+      title: "Кот освоил новую коробку",
+      photos: [
+        mockPhoto({ caption: "Барсик", tags: ["кот"] }),
+        mockPhoto({ position: 1, tags: ["кот", "дом"] }),
+      ],
+    }),
+    mockEntry({ entry_date: daysAgo(9), text: "Дочитала книгу, хочется продолжения." }),
+    mockEntry({
+      entry_date: yearsAgo(1),
+      title: "Ужин с семьёй",
+      photos: [mockPhoto({ caption: "Все вместе", tags: ["семья"] })],
+    }),
+    mockEntry({
+      entry_date: yearsAgo(2),
+      title: "Каток",
+      photos: [mockPhoto({ tags: ["зима", "семья"] })],
+    }),
+    mockEntry({
+      entry_date: format(subDays(subYears(new Date(), 1), 150), ISO_DATE),
+      title: "Отпуск у моря",
+      photos: [
+        mockPhoto({ caption: "Закат", tags: ["море", "отпуск"] }),
+        mockPhoto({ position: 1, caption: "Пляж", tags: ["море"] }),
+      ],
+    }),
+  ];
+}
+
+const entries = new Map<string, MockEntry>();
+/** Загруженные в режиме моков файлы; у демо-фото картинка рисуется на лету */
+const uploads = new Map<string, Blob>();
+/** SHA-256 загруженных файлов, как у колонки sha256 в services/diary/models/entry.py */
+const hashes = new Map<string, string>();
+
+async function sha256(file: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** Заменить содержимое дневника; без аргумента — демонстрационные записи */
+export function resetDiary(items: ReadonlyArray<MockEntry> = demoEntries()): void {
+  entries.clear();
+  uploads.clear();
+  hashes.clear();
+  items.forEach((entry) => entries.set(entry.id_, structuredClone(entry)));
+}
+
+resetDiary();
+
+export function diaryEntries(): MockEntry[] {
+  return [...entries.values()];
+}
+
+function allPhotos() {
+  return diaryEntries().flatMap((entry) => entry.photos.map((photo) => ({ entry, photo })));
+}
+
+function findPhoto(id: string) {
+  return allPhotos().find(({ photo }) => photo.id_ === id);
+}
+
+/** Цветная картинка с подписью вместо настоящего файла */
+function placeholderImage(photo: MockPhoto): string {
+  const color = PALETTE[photo.id_.charCodeAt(0) % PALETTE.length];
+  const label = photo.caption ?? photo.tags[0] ?? "фото";
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">` +
+    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">` +
+    `<stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="#1e1b4b"/>` +
+    `</linearGradient></defs><rect width="400" height="400" fill="url(#g)"/>` +
+    `<text x="200" y="215" font-family="sans-serif" font-size="36" fill="white" ` +
+    `text-anchor="middle">${label}</text></svg>`
+  );
+}
+
+function byDate(a: MockEntry, b: MockEntry) {
+  return a.entry_date.localeCompare(b.entry_date) || a.created_at.localeCompare(b.created_at);
+}
+
+function calendar(year: number, month: number) {
+  const prefix = `${year}-${String(month).padStart(2, "0")}-`;
+  const days = new Map<string, MockEntry[]>();
+  diaryEntries()
+    .filter((entry) => entry.entry_date.startsWith(prefix))
+    .sort(byDate)
+    .forEach((entry) => days.set(entry.entry_date, [...(days.get(entry.entry_date) ?? []), entry]));
+  return [...days]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, items]) => {
+      const media = items.flatMap((entry) => entry.photos);
+      const photos = media.filter((photo) => photo.kind === "photo");
+      return {
+        entry_date: date,
+        entries: items.length,
+        photos: photos.length,
+        videos: media.length - photos.length,
+        cover_url: photos[0]?.content_url ?? null,
+      };
+    });
+}
+
+function tagUsage() {
+  const counts = new Map<string, number>();
+  allPhotos().forEach(({ photo }) =>
+    photo.tags.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)),
+  );
+  return [...counts]
+    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b, "ru"))
+    .map(([name, count]) => ({ name, count }));
+}
+
+function shuffled<T>(items: T[]): T[] {
+  return items
+    .map((item) => ({ item, key: Math.random() }))
+    .sort((a, b) => a.key - b.key)
+    .map(({ item }) => item);
+}
+
+const notFound = (detail: string) => HttpResponse.json({ detail }, { status: 404 });
+const ok = () => HttpResponse.json({ status: "ok" });
+const url = (path: string) => apiUrl(`/diary${path}`);
+
+/** Поддельный Diary API; форматы ответов совпадают с services/diary/main.py */
+export const diaryHandlers = [
+  http.get(url("/calendar"), ({ request }) => {
+    const params = new URL(request.url).searchParams;
+    return HttpResponse.json(calendar(Number(params.get("year")), Number(params.get("month"))));
+  }),
+  http.get(url("/entries"), ({ request }) => {
+    const params = new URL(request.url).searchParams;
+    const from = params.get("date_from") ?? "0000-01-01";
+    const to = params.get("date_to") ?? "9999-12-31";
+    const items = diaryEntries()
+      .filter((entry) => entry.entry_date >= from && entry.entry_date <= to)
+      .sort(byDate);
+    return HttpResponse.json({
+      items: params.get("direction") === "asc" ? items : items.reverse(),
+      next_cursor: null,
+    });
+  }),
+  http.post(url("/entries"), async ({ request }) => {
+    const body = (await request.json()) as Pick<MockEntry, "entry_date" | "title" | "text">;
+    const entry = mockEntry(body);
+    entries.set(entry.id_, entry);
+    return HttpResponse.json({ id: entry.id_ }, { status: 201 });
+  }),
+  http.post(url("/entries/bulk-delete"), async ({ request }) => {
+    const ids = (await request.json()) as string[];
+    return HttpResponse.json({ deleted: ids.filter((id) => entries.delete(id)).length });
+  }),
+  http.patch(url("/entries/:id"), async ({ params, request }) => {
+    const entry = entries.get(String(params.id));
+    if (!entry) {
+      return notFound("Запись дневника не найдена");
+    }
+    Object.assign(entry, await request.json(), { updated_at: new Date().toISOString() });
+    return ok();
+  }),
+  http.post(url("/entries/:id/photos"), async ({ params, request }) => {
+    const entry = entries.get(String(params.id));
+    if (!entry) {
+      return notFound("Запись дневника не найдена");
+    }
+    const form = await request.formData();
+    const file = form.get("file") as File;
+    const hash = await sha256(file);
+    // Такой же файл в любой записи этого дня не сохраняется второй раз
+    const existing = [...entries.values()]
+      .filter((other) => other.entry_date === entry.entry_date)
+      .flatMap((other) => other.photos)
+      .find((other) => hashes.get(other.id_) === hash);
+    if (existing) {
+      return HttpResponse.json({ id: existing.id_, duplicate: true });
+    }
+    const photo = mockPhoto({
+      content_type: file.type || "image/png",
+      size: file.size,
+      caption: (form.get("caption") as string | null) ?? null,
+      tags: form.getAll("tags").map(String),
+      position: entry.photos.length,
+    });
+    entry.photos.push(photo);
+    uploads.set(photo.id_, file);
+    hashes.set(photo.id_, hash);
+    return HttpResponse.json({ id: photo.id_, duplicate: false }, { status: 201 });
+  }),
+  http.get(url("/photos"), ({ request }) => {
+    const tag = (new URL(request.url).searchParams.get("tag") ?? "").trim().toLowerCase();
+    const found = allPhotos()
+      .filter(({ photo }) => photo.tags.includes(tag))
+      .sort((a, b) => byDate(b.entry, a.entry) || a.photo.position - b.photo.position)
+      .map(({ entry, photo }) => ({ ...photo, entry_id: entry.id_, entry_date: entry.entry_date }));
+    return HttpResponse.json(found);
+  }),
+  http.get(url("/photos/:id/content"), ({ params }) => {
+    const id = String(params.id);
+    const upload = uploads.get(id);
+    if (upload) {
+      return new HttpResponse(upload, { headers: { "Content-Type": upload.type } });
+    }
+    const found = findPhoto(id);
+    return found
+      ? new HttpResponse(placeholderImage(found.photo), {
+          headers: { "Content-Type": "image/svg+xml" },
+        })
+      : notFound("Фотография не найдена");
+  }),
+  http.patch(url("/photos/:id"), async ({ params, request }) => {
+    const found = findPhoto(String(params.id));
+    if (!found) {
+      return notFound("Фотография не найдена");
+    }
+    Object.assign(found.photo, await request.json());
+    return ok();
+  }),
+  http.delete(url("/photos/:id"), ({ params }) => {
+    const found = findPhoto(String(params.id));
+    if (!found) {
+      return notFound("Фотография не найдена");
+    }
+    found.entry.photos = found.entry.photos.filter((photo) => photo !== found.photo);
+    return ok();
+  }),
+  http.get(url("/memories/on-this-day"), ({ request }) => {
+    const on = new URL(request.url).searchParams.get("on") ?? "";
+    const items = diaryEntries()
+      .filter((entry) => entry.entry_date.slice(5) === on.slice(5) && entry.entry_date < on)
+      .sort((a, b) => byDate(b, a));
+    return HttpResponse.json(items);
+  }),
+  http.get(url("/memories/random"), ({ request }) => {
+    const limit = Number(new URL(request.url).searchParams.get("limit") ?? 6);
+    return HttpResponse.json(shuffled(diaryEntries()).slice(0, limit));
+  }),
+  http.get(url("/tags"), () => HttpResponse.json(tagUsage())),
+];
