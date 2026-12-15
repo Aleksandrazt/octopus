@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/Field";
+import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
 
 import type { Entry, EntryDraft, RequiredMedia, Template, TemplateField } from "./api";
 import { EntryView } from "./EntryView";
@@ -332,88 +333,95 @@ function EntryForm({
   };
 
   return (
-    <article
-      aria-label={label}
-      className="flex flex-col gap-4 rounded-xl border border-line bg-panel p-4"
+    <FileDropZone
+      disabled={uploading}
+      dropLabel="Отпусти, чтобы добавить фото или видео"
+      onFiles={(files) => acceptMedia(files, onFiles)}
     >
-      <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
-        {templates.length ? (
-          <Field label="Тип записи">
-            {(control) => (
-              <Select
-                {...control}
-                value={fields.templateId}
-                onChange={(event) => change({ templateId: event.target.value })}
-              >
-                <option value={PLAIN}>Произвольная</option>
-                {templates.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-        ) : null}
-        {mode === "none" ? (
-          <QuoteTextField
-            value={fields.text}
-            autoFocus={autoFocus}
-            onChange={(text) => change({ text })}
-          />
-        ) : null}
-        {mode === "manual" ? (
-          <Field label="Заголовок">
-            {(control) => (
-              <Input
-                {...control}
-                value={fields.title}
-                maxLength={200}
-                autoFocus={autoFocus}
-                placeholder="Как прошёл день"
-                onChange={(event) => change({ title: event.target.value })}
-              />
-            )}
-          </Field>
-        ) : null}
-        {template ? (
-          <TemplateInputs
-            template={template}
-            inputs={fields.inputs}
-            onInput={(id, value) => change({ inputs: { ...fields.inputs, [id]: value } })}
-          />
-        ) : null}
-        {template && mode === "pattern" ? (
-          <AutoTitle template={template} day={day} inputs={fields.inputs} />
-        ) : null}
-        {mode === "none" ? null : (
-          <Field label="Заметка">
-            {(control) => (
-              <Textarea
-                {...control}
-                value={fields.text}
-                rows={5}
-                placeholder="Что запомнилось сегодня"
-                onChange={(event) => change({ text: event.target.value })}
-              />
-            )}
-          </Field>
-        )}
-        {requirement ? (
-          <p role="note" className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-            {requirement}
-          </p>
-        ) : null}
-        <div className="flex items-center gap-2">
-          <Button type="submit" variant="primary" disabled={!canSave}>
-            Сохранить
-          </Button>
-          <MediaPicker uploading={uploading} onFiles={onFiles} />
-          <span className="ml-auto">{end}</span>
-        </div>
-      </form>
-      {children}
-    </article>
+      <article
+        aria-label={label}
+        className="flex flex-col gap-4 rounded-xl border border-line bg-panel p-4"
+      >
+        <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
+          {templates.length ? (
+            <Field label="Тип записи">
+              {(control) => (
+                <Select
+                  {...control}
+                  value={fields.templateId}
+                  onChange={(event) => change({ templateId: event.target.value })}
+                >
+                  <option value={PLAIN}>Произвольная</option>
+                  {templates.map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          ) : null}
+          {mode === "none" ? (
+            <QuoteTextField
+              value={fields.text}
+              autoFocus={autoFocus}
+              onChange={(text) => change({ text })}
+            />
+          ) : null}
+          {mode === "manual" ? (
+            <Field label="Заголовок">
+              {(control) => (
+                <Input
+                  {...control}
+                  value={fields.title}
+                  maxLength={200}
+                  autoFocus={autoFocus}
+                  placeholder="Как прошёл день"
+                  onChange={(event) => change({ title: event.target.value })}
+                />
+              )}
+            </Field>
+          ) : null}
+          {template ? (
+            <TemplateInputs
+              template={template}
+              inputs={fields.inputs}
+              onInput={(id, value) => change({ inputs: { ...fields.inputs, [id]: value } })}
+            />
+          ) : null}
+          {template && mode === "pattern" ? (
+            <AutoTitle template={template} day={day} inputs={fields.inputs} />
+          ) : null}
+          {mode === "none" ? null : (
+            <Field label="Заметка">
+              {(control) => (
+                <Textarea
+                  {...control}
+                  value={fields.text}
+                  rows={5}
+                  placeholder="Что запомнилось сегодня"
+                  onChange={(event) => change({ text: event.target.value })}
+                />
+              )}
+            </Field>
+          )}
+          {requirement ? (
+            <p role="note" className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              {requirement}
+            </p>
+          ) : null}
+          <div className="flex items-center gap-2">
+            <Button type="submit" variant="primary" disabled={!canSave}>
+              Сохранить
+            </Button>
+            <MediaPicker uploading={uploading} onFiles={onFiles} />
+            <DropHint className="hidden sm:inline" />
+            <span className="ml-auto">{end}</span>
+          </div>
+        </form>
+        {children}
+      </article>
+    </FileDropZone>
   );
 }
 
@@ -582,6 +590,15 @@ function ListInput({
   );
 }
 
+/** Отсеять неподходящие файлы с объяснением и передать остальные в загрузку */
+function acceptMedia(files: Iterable<File>, onFiles: (files: File[]) => void) {
+  const { accepted, problems } = selectMedia(files);
+  problems.forEach((problem) => toast.error(problem));
+  if (accepted.length) {
+    onFiles(accepted);
+  }
+}
+
 /** Кнопка выбора фото и видео; неподходящие файлы отсеиваются с объяснением */
 function MediaPicker({
   uploading,
@@ -594,11 +611,7 @@ function MediaPicker({
 
   const handleFiles = (files: FileList | null) => {
     // Выбор «Все файлы» в диалоге обходит accept, поэтому список проверяется ещё раз
-    const { accepted, problems } = selectMedia(files ?? []);
-    problems.forEach((problem) => toast.error(problem));
-    if (accepted.length) {
-      onFiles(accepted);
-    }
+    acceptMedia(files ?? [], onFiles);
     if (input.current) {
       input.current.value = "";
     }

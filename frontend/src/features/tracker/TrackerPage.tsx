@@ -12,9 +12,11 @@ import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import type { ItemFilter } from "./api";
 import {
   useDiaryConnected,
+  usePublicationsConnected,
   useImportLivelib,
   useItemList,
   useSyncDiaryLinks,
+  useSyncPublicationLinks,
   useTopCreators,
 } from "./hooks";
 import { ItemCard } from "./ItemCard";
@@ -71,6 +73,7 @@ export function TrackerPage() {
   const [showTop, setShowTop] = useState(false);
   const debouncedSearch = useDebouncedValue(search.trim(), SEARCH_DELAY_MS);
   useSyncDiaryLinks(useDiaryConnected());
+  useSyncPublicationLinks(usePublicationsConnected());
   const filter: ItemFilter = {
     kinds: shelf.kinds,
     statuses: status === "all" ? [] : [status],

@@ -1,0 +1,532 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { mockItem, resetTracker, trackerItems } from "@/mocks/tracker";
+import { http, HttpResponse } from "msw";
+
+import { apiUrl } from "@/mocks/url";
+import { server } from "@/test/server";
+import {
+  MOCK_PROOFREAD_NOTES,
+  mockIllustration,
+  MOCK_READING,
+  mockPublication,
+  mockVersions,
+  publicationItems,
+  resetPublications,
+} from "@/mocks/publications";
+import { renderApp } from "@/test/renderApp";
+
+import { diffWords, htmlToPlain } from "./text";
+
+const draft = mockPublication({
+  title: "Сталкер",
+  text: "<p>Превет! Пересмотрела <b>осенью</b>.</p>",
+});
+const inWork = mockPublication({ title: "Итоги года", status: "in_progress" });
+const published = mockPublication({
+  title: "Тихий Дон",
+  status: "published",
+  post_url: "https://t.me/channel/42",
+  published_at: "2026-12-01T10:00:00Z",
+  diary_entry_id: crypto.randomUUID(),
+});
+
+function open(path = "/publications", options?: Parameters<typeof resetPublications>[1]) {
+  resetPublications([draft, inWork, published], options);
+  return renderApp(path);
+}
+
+function stored(id: string) {
+  return publicationItems().find((item) => item.id_ === id);
+}
+
+describe("публикации: текст", () => {
+  it("снимает разметку, сохраняя абзацы и строки", () => {
+    expect(
+      htmlToPlain("<p>Раз <b>два</b></p><ul><li>три</li><li>четыре</li></ul><p>a<br>b</p>"),
+    ).toBe("Раз два\nтри\nчетыре\na\nb");
+    expect(htmlToPlain("")).toBe("");
+  });
+
+  it("сравнивает версии пословно", () => {
+    expect(diffWords("превет мир", "привет мир")).toEqual([
+      { value: "превет", kind: "removed" },
+      { value: "привет", kind: "added" },
+      { value: " мир", kind: "same" },
+    ]);
+  });
+});
+
+describe("публикации: список", () => {
+  it("показывает незаконченное и выложенное на разных вкладках", async () => {
+    const { user } = open();
+    expect(await screen.findByRole("listitem", { name: "Сталкер" })).toBeInTheDocument();
+    const work = screen.getByRole("listitem", { name: "Итоги года" });
+    expect(within(work).getByText("В работе")).toBeInTheDocument();
+    expect(screen.getByText("Превет! Пересмотрела осенью.")).toBeInTheDocument();
+    expect(screen.queryByRole("listitem", { name: "Тихий Дон" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Выложено" }));
+    expect(await screen.findByRole("listitem", { name: "Тихий Дон" })).toBeInTheDocument();
+    expect(screen.queryByRole("listitem", { name: "Сталкер" })).not.toBeInTheDocument();
+  });
+
+  it("создаёт заготовку и открывает её", async () => {
+    const { user, router } = open();
+    await user.click(await screen.findByRole("button", { name: "Новая заготовка" }));
+    await waitFor(() => expect(publicationItems()).toHaveLength(4));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/publications\/.+/));
+    expect(await screen.findByRole("textbox", { name: "Текст публикации" })).toBeInTheDocument();
+  });
+
+  it("удаляет публикацию после подтверждения", async () => {
+    const { user } = open();
+    const row = await screen.findByRole("listitem", { name: "Итоги года" });
+    await user.click(within(row).getByRole("button", { name: "Удалить: Итоги года" }));
+    await user.click(await screen.findByRole("button", { name: "Удалить" }));
+    await waitFor(() => expect(stored(inWork.id_)).toBeUndefined());
+  });
+});
+
+describe("публикации: редактор", () => {
+  it("сохраняет заголовок и статус", async () => {
+    const { user } = open(`/publications/${draft.id_}`);
+    const title = await screen.findByRole("textbox", { name: "Название" });
+    await user.clear(title);
+    await user.type(title, "Зона");
+    await waitFor(() => expect(stored(draft.id_)?.title).toBe("Зона"), { timeout: 3000 });
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Статус" }), "in_progress");
+    await waitFor(() => expect(stored(draft.id_)?.status).toBe("in_progress"));
+  });
+
+  it("сохраняет текст редактора после паузы", async () => {
+    const { user } = open(`/publications/${inWork.id_}`);
+    const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
+    // Клик мышью ProseMirror обрабатывает по координатам, которых в jsdom нет
+    act(() => editor.focus());
+    // Эмуляция клавиатуры в jsdom теряет часть букв, поэтому сверяем с тем, что в редакторе
+    await user.keyboard("Лучшее");
+    await waitFor(() => expect(editor.textContent).not.toBe(""));
+    const typed = editor.textContent ?? "";
+    await waitFor(() => expect(stored(inWork.id_)?.text).toBe(`<p>${typed}</p>`), {
+      timeout: 3000,
+    });
+    expect(screen.getByText(new RegExp(`^${typed.length} симв\\.`))).toBeInTheDocument();
+  });
+
+  it("показывает несохранённый текст и сохраняет его повтором", async () => {
+    server.use(
+      http.patch(
+        apiUrl("/publications/:id"),
+        () => HttpResponse.json({ detail: "База недоступна" }, { status: 500 }),
+        { once: true },
+      ),
+    );
+    const { user } = open(`/publications/${inWork.id_}`);
+    const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
+    act(() => editor.focus());
+    await user.keyboard("Сбой");
+    expect(await screen.findByText("Не сохранено", {}, { timeout: 3000 })).toBeInTheDocument();
+    const typed = editor.textContent ?? "";
+    expect(stored(inWork.id_)?.text).not.toContain(typed);
+
+    await user.click(screen.getByRole("button", { name: "Сохранить ещё раз" }));
+    await waitFor(() => expect(stored(inWork.id_)?.text).toBe(`<p>${typed}</p>`));
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+  });
+
+  it("досохраняет текст при уходе со страницы до паузы", async () => {
+    const { user } = open(`/publications/${inWork.id_}`);
+    const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
+    act(() => editor.focus());
+    await user.keyboard("Ушла");
+    const typed = editor.textContent ?? "";
+    await user.click(screen.getByRole("link", { name: "К списку публикаций" }));
+    // Под замером покрытия ответ мока на сохранение при уходе приходит дольше секунды
+    await waitFor(() => expect(stored(inWork.id_)?.text).toBe(`<p>${typed}</p>`), {
+      timeout: 3000,
+    });
+  });
+
+  it("вычитка заменяет текст в редакторе и сохраняет версии", async () => {
+    const { user } = open(`/publications/${draft.id_}`);
+    const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
+    expect(editor).toHaveTextContent("Превет!");
+    const agent = await screen.findByRole("radio", { name: /DeepSeek/ });
+    await waitFor(() => expect(agent).toBeChecked());
+    expect(screen.getByRole("radio", { name: /ChatGPT/ })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Отправить на проверку" }));
+    await waitFor(() => expect(editor).toHaveTextContent("Привет! Пересмотрела осенью."));
+    expect(await screen.findByText(MOCK_PROOFREAD_NOTES)).toBeInTheDocument();
+    expect(stored(draft.id_)?.text).toBe("<p>Привет! Пересмотрела <b>осенью</b>.</p>");
+    expect(mockVersions().map((version) => version.source)).toEqual(["proofreading", "author"]);
+
+    await user.click(screen.getByRole("tab", { name: "Версии" }));
+    const list = await screen.findByRole("list", { name: "Версии" });
+    expect(within(list).getAllByRole("button")).toHaveLength(2);
+    await user.click(within(list).getByRole("button", { name: /Авторский текст/ }));
+    const diff = await screen.findByTestId("version-diff");
+    expect(within(diff).getByText("Превет", { selector: "del" })).toBeInTheDocument();
+    expect(within(diff).getByText("Привет", { selector: "ins" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Вернуть эту версию" }));
+    await waitFor(() => expect(stored(draft.id_)?.text).toBe(draft.text));
+    await user.click(screen.getByRole("tab", { name: "Текст" }));
+    expect(await screen.findByRole("textbox", { name: "Текст публикации" })).toHaveTextContent(
+      "Превет!",
+    );
+  });
+
+  it("показывает рецензию, не меняя текст", async () => {
+    const { user } = open(`/publications/${draft.id_}`);
+    await waitFor(() => expect(screen.getByRole("radio", { name: /DeepSeek/ })).toBeChecked());
+    await user.click(screen.getByRole("button", { name: "Получить рецензию" }));
+    expect(await screen.findByText(MOCK_READING)).toBeInTheDocument();
+    expect(stored(draft.id_)?.text).toBe(draft.text);
+    expect(mockVersions()).toEqual([]);
+  });
+
+  it("без ключей агенты недоступны", async () => {
+    open(`/publications/${draft.id_}`, { providers: { openai: false, deepseek: false } });
+    expect(await screen.findByText(/Ни у одного агента нет ключа/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Отправить на проверку" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Получить рецензию" })).toBeDisabled();
+  });
+
+  it("отмечает пост выложенным со ссылкой и записью в дневнике", async () => {
+    const { user } = open(`/publications/${draft.id_}`);
+    await user.click(await screen.findByRole("button", { name: "Выложено" }));
+    const dialog = await screen.findByRole("dialog", { name: "Пост выложен" });
+    const link = within(dialog).getByLabelText("Ссылка на пост в Telegram");
+    await user.type(link, "t.me/bad");
+    expect(within(dialog).getByRole("button", { name: "Отметить выложенным" })).toBeDisabled();
+    await user.clear(link);
+    await user.type(link, "https://t.me/channel/7");
+    await user.click(within(dialog).getByRole("button", { name: "Отметить выложенным" }));
+
+    await waitFor(() =>
+      expect(stored(draft.id_)).toMatchObject({
+        status: "published",
+        post_url: "https://t.me/channel/7",
+        diary_entry_id: expect.any(String),
+      }),
+    );
+    const bar = await screen.findByRole("region", { name: "Пост выложен" });
+    expect(within(bar).getByRole("link", { name: "Пост" })).toHaveAttribute(
+      "href",
+      "https://t.me/channel/7",
+    );
+    expect(within(bar).getByRole("link", { name: "Запись в дневнике" })).toBeInTheDocument();
+  });
+
+  it("предлагает добавить в дневник выложенный пост без записи", async () => {
+    resetPublications([{ ...published, diary_entry_id: null }]);
+    const { user } = renderApp(`/publications/${published.id_}`);
+    const bar = await screen.findByRole("region", { name: "Пост выложен" });
+    await user.click(await within(bar).findByRole("button", { name: "Добавить в дневник" }));
+    expect(await within(bar).findByRole("link", { name: "Запись в дневнике" })).toBeInTheDocument();
+  });
+
+  it("добавляет цитату и картинку", async () => {
+    const { user } = open(`/publications/${draft.id_}`);
+    await user.click(await screen.findByRole("tab", { name: /Цитаты/ }));
+    await user.type(screen.getByLabelText("Цитата"), "Пусть исполнится");
+    await user.type(screen.getByLabelText("Источник"), "Сталкер");
+    await user.click(screen.getByRole("button", { name: "Добавить цитату" }));
+    expect(await screen.findByRole("listitem", { name: "Цитата 1" })).toHaveTextContent(
+      "Пусть исполнится— Сталкер",
+    );
+
+    await user.click(screen.getByRole("tab", { name: /Картинки/ }));
+    const file = new File(["png"], "frame.png", { type: "image/png" });
+    await user.upload(screen.getByLabelText("Добавить картинки"), file);
+    expect(await screen.findByRole("listitem", { name: "Картинка 1" })).toBeInTheDocument();
+    expect(stored(draft.id_)?.illustrations).toHaveLength(1);
+
+    // Скриншот из буфера вставляется в любом месте вкладки, перетащенный файл — в зону
+    const shot = new File(["shot"], "image.png", { type: "image/png" });
+    fireEvent.paste(document.body, {
+      clipboardData: { files: [shot], items: [], types: ["Files"] },
+    });
+    expect(await screen.findByRole("listitem", { name: "Картинка 2" })).toBeInTheDocument();
+    const dropped = new File(["drop"], "drop.png", { type: "image/png" });
+    fireEvent.drop(screen.getByTestId("file-drop-zone"), {
+      dataTransfer: { files: [dropped], items: [], types: ["Files"] },
+    });
+    expect(await screen.findByRole("listitem", { name: "Картинка 3" })).toBeInTheDocument();
+    expect(stored(draft.id_)?.illustrations).toHaveLength(3);
+  });
+});
+
+describe("публикации из трекера", () => {
+  it("создаёт заготовку из карточки и ведёт в неё", async () => {
+    resetPublications([]);
+    const stalker = mockItem({
+      kind: "movie",
+      title: "Сталкер",
+      status: "completed",
+      rating: 10,
+      comment: "Пересмотреть осенью",
+      quotes: [
+        {
+          id_: crypto.randomUUID(),
+          text: "Пусть исполнится то, что задумано",
+          source: "Писатель",
+          position: 0,
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    });
+    resetTracker([stalker]);
+    const { user, router } = renderApp("/tracker/movies");
+    const card = await screen.findByRole("listitem", { name: "Сталкер" });
+    await user.click(
+      await within(card).findByRole("button", { name: "Создать заготовку поста: Сталкер" }),
+    );
+    const link = await within(card).findByRole("link", {
+      name: "Открыть заготовку поста: Сталкер",
+    });
+    const [publication] = publicationItems();
+    expect(publication).toMatchObject({ title: "Сталкер", source_key: `tracker:${stalker.id_}` });
+    expect(publication?.text).toContain("Пересмотреть осенью");
+    expect(publication?.quotes).toMatchObject([
+      { text: "Пусть исполнится то, что задумано", source: "Писатель" },
+    ]);
+
+    await user.click(link);
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/publications/${publication?.id_}`),
+    );
+  });
+
+  it("создаёт заготовку при отметке «посмотрела»", async () => {
+    resetPublications([]);
+    const watching = mockItem({ kind: "movie", title: "Солярис", status: "in_progress" });
+    resetTracker([watching], { diary: false });
+    const { user } = renderApp("/tracker/movies");
+    const card = await screen.findByRole("listitem", { name: "Солярис" });
+    await user.click(within(card).getByRole("button", { name: "Посмотрела: Солярис" }));
+    const dialog = await screen.findByRole("dialog", { name: "Посмотрела: Солярис" });
+    await user.click(within(dialog).getByRole("radio", { name: "Оценка 9" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: /Создать заготовку поста/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => expect(publicationItems()).toHaveLength(1));
+    await waitFor(() => expect(trackerItems()[0]?.publication_id).toBe(publicationItems()[0]?.id_));
+    expect(publicationItems()[0]?.text).toContain("Оценка: 9/10");
+  });
+
+  it("забывает ссылку на удалённую заготовку", async () => {
+    resetPublications([]);
+    const item = mockItem({
+      kind: "movie",
+      title: "Зеркало",
+      publication_id: crypto.randomUUID(),
+    });
+    resetTracker([item]);
+    renderApp("/tracker/movies");
+    const card = await screen.findByRole("listitem", { name: "Зеркало" });
+    expect(
+      await within(card).findByRole("button", { name: "Создать заготовку поста: Зеркало" }),
+    ).toBeInTheDocument();
+    expect(trackerItems()[0]?.publication_id).toBeNull();
+  });
+});
+
+describe("публикации: вкладки и ошибки", () => {
+  it("правит подписи, порядок и удаляет картинки", async () => {
+    resetPublications([
+      { ...draft, illustrations: [mockIllustration("Зона", 0), mockIllustration(null, 1)] },
+    ]);
+    const { user } = renderApp(`/publications/${draft.id_}`);
+    await user.click(await screen.findByRole("tab", { name: /Картинки/ }));
+    const second = screen.getByRole("listitem", { name: "Картинка 2" });
+    await user.type(within(second).getByLabelText("Подпись: Картинка 2"), "Комната");
+    await user.tab();
+    await waitFor(() => expect(stored(draft.id_)?.illustrations[1]?.caption).toBe("Комната"));
+
+    await user.click(within(second).getByRole("button", { name: "Раньше: Картинка 2" }));
+    await waitFor(() =>
+      expect(stored(draft.id_)?.illustrations.map((item) => item.caption)).toEqual([
+        "Комната",
+        "Зона",
+      ]),
+    );
+    // Ждём, пока список перерисуется в новом порядке, иначе кнопка окажется от старой карточки
+    await waitFor(() =>
+      expect(screen.getByLabelText("Подпись: Картинка 1")).toHaveValue("Комната"),
+    );
+    await user.click(screen.getByRole("button", { name: "Позже: Картинка 1" }));
+    await waitFor(() => expect(stored(draft.id_)?.illustrations[0]?.caption).toBe("Зона"));
+    await user.click(
+      within(screen.getByRole("listitem", { name: "Картинка 1" })).getByRole("button", {
+        name: "Удалить: Картинка 1",
+      }),
+    );
+    await waitFor(() => expect(stored(draft.id_)?.illustrations).toHaveLength(1));
+  });
+
+  it("правит, копирует и удаляет цитаты", async () => {
+    resetPublications([
+      {
+        ...draft,
+        quotes: [
+          {
+            id_: crypto.randomUUID(),
+            text: "Зона",
+            source: "Сталкер",
+            position: 0,
+            created_at: draft.created_at,
+          },
+        ],
+      },
+    ]);
+    const { user } = renderApp(`/publications/${draft.id_}`);
+    await user.click(await screen.findByRole("tab", { name: /Цитаты/ }));
+    const quote = screen.getByRole("listitem", { name: "Цитата 1" });
+    await user.click(within(quote).getByRole("button", { name: "Копировать: Цитата 1" }));
+    // userEvent подменяет буфер обмена своим, из него и читаем
+    await waitFor(async () =>
+      expect(await navigator.clipboard.readText()).toBe("«Зона»\n— Сталкер"),
+    );
+
+    await user.click(within(quote).getByRole("button", { name: "Изменить: Цитата 1" }));
+    const form = screen.getByRole("listitem", { name: "Цитата 1" });
+    await user.clear(within(form).getByLabelText("Источник"));
+    await user.click(within(form).getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(stored(draft.id_)?.quotes[0]?.source).toBeNull());
+
+    const saved = await screen.findByRole("listitem", { name: "Цитата 1" });
+    await user.click(within(saved).getByRole("button", { name: "Изменить: Цитата 1" }));
+    await user.click(screen.getByRole("button", { name: "Отмена" }));
+    await user.click(
+      within(screen.getByRole("listitem", { name: "Цитата 1" })).getByRole("button", {
+        name: "Удалить: Цитата 1",
+      }),
+    );
+    await waitFor(() => expect(stored(draft.id_)?.quotes).toEqual([]));
+  });
+
+  it("форматирует текст кнопками панели", async () => {
+    const { user } = open(`/publications/${draft.id_}`);
+    const toolbar = await screen.findByRole("toolbar", { name: "Форматирование" });
+    const editor = screen.getByRole("textbox", { name: "Текст публикации" });
+    act(() => editor.focus());
+    const labels = [
+      "Жирный",
+      "Курсив",
+      "Подчёркнутый",
+      "Зачёркнутый",
+      "Заголовок",
+      "Подзаголовок",
+      "Маркированный список",
+      "Нумерованный список",
+      "Цитата",
+      "Отменить",
+      "Повторить",
+    ];
+    for (const label of labels) {
+      await user.click(within(toolbar).getByRole("button", { name: label }));
+    }
+    vi.spyOn(window, "prompt").mockReturnValue("https://example.com");
+    await user.click(within(toolbar).getByRole("button", { name: "Ссылка" }));
+    await user.click(within(toolbar).getByRole("button", { name: "Ссылка" }));
+    expect(within(toolbar).getByRole("button", { name: "Жирный" })).toHaveAttribute("aria-pressed");
+    // Размеченный текст сохраняется, иначе он ушёл бы на сервер уже после теста
+    await waitFor(() => expect(stored(draft.id_)?.text).not.toBe(draft.text), { timeout: 3000 });
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+  });
+
+  it("закрывает редактор для ввода, пока агент вычитывает текст", async () => {
+    let release: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(apiUrl("/publications/:id/reviews"), async () => {
+        await answered;
+        return undefined;
+      }),
+    );
+    const { user } = open(`/publications/${draft.id_}`);
+    const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
+    await waitFor(() => expect(screen.getByRole("radio", { name: /DeepSeek/ })).toBeChecked());
+    await user.click(screen.getByRole("button", { name: "Отправить на проверку" }));
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "false"));
+    expect(screen.getByRole("button", { name: "Жирный" })).toBeDisabled();
+    release();
+    await waitFor(() => expect(editor).toHaveTextContent("Привет!"));
+    expect(editor).toHaveAttribute("contenteditable", "true");
+  });
+
+  it("откатывает вычитку и показывает историю ответов", async () => {
+    const { user } = open(`/publications/${draft.id_}`);
+    const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
+    await waitFor(() => expect(screen.getByRole("radio", { name: /DeepSeek/ })).toBeChecked());
+    await user.click(screen.getByRole("button", { name: "Получить рецензию" }));
+    await screen.findByText(MOCK_READING);
+    await user.click(screen.getByRole("button", { name: "Отправить на проверку" }));
+    await waitFor(() => expect(editor).toHaveTextContent("Привет!"));
+
+    // Уведомления живут дольше одного теста, поэтому берём кнопку последнего
+    const undo = await screen.findAllByRole("button", { name: "Откатить" });
+    // Тост sonner ловит указатель через setPointerCapture, которого нет в jsdom
+    const [latest] = undo;
+    if (latest) {
+      fireEvent.click(latest);
+    }
+    await waitFor(() => expect(editor).toHaveTextContent("Превет!"));
+    expect(stored(draft.id_)?.text).toBe(draft.text);
+
+    await user.click(screen.getByText(/История ответов/));
+    await user.click(screen.getByRole("button", { name: /Рецензия · DeepSeek/ }));
+    expect(await screen.findByText(MOCK_READING)).toBeInTheDocument();
+  });
+
+  it("сохраняет версию вручную", async () => {
+    const { user } = open(`/publications/${draft.id_}`);
+    await user.click(await screen.findByRole("tab", { name: "Версии" }));
+    expect(await screen.findByText("Версий пока нет.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Сохранить версию" }));
+    await waitFor(() => expect(mockVersions()).toHaveLength(1));
+    expect(await screen.findByText("Версия совпадает с текущим текстом.")).toBeInTheDocument();
+  });
+
+  it("выкладывает без дневника и предупреждает об этом", async () => {
+    const { user } = open(`/publications/${draft.id_}`, { diary: false });
+    await user.click(await screen.findByRole("button", { name: "Выложено" }));
+    const dialog = await screen.findByRole("dialog", { name: "Пост выложен" });
+    await user.click(within(dialog).getByRole("button", { name: "Отметить выложенным" }));
+    expect(await screen.findByText(/запись в дневник не добавлена/)).toBeInTheDocument();
+    const bar = await screen.findByRole("region", { name: "Пост выложен" });
+    await user.type(within(bar).getByLabelText("Ссылка на пост"), "https://t.me/c/1");
+    await user.tab();
+    await waitFor(() => expect(stored(draft.id_)?.post_url).toBe("https://t.me/c/1"));
+    expect(within(bar).queryByRole("button", { name: "Добавить в дневник" })).toBeNull();
+  });
+
+  it("незнакомую вкладку в адресе заменяет вкладкой по умолчанию", async () => {
+    open("/publications?tab=toString");
+    expect(await screen.findByText(draft.title ?? "")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("сообщает об ошибках загрузки и пустом списке", async () => {
+    resetPublications([]);
+    const { user } = renderApp("/publications?tab=published");
+    expect(await screen.findByText(/Здесь пусто/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Новая заготовка", hidden: false })).toBeTruthy();
+
+    server.use(
+      http.get(apiUrl("/publications/:id"), () =>
+        HttpResponse.json({ detail: "Публикация не найдена" }, { status: 404 }),
+      ),
+    );
+    const view = renderApp(`/publications/${crypto.randomUUID()}`);
+    expect(await view.findByText(/Не удалось открыть публикацию/)).toBeInTheDocument();
+    void user;
+  });
+});

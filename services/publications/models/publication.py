@@ -1,5 +1,5 @@
 """
-Описание таблиц публикаций, иллюстраций и AI-проверок
+Описание таблиц публикаций, иллюстраций, цитат, версий текста и AI-проверок
 """
 
 from datetime import datetime
@@ -7,8 +7,6 @@ from typing import Final
 from uuid import UUID
 
 from sqlalchemy import (
-    ARRAY,
-    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -16,17 +14,15 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
 )
-from sqlalchemy import (
-    text as sql_text,
-)
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, MappedColumn, mapped_column, relationship
 
 from services.common.ai.base import AIProvider
 from services.common.db.types import pg_enum
-from services.publications.enums import ParseMode, PublicationStatus, ReviewKind, ReviewMode
+from services.publications.enums import PublicationStatus, ReviewKind, VersionSource
 
 SCHEMA: Final = "publications"
 
@@ -37,14 +33,29 @@ class Base(DeclarativeBase):
     """
 
 
+def created_at_column() -> MappedColumn[datetime]:
+    """
+    Колонка времени создания записи
+    """
+    return mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+def publication_fk() -> MappedColumn[UUID]:
+    """
+    Ссылка на публикацию с каскадным удалением
+    """
+    return mapped_column(Uuid, ForeignKey(f"{SCHEMA}.publications.id", ondelete="CASCADE"))
+
+
 class Publication(Base):
     """
-    Публикация и идентификаторы её отложенных сообщений в Telegram
+    Публикация: текст поста, стадия и ссылки на пост и запись дневника
     """
 
     __tablename__ = "publications"
     __table_args__ = (
         Index("ix_publications_status", "status"),
+        UniqueConstraint("source_key", name="uq_publications_source_key"),
         {"schema": SCHEMA},
     )
 
@@ -52,28 +63,25 @@ class Publication(Base):
         "id", Uuid, primary_key=True, server_default=func.gen_random_uuid()
     )
     title: Mapped[str | None] = mapped_column(String(200))
-    text: Mapped[str] = mapped_column(Text)
-    parse_mode: Mapped[ParseMode] = mapped_column(
-        pg_enum(ParseMode, "parse_mode", SCHEMA), server_default=ParseMode.HTML.value
-    )
+    text: Mapped[str] = mapped_column(Text, server_default="")
     status: Mapped[PublicationStatus] = mapped_column(
         pg_enum(PublicationStatus, "publication_status", SCHEMA),
         server_default=PublicationStatus.DRAFT.value,
     )
-    channel_id: Mapped[int | None] = mapped_column(BigInteger)
-    publish_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    text_message_id: Mapped[int | None] = mapped_column(BigInteger)
-    media_message_ids: Mapped[list[int]] = mapped_column(
-        ARRAY(BigInteger), server_default=sql_text("'{}'")
-    )
-    error: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    post_url: Mapped[str | None] = mapped_column(String(2048))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    diary_entry_id: Mapped[UUID | None] = mapped_column(Uuid)
+    source_key: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = created_at_column()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
-    # Иллюстрации нужны при каждом чтении публикации, поэтому загружаются вместе с ней
+    # Иллюстрации и цитаты нужны при каждом чтении публикации, поэтому загружаются вместе с ней
     illustrations: Mapped[list["Illustration"]] = relationship(
         lazy="selectin", order_by="Illustration.position", passive_deletes=True
+    )
+    quotes: Mapped[list["Quote"]] = relationship(
+        lazy="selectin", order_by="Quote.position", passive_deletes=True
     )
 
 
@@ -87,17 +95,72 @@ class Illustration(Base):
         CheckConstraint("size > 0", name="ck_illustrations_size_positive"),
         CheckConstraint("position >= 0", name="ck_illustrations_position_not_negative"),
         Index("ix_illustrations_publication_id", "publication_id"),
+        UniqueConstraint(
+            "publication_id", "source_key", name="uq_illustrations_publication_source_key"
+        ),
         {"schema": SCHEMA},
     )
 
     id_: Mapped[UUID] = mapped_column("id", Uuid, primary_key=True)
-    publication_id: Mapped[UUID] = mapped_column(
-        Uuid, ForeignKey(f"{SCHEMA}.publications.id", ondelete="CASCADE")
-    )
+    publication_id: Mapped[UUID] = publication_fk()
     content_type: Mapped[str] = mapped_column(String(50))
     size: Mapped[int] = mapped_column(Integer)
     position: Mapped[int] = mapped_column(Integer)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    caption: Mapped[str | None] = mapped_column(String(2000))
+    source_key: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = created_at_column()
+
+
+class Quote(Base):
+    """
+    Цитата, собранная для публикации
+    """
+
+    __tablename__ = "quotes"
+    __table_args__ = (
+        CheckConstraint("position >= 0", name="ck_quotes_position_not_negative"),
+        Index("ix_quotes_publication_id", "publication_id"),
+        UniqueConstraint("publication_id", "source_key", name="uq_quotes_publication_source_key"),
+        {"schema": SCHEMA},
+    )
+    __mapper_args__ = {"eager_defaults": True}
+
+    id_: Mapped[UUID] = mapped_column(
+        "id", Uuid, primary_key=True, server_default=func.gen_random_uuid()
+    )
+    publication_id: Mapped[UUID] = publication_fk()
+    text: Mapped[str] = mapped_column(Text)
+    source: Mapped[str | None] = mapped_column(String(300))
+    position: Mapped[int] = mapped_column(Integer)
+    # Источник перенесённой цитаты: повторный перенос не создаёт её копию
+    source_key: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = created_at_column()
+
+
+class TextVersion(Base):
+    """
+    Сохранённая версия текста публикации
+    """
+
+    __tablename__ = "text_versions"
+    __table_args__ = (
+        Index("ix_text_versions_publication_id", "publication_id"),
+        {"schema": SCHEMA},
+    )
+    __mapper_args__ = {"eager_defaults": True}
+
+    id_: Mapped[UUID] = mapped_column(
+        "id", Uuid, primary_key=True, server_default=func.gen_random_uuid()
+    )
+    publication_id: Mapped[UUID] = publication_fk()
+    text: Mapped[str] = mapped_column(Text)
+    source: Mapped[VersionSource] = mapped_column(pg_enum(VersionSource, "version_source", SCHEMA))
+    provider: Mapped[AIProvider | None] = mapped_column(pg_enum(AIProvider, "ai_provider", SCHEMA))
+    # Время записи, а не транзакции: снимок автора и вычитка из одной транзакции
+    # должны идти в истории по порядку
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
 
 
 class Review(Base):
@@ -117,12 +180,10 @@ class Review(Base):
     id_: Mapped[UUID] = mapped_column(
         "id", Uuid, primary_key=True, server_default=func.gen_random_uuid()
     )
-    publication_id: Mapped[UUID] = mapped_column(
-        Uuid, ForeignKey(f"{SCHEMA}.publications.id", ondelete="CASCADE")
-    )
+    publication_id: Mapped[UUID] = publication_fk()
     provider: Mapped[AIProvider] = mapped_column(pg_enum(AIProvider, "ai_provider", SCHEMA))
     kind: Mapped[ReviewKind] = mapped_column(pg_enum(ReviewKind, "review_kind", SCHEMA))
-    mode: Mapped[ReviewMode] = mapped_column(pg_enum(ReviewMode, "review_mode", SCHEMA))
     source_text: Mapped[str] = mapped_column(Text)
     result: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = created_at_column()

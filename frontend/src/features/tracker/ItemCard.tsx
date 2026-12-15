@@ -3,6 +3,8 @@ import {
   BookPlus,
   Check,
   ExternalLink,
+  FilePen,
+  FilePlus2,
   Pencil,
   Play,
   Plus,
@@ -10,6 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router";
 
 import { IconButton } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
@@ -17,7 +20,14 @@ import { cn } from "@/lib/cn";
 
 import { imageSrc, type TrackedItem } from "./api";
 import { CompleteDialog } from "./CompleteDialog";
-import { useAddToDiary, useDeleteItem, useDiaryConnected, useUpdateItem } from "./hooks";
+import {
+  useAddToDiary,
+  useCreatePublicationDraft,
+  useDeleteItem,
+  useDiaryConnected,
+  usePublicationsConnected,
+  useUpdateItem,
+} from "./hooks";
 import { EditItemDialog } from "./ItemForm";
 import {
   formatDate,
@@ -42,6 +52,8 @@ export function ItemCard({ item, shelf }: ItemCardProps) {
   const remove = useDeleteItem();
   const addToDiary = useAddToDiary();
   const diaryConnected = useDiaryConnected();
+  const publicationsConnected = usePublicationsConnected();
+  const createDraft = useCreatePublicationDraft();
   const [cover] = item.images;
   const Icon = shelf.icon;
   const progress = progressText(item.kind, item.season, item.progress, item.progressTotal);
@@ -159,6 +171,25 @@ export function ItemCard({ item, shelf }: ItemCardProps) {
               onClick={() => addToDiary.mutate(item.id)}
             >
               <BookPlus className="size-4" />
+            </IconButton>
+          ) : null}
+          {item.publicationId ? (
+            <Link
+              to={`/publications/${item.publicationId}`}
+              aria-label={`Открыть заготовку поста: ${item.title}`}
+              title="Открыть заготовку поста"
+              className="inline-flex size-8 items-center justify-center rounded-md text-amber-300 hover:bg-raised"
+            >
+              <FilePen className="size-4" />
+            </Link>
+          ) : publicationsConnected && !item.imported ? (
+            <IconButton
+              label={`Создать заготовку поста: ${item.title}`}
+              disabled={createDraft.isPending}
+              className="hover:text-amber-300"
+              onClick={() => createDraft.mutate(item.id)}
+            >
+              <FilePlus2 className="size-4" />
             </IconButton>
           ) : null}
           <IconButton label={`Изменить: ${item.title}`} onClick={() => setEditing(true)}>

@@ -1,5 +1,5 @@
 """
-Сценарии подготовки черновиков и иллюстраций публикаций
+Сценарии заготовок публикаций: текст, иллюстрации, цитаты и версии текста
 """
 
 from collections.abc import AsyncIterable, Callable, Sequence
@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import override
 from uuid import UUID, uuid4
+
+from sqlalchemy.exc import IntegrityError
 
 from services.common.crud import CrudService
 from services.common.db.transactions import Transactions
@@ -17,18 +19,23 @@ from services.publications.contracts import (
     Publications,
     PublicationStores,
     ReviewData,
+    VersionData,
 )
+from services.publications.enums import VersionSource
 from services.publications.publication_policy import (
-    ensure_illustrations_editable,
-    ensure_text_editable,
-    is_deletable,
+    ensure_room_for_illustration,
+    needs_snapshot,
 )
 from services.publications.schema.publication import (
     CreatePublication,
+    CreateQuote,
     IllustrationSlot,
     PublicationFilter,
+    QuoteSlot,
+    StoredVersion,
     UpdateIllustration,
     UpdatePublication,
+    UpdateQuote,
 )
 
 
@@ -54,6 +61,45 @@ class IllustrationContent:
     content_type: str
 
 
+@dataclass(frozen=True, slots=True)
+class NewIllustration:
+    """
+    Необязательные подпись и источник загружаемой иллюстрации
+    """
+
+    caption: str | None = None
+    source_key: str | None = None
+
+
+async def snapshot_text(stores: PublicationStores, publication: PublicationData) -> UUID | None:
+    """
+    Сохранить текущий текст авторской версией, если он отличается от последней версии
+
+    Вернуть версию с текущим текстом; для пустого текста версии нет.
+    """
+    if not publication.text.strip():
+        return None
+    latest = await stores.versions.latest(publication.id_)
+    if not needs_snapshot(publication.text, latest):
+        return latest.id_ if latest is not None else None
+    version = await stores.versions.create(
+        StoredVersion(
+            publication_id=publication.id_, text=publication.text, source=VersionSource.AUTHOR
+        )
+    )
+    return version.id_
+
+
+async def locked_publication(stores: PublicationStores, publication_id: UUID) -> PublicationData:
+    """
+    Прочитать и заблокировать публикацию или сообщить, что её нет
+    """
+    publication = await stores.publications.locked(publication_id)
+    if publication is None:
+        raise PublicationNotFoundError(publication_id)
+    return publication
+
+
 class PublicationService[Session](
     CrudService[
         Session,
@@ -65,7 +111,7 @@ class PublicationService[Session](
     ]
 ):
     """
-    Управление черновиками: текст меняется, пока он не запланирован в Telegram
+    Управление заготовками публикаций и их иллюстрациями
     """
 
     def __init__(
@@ -84,50 +130,79 @@ class PublicationService[Session](
         self._max_illustration_bytes = max_illustration_bytes
 
     @override
-    async def update(self, record_id: UUID, record: UpdatePublication) -> bool:
+    async def create(self, record: CreatePublication) -> UUID:
         """
-        Изменить черновик, если текст ещё не отправлен в отложенные Telegram
+        Создать заготовку; для известного источника вернуть уже созданную
+
+        Если та же заготовка создаётся параллельно, уникальный источник отклонит
+        вторую вставку, и вернётся запись первой.
         """
-        async with self._stores() as stores:
-            publication = await stores.publications.locked(record_id)
-            if publication is None:
-                return False
-            ensure_text_editable(publication)
-            await stores.publications.update(record_id, record)
-            return True
+        if record.source_key is None:
+            return await super().create(record)
+        try:
+            async with self._stores() as stores:
+                existing = await stores.publications.by_source(record.source_key)
+                if existing is not None:
+                    return existing.id_
+                return (await stores.publications.create(record)).id_
+        except IntegrityError:
+            async with self._stores() as stores:
+                existing = await stores.publications.by_source(record.source_key)
+            if existing is None:
+                raise
+            return existing.id_
 
     @override
     async def delete_many(self, record_ids: Sequence[UUID]) -> int:
         """
-        Удалить публикации без запланированных сообщений вместе с файлами иллюстраций
-
-        Запланированные публикации пропускаются: сначала их нужно отменить,
-        иначе сообщения останутся в отложенных Telegram.
+        Удалить публикации вместе с файлами иллюстраций
         """
         async with self._stores() as stores:
-            publications = await stores.publications.locked_many(record_ids)
-            deletable = [item.id_ for item in publications if is_deletable(item)]
-            illustration_ids = await stores.illustrations.ids_for(deletable)
-            deleted = await stores.publications.delete_many(deletable)
+            illustration_ids = await stores.illustrations.ids_for(record_ids)
+            deleted = await stores.publications.delete_many(record_ids)
         await self._files.delete(str(item) for item in illustration_ids)
         return deleted
 
-    async def add_illustration(self, publication_id: UUID, chunks: AsyncIterable[bytes]) -> UUID:
+    async def existing(self, publication_ids: Sequence[UUID]) -> list[UUID]:
         """
-        Сохранить иллюстрацию в конец альбома публикации
+        Вернуть те из публикаций, которые ещё есть
         """
+        async with self._stores() as stores:
+            return await stores.publications.existing(publication_ids)
+
+    async def add_illustration(
+        self,
+        publication_id: UUID,
+        chunks: AsyncIterable[bytes],
+        details: NewIllustration | None = None,
+    ) -> UUID:
+        """
+        Сохранить иллюстрацию в конец альбома; повтор с тем же источником её не дублирует
+        """
+        details = details or NewIllustration()
+        if details.source_key is not None:
+            async with self._stores() as stores:
+                existing = await stores.illustrations.by_source(publication_id, details.source_key)
+            if existing is not None:
+                return existing.id_
         illustration_id = uuid4()
 
-        async def record(stored: StoredFile) -> None:
+        async def record(stored: StoredFile) -> UUID:
             """
-            Записать метаданные, если альбом публикации ещё можно менять
+            Записать метаданные, если в альбоме есть место, и вернуть UUID иллюстрации
+
+            Публикация заблокирована, поэтому параллельный перенос того же кадра
+            увидит уже записанный и вернёт его вместо второй копии.
             """
             async with self._stores() as stores:
-                publication = await stores.publications.locked(publication_id)
-                if publication is None:
-                    raise PublicationNotFoundError(publication_id)
-                count = await stores.illustrations.count(publication_id)
-                ensure_illustrations_editable(publication, count + 1)
+                await locked_publication(stores, publication_id)
+                if details.source_key is not None and (
+                    existing := await stores.illustrations.by_source(
+                        publication_id, details.source_key
+                    )
+                ):
+                    return existing.id_
+                ensure_room_for_illustration(await stores.illustrations.count(publication_id) + 1)
                 await stores.illustrations.create(
                     IllustrationSlot(
                         id_=illustration_id,
@@ -135,25 +210,28 @@ class PublicationService[Session](
                         content_type=stored.content_type,
                         size=stored.size,
                         position=await stores.illustrations.next_position(publication_id),
+                        caption=details.caption,
+                        source_key=details.source_key,
                     )
                 )
+                return illustration_id
 
-        await save_then_record(
+        recorded = await save_then_record(
             self._files,
             str(illustration_id),
             chunks,
             UploadRules.images(self._max_illustration_bytes),
             record,
         )
-        return illustration_id
+        if recorded != illustration_id:
+            await self._files.delete([str(illustration_id)])
+        return recorded
 
-    async def move_illustration(self, illustration_id: UUID, record: UpdateIllustration) -> bool:
+    async def update_illustration(self, illustration_id: UUID, record: UpdateIllustration) -> bool:
         """
-        Изменить место иллюстрации в альбоме
+        Изменить место или подпись иллюстрации
         """
         async with self._stores() as stores:
-            if await self._editable_illustration(stores, illustration_id) is None:
-                return False
             return await stores.illustrations.update(illustration_id, record) is not None
 
     async def delete_illustration(self, illustration_id: UUID) -> bool:
@@ -161,26 +239,10 @@ class PublicationService[Session](
         Удалить иллюстрацию и её файл
         """
         async with self._stores() as stores:
-            if await self._editable_illustration(stores, illustration_id) is None:
+            if not await stores.illustrations.delete_many([illustration_id]):
                 return False
-            await stores.illustrations.delete_many([illustration_id])
         await self._files.delete([str(illustration_id)])
         return True
-
-    async def _editable_illustration(
-        self, stores: PublicationStores, illustration_id: UUID
-    ) -> UUID | None:
-        """
-        Найти иллюстрацию и проверить, что альбом её публикации можно менять
-        """
-        illustration = await stores.illustrations.get(illustration_id)
-        if illustration is None:
-            return None
-        publication = await stores.publications.locked(illustration.publication_id)
-        if publication is None:
-            return None
-        ensure_illustrations_editable(publication)
-        return illustration.id_
 
     async def illustration_content(self, illustration_id: UUID) -> IllustrationContent | None:
         """
@@ -194,6 +256,68 @@ class PublicationService[Session](
         if not path.is_file():
             return None
         return IllustrationContent(path=path, content_type=illustration.content_type)
+
+    async def add_quote(self, publication_id: UUID, record: CreateQuote) -> UUID:
+        """
+        Добавить цитату в конец списка публикации; повтор с тем же источником её не дублирует
+        """
+        async with self._stores() as stores:
+            await locked_publication(stores, publication_id)
+            if record.source_key is not None and (
+                existing := await stores.quotes.by_source(publication_id, record.source_key)
+            ):
+                return existing.id_
+            quote = await stores.quotes.create(
+                QuoteSlot(
+                    **record.model_dump(),
+                    publication_id=publication_id,
+                    position=await stores.quotes.next_position(publication_id),
+                )
+            )
+            return quote.id_
+
+    async def update_quote(self, quote_id: UUID, record: UpdateQuote) -> bool:
+        """
+        Изменить текст, источник или место цитаты
+        """
+        async with self._stores() as stores:
+            return await stores.quotes.update(quote_id, record) is not None
+
+    async def delete_quote(self, quote_id: UUID) -> bool:
+        """
+        Удалить цитату
+        """
+        async with self._stores() as stores:
+            return bool(await stores.quotes.delete_many([quote_id]))
+
+    async def versions(self, publication_id: UUID) -> list[VersionData]:
+        """
+        Вернуть версии текста от новых к старым
+        """
+        async with self._stores() as stores:
+            if await stores.publications.get(publication_id) is None:
+                raise PublicationNotFoundError(publication_id)
+            return await stores.versions.for_publication(publication_id)
+
+    async def save_version(self, publication_id: UUID) -> UUID | None:
+        """
+        Сохранить текущий текст версией; пустой текст версией не становится
+        """
+        async with self._stores() as stores:
+            return await snapshot_text(stores, await locked_publication(stores, publication_id))
+
+    async def restore_version(self, version_id: UUID) -> bool:
+        """
+        Вернуть текст версии, сохранив текущий текст, чтобы откат можно было отменить
+        """
+        async with self._stores() as stores:
+            version = await stores.versions.get(version_id)
+            if version is None:
+                return False
+            publication = await locked_publication(stores, version.publication_id)
+            await snapshot_text(stores, publication)
+            await stores.publications.set_text(publication.id_, version.text)
+            return True
 
     async def reviews(self, publication_id: UUID) -> list[ReviewData]:
         """

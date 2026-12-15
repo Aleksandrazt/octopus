@@ -7,11 +7,7 @@
 from http import HTTPStatus
 from typing import Final
 
-from services.common.timeouts import (
-    GATEWAY_RESPONSE_MARGIN_SECONDS,
-    ai_request_timeout,
-    telegram_request_timeout,
-)
+from services.common.timeouts import GATEWAY_RESPONSE_MARGIN_SECONDS, ai_request_timeout
 from services.gateway.passthrough import Route, service_router
 from services.gateway.service_name import Service
 
@@ -42,13 +38,6 @@ def ai_budget() -> float:
     return ai_request_timeout() + GATEWAY_RESPONSE_MARGIN_SECONDS
 
 
-def telegram_budget() -> float:
-    """
-    Бюджет ответа на запрос к Telegram
-    """
-    return telegram_request_timeout() + GATEWAY_RESPONSE_MARGIN_SECONDS
-
-
 wishlist = service_router(
     Service.WISHLIST,
     "Wishlist",
@@ -66,11 +55,16 @@ tracker = service_router(
         *crud_routes("/tracker/items"),
         Route("/tracker/items/{item_id}/images", POST, CREATED, stream=True),
         Route("/tracker/items/{item_id}/diary-entry", POST, CREATED),
+        Route("/tracker/items/{item_id}/publication-draft", POST, CREATED),
         Route("/tracker/features", GET),
         Route("/tracker/diary-links/sync", POST),
+        Route("/tracker/publication-links/sync", POST),
         Route("/tracker/images/{image_id}/content", GET, stream=True),
         Route("/tracker/images/{image_id}", PATCH),
         Route("/tracker/images/{image_id}", DELETE),
+        Route("/tracker/items/{item_id}/quotes", POST, CREATED),
+        Route("/tracker/quotes/{quote_id}", PATCH),
+        Route("/tracker/quotes/{quote_id}", DELETE),
         Route("/tracker/import/livelib", POST, stream=True),
         Route("/tracker/creators/top", GET),
     ],
@@ -115,16 +109,25 @@ publications = service_router(
     Service.PUBLICATIONS,
     "Publications",
     [
-        Route("/publications/channels", GET, timeout=telegram_budget),
+        # Постоянные пути идут раньше /publications/{record_id}, иначе их перехватит чтение
+        Route("/publications/features", GET),
+        Route("/publications/ai-providers", GET),
+        Route("/publications/diary-links/sync", POST),
         *crud_routes("/publications"),
-        Route("/publications/{publication_id}/illustrations", POST, CREATED),
-        Route("/publications/illustrations/{illustration_id}/content", GET),
+        Route("/publications/{publication_id}/publish", POST),
+        Route("/publications/{publication_id}/diary-entry", POST, CREATED),
+        Route("/publications/{publication_id}/illustrations", POST, CREATED, stream=True),
+        Route("/publications/illustrations/{illustration_id}/content", GET, stream=True),
         Route("/publications/illustrations/{illustration_id}", PATCH),
         Route("/publications/illustrations/{illustration_id}", DELETE),
+        Route("/publications/{publication_id}/quotes", POST, CREATED),
+        Route("/publications/quotes/{quote_id}", PATCH),
+        Route("/publications/quotes/{quote_id}", DELETE),
+        Route("/publications/{publication_id}/versions", GET),
+        Route("/publications/{publication_id}/versions", POST, CREATED),
+        Route("/publications/versions/{version_id}/restore", POST),
         Route("/publications/{publication_id}/reviews", GET),
         Route("/publications/{publication_id}/reviews", POST, CREATED, ai_budget),
-        Route("/publications/{publication_id}/schedule", ("PUT",), timeout=telegram_budget),
-        Route("/publications/{publication_id}/schedule", DELETE, timeout=telegram_budget),
     ],
 )
 

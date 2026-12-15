@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Final, Self
 
 from services.common.ai.base import AIProvider
-from services.common.config import secret_setting
+from services.common.config import optional_url, secret_setting
 
 DEFAULT_FILES_DIR: Final = "/var/lib/conductor/files"
 DEFAULT_MAX_ILLUSTRATION_BYTES: Final = 10 * 1024 * 1024
@@ -19,14 +19,14 @@ MODEL_VARIABLES: Final = {AIProvider.OPENAI: "OPENAI_MODEL", AIProvider.DEEPSEEK
 @dataclass(frozen=True, slots=True)
 class PublicationsConfig:
     """
-    Каталог иллюстраций, подключение к Credentials, Telegram и модели AI
+    Каталог иллюстраций, подключение к Credentials и Diary, модели AI
     """
 
     files_dir: Path
     max_illustration_bytes: int
     credentials_url: str
     credentials_token: str = field(repr=False)
-    telegram_api_id: int | None
+    diary_url: str
     models: dict[AIProvider, str]
 
     @classmethod
@@ -37,13 +37,12 @@ class PublicationsConfig:
         max_bytes = int(os.getenv("MAX_ILLUSTRATION_BYTES") or DEFAULT_MAX_ILLUSTRATION_BYTES)
         if max_bytes <= 0:
             raise ValueError("MAX_ILLUSTRATION_BYTES должен быть больше нуля")
-        api_id = os.getenv("TELEGRAM_API_ID")
         return cls(
             files_dir=Path(os.getenv("FILES_DIR") or DEFAULT_FILES_DIR),
             max_illustration_bytes=max_bytes,
             credentials_url=os.getenv("CREDENTIALS_URL", DEFAULT_CREDENTIALS_URL),
             credentials_token=secret_setting("CREDENTIALS_TOKEN"),
-            telegram_api_id=int(api_id) if api_id else None,
+            diary_url=optional_url("DIARY_URL"),
             models={
                 provider: model
                 for provider, variable in MODEL_VARIABLES.items()

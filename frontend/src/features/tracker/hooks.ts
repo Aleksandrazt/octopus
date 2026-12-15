@@ -1,7 +1,14 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import { trackerApi, type ItemDraft, type ItemFilter, type ItemSort, type TitleKind } from "./api";
+import {
+  trackerApi,
+  type ItemDraft,
+  type ItemFilter,
+  type ItemSort,
+  type QuoteDraft,
+  type TitleKind,
+} from "./api";
 
 export const trackerKeys = {
   all: ["tracker"] as const,
@@ -10,14 +17,22 @@ export const trackerKeys = {
   features: () => [...trackerKeys.all, "features"] as const,
 };
 
-/** Подключён ли дневник; пока ответа нет, кнопки дневника не показываются */
-export function useDiaryConnected(): boolean {
-  const query = useQuery({
+function useFeatures() {
+  return useQuery({
     queryKey: trackerKeys.features(),
     queryFn: ({ signal }) => trackerApi.features(signal),
     staleTime: Infinity,
   });
-  return query.data?.diary ?? false;
+}
+
+/** Подключён ли дневник; пока ответа нет, кнопки дневника не показываются */
+export function useDiaryConnected(): boolean {
+  return useFeatures().data?.diary ?? false;
+}
+
+/** Подключены ли публикации; пока ответа нет, кнопки заготовки поста не показываются */
+export function usePublicationsConnected(): boolean {
+  return useFeatures().data?.publications ?? false;
 }
 
 /** Позиции вкладки с подгрузкой следующих страниц по курсору */
@@ -100,6 +115,28 @@ export function useRemoveImage() {
   });
 }
 
+/** Добавить, изменить и удалить цитаты позиции; после каждого изменения список перечитывается */
+export function useItemQuotes(itemId: string) {
+  const invalidate = useInvalidateTracker();
+  const add = useMutation({
+    mutationFn: (quote: QuoteDraft) => trackerApi.addQuote(itemId, quote),
+    onSuccess: invalidate,
+    onError: notifyError,
+  });
+  const update = useMutation({
+    mutationFn: ({ id, ...changes }: QuoteDraft & { readonly id: string }) =>
+      trackerApi.updateQuote(id, changes),
+    onSuccess: invalidate,
+    onError: notifyError,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => trackerApi.removeQuote(id),
+    onSuccess: invalidate,
+    onError: notifyError,
+  });
+  return { add, update, remove };
+}
+
 export function useImportLivelib() {
   const invalidate = useInvalidateTracker();
   return useMutation({
@@ -135,6 +172,35 @@ export function useSyncDiaryLinks(enabled: boolean) {
     queryKey: ["tracker-diary-links"],
     queryFn: async () => {
       const cleared = await trackerApi.syncDiaryLinks();
+      if (cleared) {
+        await queryClient.invalidateQueries({ queryKey: trackerKeys.all });
+      }
+      return cleared;
+    },
+    enabled,
+    retry: false,
+  });
+}
+
+export function useCreatePublicationDraft() {
+  const invalidate = useInvalidateTracker();
+  return useMutation({
+    mutationFn: (id: string) => trackerApi.createPublicationDraft(id),
+    onSuccess: async () => {
+      toast.success("Заготовка поста создана");
+      await invalidate();
+    },
+    onError: notifyError,
+  });
+}
+
+/** Сверить ссылки на заготовки постов: заготовку могли удалить в разделе «Публикации» */
+export function useSyncPublicationLinks(enabled: boolean) {
+  const queryClient = useQueryClient();
+  useQuery({
+    queryKey: ["tracker-publication-links"],
+    queryFn: async () => {
+      const cleared = await trackerApi.syncPublicationLinks();
       if (cleared) {
         await queryClient.invalidateQueries({ queryKey: trackerKeys.all });
       }

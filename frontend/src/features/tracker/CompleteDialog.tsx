@@ -6,7 +6,13 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Field, Textarea } from "@/components/ui/Field";
 
 import type { TrackedItem } from "./api";
-import { useAddToDiary, useDiaryConnected, useUpdateItem } from "./hooks";
+import {
+  useAddToDiary,
+  useCreatePublicationDraft,
+  useDiaryConnected,
+  usePublicationsConnected,
+  useUpdateItem,
+} from "./hooks";
 import type { TrackerShelf } from "./options";
 import { RatingPicker } from "./RatingPicker";
 
@@ -17,20 +23,24 @@ interface CompleteDialogProps {
 }
 
 /**
- * Отметка «завершено»: здесь ставится оценка и пишутся мысли. Если дневник подключён,
- * можно сразу добавить запись о завершении
+ * Отметка «завершено»: здесь ставится оценка и пишутся мысли. Если подключены дневник
+ * и публикации, можно сразу добавить запись в дневник и начать заготовку поста
  */
 export function CompleteDialog({ item, shelf, onClose }: CompleteDialogProps) {
   const [rating, setRating] = useState(item.rating);
   const [comment, setComment] = useState(item.comment ?? "");
+  const [withDiary, setWithDiary] = useState(true);
+  const [withDraft, setWithDraft] = useState(false);
   const ratingLabel = useId();
   const update = useUpdateItem(item.id);
   const addToDiary = useAddToDiary();
+  const createDraft = useCreatePublicationDraft();
   const diaryConnected = useDiaryConnected();
+  const publicationsConnected = usePublicationsConnected();
   const verb = shelf.statuses.completed;
-  const busy = update.isPending || addToDiary.isPending;
+  const busy = update.isPending || addToDiary.isPending || createDraft.isPending;
 
-  const save = async (withDiary: boolean) => {
+  const save = async () => {
     await update.mutateAsync({
       status: "completed",
       rating,
@@ -38,9 +48,13 @@ export function CompleteDialog({ item, shelf, onClose }: CompleteDialogProps) {
     });
     toast.success(`${verb}: «${item.title}»`);
     onClose();
-    if (withDiary) {
-      await addToDiary.mutateAsync(item.id);
-    }
+    // Заготовка и запись независимы: сбой одной не должен отменять другую
+    await Promise.allSettled([
+      diaryConnected && withDiary ? addToDiary.mutateAsync(item.id) : null,
+      publicationsConnected && withDraft && !item.publicationId
+        ? createDraft.mutateAsync(item.id)
+        : null,
+    ]);
   };
 
   return (
@@ -66,24 +80,40 @@ export function CompleteDialog({ item, shelf, onClose }: CompleteDialogProps) {
             />
           )}
         </Field>
+        {diaryConnected || (publicationsConnected && !item.publicationId) ? (
+          <fieldset className="flex flex-col gap-2 text-sm">
+            <legend className="sr-only">Что сделать ещё</legend>
+            {diaryConnected ? (
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={withDiary}
+                  onChange={(event) => setWithDiary(event.target.checked)}
+                />
+                Добавить запись в дневник
+              </label>
+            ) : null}
+            {publicationsConnected && !item.publicationId ? (
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={withDraft}
+                  onChange={(event) => setWithDraft(event.target.checked)}
+                />
+                Создать заготовку поста: мысли, сведения и кадры уйдут в «Публикации»
+              </label>
+            ) : null}
+          </fieldset>
+        ) : null}
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={onClose}>Отмена</Button>
           <Button
-            variant={diaryConnected ? "secondary" : "primary"}
+            variant="primary"
             disabled={busy}
-            onClick={() => void save(false).catch(() => undefined)}
+            onClick={() => void save().catch(() => undefined)}
           >
             Сохранить
           </Button>
-          {diaryConnected ? (
-            <Button
-              variant="primary"
-              disabled={busy}
-              onClick={() => void save(true).catch(() => undefined)}
-            >
-              Сохранить и добавить в дневник
-            </Button>
-          ) : null}
         </div>
       </div>
     </Dialog>
