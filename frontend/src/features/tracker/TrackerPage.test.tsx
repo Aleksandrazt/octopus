@@ -407,7 +407,9 @@ describe("трекер: страница", () => {
 
     await user.clear(within(dialog).getByLabelText("Год"));
     await user.type(within(dialog).getByLabelText("Год"), "19");
-    expect(await within(dialog).findByText("Исправь поля, пока не сохраняется")).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("Исправь поля, пока не сохраняется"),
+    ).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Год"), "80");
     await waitFor(() => expect(stalker()?.year).toBe(1980));
 
