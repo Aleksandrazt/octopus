@@ -836,9 +836,26 @@ async def test_diary_template_name_and_delete_rules(client):
 
 
 @pytest.mark.anyio
-async def test_diary_memories_skip_hidden_templates(client):
+async def test_diary_existing_entries(client):
     """
-    Не показывать в воспоминаниях записи шаблонов, скрытых оттуда
+    Отвечать, какие из переданных записей ещё есть: по ответу трекер убирает ссылки
+    """
+    ids = [
+        (await client.post("/diary/entries", json={"entry_date": "2048-07-01"})).json()["id"]
+        for _ in range(2)
+    ]
+    await client.post("/diary/entries/bulk-delete", json=[ids[1]])
+    response = await client.post("/diary/entries/existing", json=ids)
+    assert response.status_code == 200
+    assert response.json() == [ids[0]]
+    assert (await client.post("/diary/entries/existing", json=[])).json() == []
+    await client.post("/diary/entries/bulk-delete", json=[ids[0]])
+
+
+@pytest.mark.anyio
+async def test_diary_memories_only_plain_entries(client):
+    """
+    Показывать в воспоминаниях только обычные записи, без записей по шаблонам
     """
     fields = [{"label": "Вес"}]
     hidden = await create_template(client, fields=fields)
@@ -850,9 +867,9 @@ async def test_diary_memories_skip_hidden_templates(client):
     ]
     try:
         found = await client.get("/diary/memories/on-this-day", params={"on": "2049-06-15"})
-        assert {item["id_"] for item in found.json()} & set(ids) == {ids[0], ids[2]}
+        assert {item["id_"] for item in found.json()} & set(ids) == {ids[0]}
         memories = await client.get("/diary/memories/random", params={"limit": 20})
-        assert ids[1] not in {item["id_"] for item in memories.json()}
+        assert not {item["id_"] for item in memories.json()} & {ids[1], ids[2]}
 
         # Фото записи скрытого типа считается, но обложкой дня не становится
         await client.post(f"/diary/entries/{ids[1]}/photos", files={"file": ("a", PNG)})
@@ -864,7 +881,7 @@ async def test_diary_memories_skip_hidden_templates(client):
             await client.patch(f"/diary/templates/{hidden}", json={"show_in_memories": True})
         ).status_code == 200
         found = await client.get("/diary/memories/on-this-day", params={"on": "2049-06-15"})
-        assert {item["id_"] for item in found.json()} >= set(ids)
+        assert {item["id_"] for item in found.json()} & set(ids) == {ids[0]}
     finally:
         await client.post("/diary/entries/bulk-delete", json=ids)
         for template_id in (hidden, shown):

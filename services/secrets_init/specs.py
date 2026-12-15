@@ -13,6 +13,7 @@ DATABASE_SERVICES: Final = (
     "development",
     "diary",
     "publications",
+    "tracker",
     "wishlist",
     "workflow",
 )

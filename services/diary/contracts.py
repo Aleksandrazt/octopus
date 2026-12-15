@@ -124,6 +124,12 @@ class Entries(CrudStore[EntryData, CreateEntry, UpdateEntry, EntryFilter], Proto
         """
         ...
 
+    async def existing(self, ids: Sequence[UUID]) -> list[UUID]:
+        """
+        Возвращает те из переданных UUID, записи которых ещё есть
+        """
+        ...
+
 
 class Photos(Protocol):
     """

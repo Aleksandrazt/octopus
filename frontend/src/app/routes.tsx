@@ -40,6 +40,12 @@ export const routes: RouteObject[] = [
         }),
       },
       {
+        path: "tracker/:shelfId?",
+        lazy: async () => ({
+          Component: (await import("@/features/tracker/TrackerPage")).TrackerPage,
+        }),
+      },
+      {
         path: "wishlist",
         lazy: async () => ({
           Component: (await import("@/features/wishlist/WishlistPage")).WishlistPage,

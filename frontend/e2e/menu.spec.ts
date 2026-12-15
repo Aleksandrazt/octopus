@@ -6,7 +6,7 @@ test.describe("меню входа", () => {
 
     await expect(page.getByRole("heading", { name: "С чего начнём?" })).toBeVisible();
     await expect(page.getByText("Gateway подключён")).toBeVisible();
-    await expect(page.getByRole("main").getByRole("link")).toHaveCount(7);
+    await expect(page.getByRole("main").getByRole("link")).toHaveCount(8);
   });
 
   test("открывает готовый раздел и заглушку неготового", async ({ page }) => {

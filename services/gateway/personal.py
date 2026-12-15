@@ -1,5 +1,5 @@
 """
-Маршруты Wishlist, Diary, Credentials, Publications и Roadmap в Gateway
+Маршруты Wishlist, Tracker, Diary, Credentials, Publications и Roadmap в Gateway
 
 Внутренний маршрут выдачи секретов сервисам (/internal/secrets) намеренно не открыт.
 """
@@ -56,6 +56,23 @@ wishlist = service_router(
         *crud_routes("/wishlist/items"),
         Route("/wishlist/categories", GET),
         Route("/wishlist/totals", GET),
+    ],
+)
+
+tracker = service_router(
+    Service.TRACKER,
+    "Tracker",
+    [
+        *crud_routes("/tracker/items"),
+        Route("/tracker/items/{item_id}/images", POST, CREATED, stream=True),
+        Route("/tracker/items/{item_id}/diary-entry", POST, CREATED),
+        Route("/tracker/features", GET),
+        Route("/tracker/diary-links/sync", POST),
+        Route("/tracker/images/{image_id}/content", GET, stream=True),
+        Route("/tracker/images/{image_id}", PATCH),
+        Route("/tracker/images/{image_id}", DELETE),
+        Route("/tracker/import/livelib", POST, stream=True),
+        Route("/tracker/creators/top", GET),
     ],
 )
 

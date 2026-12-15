@@ -1,5 +1,6 @@
 import {
   BookHeart,
+  Clapperboard,
   FolderGit2,
   KeyRound,
   ListChecks,
@@ -16,6 +17,7 @@ export const SECTION_IDS = [
   "workflow",
   "publications",
   "diary",
+  "tracker",
   "wishlist",
   "credentials",
   "roadmap",
@@ -77,6 +79,16 @@ export const SECTIONS = {
     tone: "from-rose-400 to-pink-600",
     glow: "shadow-rose-500/30",
     services: ["diary"],
+    ready: true,
+  },
+  tracker: {
+    id: "tracker",
+    title: "Трекер",
+    description: "Фильмы, сериалы, аниме, игры и книги: статусы, оценки, кадры и топ авторов",
+    icon: Clapperboard,
+    tone: "from-indigo-400 to-purple-600",
+    glow: "shadow-indigo-500/30",
+    services: ["tracker"],
     ready: true,
   },
   wishlist: {

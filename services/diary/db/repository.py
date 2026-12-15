@@ -35,13 +35,20 @@ class EntryRepository(Repository[DiaryEntry, UUID, CreateEntry, UpdateEntry, Ent
 
     def _memories(self) -> Select[tuple[DiaryEntry]]:
         """
-        Запрос записей для воспоминаний: обычные и по шаблонам, которые там показываются
+        Запрос записей для воспоминаний: только обычные записи, без записей по шаблонам
+
+        У записей по шаблонам часто нет своего текста и заголовка, в подборке они пустые.
         """
-        return (
-            select(self.table)
-            .outerjoin(DiaryTemplate, DiaryTemplate.id_ == self.table.template_id)
-            .where(or_(self.table.template_id.is_(None), DiaryTemplate.show_in_memories))
-        )
+        return select(self.table).where(self.table.template_id.is_(None))
+
+    async def existing(self, ids: Sequence[UUID]) -> list[UUID]:
+        """
+        Вернуть те из переданных UUID, записи которых ещё есть
+        """
+        if not ids:
+            return []
+        statement = select(self.table.id_).where(self.table.id_.in_(ids))
+        return list(await self._session.scalars(statement))
 
     async def lock_day(self, entry_id: UUID) -> date | None:
         """

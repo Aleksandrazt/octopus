@@ -691,7 +691,7 @@ describe("типы записей", () => {
     expect(await within(card).findByText("Делай, что должно")).toBeInTheDocument();
   });
 
-  it("не показывает в воспоминаниях записи скрытых оттуда типов", async () => {
+  it("показывает в воспоминаниях только обычные записи", async () => {
     resetDiary(
       [
         mockEntry({ entry_date: "2025-12-15", title: "Ёлка" }),
@@ -709,7 +709,7 @@ describe("типы записей", () => {
 
     const section = await screen.findByRole("region", { name: "В этот день" });
     expect(await within(section).findByRole("link", { name: /Ёлка/ })).toBeInTheDocument();
-    expect(within(section).getByRole("link", { name: /Вальс/ })).toBeInTheDocument();
+    expect(within(section).queryByRole("link", { name: /Вальс/ })).not.toBeInTheDocument();
     expect(within(section).queryByRole("link", { name: /Замеры/ })).not.toBeInTheDocument();
   });
 
@@ -968,7 +968,9 @@ describe("прогресс", () => {
     await user.click(within(dialog).getByRole("button", { name: "Добавить колонку" }));
     await user.type(within(dialog).getByLabelText("Колонка 2: подпись"), "Секунды");
     await user.selectOptions(within(dialog).getByLabelText("Фото или видео"), "Нужно видео");
-    await user.click(within(dialog).getByLabelText("Показывать записи в воспоминаниях"));
+    await user.click(
+      within(dialog).getByLabelText("Фото записей могут быть обложкой дня в календаре"),
+    );
     // «{{» в user-event набирает одну фигурную скобку
     await user.type(within(dialog).getByLabelText("Заголовок записи"), "Шпагат {{шпагат} см");
     await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));

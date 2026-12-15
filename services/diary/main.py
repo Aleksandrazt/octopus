@@ -12,6 +12,7 @@ from uuid import UUID
 
 from fastapi import (
     APIRouter,
+    Body,
     Depends,
     FastAPI,
     File,
@@ -83,6 +84,8 @@ ENTRY_NOT_FOUND: Final = "Запись дневника не найдена"
 PHOTO_NOT_FOUND: Final = "Фотография не найдена"
 TEMPLATE_NOT_FOUND: Final = "Шаблон записи не найден"
 TEMPLATE_NAME_TAKEN: Final = "Шаблон с таким названием уже есть"
+# Сколько UUID можно сверить за один запрос /diary/entries/existing
+MAX_EXISTING_IDS: Final = 1000
 
 
 async def fill_missing_sha256(service: DiaryService) -> None:
@@ -239,6 +242,18 @@ async def delete_many(ids: list[UUID], service: DiaryDependency) -> DeletedRecor
     Удалить записи вместе с фотографиями
     """
     return DeletedRecords(deleted=await service.delete_many(ids))
+
+
+@entries.post("/existing")
+async def existing(
+    ids: Annotated[list[UUID], Body(max_length=MAX_EXISTING_IDS)], service: DiaryDependency
+) -> list[UUID]:
+    """
+    Вернуть те из переданных UUID, записи которых ещё есть
+
+    Трекер по ответу убирает ссылки на записи, удалённые в дневнике.
+    """
+    return await service.existing(ids)
 
 
 @entries.get("/{entry_id}")

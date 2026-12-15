@@ -119,6 +119,7 @@ function PhotoDialog({ photo, onClose }: { readonly photo: Photo; readonly onClo
     <Dialog
       open
       onOpenChange={(open) => !open && onClose()}
+      closeOnOutsideClick
       title={TITLES[photo.kind]}
       description={photo.caption ?? undefined}
     >

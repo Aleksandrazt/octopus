@@ -1,0 +1,308 @@
+"""
+Сервис трекера фильмов, сериалов, игр и книг
+"""
+
+from collections.abc import AsyncGenerator, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
+from http import HTTPStatus
+from typing import Annotated, Final, cast
+from uuid import UUID
+
+import httpx
+from fastapi import (
+    APIRouter,
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
+from fastapi.responses import FileResponse
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from services.common.constant.enums import Service, Status
+from services.common.db.config import database_url
+from services.common.db.engine import DatabaseEngine
+from services.common.db.errors import integrity_error_response
+from services.common.dependencies import state_dependency
+from services.common.errors import bad_request_response
+from services.common.files import FileTooLargeError, LocalFileStorage, UploadError, UploadRules
+from services.common.health import health_router
+from services.common.schemas.cursor import InvalidCursor
+from services.common.schemas.response import OperationStatus
+from services.common.schemas.schema import CreatedRecord, DeletedRecords
+from services.common.uploads import UPLOAD_CHUNK_BYTES, upload_chunks, upload_error_response
+from services.tracker.config import DIARY_HTTP_TIMEOUT, TrackerConfig
+from services.tracker.contracts import Images, Items
+from services.tracker.db.repository import ImageRepository, ItemRepository
+from services.tracker.diary_client import DiaryEntryGoneError, DiaryUnavailableError, HttpDiary
+from services.tracker.diary_sync import DiaryWriter, ItemNotCompletedError
+from services.tracker.livelib import parse_read_shelf
+from services.tracker.schema.item import (
+    Caption,
+    CreateItem,
+    ForgottenDiaryEntries,
+    ImportResult,
+    ItemListQuery,
+    ItemPage,
+    ReadItem,
+    TopCreator,
+    TopCreatorsQuery,
+    TrackerFeatures,
+    UpdateImage,
+    UpdateItem,
+)
+from services.tracker.service import ItemNotFoundError, TrackerService
+
+ITEM_NOT_FOUND: Final = "Позиция трекера не найдена"
+IMAGE_NOT_FOUND: Final = "Изображение не найдено"
+NO_BOOKS: Final = "В файле нет книг полки LiveLib"
+DIARY_DISABLED: Final = "Дневник не подключён к трекеру"
+DIARY_UNAVAILABLE: Final = "Дневник сейчас недоступен, попробуй позже"
+NOT_COMPLETED: Final = "В дневник можно добавить только завершённое"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    """
+    Собрать сервис трекера, запись в дневник и освободить ресурсы при остановке
+    """
+    config = TrackerConfig.from_env()
+    engine = DatabaseEngine(database_url())
+    files = LocalFileStorage(config.files_dir)
+    # На экземплярах ORM поля Mapped возвращают значения, описанные в контрактах.
+    items_factory = cast(Callable[[AsyncSession], Items], ItemRepository)
+    app.state.tracker_service = TrackerService(
+        engine,
+        items_factory,
+        cast(Callable[[AsyncSession], Images], ImageRepository),
+        files,
+        UploadRules.images(config.max_image_bytes),
+    )
+    app.state.max_import_bytes = config.max_import_bytes
+    app.state.diary_writer = None
+    async with AsyncExitStack() as stack:
+        if config.diary_url:
+            http = await stack.enter_async_context(httpx.AsyncClient(timeout=DIARY_HTTP_TIMEOUT))
+            diary = HttpDiary(http, config.diary_url)
+            app.state.diary_writer = DiaryWriter(engine, items_factory, diary, files)
+        try:
+            yield
+        finally:
+            await engine.dispose()
+
+
+def get_diary_writer(request: Request) -> DiaryWriter | None:
+    """
+    Запись в дневник, если Diary подключён
+    """
+    return request.app.state.diary_writer
+
+
+get_tracker_service = state_dependency("tracker_service", TrackerService)
+TrackerDependency = Annotated[TrackerService, Depends(get_tracker_service)]
+DiaryWriterDependency = Annotated[DiaryWriter | None, Depends(get_diary_writer)]
+get_max_import_bytes = state_dependency("max_import_bytes", int)
+MaxImportBytes = Annotated[int, Depends(get_max_import_bytes)]
+
+items = APIRouter(prefix="/tracker/items", tags=["Tracker"])
+images = APIRouter(prefix="/tracker/images", tags=["Tracker"])
+overview = APIRouter(prefix="/tracker", tags=["Tracker"])
+
+
+def not_found(detail: str) -> HTTPException:
+    """
+    Формирует ответ об отсутствующем объекте трекера
+    """
+    return HTTPException(HTTPStatus.NOT_FOUND, detail)
+
+
+async def read_limited(file: UploadFile, max_bytes: int) -> bytes:
+    """
+    Прочитать загруженный файл целиком, не выходя за ограничение размера
+    """
+    content = bytearray()
+    while chunk := await file.read(UPLOAD_CHUNK_BYTES):
+        content.extend(chunk)
+        if len(content) > max_bytes:
+            raise FileTooLargeError(f"Файл больше {max_bytes} байт")
+    return bytes(content)
+
+
+@overview.get("/creators/top")
+async def creators_top(
+    query: Annotated[TopCreatorsQuery, Query()], service: TrackerDependency
+) -> list[TopCreator]:
+    """
+    Получить авторов с наивысшей взвешенной оценкой
+    """
+    return await service.top_creators(query)
+
+
+@overview.get("/features")
+async def features(writer: DiaryWriterDependency) -> TrackerFeatures:
+    """
+    Сообщить, подключён ли дневник: от этого зависит кнопка «Добавить в дневник»
+    """
+    return TrackerFeatures(diary=writer is not None)
+
+
+@overview.post("/diary-links/sync")
+async def sync_diary_links(writer: DiaryWriterDependency) -> ForgottenDiaryEntries:
+    """
+    Убрать ссылки на записи, удалённые в дневнике: после этого снова можно добавить запись
+    """
+    if writer is None:
+        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, DIARY_DISABLED)
+    try:
+        return ForgottenDiaryEntries(cleared=await writer.forget_deleted())
+    except DiaryUnavailableError:
+        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, DIARY_UNAVAILABLE) from None
+
+
+@overview.post("/import/livelib")
+async def import_livelib(
+    file: Annotated[UploadFile, File()], service: TrackerDependency, max_bytes: MaxImportBytes
+) -> ImportResult:
+    """
+    Импортировать прочитанные книги из HTML-выгрузки полки LiveLib
+    """
+    html = (await read_limited(file, max_bytes)).decode("utf-8", errors="replace")
+    books = parse_read_shelf(html)
+    if not books:
+        raise HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, NO_BOOKS)
+    return await service.import_items([book.to_item() for book in books])
+
+
+@items.post("", status_code=HTTPStatus.CREATED)
+async def create(record: CreateItem, service: TrackerDependency) -> CreatedRecord:
+    """
+    Добавить позицию
+    """
+    return CreatedRecord(id=await service.create(record))
+
+
+@items.get("")
+async def get_list(
+    query: Annotated[ItemListQuery, Query()], service: TrackerDependency
+) -> ItemPage:
+    """
+    Получить страницу позиций с фильтрами и сортировкой
+    """
+    page = await service.fetch_page(
+        filters=query.filters(), sort=query.sort(), cursor=query.cursor, limit=query.limit
+    )
+    return ItemPage(
+        items=[ReadItem.model_validate(item) for item in page.items], next_cursor=page.next_cursor
+    )
+
+
+@items.post("/bulk-delete")
+async def delete_many(ids: list[UUID], service: TrackerDependency) -> DeletedRecords:
+    """
+    Удалить позиции вместе с изображениями
+    """
+    return DeletedRecords(deleted=await service.delete_many(ids))
+
+
+@items.get("/{item_id}")
+async def read(item_id: UUID, service: TrackerDependency) -> ReadItem:
+    """
+    Прочитать позицию с изображениями
+    """
+    item = await service.get(item_id)
+    if item is None:
+        raise not_found(ITEM_NOT_FOUND)
+    return ReadItem.model_validate(item)
+
+
+@items.patch("/{item_id}")
+async def update(item_id: UUID, record: UpdateItem, service: TrackerDependency) -> OperationStatus:
+    """
+    Изменить позицию
+    """
+    if not await service.update(item_id, record):
+        raise not_found(ITEM_NOT_FOUND)
+    return OperationStatus(status=Status.OK)
+
+
+@items.post("/{item_id}/diary-entry", status_code=HTTPStatus.CREATED)
+async def add_to_diary(item_id: UUID, writer: DiaryWriterDependency) -> CreatedRecord:
+    """
+    Записать в дневник завершённую позицию; повторный вызов вернёт ту же запись
+    """
+    if writer is None:
+        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, DIARY_DISABLED)
+    try:
+        entry_id = await writer.write(item_id)
+    except ItemNotFoundError:
+        raise not_found(ITEM_NOT_FOUND) from None
+    except ItemNotCompletedError:
+        raise HTTPException(HTTPStatus.CONFLICT, NOT_COMPLETED) from None
+    except (DiaryUnavailableError, DiaryEntryGoneError):
+        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, DIARY_UNAVAILABLE) from None
+    return CreatedRecord(id=entry_id)
+
+
+@items.post("/{item_id}/images", status_code=HTTPStatus.CREATED)
+async def add_image(
+    item_id: UUID,
+    file: Annotated[UploadFile, File()],
+    service: TrackerDependency,
+    caption: Annotated[Caption | None, Form()] = None,
+) -> CreatedRecord:
+    """
+    Прикрепить кадр, скриншот или обложку в конец позиции
+    """
+    try:
+        image_id = await service.add_image(item_id, upload_chunks(file), caption)
+    except ItemNotFoundError:
+        raise not_found(ITEM_NOT_FOUND) from None
+    return CreatedRecord(id=image_id)
+
+
+@images.get("/{image_id}/content")
+async def image_content(image_id: UUID, service: TrackerDependency) -> FileResponse:
+    """
+    Отдать файл изображения
+    """
+    content = await service.image_content(image_id)
+    if content is None:
+        raise not_found(IMAGE_NOT_FOUND)
+    return FileResponse(content.path, media_type=content.content_type)
+
+
+@images.patch("/{image_id}")
+async def update_image(
+    image_id: UUID, record: UpdateImage, service: TrackerDependency
+) -> OperationStatus:
+    """
+    Изменить подпись или место изображения
+    """
+    if not await service.update_image(image_id, record):
+        raise not_found(IMAGE_NOT_FOUND)
+    return OperationStatus(status=Status.OK)
+
+
+@images.delete("/{image_id}")
+async def delete_image(image_id: UUID, service: TrackerDependency) -> OperationStatus:
+    """
+    Удалить изображение
+    """
+    if not await service.delete_image(image_id):
+        raise not_found(IMAGE_NOT_FOUND)
+    return OperationStatus(status=Status.OK)
+
+
+app = FastAPI(lifespan=lifespan)
+app.add_exception_handler(InvalidCursor, bad_request_response)
+app.add_exception_handler(IntegrityError, integrity_error_response)
+app.add_exception_handler(UploadError, upload_error_response)
+app.include_router(health_router(Service.TRACKER))
+app.include_router(items)
+app.include_router(images)
+app.include_router(overview)

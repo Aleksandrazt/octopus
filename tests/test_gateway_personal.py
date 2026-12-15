@@ -1,5 +1,5 @@
 """
-Проверки маршрутов Wishlist, Diary, Credentials, Publications и Roadmap в Gateway
+Проверки маршрутов Wishlist, Tracker, Diary, Credentials, Publications и Roadmap в Gateway
 """
 
 import httpx
@@ -53,6 +53,14 @@ def upstream_response(status: int, body: bytes, headers: dict[str, str]) -> http
         ("PATCH", f"/wishlist/items/{RECORD}", "wishlist.test"),
         ("GET", "/wishlist/categories", "wishlist.test"),
         ("GET", "/wishlist/totals", "wishlist.test"),
+        ("GET", "/tracker/items", "tracker.test"),
+        ("PATCH", f"/tracker/items/{RECORD}", "tracker.test"),
+        ("GET", f"/tracker/images/{RECORD}/content", "tracker.test"),
+        ("DELETE", f"/tracker/images/{RECORD}", "tracker.test"),
+        ("GET", "/tracker/creators/top", "tracker.test"),
+        ("GET", "/tracker/features", "tracker.test"),
+        ("POST", "/tracker/diary-links/sync", "tracker.test"),
+        ("POST", f"/tracker/items/{RECORD}/diary-entry", "tracker.test"),
         ("GET", f"/diary/photos/{RECORD}/content", "diary.test"),
         ("DELETE", f"/diary/photos/{RECORD}", "diary.test"),
         ("GET", "/diary/calendar", "diary.test"),
