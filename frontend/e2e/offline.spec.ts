@@ -6,7 +6,7 @@ test.describe("без Gateway", () => {
     await page.goto("/");
 
     await expect(page.getByText("Gateway недоступен")).toBeVisible();
-    await expect(page.getByText("нет связи")).toHaveCount(7);
+    await expect(page.getByText("нет связи")).toHaveCount(8);
   });
 
   test("объясняет, почему не загрузился список", async ({ page }) => {

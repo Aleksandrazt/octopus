@@ -968,7 +968,9 @@ describe("прогресс", () => {
     await user.click(within(dialog).getByRole("button", { name: "Добавить колонку" }));
     await user.type(within(dialog).getByLabelText("Колонка 2: подпись"), "Секунды");
     await user.selectOptions(within(dialog).getByLabelText("Фото или видео"), "Нужно видео");
-    await user.click(within(dialog).getByLabelText("Фото записей могут быть обложкой дня в календаре"));
+    await user.click(
+      within(dialog).getByLabelText("Фото записей могут быть обложкой дня в календаре"),
+    );
     // «{{» в user-event набирает одну фигурную скобку
     await user.type(within(dialog).getByLabelText("Заголовок записи"), "Шпагат {{шпагат} см");
     await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
