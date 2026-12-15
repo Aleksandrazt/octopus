@@ -16,6 +16,8 @@ interface DialogProps {
   readonly description?: string;
   /** Закрывать кликом мимо окна: только для просмотра, где нечего потерять */
   readonly closeOnOutsideClick?: boolean;
+  /** Сведения рядом с крестиком, например состояние автосохранения */
+  readonly status?: ReactNode;
   readonly children: ReactNode;
 }
 
@@ -34,6 +36,7 @@ export function Dialog({
   title,
   description,
   closeOnOutsideClick = false,
+  status,
   children,
 }: DialogProps) {
   return (
@@ -51,11 +54,14 @@ export function Dialog({
                 {description}
               </RadixDialog.Description>
             </div>
-            <RadixDialog.Close asChild>
-              <IconButton label="Закрыть">
-                <X className="size-4" />
-              </IconButton>
-            </RadixDialog.Close>
+            <div className="flex shrink-0 items-center gap-3">
+              {status}
+              <RadixDialog.Close asChild>
+                <IconButton label="Закрыть">
+                  <X className="size-4" />
+                </IconButton>
+              </RadixDialog.Close>
+            </div>
           </div>
           {children}
         </RadixDialog.Content>

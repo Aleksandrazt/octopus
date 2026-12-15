@@ -2,12 +2,13 @@
 Создать таблицы публикаций, иллюстраций и AI-проверок
 """
 
+from enum import StrEnum
+
 import sqlalchemy as sa
 from alembic import op
 
 from services.common.ai.base import AIProvider
 from services.common.db.types import pg_enum
-from services.publications.enums import ParseMode, PublicationStatus, ReviewKind, ReviewMode
 
 revision = "0001_create_publications"
 down_revision = None
@@ -16,6 +17,46 @@ depends_on = None
 
 SCHEMA = "publications"
 ENUM_NAMES = ("parse_mode", "publication_status", "ai_provider", "review_kind", "review_mode")
+
+
+# Значения перечислений зафиксированы на момент миграции: следующие миграции их меняют
+class ParseMode(StrEnum):
+    """
+    Разметка текста публикации в Telegram
+    """
+
+    HTML = "html"
+    MARKDOWN = "markdown"
+
+
+class PublicationStatus(StrEnum):
+    """
+    Состояние публикации относительно отложенных сообщений Telegram
+    """
+
+    DRAFT = "draft"
+    SCHEDULING = "scheduling"
+    SCHEDULED = "scheduled"
+    FAILED = "failed"
+
+
+class ReviewKind(StrEnum):
+    """
+    Вид AI-проверки текста
+    """
+
+    SPELLING = "spelling"
+    FACTS = "facts"
+    ANALYSIS = "analysis"
+
+
+class ReviewMode(StrEnum):
+    """
+    Форма результата проверки
+    """
+
+    REWRITE = "rewrite"
+    RECOMMENDATIONS = "recommendations"
 
 
 def timestamps() -> list[sa.Column]:

@@ -46,6 +46,18 @@ export const routes: RouteObject[] = [
         }),
       },
       {
+        path: "publications",
+        lazy: async () => ({
+          Component: (await import("@/features/publications/PublicationsPage")).PublicationsPage,
+        }),
+      },
+      {
+        path: "publications/:publicationId",
+        lazy: async () => ({
+          Component: (await import("@/features/publications/PublicationPage")).PublicationPage,
+        }),
+      },
+      {
         path: "wishlist",
         lazy: async () => ({
           Component: (await import("@/features/wishlist/WishlistPage")).WishlistPage,

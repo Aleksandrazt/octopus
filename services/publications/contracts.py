@@ -10,15 +10,18 @@ from uuid import UUID
 
 from services.common.ai.base import AIProvider
 from services.common.crud import CrudStore
-from services.publications.enums import ParseMode, PublicationStatus, ReviewKind, ReviewMode
+from services.publications.enums import PublicationStatus, ReviewKind, VersionSource
 from services.publications.schema.publication import (
     CreatePublication,
     IllustrationSlot,
     PublicationFilter,
-    ScheduleState,
+    PublishedState,
+    QuoteSlot,
     StoredReview,
+    StoredVersion,
     UpdateIllustration,
     UpdatePublication,
+    UpdateQuote,
 )
 
 
@@ -31,6 +34,21 @@ class IllustrationData(Protocol):
     publication_id: UUID
     content_type: str
     size: int
+    caption: str | None
+    position: int
+    source_key: str | None
+    created_at: datetime
+
+
+class QuoteData(Protocol):
+    """
+    Цитата независимо от способа хранения
+    """
+
+    id_: UUID
+    publication_id: UUID
+    text: str
+    source: str | None
     position: int
     created_at: datetime
 
@@ -43,16 +61,28 @@ class PublicationData(Protocol):
     id_: UUID
     title: str | None
     text: str
-    parse_mode: ParseMode
     status: PublicationStatus
-    channel_id: int | None
-    publish_at: datetime | None
-    text_message_id: int | None
-    media_message_ids: Sequence[int]
-    error: str | None
+    post_url: str | None
+    published_at: datetime | None
+    diary_entry_id: UUID | None
+    source_key: str | None
     illustrations: Sequence[IllustrationData]
+    quotes: Sequence[QuoteData]
     created_at: datetime
     updated_at: datetime
+
+
+class VersionData(Protocol):
+    """
+    Версия текста независимо от способа хранения
+    """
+
+    id_: UUID
+    publication_id: UUID
+    text: str
+    source: VersionSource
+    provider: AIProvider | None
+    created_at: datetime
 
 
 class ReviewData(Protocol):
@@ -64,9 +94,9 @@ class ReviewData(Protocol):
     publication_id: UUID
     provider: AIProvider
     kind: ReviewKind
-    mode: ReviewMode
     source_text: str
     result: str
+    notes: str | None
     created_at: datetime
 
 
@@ -83,15 +113,45 @@ class Publications(
         """
         ...
 
-    async def locked_many(self, publication_ids: Sequence[UUID]) -> list[PublicationData]:
+    async def by_source(self, source_key: str) -> PublicationData | None:
         """
-        Читает и блокирует несколько публикаций
+        Читает публикацию, созданную из указанного источника
         """
         ...
 
-    async def set_state(self, publication_id: UUID, state: ScheduleState) -> None:
+    async def set_text(self, publication_id: UUID, text: str) -> None:
         """
-        Записывает состояние планирования
+        Заменяет текст публикации
+        """
+        ...
+
+    async def set_published(self, publication_id: UUID, state: PublishedState) -> None:
+        """
+        Записывает отметку «выложено»
+        """
+        ...
+
+    async def set_diary_entry(self, publication_id: UUID, entry_id: UUID | None) -> None:
+        """
+        Запоминает запись дневника публикации
+        """
+        ...
+
+    async def diary_entries(self) -> list[UUID]:
+        """
+        Возвращает записи дневника, на которые ссылаются публикации
+        """
+        ...
+
+    async def forget_diary_entries(self, entry_ids: set[UUID]) -> int:
+        """
+        Убирает ссылки на указанные записи дневника
+        """
+        ...
+
+    async def existing(self, publication_ids: Sequence[UUID]) -> list[UUID]:
+        """
+        Возвращает те из публикаций, которые ещё есть
         """
         ...
 
@@ -113,9 +173,15 @@ class Illustrations(Protocol):
         """
         ...
 
+    async def by_source(self, publication_id: UUID, source_key: str) -> IllustrationData | None:
+        """
+        Читает иллюстрацию публикации, перенесённую из указанного источника
+        """
+        ...
+
     async def update(self, record_id: UUID, record: UpdateIllustration) -> IllustrationData | None:
         """
-        Меняет место иллюстрации
+        Меняет место или подпись иллюстрации
         """
         ...
 
@@ -140,6 +206,72 @@ class Illustrations(Protocol):
     async def ids_for(self, publication_ids: Sequence[UUID]) -> list[UUID]:
         """
         Возвращает иллюстрации публикаций
+        """
+        ...
+
+
+class Quotes(Protocol):
+    """
+    Операции хранения цитат
+    """
+
+    async def create(self, record: QuoteSlot) -> QuoteData:
+        """
+        Сохраняет цитату
+        """
+        ...
+
+    async def by_source(self, publication_id: UUID, source_key: str) -> QuoteData | None:
+        """
+        Читает цитату публикации, перенесённую из указанного источника
+        """
+        ...
+
+    async def update(self, record_id: UUID, record: UpdateQuote) -> QuoteData | None:
+        """
+        Меняет цитату
+        """
+        ...
+
+    async def delete_many(self, record_ids: Sequence[UUID]) -> int:
+        """
+        Удаляет цитаты
+        """
+        ...
+
+    async def next_position(self, publication_id: UUID) -> int:
+        """
+        Возвращает место для новой цитаты
+        """
+        ...
+
+
+class Versions(Protocol):
+    """
+    Операции хранения версий текста
+    """
+
+    async def create(self, record: StoredVersion) -> VersionData:
+        """
+        Сохраняет версию
+        """
+        ...
+
+    async def get(self, record_id: UUID) -> VersionData | None:
+        """
+        Читает версию
+        """
+        ...
+
+    async def latest(self, publication_id: UUID) -> VersionData | None:
+        """
+        Возвращает последнюю версию публикации
+        """
+        ...
+
+    async def for_publication(self, publication_id: UUID) -> list[VersionData]:
+        """
+        Возвращает версии публикации от новых к старым
         """
         ...
 
@@ -170,4 +302,6 @@ class PublicationStores:
 
     publications: Publications
     illustrations: Illustrations
+    quotes: Quotes
+    versions: Versions
     reviews: Reviews

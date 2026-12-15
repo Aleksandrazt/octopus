@@ -22,7 +22,6 @@ x-verification-timeouts: &verification-timeouts
 
 x-publication-timeouts: &publication-timeouts
     AI_REQUEST_SECONDS: "${AI_REQUEST_SECONDS:-120}"
-    TELEGRAM_REQUEST_SECONDS: "${TELEGRAM_REQUEST_SECONDS:-60}"
 
 # Подключение сервиса к общей базе. Пароль роли сервиса лежит в его томе secrets-<сервис>:
 # secrets-init кладёт туда только секреты этого сервиса

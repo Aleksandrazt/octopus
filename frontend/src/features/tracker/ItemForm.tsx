@@ -1,13 +1,24 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ImagePlus, Trash2 } from "lucide-react";
-import { useState } from "react";
-import { Controller, useForm, useWatch, type UseFormRegister } from "react-hook-form";
+import { useCallback, useRef, useState, type ReactNode } from "react";
+import {
+  Controller,
+  useForm,
+  useWatch,
+  type UseFormRegister,
+  type UseFormReturn,
+} from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
 import { Button, IconButton } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field, Input, REQUIRED, Select, Textarea } from "@/components/ui/Field";
+import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
+import { QuoteList } from "@/components/ui/QuoteList";
+import { SaveState } from "@/components/ui/SaveState";
+import { useAutosave, useLeaveWarning } from "@/lib/autosave";
+import { imagesOnly } from "@/lib/files";
 import { errorText } from "@/lib/errors";
 
 import {
@@ -25,6 +36,7 @@ import {
   useInvalidateTracker,
   useRemoveImage,
   useUpdateItem,
+  useItemQuotes,
 } from "./hooks";
 import {
   CREATOR_LABELS,
@@ -43,7 +55,8 @@ const PERSON_MAX = 100;
 const URL_PROTOCOL = /^https?$/;
 const COUNT_PATTERN = /^\d{0,6}$/;
 const YEAR_PATTERN = /^(\d{4})?$/;
-const IMAGE_TYPES = "image/jpeg,image/png,image/gif,image/webp";
+const IMAGE_TYPE_LIST = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+const IMAGE_TYPES = IMAGE_TYPE_LIST.join(",");
 
 const countField = z.string().trim().regex(COUNT_PATTERN, "Целое число");
 
@@ -164,26 +177,48 @@ interface DialogProps {
 export function CreateItemDialog({ shelf, open, onOpenChange }: DialogProps) {
   const create = useCreateItem();
   const invalidate = useInvalidateTracker();
+  const [files, setFiles] = useState<File[]>([]);
+  const form = useForm<FormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: emptyForm(shelf),
+  });
+  const submit = form.handleSubmit(async (values) => {
+    const draft = toDraft(values);
+    try {
+      const id = await create.mutateAsync(draft);
+      // Позиция уже создана: сбой кадров не должен оставлять форму открытой,
+      // иначе повторная отправка создаст дубль
+      const failed = await uploadImages(id, files);
+      await invalidate();
+      toast.success(`«${draft.title}» добавлено`);
+      if (failed) {
+        toast.error(`Не загрузились кадры: ${failed}. Добавь их в правке`);
+      }
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(errorText(error, "Не удалось сохранить"));
+    }
+  });
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={`Добавить: ${shelf.title}`}>
-      <ItemForm
-        shelf={shelf}
-        initial={emptyForm(shelf)}
-        submitLabel="Добавить"
-        onCancel={() => onOpenChange(false)}
-        onSubmit={async (draft, files) => {
-          const id = await create.mutateAsync(draft);
-          // Позиция уже создана: сбой кадров не должен оставлять форму открытой,
-          // иначе повторная отправка создаст дубль
-          const failed = await uploadImages(id, files);
-          await invalidate();
-          toast.success(`«${draft.title}» добавлено`);
-          if (failed) {
-            toast.error(`Не загрузились кадры: ${failed}. Добавь их в правке`);
+      <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)} noValidate>
+        <ItemFields
+          shelf={shelf}
+          form={form}
+          images={
+            <ImagesField
+              pendingLabel={files.length ? `Выбрано файлов: ${files.length}` : undefined}
+              onAdd={(added) => setFiles((current) => [...current, ...added])}
+            />
           }
-          onOpenChange(false);
-        }}
-      />
+        />
+        <div className="flex justify-end gap-2">
+          <Button onClick={() => onOpenChange(false)}>Отмена</Button>
+          <Button type="submit" variant="primary" disabled={form.formState.isSubmitting}>
+            Добавить
+          </Button>
+        </div>
+      </form>
     </Dialog>
   );
 }
@@ -201,6 +236,13 @@ async function uploadImages(itemId: string, files: ReadonlyArray<File>): Promise
   return failed;
 }
 
+/** Правка в виде строки: автосохранение сравнивает значения через === */
+const draftKey = (draft: ItemDraft) => JSON.stringify(draft);
+
+/**
+ * Правка позиции без кнопки «Сохранить»: поля сохраняются после паузы во вводе,
+ * кадры загружаются сразу, а несохранённое досохраняется при закрытии окна
+ */
 export function EditItemDialog({
   shelf,
   item,
@@ -209,49 +251,103 @@ export function EditItemDialog({
 }: DialogProps & { readonly item: TrackedItem }) {
   const update = useUpdateItem(item.id);
   const addImages = useAddImages(item.id);
+  const form = useForm<FormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: toFormValues(item),
+    mode: "onChange",
+  });
+  const values = useWatch({ control: form.control });
+  const parsed = formSchema.safeParse(values);
+  const key = parsed.success ? draftKey(toDraft(parsed.data)) : null;
+
+  const [initialKey] = useState(() => draftKey(toDraft(toFormValues(item))));
+  // Пока в полях ошибка, сохраняется последнее верное состояние формы
+  const [validKey, setValidKey] = useState(initialKey);
+  if (key !== null && key !== validKey) {
+    setValidKey(key);
+  }
+  // Что уже на сервере: от него считается, какие поля изменились
+  const sent = useRef(initialKey);
+  const save = useCallback(
+    async (next: string) => {
+      const changes = changedFields(JSON.parse(sent.current), JSON.parse(next));
+      await update.mutateAsync(changes);
+      sent.current = next;
+    },
+    [update],
+  );
+  const autosave = useAutosave(validKey, initialKey, save);
+  useLeaveWarning(autosave.dirty || autosave.failed);
+
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
       title={item.title}
       description={KIND_LABELS[item.kind]}
+      status={
+        <SaveState
+          saving={update.isPending || addImages.isPending}
+          failed={autosave.failed}
+          dirty={autosave.dirty}
+          note={key === null ? "Исправь поля, пока не сохраняется" : undefined}
+          onRetry={() => void autosave.flush().catch(() => undefined)}
+        />
+      }
     >
-      <ItemForm
-        shelf={shelf}
-        initial={toFormValues(item)}
-        item={item}
-        submitLabel="Сохранить"
-        onCancel={() => onOpenChange(false)}
-        onSubmit={async (draft, files) => {
-          await update.mutateAsync(changedFields(toDraft(toFormValues(item)), draft));
-          if (files.length) {
-            await addImages.mutateAsync(files);
+      <form className="flex flex-col gap-4" onSubmit={(event) => event.preventDefault()} noValidate>
+        <ItemFields
+          shelf={shelf}
+          form={form}
+          images={
+            <ImagesField
+              item={item}
+              pendingLabel={addImages.isPending ? "Загружаю…" : undefined}
+              onAdd={(added) => addImages.mutate(added)}
+            />
           }
-          toast.success("Сохранено");
-          onOpenChange(false);
-        }}
-      />
+        />
+      </form>
+      <ItemQuotes item={item} />
     </Dialog>
   );
 }
 
-interface ItemFormProps {
-  readonly shelf: TrackerShelf;
-  readonly initial: FormValues;
-  readonly item?: TrackedItem;
-  readonly submitLabel: string;
-  readonly onCancel: () => void;
-  readonly onSubmit: (draft: ItemDraft, files: ReadonlyArray<File>) => Promise<void>;
+/**
+ * Цитаты позиции: сохраняются сразу, как и остальные поля. Стоят после формы,
+ * потому что вложить одну форму в другую нельзя
+ */
+function ItemQuotes({ item }: { readonly item: TrackedItem }) {
+  const { add, update, remove } = useItemQuotes(item.id);
+  return (
+    <section aria-label="Цитаты" className="mt-6 flex flex-col gap-2 border-t border-line pt-4">
+      <h3 className="text-xs font-medium text-muted">Цитаты</h3>
+      <QuoteList
+        quotes={item.quotes}
+        onAdd={(draft) => add.mutateAsync(draft)}
+        onUpdate={(id, draft) => update.mutateAsync({ id, ...draft })}
+        onRemove={(id) => remove.mutateAsync(id)}
+        sourcePlaceholder="Персонаж, глава, страница или таймкод"
+        emptyText="Цитат пока нет. Сохрани фразы, которые хочется запомнить: они уйдут и в заготовку поста."
+      />
+    </section>
+  );
 }
 
-function ItemForm({ shelf, initial, item, submitLabel, onCancel, onSubmit }: ItemFormProps) {
-  const [files, setFiles] = useState<File[]>([]);
+interface ItemFieldsProps {
+  readonly shelf: TrackerShelf;
+  readonly form: UseFormReturn<FormValues>;
+  /** Поле кадров: при создании копит файлы, при правке загружает сразу */
+  readonly images: ReactNode;
+}
+
+/** Поля позиции, общие для создания и правки */
+function ItemFields({ shelf, form, images }: ItemFieldsProps) {
   const {
     register,
     control,
-    handleSubmit,
-    formState: { errors, isSubmitting },
-  } = useForm<FormValues>({ resolver: zodResolver(formSchema), defaultValues: initial });
+    formState: { errors },
+  } = form;
   const kind = useWatch({ control, name: "kind" });
   const status = useWatch({ control, name: "status" });
   const progressLabels = PROGRESS_LABELS[kind];
@@ -259,16 +355,8 @@ function ItemForm({ shelf, initial, item, submitLabel, onCancel, onSubmit }: Ite
   // У того, что ещё не начато, нет ни прогресса, ни даты начала
   const started = status !== "planned";
 
-  const submit = handleSubmit(async (values) => {
-    try {
-      await onSubmit(toDraft(values), files);
-    } catch (error) {
-      toast.error(errorText(error, "Не удалось сохранить"));
-    }
-  });
-
   return (
-    <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)} noValidate>
+    <>
       <Field label="Название" required error={errors.title?.message}>
         {(props) => <Input {...props} {...register("title")} autoFocus />}
       </Field>
@@ -370,62 +458,69 @@ function ItemForm({ shelf, initial, item, submitLabel, onCancel, onSubmit }: Ite
       <Field label="Мысли и впечатления">
         {(props) => <Textarea {...props} {...register("comment")} />}
       </Field>
-      <ImagesField item={item} files={files} onFilesChange={setFiles} />
-      <div className="flex justify-end gap-2">
-        <Button onClick={onCancel}>Отмена</Button>
-        <Button type="submit" variant="primary" disabled={isSubmitting}>
-          {submitLabel}
-        </Button>
-      </div>
-    </form>
+      {images}
+    </>
   );
 }
 
 interface ImagesFieldProps {
   readonly item?: TrackedItem;
-  readonly files: ReadonlyArray<File>;
-  readonly onFilesChange: (files: File[]) => void;
+  /** Подпись кнопки вместо «Добавить кадры»: выбранные файлы или загрузка */
+  readonly pendingLabel?: string;
+  readonly onAdd: (files: File[]) => void;
 }
 
-/** Сохранённые кадры с удалением и новые файлы, которые загрузятся при сохранении */
-function ImagesField({ item, files, onFilesChange }: ImagesFieldProps) {
+/** Сохранённые кадры с удалением и добавление новых кнопкой, перетаскиванием или вставкой */
+function ImagesField({ item, pendingLabel, onAdd }: ImagesFieldProps) {
   const removeImage = useRemoveImage();
+  const addFiles = (added: ReadonlyArray<File>) => {
+    const images = imagesOnly(added, IMAGE_TYPE_LIST);
+    if (images.length) {
+      onAdd(images);
+    }
+  };
   return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="mb-1.5 text-xs font-medium text-muted">Кадры и скриншоты</legend>
-      {item?.images.length ? (
-        <ul className="grid grid-cols-4 gap-2">
-          {item.images.map((image) => (
-            <li key={image.id} className="group relative aspect-video overflow-hidden rounded-md">
-              <img
-                src={imageSrc(image)}
-                alt={image.caption ?? item.title}
-                className="size-full object-cover"
-              />
-              <IconButton
-                label="Удалить кадр"
-                className="absolute top-1 right-1 bg-black/60 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                onClick={() => removeImage.mutate(image.id)}
-              >
-                <Trash2 className="size-3.5" />
-              </IconButton>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <label className="inline-flex h-8 w-fit cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-line px-3 text-sm text-muted hover:text-ink">
-        <ImagePlus className="size-4" />
-        {files.length ? `Выбрано файлов: ${files.length}` : "Добавить кадры"}
-        <input
-          type="file"
-          accept={IMAGE_TYPES}
-          multiple
-          aria-label="Добавить кадры"
-          className="sr-only"
-          onChange={(event) => onFilesChange([...(event.target.files ?? [])])}
-        />
-      </label>
-    </fieldset>
+    <FileDropZone pasteAnywhere dropLabel="Отпусти, чтобы добавить кадры" onFiles={addFiles}>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1.5 text-xs font-medium text-muted">Кадры и скриншоты</legend>
+        {item?.images.length ? (
+          <ul className="grid grid-cols-4 gap-2">
+            {item.images.map((image) => (
+              <li key={image.id} className="group relative aspect-video overflow-hidden rounded-md">
+                <img
+                  src={imageSrc(image)}
+                  alt={image.caption ?? item.title}
+                  className="size-full object-cover"
+                />
+                <IconButton
+                  label="Удалить кадр"
+                  className="absolute top-1 right-1 bg-black/60 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  onClick={() => removeImage.mutate(image.id)}
+                >
+                  <Trash2 className="size-3.5" />
+                </IconButton>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <label className="inline-flex h-8 w-fit cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-line px-3 text-sm text-muted hover:text-ink">
+          <ImagePlus className="size-4" />
+          {pendingLabel ?? "Добавить кадры"}
+          <input
+            type="file"
+            accept={IMAGE_TYPES}
+            multiple
+            aria-label="Добавить кадры"
+            className="sr-only"
+            onChange={(event) => {
+              addFiles([...(event.target.files ?? [])]);
+              event.target.value = "";
+            }}
+          />
+        </label>
+        <DropHint />
+      </fieldset>
+    </FileDropZone>
   );
 }
 

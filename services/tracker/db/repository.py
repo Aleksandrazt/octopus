@@ -1,5 +1,5 @@
 """
-Операции с позициями трекера и их изображениями в PostgreSQL
+Операции с позициями трекера, их изображениями и цитатами в PostgreSQL
 """
 
 from collections.abc import Collection, Sequence
@@ -8,21 +8,25 @@ from typing import Final, override
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, func, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.common.db.links import ExternalLinks
 from services.common.db.repository import Repository
 from services.common.db.search import contains_text
 from services.tracker.enums import TitleKind
-from services.tracker.models.item import TrackedImage, TrackedItem
+from services.tracker.models.item import TrackedImage, TrackedItem, TrackedQuote
 from services.tracker.schema.item import (
     CreateItem,
     CreatorStats,
     ImageSlot,
     ImportedItem,
     ItemFilter,
+    QuoteSlot,
     UpdateImage,
     UpdateItem,
+    UpdateQuote,
 )
 
 IMPORT_BATCH_SIZE: Final = 1000
@@ -34,6 +38,18 @@ class ItemRepository(Repository[TrackedItem, UUID, CreateItem, UpdateItem, ItemF
     """
 
     table = TrackedItem
+
+    def __init__(self, session: AsyncSession) -> None:
+        """
+        Привязать репозиторий к сессии и подготовить ссылки на дневник и публикации
+        """
+        super().__init__(session)
+        self._diary = ExternalLinks(
+            session, TrackedItem.id_, TrackedItem.diary_entry_id, TrackedItem.updated_at
+        )
+        self._publications = ExternalLinks(
+            session, TrackedItem.id_, TrackedItem.publication_id, TrackedItem.updated_at
+        )
 
     async def import_many(self, records: Sequence[ImportedItem]) -> int:
         """
@@ -72,31 +88,37 @@ class ItemRepository(Repository[TrackedItem, UUID, CreateItem, UpdateItem, ItemF
         """
         Запомнить запись дневника, не трогая время изменения позиции
         """
-        await self._session.execute(
-            update(self.table)
-            .where(self.table.id_ == item_id)
-            .values(diary_entry_id=entry_id, updated_at=self.table.updated_at)
-        )
+        await self._diary.set(item_id, entry_id)
 
     async def diary_entries(self) -> list[UUID]:
         """
         Записи дневника, на которые ссылаются позиции
         """
-        statement = select(self.table.diary_entry_id).where(self.table.diary_entry_id.is_not(None))
-        return list(await self._session.scalars(statement))
+        return await self._diary.linked()
 
     async def forget_diary_entries(self, entry_ids: Collection[UUID]) -> int:
         """
         Убрать ссылки на удалённые записи дневника, не трогая время изменения позиций
         """
-        if not entry_ids:
-            return 0
-        result = await self._session.execute(
-            update(self.table)
-            .where(self.table.diary_entry_id.in_(entry_ids))
-            .values(diary_entry_id=None, updated_at=self.table.updated_at)
-        )
-        return result.rowcount
+        return await self._diary.forget(entry_ids)
+
+    async def set_publication(self, item_id: UUID, publication_id: UUID | None) -> None:
+        """
+        Запомнить заготовку поста, не трогая время изменения позиции
+        """
+        await self._publications.set(item_id, publication_id)
+
+    async def publications(self) -> list[UUID]:
+        """
+        Заготовки постов, на которые ссылаются позиции
+        """
+        return await self._publications.linked()
+
+    async def forget_publications(self, publication_ids: Collection[UUID]) -> int:
+        """
+        Убрать ссылки на удалённые заготовки постов
+        """
+        return await self._publications.forget(publication_ids)
 
     @override
     def _apply_filters(
@@ -119,21 +141,32 @@ class ItemRepository(Repository[TrackedItem, UUID, CreateItem, UpdateItem, ItemF
         return statement
 
 
-class ImageRepository(Repository[TrackedImage, UUID, ImageSlot, UpdateImage, BaseModel]):
+class PositionedMixin:
     """
-    Репозиторий изображений позиций
+    Место нового элемента в конце списка позиции
     """
 
-    table = TrackedImage
+    table: type[TrackedImage] | type[TrackedQuote]
+    _session: AsyncSession
 
     async def next_position(self, item_id: UUID) -> int:
         """
-        Место после последнего изображения позиции
+        Место после последнего элемента позиции
         """
         last = await self._session.scalar(
             select(func.max(self.table.position)).where(self.table.item_id == item_id)
         )
         return 0 if last is None else last + 1
+
+
+class ImageRepository(
+    PositionedMixin, Repository[TrackedImage, UUID, ImageSlot, UpdateImage, BaseModel]
+):
+    """
+    Репозиторий изображений позиций
+    """
+
+    table = TrackedImage
 
     async def ids_for_items(self, item_ids: Sequence[UUID]) -> list[UUID]:
         """
@@ -143,3 +176,13 @@ class ImageRepository(Repository[TrackedImage, UUID, ImageSlot, UpdateImage, Bas
             return []
         statement = select(self.table.id_).where(self.table.item_id.in_(item_ids))
         return list(await self._session.scalars(statement))
+
+
+class QuoteRepository(
+    PositionedMixin, Repository[TrackedQuote, UUID, QuoteSlot, UpdateQuote, BaseModel]
+):
+    """
+    Репозиторий цитат позиций
+    """
+
+    table = TrackedQuote

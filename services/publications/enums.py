@@ -7,38 +7,27 @@ from enum import StrEnum
 
 class PublicationStatus(StrEnum):
     """
-    Состояние публикации относительно отложенных сообщений Telegram
+    Стадия публикации: заготовка, в работе или выложена
     """
 
     DRAFT = "draft"
-    SCHEDULING = "scheduling"
-    SCHEDULED = "scheduled"
-    FAILED = "failed"
-
-
-class ParseMode(StrEnum):
-    """
-    Разметка текста публикации в Telegram
-    """
-
-    HTML = "html"
-    MARKDOWN = "markdown"
+    IN_PROGRESS = "in_progress"
+    PUBLISHED = "published"
 
 
 class ReviewKind(StrEnum):
     """
-    Вид AI-проверки текста
+    Вид AI-проверки: вычитка с правкой текста или читательская рецензия
     """
 
-    SPELLING = "spelling"
-    FACTS = "facts"
-    ANALYSIS = "analysis"
+    PROOFREADING = "proofreading"
+    READING = "reading"
 
 
-class ReviewMode(StrEnum):
+class VersionSource(StrEnum):
     """
-    Форма результата проверки
+    Происхождение версии текста: авторский снимок или результат вычитки
     """
 
-    REWRITE = "rewrite"
-    RECOMMENDATIONS = "recommendations"
+    AUTHOR = "author"
+    PROOFREADING = "proofreading"

@@ -37,6 +37,8 @@ DEFAULT_TOP_LIMIT: Final = 20
 MAX_TOP_LIMIT: Final = 100
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+QuoteText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
+QuoteSource = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
 Creator = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Platform = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Person = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -178,6 +180,19 @@ class ReadImage(BaseObject):
         return image_content_url(self.id_)
 
 
+class ReadQuote(BaseObject):
+    """
+    Цитата позиции
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    text: str
+    source: str | None
+    position: int
+    created_at: datetime
+
+
 class ReadItem(BaseObject):
     """
     Позиция трекера с кадрами
@@ -202,7 +217,9 @@ class ReadItem(BaseObject):
     started_at: date | None
     finished_at: date | None
     diary_entry_id: UUID | None
+    publication_id: UUID | None
     images: list[ReadImage]
+    quotes: list[ReadQuote]
     created_at: datetime
     updated_at: datetime
     import_key: str | None = Field(default=None, exclude=True)
@@ -247,6 +264,34 @@ class UpdateImage(BaseModel):
     position: Annotated[int, Field(ge=0)] | MISSING = MISSING
 
 
+class CreateQuote(BaseModel):
+    """
+    Новая цитата позиции
+    """
+
+    text: QuoteText
+    source: QuoteSource | None = None
+
+
+class UpdateQuote(BaseModel):
+    """
+    Изменение текста, источника или места цитаты
+    """
+
+    text: QuoteText | MISSING = MISSING
+    source: QuoteSource | None | MISSING = MISSING
+    position: Annotated[int, Field(ge=0)] | MISSING = MISSING
+
+
+class QuoteSlot(CreateQuote):
+    """
+    Цитата с позицией и местом в списке для сохранения в базе
+    """
+
+    item_id: UUID
+    position: int
+
+
 class ImportResult(BaseModel):
     """
     Итог импорта: сколько позиций добавлено и сколько уже было
@@ -264,12 +309,21 @@ class ForgottenDiaryEntries(BaseModel):
     cleared: int
 
 
+class ForgottenPublications(BaseModel):
+    """
+    Сколько позиций потеряли ссылку на удалённую заготовку поста
+    """
+
+    cleared: int
+
+
 class TrackerFeatures(BaseModel):
     """
-    Возможности трекера, зависящие от сборки: подключён ли дневник
+    Возможности трекера, зависящие от сборки: подключены ли дневник и публикации
     """
 
     diary: bool
+    publications: bool
 
 
 class TopCreatorsQuery(BaseModel):

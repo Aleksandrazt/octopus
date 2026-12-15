@@ -3,9 +3,10 @@
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import date
 from typing import cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -15,17 +16,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
+from services.common.diary.client import HttpDiary
 from services.common.files import LocalFileStorage, UploadRules
 from services.diary.main import app as diary_app
+from services.publications.main import app as publications_app
 from services.tracker.contracts import Images, Items
 from services.tracker.db.repository import ImageRepository, ItemRepository
-from services.tracker.diary_client import HttpDiary
 from services.tracker.diary_note import FinishedItem, NoteImage, diary_note
 from services.tracker.diary_sync import DiaryWriter
 from services.tracker.enums import TitleKind, TrackStatus
 from services.tracker.livelib import month_of, parse_read_shelf
 from services.tracker.main import app
 from services.tracker.models.item import TrackedItem
+from services.tracker.post_draft import draft_text, within_limit
+from services.tracker.publication_sync import PostDrafter
+from services.tracker.publications_client import (
+    AlbumFullError,
+    HttpPublications,
+    IllustrationRejectedError,
+)
 from services.tracker.schema.item import (
     CreateItem,
     CreatorStats,
@@ -217,6 +226,7 @@ def migrated_postgres():
     """
     migrate_service("tracker", "tracker")
     migrate_service("diary", "diary")
+    migrate_service("publications", "publications")
 
 
 @pytest.fixture
@@ -227,6 +237,7 @@ async def client(migrated_postgres, tmp_path, monkeypatch):
     monkeypatch.setenv("FILES_DIR", str(tmp_path))
     monkeypatch.setenv("MAX_IMAGE_BYTES", "1024")
     monkeypatch.delenv("DIARY_URL", raising=False)
+    monkeypatch.delenv("PUBLICATIONS_URL", raising=False)
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
@@ -357,7 +368,10 @@ async def test_diary_entry_needs_connected_diary(client):
     """
     Без Diary кнопки нет: features сообщает об этом, а запрос записи получает 503
     """
-    assert (await client.get("/tracker/features")).json() == {"diary": False}
+    assert (await client.get("/tracker/features")).json() == {
+        "diary": False,
+        "publications": False,
+    }
     created = await client.post(
         "/tracker/items", json={"kind": "book", "title": "Дракула", "status": "completed"}
     )
@@ -383,7 +397,10 @@ async def test_diary_entry_on_request(client, diary_http, tmp_path):
     item_id = created.json()["id"]
     entry_ids: list[str] = []
     try:
-        assert (await client.get("/tracker/features")).json() == {"diary": True}
+        assert (await client.get("/tracker/features")).json() == {
+            "diary": True,
+            "publications": False,
+        }
         await client.post(
             f"/tracker/items/{item_id}/images",
             files={"file": ("zone.png", PNG, "image/png")},
@@ -413,7 +430,9 @@ async def test_diary_entry_on_request(client, diary_http, tmp_path):
         again = await client.post(f"/tracker/items/{item_id}/diary-entry")
         assert again.json()["id"] == entry_ids[0]
         entry = (await diary_http.get(f"/diary/entries/{entry_ids[0]}")).json()
-        assert entry["entry_date"] == TODAY.isoformat()
+        # Дату окончания ставит приложение по текущему дню, запись дневника — за этот день
+        finished_at = (await client.get(f"/tracker/items/{item_id}")).json()["finished_at"]
+        assert entry["entry_date"] == finished_at
         assert entry["title"] == "Посмотрела фильм «Сталкер»"
         assert "Режиссёр: Андрей Тарковский" in entry["text"] and "Вау" in entry["text"]
         assert [photo["caption"] for photo in entry["photos"]] == ["Зона"]
@@ -532,3 +551,291 @@ async def test_playlist_progress(client):
         assert item["started_at"] == date.today().isoformat()
     finally:
         await client.post("/tracker/items/bulk-delete", json=[item_id])
+
+
+def test_post_draft_text_escapes_and_keeps_paragraphs():
+    """
+    Сведения позиции идут первым абзацем, мысли — абзацами как написаны, HTML экранируется
+    """
+    item = FinishedItem(
+        kind=TitleKind.GAME,
+        title="Disco Elysium",
+        rating=10,
+        creator="ZA/UM",
+        year=2019,
+        genres=["RPG"],
+        platform=None,
+        comment="Первая <мысль>\nпродолжение\n\nВторая",
+        finished_at=None,
+        images=[],
+    )
+    assert draft_text(item) == (
+        "<p>Разработчик: ZA/UM<br>Год: 2019<br>Жанры: RPG<br>Оценка: 10/10</p>"
+        "<p>Первая &lt;мысль&gt;<br>продолжение</p><p>Вторая</p>"
+    )
+
+
+def test_post_draft_text_fits_publication_limit():
+    """
+    Абзацы, которые не влезают в лимит текста публикации, отбрасываются целиком
+    """
+    assert within_limit(["aa", "bbb", "c"], 5) == ["aa", "bbb"]
+    assert within_limit(["aaaaaa", "b"], 5) == []
+    item = FinishedItem(
+        kind=TitleKind.BOOK,
+        title="Война и мир",
+        rating=None,
+        creator=None,
+        year=None,
+        genres=[],
+        platform=None,
+        comment="\n\n".join(["слово " * 5000] * 20),
+        finished_at=None,
+        images=[],
+    )
+    assert 0 < len(draft_text(item)) <= 200_000
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (409, AlbumFullError),
+        (413, IllustrationRejectedError),
+        (415, IllustrationRejectedError),
+        (422, IllustrationRejectedError),
+    ],
+)
+async def test_publications_client_tells_rejected_image_apart(tmp_path, status, error):
+    """
+    Отказ в картинке не выдаётся за недоступность Publications
+    """
+    image = tmp_path / "cover.png"
+    image.write_bytes(PNG)
+    transport = httpx.MockTransport(lambda request: httpx.Response(status, json={}))
+    async with httpx.AsyncClient(transport=transport) as http:
+        with pytest.raises(error):
+            await HttpPublications(http, "http://p").add_illustration(
+                uuid4(), image, "image/png", None, "tracker-image:1"
+            )
+
+
+@dataclass
+class RecordingDrafts:
+    """
+    Publications в памяти, который отклоняет кадры с заданными подписями
+    """
+
+    rejected: set[str]
+    publication_id: UUID = field(default_factory=uuid4)
+    added: list[str | None] = field(default_factory=list)
+    quotes: list[str] = field(default_factory=list)
+
+    async def create_draft(self, title: str, text: str, source_key: str) -> UUID:
+        """
+        Вернуть одну и ту же заготовку
+        """
+        return self.publication_id
+
+    async def add_illustration(self, publication_id, path, content_type, caption, source_key):
+        """
+        Отклонить кадр из списка или запомнить его подпись
+        """
+        if caption in self.rejected:
+            raise IllustrationRejectedError(publication_id)
+        self.added.append(caption)
+
+    async def add_quote(self, publication_id, text, source, source_key):
+        """
+        Запомнить перенесённую цитату
+        """
+        self.quotes.append(text)
+
+    async def existing(self, publication_ids):
+        """
+        Все заготовки на месте
+        """
+        return set(publication_ids)
+
+
+@pytest.mark.anyio
+async def test_publication_draft_skips_rejected_image(client, tmp_path):
+    """
+    Кадр, который Publications не принял, пропускается, а заготовка всё равно создаётся
+    """
+    engine = DatabaseEngine(database_url())
+    drafts = RecordingDrafts(rejected={"Огромный"})
+    app.state.post_drafter = PostDrafter(
+        engine,
+        cast(Callable[[AsyncSession], Items], ItemRepository),
+        drafts,
+        LocalFileStorage(tmp_path),
+    )
+    created = await client.post("/tracker/items", json={"kind": "movie", "title": "Солярис"})
+    item_id = created.json()["id"]
+    try:
+        for caption in ("Огромный", "Кадр"):
+            await client.post(
+                f"/tracker/items/{item_id}/images",
+                files={"file": ("frame.png", PNG, "image/png")},
+                data={"caption": caption},
+            )
+        response = await client.post(f"/tracker/items/{item_id}/publication-draft")
+        assert response.status_code == 201
+        assert response.json()["id"] == str(drafts.publication_id)
+        assert drafts.added == ["Кадр"]
+        item = (await client.get(f"/tracker/items/{item_id}")).json()
+        assert item["publication_id"] == str(drafts.publication_id)
+    finally:
+        app.state.post_drafter = None
+        await client.post("/tracker/items/bulk-delete", json=[item_id])
+        await engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_item_quotes(client):
+    """
+    Цитаты добавляются в конец позиции, правятся, удаляются и уходят вместе с ней
+    """
+    created = await client.post("/tracker/items", json={"kind": "movie", "title": "Сталкер"})
+    item_id = created.json()["id"]
+    try:
+        first = await client.post(
+            f"/tracker/items/{item_id}/quotes",
+            json={"text": "  Пусть исполнится то, что задумано  ", "source": "Сталкер"},
+        )
+        assert first.status_code == 201
+        second = await client.post(f"/tracker/items/{item_id}/quotes", json={"text": "Зона"})
+        item = (await client.get(f"/tracker/items/{item_id}")).json()
+        assert [(q["text"], q["source"], q["position"]) for q in item["quotes"]] == [
+            ("Пусть исполнится то, что задумано", "Сталкер", 0),
+            ("Зона", None, 1),
+        ]
+
+        quote_id = second.json()["id"]
+        changed = await client.patch(
+            f"/tracker/quotes/{quote_id}", json={"text": "Зона — это система ловушек"}
+        )
+        assert changed.status_code == 200
+        item = (await client.get(f"/tracker/items/{item_id}")).json()
+        assert item["quotes"][1]["text"] == "Зона — это система ловушек"
+        assert (await client.delete(f"/tracker/quotes/{quote_id}")).status_code == 200
+        assert (await client.delete(f"/tracker/quotes/{quote_id}")).status_code == 404
+        assert (await client.patch(f"/tracker/quotes/{uuid4()}", json={})).status_code == 404
+
+        blank = await client.post(f"/tracker/items/{item_id}/quotes", json={"text": "   "})
+        assert blank.status_code == 422
+        long = await client.post(f"/tracker/items/{item_id}/quotes", json={"text": "я" * 5001})
+        assert long.status_code == 422
+        missing = await client.post(f"/tracker/items/{uuid4()}/quotes", json={"text": "Цитата"})
+        assert missing.status_code == 404
+    finally:
+        await client.post("/tracker/items/bulk-delete", json=[item_id])
+    assert (await client.get(f"/tracker/items/{item_id}")).status_code == 404
+
+
+@pytest.fixture
+async def publications_http(migrated_postgres, tmp_path, monkeypatch):
+    """
+    Запустить настоящее приложение Publications без дневника и отдать клиент к нему
+    """
+    monkeypatch.setenv("FILES_DIR", str(tmp_path / "publications"))
+    monkeypatch.setenv("CREDENTIALS_URL", "")
+    monkeypatch.delenv("DIARY_URL", raising=False)
+    async with (
+        publications_app.router.lifespan_context(publications_app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=publications_app), base_url="http://publications"
+        ) as http,
+    ):
+        yield http
+
+
+@pytest.mark.anyio
+async def test_publication_draft_from_item(client, publications_http, tmp_path):
+    """
+    Создать заготовку поста со сведениями, мыслями и кадрами один раз и пересоздать после удаления
+    """
+    engine = DatabaseEngine(database_url())
+    files = LocalFileStorage(tmp_path)
+    app.state.post_drafter = PostDrafter(
+        engine,
+        cast(Callable[[AsyncSession], Items], ItemRepository),
+        HttpPublications(publications_http, "http://publications"),
+        files,
+    )
+    created = await client.post(
+        "/tracker/items",
+        json={"kind": "book", "title": "Пикник на обочине", "creator": "Стругацкие"},
+    )
+    item_id = created.json()["id"]
+    drafts: list[str] = []
+    try:
+        assert (await client.get("/tracker/features")).json()["publications"] is True
+        await client.patch(
+            f"/tracker/items/{item_id}",
+            json={"status": "completed", "rating": 9, "comment": "Зона"},
+        )
+        for caption in ("Обложка", None):
+            await client.post(
+                f"/tracker/items/{item_id}/images",
+                files={"file": ("cover.png", PNG, "image/png")},
+                data={"caption": caption} if caption else None,
+            )
+        for text, source in (("Счастье для всех, даром", "Рэдрик"), ("Зона", None)):
+            await client.post(
+                f"/tracker/items/{item_id}/quotes", json={"text": text, "source": source}
+            )
+        first = await client.post(f"/tracker/items/{item_id}/publication-draft")
+        assert first.status_code == 201
+        drafts.append(first.json()["id"])
+        draft = (await publications_http.get(f"/publications/{drafts[0]}")).json()
+        assert draft["title"] == "Пикник на обочине" and draft["status"] == "draft"
+        assert draft["text"] == "<p>Автор: Стругацкие<br>Оценка: 9/10</p><p>Зона</p>"
+        assert [image["caption"] for image in draft["illustrations"]] == ["Обложка", None]
+        assert [(quote["text"], quote["source"]) for quote in draft["quotes"]] == [
+            ("Счастье для всех, даром", "Рэдрик"),
+            ("Зона", None),
+        ]
+        assert (await client.get(f"/tracker/items/{item_id}")).json()["publication_id"] == drafts[0]
+
+        await publications_http.delete(
+            f"/publications/illustrations/{draft['illustrations'][1]['id_']}"
+        )
+        again = await client.post(f"/tracker/items/{item_id}/publication-draft")
+        assert again.json()["id"] == drafts[0]
+        kept = (await publications_http.get(f"/publications/{drafts[0]}")).json()
+        assert len(kept["illustrations"]) == 1 and len(kept["quotes"]) == 2
+
+        await publications_http.post("/publications/bulk-delete", json=drafts)
+        assert (await client.post("/tracker/publication-links/sync")).json() == {"cleared": 1}
+        assert (await client.get(f"/tracker/items/{item_id}")).json()["publication_id"] is None
+        renewed = await client.post(f"/tracker/items/{item_id}/publication-draft")
+        drafts.append(renewed.json()["id"])
+        assert drafts[1] != drafts[0]
+        fresh = (await publications_http.get(f"/publications/{drafts[1]}")).json()
+        assert len(fresh["illustrations"]) == 2 and len(fresh["quotes"]) == 2
+
+        def refuse(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("нет связи", request=request)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(refuse)) as offline:
+            app.state.post_drafter = PostDrafter(
+                engine,
+                cast(Callable[[AsyncSession], Items], ItemRepository),
+                HttpPublications(offline, "http://p"),
+                files,
+            )
+            refused = await client.post(f"/tracker/items/{item_id}/publication-draft")
+            assert refused.status_code == 503
+            missing = await client.post(f"/tracker/items/{uuid4()}/publication-draft")
+            assert missing.status_code == 404
+        app.state.post_drafter = None
+        disabled = await client.post(f"/tracker/items/{item_id}/publication-draft")
+        assert disabled.status_code == 503
+        assert (await client.post("/tracker/publication-links/sync")).status_code == 503
+    finally:
+        app.state.post_drafter = None
+        await client.post("/tracker/items/bulk-delete", json=[item_id])
+        await publications_http.post("/publications/bulk-delete", json=drafts)
+        await engine.dispose()

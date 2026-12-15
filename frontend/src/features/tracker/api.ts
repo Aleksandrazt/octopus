@@ -50,6 +50,22 @@ const imageSchema = z
 
 export type TrackedImage = z.output<typeof imageSchema>;
 
+const quoteSchema = z
+  .object({
+    id_: z.uuid(),
+    text: z.string(),
+    source: z.string().nullable(),
+    position: z.number().int(),
+  })
+  .transform(({ id_, ...rest }) => ({ ...rest, id: id_ }));
+
+export type TrackedQuote = z.output<typeof quoteSchema>;
+
+export interface QuoteDraft {
+  readonly text: string;
+  readonly source: string | null;
+}
+
 const itemSchema = z
   .object({
     id_: z.uuid(),
@@ -70,8 +86,10 @@ const itemSchema = z
     started_at: isoDateSchema.nullable(),
     finished_at: isoDateSchema.nullable(),
     diary_entry_id: z.uuid().nullable(),
+    publication_id: z.uuid().nullable(),
     imported: z.boolean(),
     images: z.array(imageSchema),
+    quotes: z.array(quoteSchema),
     created_at: timestampSchema,
     updated_at: timestampSchema,
   })
@@ -83,6 +101,7 @@ const itemSchema = z
       started_at,
       finished_at,
       diary_entry_id,
+      publication_id,
       created_at,
       updated_at,
       ...rest
@@ -94,6 +113,7 @@ const itemSchema = z
       startedAt: started_at,
       finishedAt: finished_at,
       diaryEntryId: diary_entry_id,
+      publicationId: publication_id,
       createdAt: new Date(created_at),
       updatedAt: new Date(updated_at),
     }),
@@ -110,7 +130,9 @@ const importResultSchema = z.object({
 
 export type ImportResult = z.output<typeof importResultSchema>;
 
-const featuresSchema = z.object({ diary: z.boolean() });
+const featuresSchema = z.object({ diary: z.boolean(), publications: z.boolean() });
+
+export type TrackerFeatures = z.output<typeof featuresSchema>;
 const forgottenSchema = z.object({ cleared: z.number().int() });
 
 const topCreatorsSchema = z.array(
@@ -252,8 +274,8 @@ export class TrackerApi {
     });
   }
 
-  /** Подключён ли дневник: без него кнопки «Добавить в дневник» нет */
-  features(signal?: AbortSignal): Promise<{ diary: boolean }> {
+  /** Подключены ли дневник и публикации: без них нет кнопок записи и заготовки поста */
+  features(signal?: AbortSignal): Promise<TrackerFeatures> {
     return this.client.get(`${BASE_PATH}/features`, featuresSchema, { signal });
   }
 
@@ -266,6 +288,36 @@ export class TrackerApi {
   async syncDiaryLinks(): Promise<number> {
     const { cleared } = await this.client.post(`${BASE_PATH}/diary-links/sync`, forgottenSchema);
     return cleared;
+  }
+
+  /** Создать заготовку поста о позиции; повторный вызов вернёт ту же заготовку */
+  createPublicationDraft(id: string): Promise<string> {
+    return this.client.post(`${BASE_PATH}/items/${id}/publication-draft`, createdRecordSchema);
+  }
+
+  /** Убрать ссылки на заготовки, удалённые в публикациях; вернуть число исправленных позиций */
+  async syncPublicationLinks(): Promise<number> {
+    const { cleared } = await this.client.post(
+      `${BASE_PATH}/publication-links/sync`,
+      forgottenSchema,
+    );
+    return cleared;
+  }
+
+  addQuote(itemId: string, quote: QuoteDraft): Promise<string> {
+    return this.client.post(`${BASE_PATH}/items/${itemId}/quotes`, createdRecordSchema, {
+      body: quote,
+    });
+  }
+
+  updateQuote(id: string, changes: QuoteDraft): Promise<void> {
+    return this.client.patch(`${BASE_PATH}/quotes/${id}`, operationStatusSchema, {
+      body: changes,
+    });
+  }
+
+  removeQuote(id: string): Promise<void> {
+    return this.client.delete(`${BASE_PATH}/quotes/${id}`, operationStatusSchema);
   }
 
   removeImage(id: string): Promise<void> {

@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 
+import { createDraftFromTracker, existingPublications } from "./publications";
 import { apiUrl } from "./url";
 
 type Kind = "movie" | "series" | "anime" | "cartoon" | "game" | "book" | "playlist";
@@ -36,8 +37,10 @@ export interface MockItem {
   started_at: string | null;
   finished_at: string | null;
   diary_entry_id: string | null;
+  publication_id: string | null;
   imported: boolean;
   images: MockImage[];
+  quotes: MockQuote[];
   created_at: string;
   updated_at: string;
 }
@@ -68,12 +71,23 @@ export function mockItem(fields: Partial<MockItem> & Pick<MockItem, "title" | "k
     started_at: null,
     finished_at: null,
     diary_entry_id: null,
+    publication_id: null,
     imported: false,
     images: [],
+    quotes: [],
     created_at: at,
     updated_at: at,
     ...fields,
   };
+}
+
+/** Цитата позиции в формате ReadQuote */
+export interface MockQuote {
+  id_: string;
+  text: string;
+  source: string | null;
+  position: number;
+  created_at: string;
 }
 
 export function mockImage(caption: string | null = null): MockImage {
@@ -95,6 +109,7 @@ const imported = new Set<string>();
 /** Записи поддельного дневника, на которые ссылаются позиции */
 const diaryEntries = new Set<string>();
 let diaryConnected = true;
+let publicationsConnected = true;
 
 /** Демо-позиции для режима mock: по нескольку во всех вкладках и статусах */
 function demoItems(): MockItem[] {
@@ -165,12 +180,13 @@ function demoItems(): MockItem[] {
 
 export function resetTracker(
   items: ReadonlyArray<MockItem> = demoItems(),
-  { diary = true }: { diary?: boolean } = {},
+  { diary = true, publications = true }: { diary?: boolean; publications?: boolean } = {},
 ) {
   store.clear();
   imported.clear();
   diaryEntries.clear();
   diaryConnected = diary;
+  publicationsConnected = publications;
   items.forEach((item) => {
     store.set(item.id_, item);
     if (item.diary_entry_id) {
@@ -264,8 +280,67 @@ const LIVELIB_BOOK = /livelib\.ru\/book\/(\d+)"[^>]*>([^<]+)</g;
 const diaryDisabled = () =>
   HttpResponse.json({ detail: "Дневник не подключён к трекеру" }, { status: 503 });
 
+const publicationsDisabled = () =>
+  HttpResponse.json({ detail: "Публикации не подключены к трекеру" }, { status: 503 });
+
+/** Текст заготовки: сведения о позиции и мысли, как собирает сервис трекера */
+function draftText(item: MockItem): string {
+  const facts = [
+    item.creator,
+    item.year,
+    item.genres.join(", "),
+    item.platform,
+    item.rating !== null ? `Оценка: ${item.rating}/10` : null,
+  ].filter(Boolean);
+  const paragraphs = [facts.join("<br>"), item.comment ?? ""].filter(Boolean);
+  return paragraphs.map((paragraph) => `<p>${paragraph}</p>`).join("");
+}
+
+function quoteOwner(quoteId: string): MockItem | undefined {
+  return trackerItems().find((item) => item.quotes.some((quote) => quote.id_ === quoteId));
+}
+
+function quoteNotFound() {
+  return HttpResponse.json({ detail: "Цитата не найдена" }, { status: 404 });
+}
+
 export const trackerHandlers = [
-  http.get(url("/features"), () => HttpResponse.json({ diary: diaryConnected })),
+  http.get(url("/features"), () =>
+    HttpResponse.json({ diary: diaryConnected, publications: publicationsConnected }),
+  ),
+  http.post(url("/items/:id/publication-draft"), ({ params }) => {
+    const item = store.get(String(params.id));
+    if (!publicationsConnected) {
+      return publicationsDisabled();
+    }
+    if (!item) {
+      return notFound();
+    }
+    const publicationId = createDraftFromTracker({
+      sourceKey: `tracker:${item.id_}`,
+      title: item.title,
+      text: draftText(item),
+      images: item.images,
+      quotes: item.quotes,
+    });
+    store.set(item.id_, { ...item, publication_id: publicationId });
+    return HttpResponse.json({ id: publicationId }, { status: 201 });
+  }),
+  http.post(url("/publication-links/sync"), () => {
+    if (!publicationsConnected) {
+      return publicationsDisabled();
+    }
+    const linked = trackerItems().flatMap((item) => item.publication_id ?? []);
+    const alive = new Set(existingPublications(linked));
+    let cleared = 0;
+    store.forEach((item) => {
+      if (item.publication_id && !alive.has(item.publication_id)) {
+        store.set(item.id_, { ...item, publication_id: null });
+        cleared += 1;
+      }
+    });
+    return HttpResponse.json({ cleared });
+  }),
   http.post(url("/items/:id/diary-entry"), ({ params }) => {
     const item = store.get(String(params.id));
     if (!diaryConnected) {
@@ -342,6 +417,47 @@ export const trackerHandlers = [
     };
     store.set(item.id_, { ...item, images: [...item.images, image] });
     return HttpResponse.json({ id: image.id_ }, { status: 201 });
+  }),
+  http.post(url("/items/:id/quotes"), async ({ params, request }) => {
+    const item = store.get(String(params.id));
+    if (!item) {
+      return notFound();
+    }
+    const body = (await request.json()) as { text: string; source?: string | null };
+    const quote: MockQuote = {
+      id_: crypto.randomUUID(),
+      text: body.text.trim(),
+      source: body.source?.trim() || null,
+      position: item.quotes.length,
+      created_at: new Date(Date.UTC(2026, 0, 1)).toISOString(),
+    };
+    store.set(item.id_, { ...item, quotes: [...item.quotes, quote] });
+    return HttpResponse.json({ id: quote.id_ }, { status: 201 });
+  }),
+  http.patch(url("/quotes/:id"), async ({ params, request }) => {
+    const owner = quoteOwner(String(params.id));
+    if (!owner) {
+      return quoteNotFound();
+    }
+    const changes = (await request.json()) as Partial<Pick<MockQuote, "text" | "source">>;
+    store.set(owner.id_, {
+      ...owner,
+      quotes: owner.quotes.map((quote) =>
+        quote.id_ === params.id ? { ...quote, ...changes } : quote,
+      ),
+    });
+    return HttpResponse.json({ status: "ok" });
+  }),
+  http.delete(url("/quotes/:id"), ({ params }) => {
+    const owner = quoteOwner(String(params.id));
+    if (!owner) {
+      return quoteNotFound();
+    }
+    store.set(owner.id_, {
+      ...owner,
+      quotes: owner.quotes.filter((quote) => quote.id_ !== params.id),
+    });
+    return HttpResponse.json({ status: "ok" });
   }),
   http.get(url("/images/:id/content"), () => new HttpResponse(null, { status: 404 })),
   http.delete(url("/images/:id"), ({ params }) => {
