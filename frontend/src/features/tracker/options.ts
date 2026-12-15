@@ -145,6 +145,8 @@ export const STATUS_TONES: Readonly<Record<TrackStatus, string>> = {
 /** Вкладки статусов; «Все» показывает весь раздел */
 export const STATUS_FILTERS = ["all", "planned", "in_progress", "completed", "dropped"] as const;
 export type StatusFilter = (typeof STATUS_FILTERS)[number];
+/** При открытии трекера показываем то, что сейчас в работе */
+export const DEFAULT_STATUS_FILTER: StatusFilter = "in_progress";
 
 export const SORT_OPTIONS = {
   newest: { label: "Новые сверху", sort: { field: "created_at", direction: "desc" } },

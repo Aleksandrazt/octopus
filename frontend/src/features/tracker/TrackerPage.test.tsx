@@ -38,9 +38,14 @@ const frieren = mockItem({
 });
 const elden = mockItem({ kind: "game", title: "Elden Ring", status: "dropped" });
 
+/** Открывает трекер с отбором «Все»: по умолчанию страница показывает только текущие */
+function withAllStatuses(path: string) {
+  return path.includes("status=") ? path : `${path}${path.includes("?") ? "&" : "?"}status=all`;
+}
+
 function open(path = "/tracker") {
   resetTracker([stalker, mirror, frieren, elden]);
-  return renderApp(path);
+  return renderApp(withAllStatuses(path));
 }
 
 const DRAFT: ItemDraft = {
@@ -89,6 +94,15 @@ describe("трекер: страница", () => {
     expect(within(card).getByText("Посмотрела")).toBeInTheDocument();
     expect(screen.getByRole("listitem", { name: "Зеркало" })).toBeInTheDocument();
     expect(screen.queryByRole("listitem", { name: "Фрирен" })).not.toBeInTheDocument();
+  });
+
+  it("по умолчанию показывает только текущие", async () => {
+    const solaris = mockItem({ kind: "movie", title: "Солярис", status: "in_progress" });
+    resetTracker([stalker, mirror, solaris]);
+    renderApp("/tracker");
+    expect(await screen.findByRole("listitem", { name: "Солярис" })).toBeInTheDocument();
+    expect(screen.queryByRole("listitem", { name: "Сталкер" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("listitem", { name: "Зеркало" })).not.toBeInTheDocument();
   });
 
   it("прибавляет серию и завершает аниме", async () => {
@@ -172,7 +186,7 @@ describe("трекер: страница", () => {
       mockItem({ kind: "game", title: "Hades", platform: "Switch", status: "completed" }),
       mockItem({ kind: "book", title: "На дне", status: "completed", imported: true }),
     ]);
-    renderApp("/tracker/games");
+    renderApp(withAllStatuses("/tracker/games"));
     const game = await screen.findByRole("listitem", { name: "Hades" });
     expect(within(game).getByText(/Switch/)).toBeInTheDocument();
     expect(
@@ -181,6 +195,7 @@ describe("трекер: страница", () => {
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("link", { name: /Книги/ }));
+    await user.click(screen.getByRole("button", { name: "Все" }));
     const book = await screen.findByRole("listitem", { name: "На дне" });
     expect(
       within(book).queryByRole("button", { name: "Добавить в дневник: На дне" }),
@@ -221,7 +236,7 @@ describe("трекер: страница", () => {
     });
     resetTracker([solaris]);
     deleteMockDiaryEntry("entry-solaris");
-    renderApp("/tracker/movies");
+    renderApp(withAllStatuses("/tracker/movies"));
     const card = await screen.findByRole("listitem", { name: "Солярис" });
     expect(
       await within(card).findByRole("button", { name: "Добавить в дневник: Солярис" }),
@@ -232,7 +247,7 @@ describe("трекер: страница", () => {
   it("без дневника не предлагает добавить запись", async () => {
     const user = userEvent.setup();
     resetTracker([frieren], { diary: false });
-    renderApp("/tracker/shows");
+    renderApp(withAllStatuses("/tracker/shows"));
     const card = await screen.findByRole("listitem", { name: "Фрирен" });
     await user.click(within(card).getByRole("button", { name: "Посмотрела: Фрирен" }));
     const dialog = await screen.findByRole("dialog", { name: "Посмотрела: Фрирен" });
@@ -302,7 +317,7 @@ describe("трекер: страница", () => {
         mockItem({ kind: "movie", title: `Проходной ${index}`, creator: "Середняк", rating }),
       ),
     ]);
-    renderApp("/tracker/movies");
+    renderApp(withAllStatuses("/tracker/movies"));
     await user.click(await screen.findByRole("button", { name: /Топ режиссёров/ }));
     const top = await screen.findByRole("region", { name: "Топ режиссёров" });
     const rows = await within(top).findAllByRole("listitem");

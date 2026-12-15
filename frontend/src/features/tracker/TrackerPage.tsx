@@ -22,6 +22,7 @@ import { CreateItemDialog } from "./ItemForm";
 import {
   DEFAULT_SHELF,
   DEFAULT_SORT,
+  DEFAULT_STATUS_FILTER,
   isShelfId,
   isSortKey,
   isStatusFilter,
@@ -41,7 +42,7 @@ function useListParams() {
   const [params, setParams] = useSearchParams();
   const statusParam = params.get("status");
   const sortParam = params.get("sort");
-  const status: StatusFilter = isStatusFilter(statusParam) ? statusParam : "all";
+  const status: StatusFilter = isStatusFilter(statusParam) ? statusParam : DEFAULT_STATUS_FILTER;
   const sort: SortKey = isSortKey(sortParam) ? sortParam : DEFAULT_SORT;
   const creator = params.get("creator") ?? "";
 
