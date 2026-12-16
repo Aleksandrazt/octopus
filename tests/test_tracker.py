@@ -21,9 +21,15 @@ from services.common.diary.client import HttpDiary
 from services.common.files import LocalFileStorage, UploadRules
 from services.diary.main import app as diary_app
 from services.publications.main import app as publications_app
-from services.tracker.contracts import Images, Items
-from services.tracker.db.repository import ImageRepository, ItemRepository
-from services.tracker.diary_note import FinishedItem, NoteImage, diary_note
+from services.tracker.contracts import Images, Items, Quotes
+from services.tracker.db.repository import ImageRepository, ItemRepository, QuoteRepository
+from services.tracker.diary_note import (
+    FinishedItem,
+    NoteImage,
+    QuotedItem,
+    diary_note,
+    quote_diary_note,
+)
 from services.tracker.diary_sync import DiaryWriter
 from services.tracker.enums import TitleKind, TrackStatus
 from services.tracker.livelib import month_of, parse_read_shelf
@@ -174,6 +180,59 @@ def test_diary_note_text():
     assert note.text == (
         "Автор: Михаил Шолохов\nГод: 1940\nЖанры: Роман\nОценка: 8/10\n\nСильная книга"
     )
+
+
+def test_quote_diary_note():
+    """
+    С типом «Цитата» запись хранит голый текст, автора и источник в полях и без заголовка
+    """
+    quote = QuotedItem(
+        kind=TitleKind.BOOK,
+        title="Заповедник",
+        creator="Сергей Довлатов",
+        text="  Ей противен сам звук твоего голоса  ",
+        source="Глава 3",
+    )
+    template_id = uuid4()
+    note = quote_diary_note(quote, TODAY, template_id)
+    assert (note.entry_date, note.title, note.template_id) == (TODAY, None, template_id)
+    assert note.text == "Ей противен сам звук твоего голоса" and not note.images
+    assert note.values == {"author": "Сергей Довлатов", "source": "Заповедник, Глава 3"}
+    bare = QuotedItem(kind=TitleKind.GAME, title="Disco", creator=None, text="Хм", source=None)
+    assert quote_diary_note(bare, TODAY, template_id).values == {"source": "Disco"}
+
+    # Тип «Цитата» удалили в дневнике: цитата уходит обычной записью
+    plain = quote_diary_note(quote, TODAY, None)
+    assert plain.template_id is None and not plain.values
+    assert plain.title == "Цитата из «Заповедник»"
+    assert plain.text == (
+        "«Ей противен сам звук твоего голоса»\n— Глава 3\n\nАвтор: Сергей Довлатов"
+    )
+
+
+@pytest.mark.anyio
+async def test_quote_template_lookup():
+    """
+    Тип «Цитата» узнаётся по виду показа и полям автора и источника, а не по названию
+    """
+    quote_fields = [
+        {"id": "author", "label": "Кто", "kind": "text"},
+        {"id": "source", "label": "Откуда", "kind": "text"},
+    ]
+    found = str(uuid4())
+    listings = [
+        [
+            {"id_": str(uuid4()), "display": "default", "fields": quote_fields},
+            {"id_": found, "display": "quote", "fields": quote_fields},
+        ],
+        [{"id_": str(uuid4()), "display": "quote", "fields": quote_fields[:1]}],
+    ]
+    for listing, expected in zip(listings, [UUID(found), None], strict=True):
+        transport = httpx.MockTransport(
+            lambda request, data=listing: httpx.Response(200, json=data)
+        )
+        async with httpx.AsyncClient(transport=transport) as http:
+            assert await HttpDiary(http, "http://diary").quote_template() == expected
 
 
 def test_diary_note_for_playlist():
@@ -354,6 +413,7 @@ def diary_writer(engine: DatabaseEngine, files: LocalFileStorage, diary: HttpDia
     return DiaryWriter(
         engine,
         cast(Callable[[AsyncSession], Items], ItemRepository),
+        cast(Callable[[AsyncSession], Quotes], QuoteRepository),
         diary,
         files,
         today=lambda: TODAY,
@@ -448,6 +508,73 @@ async def test_diary_entry_on_request(client, diary_http, tmp_path):
         recreated = await client.post(f"/tracker/items/{item_id}/diary-entry")
         assert recreated.status_code == 201 and recreated.json()["id"] not in entry_ids
         entry_ids.append(recreated.json()["id"])
+    finally:
+        app.state.diary_writer = None
+        await client.post("/tracker/items/bulk-delete", json=[item_id])
+        await diary_http.post("/diary/entries/bulk-delete", json=entry_ids)
+        await engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_quote_diary_entry_on_request(client, diary_http, tmp_path):
+    """
+    Цитата уходит в дневник отдельной записью один раз и снова после удаления записи
+    """
+    assert (await client.post(f"/tracker/quotes/{uuid4()}/diary-entry")).status_code == 503
+    engine = DatabaseEngine(database_url())
+    app.state.diary_writer = diary_writer(
+        engine, LocalFileStorage(tmp_path), HttpDiary(diary_http, "http://diary")
+    )
+    created = await client.post(
+        "/tracker/items",
+        json={"kind": "book", "title": "Пикник на обочине", "status": "in_progress"},
+    )
+    item_id = created.json()["id"]
+    entry_ids: list[str] = []
+    try:
+        added = await client.post(
+            f"/tracker/items/{item_id}/quotes",
+            json={"text": "Счастье для всех, даром", "source": "Рэдрик"},
+        )
+        quote_id = added.json()["id"]
+        other = await client.post(f"/tracker/items/{item_id}/quotes", json={"text": "Зона"})
+        missing = await client.post(f"/tracker/quotes/{uuid4()}/diary-entry")
+        assert missing.status_code == 404
+
+        # Позиция ещё в процессе: цитату записать можно, в отличие от самой позиции
+        first = await client.post(f"/tracker/quotes/{quote_id}/diary-entry")
+        assert first.status_code == 201
+        entry_ids.append(first.json()["id"])
+        again = await client.post(f"/tracker/quotes/{quote_id}/diary-entry")
+        assert again.json()["id"] == entry_ids[0]
+        entry = (await diary_http.get(f"/diary/entries/{entry_ids[0]}")).json()
+        assert entry["entry_date"] == TODAY.isoformat()
+        templates = (await diary_http.get("/diary/templates")).json()
+        quote_type = next(template for template in templates if template["display"] == "quote")
+        assert entry["template_id"] == quote_type["id_"] and not entry["title"]
+        assert entry["text"] == "Счастье для всех, даром"
+        assert entry["values"] == {"source": "Пикник на обочине, Рэдрик"}
+        item = (await client.get(f"/tracker/items/{item_id}")).json()
+        assert [quote["diary_entry_id"] for quote in item["quotes"]] == [entry_ids[0], None]
+        assert item["diary_entry_id"] is None
+
+        await diary_http.post("/diary/entries/bulk-delete", json=entry_ids)
+        assert (await client.post("/tracker/diary-links/sync")).json() == {"cleared": 1}
+        item = (await client.get(f"/tracker/items/{item_id}")).json()
+        assert item["quotes"][0]["diary_entry_id"] is None
+        renewed = await client.post(f"/tracker/quotes/{quote_id}/diary-entry")
+        assert renewed.status_code == 201 and renewed.json()["id"] != entry_ids[0]
+        entry_ids.append(renewed.json()["id"])
+
+        # Удалённую без сверки запись трекер заметит и создаст новую
+        await diary_http.post("/diary/entries/bulk-delete", json=[entry_ids[-1]])
+        recreated = await client.post(f"/tracker/quotes/{quote_id}/diary-entry")
+        assert recreated.status_code == 201 and recreated.json()["id"] not in entry_ids
+        entry_ids.append(recreated.json()["id"])
+
+        other_entry = await client.post(f"/tracker/quotes/{other.json()['id']}/diary-entry")
+        entry_ids.append(other_entry.json()["id"])
+        assert (await diary_http.get(f"/diary/entries/{entry_ids[-1]}")).json()["text"] == "Зона"
     finally:
         app.state.diary_writer = None
         await client.post("/tracker/items/bulk-delete", json=[item_id])

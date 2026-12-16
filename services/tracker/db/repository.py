@@ -186,3 +186,28 @@ class QuoteRepository(
     """
 
     table = TrackedQuote
+
+    def __init__(self, session: AsyncSession) -> None:
+        """
+        Привязать репозиторий к сессии и подготовить ссылки на дневник
+        """
+        super().__init__(session)
+        self._diary = ExternalLinks(session, TrackedQuote.id_, TrackedQuote.diary_entry_id, None)
+
+    async def set_diary_entry(self, quote_id: UUID, entry_id: UUID | None) -> None:
+        """
+        Запомнить запись дневника с цитатой
+        """
+        await self._diary.set(quote_id, entry_id)
+
+    async def diary_entries(self) -> list[UUID]:
+        """
+        Записи дневника, на которые ссылаются цитаты
+        """
+        return await self._diary.linked()
+
+    async def forget_diary_entries(self, entry_ids: Collection[UUID]) -> int:
+        """
+        Убрать ссылки цитат на удалённые записи дневника
+        """
+        return await self._diary.forget(entry_ids)

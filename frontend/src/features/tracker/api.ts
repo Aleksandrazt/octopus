@@ -55,9 +55,14 @@ const quoteSchema = z
     id_: z.uuid(),
     text: z.string(),
     source: z.string().nullable(),
+    diary_entry_id: z.uuid().nullable(),
     position: z.number().int(),
   })
-  .transform(({ id_, ...rest }) => ({ ...rest, id: id_ }));
+  .transform(({ id_, diary_entry_id, ...rest }) => ({
+    ...rest,
+    id: id_,
+    diaryEntryId: diary_entry_id,
+  }));
 
 export type TrackedQuote = z.output<typeof quoteSchema>;
 
@@ -314,6 +319,11 @@ export class TrackerApi {
     return this.client.patch(`${BASE_PATH}/quotes/${id}`, operationStatusSchema, {
       body: changes,
     });
+  }
+
+  /** Записать цитату в дневник отдельной записью; повторный вызов вернёт ту же запись */
+  addQuoteToDiary(id: string): Promise<string> {
+    return this.client.post(`${BASE_PATH}/quotes/${id}/diary-entry`, createdRecordSchema);
   }
 
   removeQuote(id: string): Promise<void> {

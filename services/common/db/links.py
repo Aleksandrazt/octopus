@@ -15,21 +15,28 @@ from sqlalchemy.orm import InstrumentedAttribute
 class ExternalLinks:
     """
     Колонка с UUID объекта другого сервиса; изменение ссылки не трогает время изменения
+
+    Таблица без времени изменения передаёт updated_at=None.
     """
 
     session: AsyncSession
     key: InstrumentedAttribute
     column: InstrumentedAttribute
-    updated_at: InstrumentedAttribute
+    updated_at: InstrumentedAttribute | None
+
+    def _values(self, target_id: UUID | None) -> dict[InstrumentedAttribute, object]:
+        """
+        Новое значение ссылки и прежнее время изменения, если оно есть у таблицы
+        """
+        kept = {} if self.updated_at is None else {self.updated_at: self.updated_at}
+        return {self.column: target_id, **kept}
 
     async def set(self, record_id: UUID, target_id: UUID | None) -> None:
         """
         Запомнить или убрать ссылку записи
         """
         await self.session.execute(
-            update(self.key.class_)
-            .where(self.key == record_id)
-            .values({self.column: target_id, self.updated_at: self.updated_at})
+            update(self.key.class_).where(self.key == record_id).values(self._values(target_id))
         )
 
     async def linked(self) -> list[UUID]:
@@ -45,8 +52,6 @@ class ExternalLinks:
         if not target_ids:
             return 0
         result = await self.session.execute(
-            update(self.key.class_)
-            .where(self.column.in_(target_ids))
-            .values({self.column: None, self.updated_at: self.updated_at})
+            update(self.key.class_).where(self.column.in_(target_ids)).values(self._values(None))
         )
         return result.rowcount
