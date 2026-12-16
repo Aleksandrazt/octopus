@@ -249,7 +249,7 @@ function demoEntries(): MockEntry[] {
     ),
     ...squat.map((weight, index) =>
       mockEntry({
-        entry_date: daysAgo(57 - index * 14),
+        entry_date: daysAgo(58 - index * 14),
         template_id: SPORT.id_,
         values: {
           exercises: [
@@ -269,7 +269,8 @@ function demoEntries(): MockEntry[] {
     ),
     ...squat.map((_, index) =>
       mockEntry({
-        entry_date: daysAgo(56 - index * 14),
+        // Крепатура на следующий день после тренировки; сегодня остаётся одна запись с фото
+        entry_date: daysAgo(57 - index * 14),
         template_id: SORENESS.id_,
         values: {
           sore_1: SORENESS_LEVELS[index % 3] ?? "нет",
