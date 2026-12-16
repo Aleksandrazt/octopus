@@ -56,14 +56,18 @@ class HttpPublications(ServiceClient):
     service_name = "Publications"
     unavailable_error = PublicationsUnavailableError
 
-    async def create_draft(self, title: str, text: str, source_key: str) -> UUID:
+    async def create_draft(self, title: str, plan: Sequence[str], source_key: str) -> UUID:
         """
-        Создать заготовку или получить уже созданную из того же источника
+        Создать заготовку с планом или получить уже созданную из того же источника
         """
         response = await self._send(
             "POST",
             PUBLICATIONS_PATH,
-            json={"title": title, "text": text, "source_key": source_key},
+            json={
+                "title": title,
+                "plan": [{"text": point} for point in plan],
+                "source_key": source_key,
+            },
         )
         return UUID(response.json()["id"])
 

@@ -26,6 +26,8 @@ from services.publications.enums import PublicationStatus, ReviewKind, VersionSo
 # Предел размера HTML поста: с запасом для длинного текста с разметкой
 TEXT_LIMIT = 200_000
 QUOTE_LIMIT = 5000
+PLAN_POINTS_LIMIT = 200
+PLAN_POINT_LIMIT = 1000
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 PublicationText = Annotated[str, StringConstraints(max_length=TEXT_LIMIT)]
@@ -37,9 +39,27 @@ QuoteText = Annotated[
 QuoteSource = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
 # Ссылка проверяется как http(s)-адрес и хранится строкой
 PostUrl = Annotated[AnyHttpUrl, Field(max_length=2048), PlainSerializer(str, return_type=str)]
+PlanText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=PLAN_POINT_LIMIT)
+]
 ReviewProvider = Literal[AIProvider.OPENAI, AIProvider.DEEPSEEK]
 # Стадии, которые выбираются вручную; «выложено» ставится только публикацией
 EditableStatus = Literal[PublicationStatus.DRAFT, PublicationStatus.IN_PROGRESS]
+
+
+class PlanPoint(BaseModel):
+    """
+    Пункт плана поста: о чём сказать и упомянуто ли это уже в тексте
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    text: PlanText
+    done: bool = False
+
+
+# План хранится отдельно от текста: в него подглядывают, пока пишут, и отмечают сказанное
+Plan = Annotated[list[PlanPoint], Field(max_length=PLAN_POINTS_LIMIT)]
 
 
 class CreatePublication(BaseModel):
@@ -49,6 +69,7 @@ class CreatePublication(BaseModel):
 
     title: Title | None = None
     text: PublicationText = ""
+    plan: Plan = []
     source_key: SourceKey | None = None
 
 
@@ -60,6 +81,7 @@ class UpdatePublication(BaseModel):
     # MISSING означает пропуск поля PATCH и исключается из JSON и схемы ответа
     title: Title | None | MISSING = MISSING
     text: PublicationText | MISSING = MISSING
+    plan: Plan | MISSING = MISSING
     status: EditableStatus | MISSING = MISSING
     post_url: PostUrl | None | MISSING = MISSING
 
@@ -201,6 +223,7 @@ class ReadPublication(BaseObject):
 
     title: str | None
     text: str
+    plan: list[PlanPoint]
     status: PublicationStatus
     post_url: str | None
     published_at: datetime | None

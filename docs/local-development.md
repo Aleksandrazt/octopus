@@ -747,9 +747,9 @@ Publications хранит заготовки постов. В Telegram серв�
 
 | Метод и путь | Результат |
 | --- | --- |
-| `POST /publications` | Заготовка: `title`, `text` (HTML редактора, можно пустой), `source_key`; с тем же `source_key` возвращает уже созданную |
+| `POST /publications` | Заготовка: `title`, `text` (HTML редактора, можно пустой), `plan` (пункты `{text, done}`, до 200), `source_key`; с тем же `source_key` возвращает уже созданную |
 | `GET /publications` | Список с картинками и цитатами, фильтр `status` (можно повторять), сортировка `created_at` или `updated_at` |
-| `GET`, `PATCH /publications/{id}` | Чтение и изменение `title`, `text`, `status` (`draft`, `in_progress`) и `post_url` |
+| `GET`, `PATCH /publications/{id}` | Чтение и изменение `title`, `text`, `plan`, `status` (`draft`, `in_progress`) и `post_url`; `plan` заменяется целиком |
 | `POST /publications/bulk-delete` | Удаление вместе с картинками, цитатами, версиями и проверками |
 | `POST /publications/existing` | Какие из переданных UUID ещё есть |
 | `POST /publications/{id}/publish` | «Выложено»: необязательные `post_url` и `published_on`; ответ `{diary_entry_id, diary_error}` |

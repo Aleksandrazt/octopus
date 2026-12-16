@@ -63,11 +63,18 @@ const quoteSchema = z
 
 export type Quote = z.output<typeof quoteSchema>;
 
+/** Пункт плана поста; совпадает с PlanPoint в services/publications */
+const planPointSchema = z.object({ text: z.string(), done: z.boolean() });
+
+export type PlanPoint = z.output<typeof planPointSchema>;
+
 const publicationSchema = z
   .object({
     id_: z.uuid(),
     title: z.string().nullable(),
     text: z.string(),
+    // Сервис до плана поста его не отдаёт
+    plan: z.array(planPointSchema).default([]),
     status: z.enum(PUBLICATION_STATUSES),
     post_url: z.string().nullable(),
     published_at: timestampSchema.nullable(),
@@ -176,6 +183,7 @@ export type PublishResult = z.output<typeof publishResultSchema>;
 export interface PublicationChanges {
   readonly title?: string | null;
   readonly text?: string;
+  readonly plan?: ReadonlyArray<PlanPoint>;
   readonly status?: EditableStatus;
   readonly postUrl?: string | null;
 }

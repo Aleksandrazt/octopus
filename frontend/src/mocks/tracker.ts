@@ -1,5 +1,7 @@
 import { http, HttpResponse } from "msw";
 
+import { CREATOR_LABELS } from "@/features/tracker/options";
+
 import { createDraftFromTracker, existingPublications } from "./publications";
 import { apiUrl } from "./url";
 
@@ -283,17 +285,20 @@ const diaryDisabled = () =>
 const publicationsDisabled = () =>
   HttpResponse.json({ detail: "Публикации не подключены к трекеру" }, { status: 503 });
 
-/** Текст заготовки: сведения о позиции и мысли, как собирает сервис трекера */
-function draftText(item: MockItem): string {
-  const facts = [
-    item.creator,
-    item.year,
-    item.genres.join(", "),
-    item.platform,
-    item.rating !== null ? `Оценка: ${item.rating}/10` : null,
-  ].filter(Boolean);
-  const paragraphs = [facts.join("<br>"), item.comment ?? ""].filter(Boolean);
-  return paragraphs.map((paragraph) => `<p>${paragraph}</p>`).join("");
+/** План заготовки: сведения о позиции и строки заметок, как fact_lines и draft_plan трекера */
+function draftPlan(item: MockItem): string[] {
+  const facts: ReadonlyArray<readonly [string, string | number | null]> = [
+    [CREATOR_LABELS[item.kind], item.creator],
+    ["Год", item.year],
+    ["Жанры", item.genres.join(", ")],
+    ["Платформа", item.platform],
+    ["Оценка", item.rating !== null ? `${item.rating}/10` : null],
+  ];
+  const notes = (item.comment ?? "").split("\n").map((line) => line.trim());
+  return [
+    ...facts.filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`),
+    ...notes.filter(Boolean),
+  ];
 }
 
 function quoteOwner(quoteId: string): MockItem | undefined {
@@ -319,7 +324,7 @@ export const trackerHandlers = [
     const publicationId = createDraftFromTracker({
       sourceKey: `tracker:${item.id_}`,
       title: item.title,
-      text: draftText(item),
+      plan: draftPlan(item),
       images: item.images,
       quotes: item.quotes,
     });

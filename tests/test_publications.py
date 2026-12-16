@@ -294,6 +294,39 @@ async def test_publication_crud_and_idempotent_source(harness):
 
 
 @pytest.mark.anyio
+async def test_plan_is_kept_apart_from_text(harness):
+    """
+    Хранить план поста отдельно от текста, отмечать упомянутое и проверять пункты
+    """
+    client = harness.client
+    publication_id = await create_publication(
+        client, plan=[{"text": " Год: 1979 "}, {"text": "Зона", "done": True}]
+    )
+    url = f"/publications/{publication_id}"
+    try:
+        state = (await client.get(url)).json()
+        assert state["text"] == TEXT
+        assert state["plan"] == [
+            {"text": "Год: 1979", "done": False},
+            {"text": "Зона", "done": True},
+        ]
+        plan = [{"text": "Зона", "done": True}, {"text": "Год: 1979", "done": True}]
+        assert (await client.patch(url, json={"plan": plan})).status_code == 200
+        state = (await client.get(url)).json()
+        assert state["plan"] == plan and state["text"] == TEXT
+        assert (await client.patch(url, json={"text": "<p>Новый</p>"})).status_code == 200
+        assert (await client.get(url)).json()["plan"] == plan
+        assert (await client.patch(url, json={"plan": [{"text": "  "}]})).status_code == 422
+        too_long = [{"text": str(index)} for index in range(201)]
+        assert (await client.patch(url, json={"plan": too_long})).status_code == 422
+        empty = (await client.post("/publications", json={})).json()["id"]
+        assert (await client.get(f"/publications/{empty}")).json()["plan"] == []
+        await client.post("/publications/bulk-delete", json=[empty])
+    finally:
+        await client.post("/publications/bulk-delete", json=[publication_id])
+
+
+@pytest.mark.anyio
 async def test_illustrations_and_quotes(harness, tmp_path):
     """
     Добавить картинки с подписью, не дублировать источник, ограничить альбом; править цитаты

@@ -2,7 +2,7 @@
 Контракты хранения, нужные сценариям Publications
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -61,6 +61,7 @@ class PublicationData(Protocol):
     id_: UUID
     title: str | None
     text: str
+    plan: Sequence[Mapping[str, object]]
     status: PublicationStatus
     post_url: str | None
     published_at: datetime | None

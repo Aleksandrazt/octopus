@@ -2,6 +2,7 @@
 Проверки правил, импорта LiveLib, API трекера и записей о завершении в дневник
 """
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -28,7 +29,7 @@ from services.tracker.enums import TitleKind, TrackStatus
 from services.tracker.livelib import month_of, parse_read_shelf
 from services.tracker.main import app
 from services.tracker.models.item import TrackedItem
-from services.tracker.post_draft import draft_text, within_limit
+from services.tracker.post_draft import PLAN_POINTS, POINT_LENGTH, draft_plan
 from services.tracker.publication_sync import PostDrafter
 from services.tracker.publications_client import (
     AlbumFullError,
@@ -553,9 +554,9 @@ async def test_playlist_progress(client):
         await client.post("/tracker/items/bulk-delete", json=[item_id])
 
 
-def test_post_draft_text_escapes_and_keeps_paragraphs():
+def test_post_draft_plan_takes_facts_and_note_lines():
     """
-    Сведения позиции идут первым абзацем, мысли — абзацами как написаны, HTML экранируется
+    Сведения позиции и строки заметок становятся пунктами плана, а не текстом поста
     """
     item = FinishedItem(
         kind=TitleKind.GAME,
@@ -565,22 +566,25 @@ def test_post_draft_text_escapes_and_keeps_paragraphs():
         year=2019,
         genres=["RPG"],
         platform=None,
-        comment="Первая <мысль>\nпродолжение\n\nВторая",
+        comment="Первая <мысль>\n  продолжение \n\nВторая",
         finished_at=None,
         images=[],
     )
-    assert draft_text(item) == (
-        "<p>Разработчик: ZA/UM<br>Год: 2019<br>Жанры: RPG<br>Оценка: 10/10</p>"
-        "<p>Первая &lt;мысль&gt;<br>продолжение</p><p>Вторая</p>"
-    )
+    assert draft_plan(item) == [
+        "Разработчик: ZA/UM",
+        "Год: 2019",
+        "Жанры: RPG",
+        "Оценка: 10/10",
+        "Первая <мысль>",
+        "продолжение",
+        "Вторая",
+    ]
 
 
-def test_post_draft_text_fits_publication_limit():
+def test_post_draft_plan_fits_publication_limits():
     """
-    Абзацы, которые не влезают в лимит текста публикации, отбрасываются целиком
+    План не длиннее лимитов Publications: лишние пункты отбрасываются, длинные обрезаются
     """
-    assert within_limit(["aa", "bbb", "c"], 5) == ["aa", "bbb"]
-    assert within_limit(["aaaaaa", "b"], 5) == []
     item = FinishedItem(
         kind=TitleKind.BOOK,
         title="Война и мир",
@@ -589,11 +593,31 @@ def test_post_draft_text_fits_publication_limit():
         year=None,
         genres=[],
         platform=None,
-        comment="\n\n".join(["слово " * 5000] * 20),
+        comment="\n".join(["слово " * 500] * 300),
         finished_at=None,
         images=[],
     )
-    assert 0 < len(draft_text(item)) <= 200_000
+    plan = draft_plan(item)
+    assert len(plan) == PLAN_POINTS
+    assert all(len(point) == POINT_LENGTH and point.endswith("…") for point in plan)
+
+
+@pytest.mark.anyio
+async def test_publications_client_sends_plan():
+    """
+    Заготовка уходит в Publications с планом из пунктов и без текста
+    """
+    sent: list[dict] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(201, json={"id": str(uuid4())})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
+        await HttpPublications(http, "http://p").create_draft("Сталкер", ["Год: 1979"], "tracker:1")
+    assert sent == [
+        {"title": "Сталкер", "plan": [{"text": "Год: 1979"}], "source_key": "tracker:1"}
+    ]
 
 
 @pytest.mark.anyio
@@ -631,7 +655,7 @@ class RecordingDrafts:
     added: list[str | None] = field(default_factory=list)
     quotes: list[str] = field(default_factory=list)
 
-    async def create_draft(self, title: str, text: str, source_key: str) -> UUID:
+    async def create_draft(self, title: str, plan, source_key: str) -> UUID:
         """
         Вернуть одну и ту же заготовку
         """
@@ -754,7 +778,8 @@ async def publications_http(migrated_postgres, tmp_path, monkeypatch):
 @pytest.mark.anyio
 async def test_publication_draft_from_item(client, publications_http, tmp_path):
     """
-    Создать заготовку поста со сведениями, мыслями и кадрами один раз и пересоздать после удаления
+    Создать заготовку поста с планом из сведений и мыслей, с кадрами, один раз и пересоздать
+    после удаления
     """
     engine = DatabaseEngine(database_url())
     files = LocalFileStorage(tmp_path)
@@ -791,7 +816,13 @@ async def test_publication_draft_from_item(client, publications_http, tmp_path):
         drafts.append(first.json()["id"])
         draft = (await publications_http.get(f"/publications/{drafts[0]}")).json()
         assert draft["title"] == "Пикник на обочине" and draft["status"] == "draft"
-        assert draft["text"] == "<p>Автор: Стругацкие<br>Оценка: 9/10</p><p>Зона</p>"
+        # Сведения и заметки уходят в план, а текст поста остаётся автору
+        assert draft["text"] == ""
+        assert draft["plan"] == [
+            {"text": "Автор: Стругацкие", "done": False},
+            {"text": "Оценка: 9/10", "done": False},
+            {"text": "Зона", "done": False},
+        ]
         assert [image["caption"] for image in draft["illustrations"]] == ["Обложка", None]
         assert [(quote["text"], quote["source"]) for quote in draft["quotes"]] == [
             ("Счастье для всех, даром", "Рэдрик"),

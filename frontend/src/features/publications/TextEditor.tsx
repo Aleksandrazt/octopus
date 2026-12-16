@@ -52,7 +52,9 @@ export function TextEditor({ value, onChange, readOnly = false }: TextEditorProp
         "aria-label": "Текст публикации",
         role: "textbox",
         "aria-multiline": "true",
-        class: "prose-post min-h-80 px-4 py-3 text-[15px] leading-relaxed outline-none",
+        // Поле дотягивается до низа окна и растёт вместе с текстом, как лист в документах
+        class:
+          "prose-post min-h-[calc(100dvh-16rem)] px-6 py-5 text-[15px] leading-relaxed outline-none md:px-10 md:py-8",
       },
     },
     onUpdate: ({ editor: current }) => onChange(normalized(current.getHTML())),
@@ -73,7 +75,7 @@ export function TextEditor({ value, onChange, readOnly = false }: TextEditorProp
     <div
       aria-busy={readOnly}
       className={cn(
-        "overflow-hidden rounded-xl border border-line bg-canvas focus-within:border-accent/70",
+        "rounded-xl border border-line bg-canvas focus-within:border-accent/70",
         readOnly && "opacity-70",
       )}
     >
@@ -193,7 +195,8 @@ function Toolbar({ editor, disabled }: { readonly editor: Editor; readonly disab
     <div
       role="toolbar"
       aria-label="Форматирование"
-      className="flex flex-wrap items-center gap-0.5 border-b border-line bg-panel px-2 py-1"
+      // Панель кнопок остаётся под рукой, пока длинный текст прокручивается
+      className="sticky top-0 z-10 flex flex-wrap items-center gap-0.5 rounded-t-xl border-b border-line bg-panel px-2 py-1"
     >
       {GROUPS.map((group, groupIndex) => (
         <div key={groupIndex} className="flex items-center gap-0.5">

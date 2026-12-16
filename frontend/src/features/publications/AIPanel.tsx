@@ -1,5 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, LoaderCircle, MessageSquareText, SpellCheck } from "lucide-react";
+import {
+  Bot,
+  LoaderCircle,
+  MessageSquareText,
+  PanelRightClose,
+  PanelRightOpen,
+  SpellCheck,
+} from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -18,6 +25,9 @@ interface AIPanelProps {
   readonly flush: () => Promise<void>;
   /** Выполнить действие, меняющее текст на сервере, с закрытым редактором */
   readonly changeText: (action: () => Promise<void>) => Promise<void>;
+  /** Панель развёрнута; свёрнутая оставляет редактору всю ширину */
+  readonly open: boolean;
+  readonly onToggle: () => void;
 }
 
 function storedProvider(): AIProvider | null {
@@ -37,7 +47,7 @@ function pickProvider(
 }
 
 /** Агент для вычитки и рецензии: ответы приходят сюда, вычитка меняет текст в редакторе */
-export function AIPanel({ publicationId, flush, changeText }: AIPanelProps) {
+export function AIPanel({ publicationId, flush, changeText, open, onToggle }: AIPanelProps) {
   const queryClient = useQueryClient();
   const providers = useProviders();
   const reviews = useReviews(publicationId);
@@ -99,12 +109,38 @@ export function AIPanel({ publicationId, flush, changeText }: AIPanelProps) {
   const busy = request.isPending;
   const pendingKind = busy ? request.variables?.kind : undefined;
 
-  return (
-    <aside aria-label="Агент" className="flex flex-col gap-3 lg:sticky lg:top-0 lg:self-start">
-      <section className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
+  if (!open) {
+    return (
+      <aside aria-label="Агент">
+        <button
+          type="button"
+          aria-expanded={false}
+          onClick={onToggle}
+          className="flex w-full items-center gap-2 rounded-xl border border-line bg-panel px-3 py-2 text-sm font-semibold hover:bg-raised"
+        >
           <Bot className="size-4 text-amber-300" />
           Агент
+          {busy ? <LoaderCircle className="size-4 animate-spin text-faint" /> : null}
+          <PanelRightOpen className="ml-auto size-4 text-muted lg:ml-0" />
+        </button>
+      </aside>
+    );
+  }
+
+  return (
+    <aside aria-label="Агент" className="flex flex-col gap-3">
+      <section className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-3">
+        <h2 className="text-sm font-semibold">
+          <button
+            type="button"
+            aria-expanded
+            onClick={onToggle}
+            className="flex w-full items-center gap-2 rounded-md hover:text-ink"
+          >
+            <Bot className="size-4 text-amber-300" />
+            Агент
+            <PanelRightClose className="ml-auto size-4 text-muted" />
+          </button>
         </h2>
         <div role="radiogroup" aria-label="Выбор агента" className="flex flex-col gap-1">
           {(providers.data ?? []).map((item) => (

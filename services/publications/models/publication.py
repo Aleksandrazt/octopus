@@ -18,6 +18,8 @@ from sqlalchemy import (
     Uuid,
     func,
 )
+from sqlalchemy import text as sql_text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, MappedColumn, mapped_column, relationship
 
 from services.common.ai.base import AIProvider
@@ -64,6 +66,8 @@ class Publication(Base):
     )
     title: Mapped[str | None] = mapped_column(String(200))
     text: Mapped[str] = mapped_column(Text, server_default="")
+    # Пункты плана [{"text": ..., "done": ...}] по порядку; текст поста они не меняют
+    plan: Mapped[list[dict[str, object]]] = mapped_column(JSONB, server_default=sql_text("'[]'"))
     status: Mapped[PublicationStatus] = mapped_column(
         pg_enum(PublicationStatus, "publication_status", SCHEMA),
         server_default=PublicationStatus.DRAFT.value,

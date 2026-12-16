@@ -31,6 +31,7 @@ export interface MockPublication {
   id_: string;
   title: string | null;
   text: string;
+  plan: { text: string; done: boolean }[];
   status: Status;
   post_url: string | null;
   published_at: string | null;
@@ -77,6 +78,7 @@ export function mockPublication(fields: Partial<MockPublication> = {}): MockPubl
     id_: crypto.randomUUID(),
     title: null,
     text: "",
+    plan: [],
     status: "draft",
     post_url: null,
     published_at: null,
@@ -119,7 +121,13 @@ function demoPublications(): MockPublication[] {
   return [
     mockPublication({
       title: "Сталкер",
-      text: "<p>Режиссёр: Андрей Тарковский<br>Год: 1979<br>Оценка: 10/10</p><p>Превет! Пересмотрела осенью и снова провалилась в Зону.</p>",
+      text: "<p>Превет! Пересмотрела осенью и снова провалилась в Зону.</p>",
+      plan: [
+        { text: "Режиссёр: Андрей Тарковский", done: false },
+        { text: "Год: 1979", done: false },
+        { text: "Оценка: 10/10", done: true },
+        { text: "Почему осенью смотрится иначе", done: false },
+      ],
       source_key: "tracker:demo",
       quotes: [
         {
@@ -191,7 +199,7 @@ export function existingPublications(ids: ReadonlyArray<string>): string[] {
 export interface TrackerDraft {
   readonly sourceKey: string;
   readonly title: string;
-  readonly text: string;
+  readonly plan: ReadonlyArray<string>;
   readonly images: ReadonlyArray<{ readonly caption: string | null }>;
   readonly quotes: ReadonlyArray<{ readonly text: string; readonly source: string | null }>;
 }
@@ -200,7 +208,7 @@ export interface TrackerDraft {
 export function createDraftFromTracker({
   sourceKey,
   title,
-  text,
+  plan,
   images,
   quotes,
 }: TrackerDraft): string {
@@ -210,7 +218,7 @@ export function createDraftFromTracker({
   }
   const publication = mockPublication({
     title,
-    text,
+    plan: plan.map((point) => ({ text: point, done: false })),
     source_key: sourceKey,
     illustrations: images.map((image, index) => mockIllustration(image.caption, index)),
     quotes: quotes.map((quote, position) => ({
@@ -302,6 +310,7 @@ export const publicationsHandlers = [
     const publication = mockPublication({
       title: body.title ?? null,
       text: body.text ?? "",
+      plan: (body.plan ?? []).map((point) => ({ text: point.text, done: point.done ?? false })),
       source_key: body.source_key ?? null,
     });
     store.set(publication.id_, publication);
