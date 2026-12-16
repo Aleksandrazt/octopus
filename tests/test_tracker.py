@@ -31,11 +31,7 @@ from services.tracker.main import app
 from services.tracker.models.item import TrackedItem
 from services.tracker.post_draft import PLAN_POINTS, POINT_LENGTH, draft_plan
 from services.tracker.publication_sync import PostDrafter
-from services.tracker.publications_client import (
-    AlbumFullError,
-    HttpPublications,
-    IllustrationRejectedError,
-)
+from services.tracker.publications_client import HttpPublications, IllustrationRejectedError
 from services.tracker.schema.item import (
     CreateItem,
     CreatorStats,
@@ -157,9 +153,9 @@ def test_top_creators_prefers_many_good_works():
 
 def test_diary_note_text():
     """
-    Собрать заголовок по виду позиции, сведения строками и мысли абзацем
+    Собрать заголовок по виду позиции, сведения строками, мысли абзацем и все кадры
     """
-    images = [NoteImage(uuid4(), "image/png", None) for _ in range(5)]
+    images = [NoteImage(uuid4(), "image/png", None) for _ in range(12)]
     item = FinishedItem(
         kind=TitleKind.BOOK,
         title="Тихий Дон",
@@ -174,7 +170,7 @@ def test_diary_note_text():
     )
     note = diary_note(item, TODAY)
     assert note.title == "Прочитала книгу «Тихий Дон»"
-    assert note.entry_date == TODAY and len(note.images) == 3
+    assert note.entry_date == TODAY and note.images == images
     assert note.text == (
         "Автор: Михаил Шолохов\nГод: 1940\nЖанры: Роман\nОценка: 8/10\n\nСильная книга"
     )
@@ -624,7 +620,6 @@ async def test_publications_client_sends_plan():
 @pytest.mark.parametrize(
     ("status", "error"),
     [
-        (409, AlbumFullError),
         (413, IllustrationRejectedError),
         (415, IllustrationRejectedError),
         (422, IllustrationRejectedError),
@@ -710,6 +705,38 @@ async def test_publication_draft_skips_rejected_image(client, tmp_path):
         assert drafts.added == ["Кадр"]
         item = (await client.get(f"/tracker/items/{item_id}")).json()
         assert item["publication_id"] == str(drafts.publication_id)
+    finally:
+        app.state.post_drafter = None
+        await client.post("/tracker/items/bulk-delete", json=[item_id])
+        await engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_publication_draft_transfers_all_images(client, tmp_path):
+    """
+    В заготовку уходят все кадры позиции по порядку, даже больше одного альбома Telegram
+    """
+    engine = DatabaseEngine(database_url())
+    drafts = RecordingDrafts(rejected=set())
+    app.state.post_drafter = PostDrafter(
+        engine,
+        cast(Callable[[AsyncSession], Items], ItemRepository),
+        drafts,
+        LocalFileStorage(tmp_path),
+    )
+    created = await client.post("/tracker/items", json={"kind": "series", "title": "Твин Пикс"})
+    item_id = created.json()["id"]
+    captions = [f"Кадр {number}" for number in range(1, 13)]
+    try:
+        for caption in captions:
+            await client.post(
+                f"/tracker/items/{item_id}/images",
+                files={"file": ("frame.png", PNG, "image/png")},
+                data={"caption": caption},
+            )
+        response = await client.post(f"/tracker/items/{item_id}/publication-draft")
+        assert response.status_code == 201
+        assert drafts.added == captions
     finally:
         app.state.post_drafter = None
         await client.post("/tracker/items/bulk-delete", json=[item_id])

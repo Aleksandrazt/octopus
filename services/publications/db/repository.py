@@ -171,13 +171,6 @@ class IllustrationRepository(
 
     table = Illustration
 
-    async def count(self, publication_id: UUID) -> int:
-        """
-        Вернуть число иллюстраций публикации
-        """
-        statement = select(func.count()).where(self.table.publication_id == publication_id)
-        return await self._session.scalar(statement) or 0
-
     async def ids_for(self, publication_ids: Sequence[UUID]) -> list[UUID]:
         """
         Вернуть UUID иллюстраций указанных публикаций

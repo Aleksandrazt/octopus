@@ -22,10 +22,7 @@ from services.publications.contracts import (
     VersionData,
 )
 from services.publications.enums import VersionSource
-from services.publications.publication_policy import (
-    ensure_room_for_illustration,
-    needs_snapshot,
-)
+from services.publications.publication_policy import needs_snapshot
 from services.publications.schema.publication import (
     CreatePublication,
     CreateQuote,
@@ -189,7 +186,7 @@ class PublicationService[Session](
 
         async def record(stored: StoredFile) -> UUID:
             """
-            Записать метаданные, если в альбоме есть место, и вернуть UUID иллюстрации
+            Записать метаданные и вернуть UUID иллюстрации
 
             Публикация заблокирована, поэтому параллельный перенос того же кадра
             увидит уже записанный и вернёт его вместо второй копии.
@@ -202,7 +199,6 @@ class PublicationService[Session](
                     )
                 ):
                     return existing.id_
-                ensure_room_for_illustration(await stores.illustrations.count(publication_id) + 1)
                 await stores.illustrations.create(
                     IllustrationSlot(
                         id_=illustration_id,

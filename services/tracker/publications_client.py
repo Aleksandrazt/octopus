@@ -21,12 +21,6 @@ class PublicationsUnavailableError(Exception):
     """
 
 
-class AlbumFullError(Exception):
-    """
-    В альбоме заготовки больше нет места для картинок
-    """
-
-
 class IllustrationRejectedError(Exception):
     """
     Publications не принял картинку: файл слишком большой или неподходящего формата
@@ -41,7 +35,6 @@ class QuoteRejectedError(Exception):
 
 # Ответы на загрузку картинки, которые не означают недоступность сервиса
 ILLUSTRATION_ERRORS: Final[Mapping[HTTPStatus, type[Exception]]] = {
-    HTTPStatus.CONFLICT: AlbumFullError,
     HTTPStatus.REQUEST_ENTITY_TOO_LARGE: IllustrationRejectedError,
     HTTPStatus.UNSUPPORTED_MEDIA_TYPE: IllustrationRejectedError,
     HTTPStatus.UNPROCESSABLE_ENTITY: IllustrationRejectedError,
@@ -82,7 +75,7 @@ class HttpPublications(ServiceClient):
         """
         Добавить картинку в альбом заготовки; повтор с тем же источником её не дублирует
 
-        Полный альбом — AlbumFullError, отклонённый файл — IllustrationRejectedError.
+        Отклонённый файл — IllustrationRejectedError.
         """
         data = {"source_key": source_key} | ({"caption": caption} if caption else {})
         with path.open("rb") as file:

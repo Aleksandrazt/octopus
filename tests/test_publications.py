@@ -329,7 +329,7 @@ async def test_plan_is_kept_apart_from_text(harness):
 @pytest.mark.anyio
 async def test_illustrations_and_quotes(harness, tmp_path):
     """
-    Добавить картинки с подписью, не дублировать источник, ограничить альбом; править цитаты
+    Добавить картинки с подписью, не дублировать источник, принять больше альбома; править цитаты
     """
     client = harness.client
     publication_id = await create_publication(client)
@@ -347,12 +347,12 @@ async def test_illustrations_and_quotes(harness, tmp_path):
             data={"source_key": "tracker-image:1"},
         )
         assert repeated.json()["id"] == first.json()["id"]
-        for _ in range(9):
+        for _ in range(10):
             await client.post(f"{url}/illustrations", files={"file": ("a.png", PNG)})
         extra = await client.post(f"{url}/illustrations", files={"file": ("a.png", PNG)})
-        assert extra.status_code == 409
+        assert extra.status_code == 201
         illustrations = (await client.get(url)).json()["illustrations"]
-        assert len(illustrations) == 10 and illustrations[0]["caption"] == "Кадр"
+        assert len(illustrations) == 12 and illustrations[0]["caption"] == "Кадр"
         moved = await client.patch(
             f"/publications/illustrations/{illustrations[0]['id_']}",
             json={"position": 20, "caption": None},

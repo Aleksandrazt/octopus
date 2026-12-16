@@ -449,9 +449,6 @@ export const publicationsHandlers = [
     if (!publication) {
       return notFound();
     }
-    if (publication.illustrations.length >= 10) {
-      return HttpResponse.json({ detail: "Не больше 10 картинок" }, { status: 409 });
-    }
     const form = await request.formData();
     const position = Math.max(-1, ...publication.illustrations.map((it) => it.position)) + 1;
     const illustration = mockIllustration(form.get("caption")?.toString() ?? null, position);

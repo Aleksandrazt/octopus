@@ -6,8 +6,6 @@ from typing import Final, Protocol
 
 from services.publications.enums import PublicationStatus
 
-# Столько картинок помещается в один альбом поста Telegram, куда пост выкладывают вручную
-MAX_ILLUSTRATIONS: Final = 10
 # Вычитка правит точечно: ответ заметно короче исходника означает, что модель его оборвала
 MIN_PROOFREAD_SHARE: Final = 0.8
 
@@ -32,14 +30,6 @@ class VersionText(Protocol):
     """
 
     text: str
-
-
-def ensure_room_for_illustration(count: int) -> None:
-    """
-    Разрешить ещё одну иллюстрацию, если альбом поста не переполнен
-    """
-    if count > MAX_ILLUSTRATIONS:
-        raise PublicationConflictError(f"В посте не больше {MAX_ILLUSTRATIONS} картинок")
 
 
 def ensure_published(publication: PublicationState) -> None:

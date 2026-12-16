@@ -7,6 +7,7 @@ import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
 import { imagesOnly } from "@/lib/files";
 
 import { illustrationSrc, type Illustration, type Publication } from "./api";
+import { albumHint } from "./album";
 import {
   useAddIllustrations,
   useRemoveIllustration,
@@ -14,39 +15,28 @@ import {
   useUpdateIllustration,
 } from "./hooks";
 
-/** Совпадает с MAX_ILLUSTRATIONS сервиса: столько файлов принимает альбом Telegram */
-export const MAX_ILLUSTRATIONS = 10;
-
 /** Картинки поста: перенесённые из трекера и добавленные вручную, с подписями и порядком */
 export function IllustrationsTab({ publication }: { readonly publication: Publication }) {
   const input = useRef<HTMLInputElement>(null);
   const add = useAddIllustrations(publication.id);
   const { illustrations } = publication;
-  const full = illustrations.length >= MAX_ILLUSTRATIONS;
-  // Лишние сверх альбома не отправляются: сервис всё равно их отклонит
   const addFiles = (files: ReadonlyArray<File>) => {
-    const room = imagesOnly(files).slice(0, MAX_ILLUSTRATIONS - illustrations.length);
-    if (room.length) {
-      add.mutate(room);
+    const images = imagesOnly(files);
+    if (images.length) {
+      add.mutate(images);
     }
   };
 
   return (
     <FileDropZone
       pasteAnywhere
-      disabled={full || add.isPending}
+      disabled={add.isPending}
       dropLabel="Отпусти, чтобы добавить картинки"
       onFiles={addFiles}
     >
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <label
-            className={
-              full
-                ? "inline-flex h-8 shrink-0 items-center whitespace-nowrap gap-1.5 rounded-md border border-line px-3 text-sm text-faint"
-                : "inline-flex h-8 shrink-0 cursor-pointer items-center whitespace-nowrap gap-1.5 rounded-md border border-line bg-panel px-3 text-sm hover:bg-raised"
-            }
-          >
+          <label className="inline-flex h-8 shrink-0 cursor-pointer items-center whitespace-nowrap gap-1.5 rounded-md border border-line bg-panel px-3 text-sm hover:bg-raised">
             <ImagePlus className="size-4" />
             Добавить картинки
             <input
@@ -54,7 +44,7 @@ export function IllustrationsTab({ publication }: { readonly publication: Public
               type="file"
               accept="image/*"
               multiple
-              disabled={full || add.isPending}
+              disabled={add.isPending}
               className="sr-only"
               onChange={(event) => {
                 addFiles([...(event.target.files ?? [])]);
@@ -62,11 +52,8 @@ export function IllustrationsTab({ publication }: { readonly publication: Public
               }}
             />
           </label>
-          {full ? null : <DropHint />}
-          <span className="basis-full text-xs text-faint">
-            {illustrations.length} из {MAX_ILLUSTRATIONS} · столько фото помещается в альбом
-            Telegram
-          </span>
+          <DropHint />
+          <span className="basis-full text-xs text-faint">{albumHint(illustrations.length)}</span>
         </div>
         {illustrations.length ? (
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">

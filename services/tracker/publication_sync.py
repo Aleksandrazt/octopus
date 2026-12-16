@@ -14,17 +14,11 @@ from services.common.diary.delivery import FilePaths
 from services.tracker.contracts import ItemData, Items
 from services.tracker.diary_sync import finished_item
 from services.tracker.post_draft import draft_plan, draft_title
-from services.tracker.publications_client import (
-    AlbumFullError,
-    IllustrationRejectedError,
-    QuoteRejectedError,
-)
+from services.tracker.publications_client import IllustrationRejectedError, QuoteRejectedError
 from services.tracker.service import ItemNotFoundError
 
 logger = logging.getLogger(__name__)
 
-# Совпадает с MAX_ILLUSTRATIONS сервиса Publications: больше картинок пост не примет
-MAX_DRAFT_IMAGES: Final = 10
 # Сколько заготовок сверяется с Publications за один запрос
 PUBLICATIONS_CHECK_BATCH: Final = 1000
 
@@ -152,12 +146,12 @@ class PostDrafter[Session]:
 
     async def _transfer_images(self, publication_id: UUID, item: ItemData) -> None:
         """
-        Перенести первые картинки позиции
+        Перенести все картинки позиции по порядку
 
         Пропавший с диска и отклонённый Publications файлы пропускаются: из-за одного
         кадра заготовка не должна застревать на каждом повторе.
         """
-        for image in list(item.images)[:MAX_DRAFT_IMAGES]:
+        for image in item.images:
             path = self._files.path(str(image.id_))
             if not path.is_file():
                 logger.warning("Файл изображения %s отсутствует в хранилище", image.id_)
@@ -168,11 +162,6 @@ class PostDrafter[Session]:
                 )
             except IllustrationRejectedError:
                 logger.warning("Publications не принял кадр %s, он пропущен", image.id_)
-            except AlbumFullError:
-                logger.info(
-                    "Альбом заготовки %s заполнен, остальные кадры не переносятся", item.id_
-                )
-                return
 
     async def _transfer_quotes(self, publication_id: UUID, item: ItemData) -> None:
         """
