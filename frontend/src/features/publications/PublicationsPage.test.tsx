@@ -37,6 +37,11 @@ function open(path = "/publications", options?: Parameters<typeof resetPublicati
   return renderApp(path);
 }
 
+/** Панель агента по умолчанию свёрнута: тестам с вычиткой и рецензией её нужно развернуть */
+async function expandAgent(user: { click: (element: Element) => Promise<void> }) {
+  await user.click(await screen.findByRole("button", { name: "Агент" }));
+}
+
 function stored(id: string) {
   return publicationItems().find((item) => item.id_ === id);
 }
@@ -113,7 +118,7 @@ describe("публикации: редактор", () => {
     await waitFor(() => expect(stored(inWork.id_)?.text).toBe(`<p>${typed}</p>`), {
       timeout: 3000,
     });
-    expect(screen.getByText(new RegExp(`^${typed.length} симв\\.`))).toBeInTheDocument();
+    expect(screen.getByText(`1 слово · ${typed.length} симв.`)).toBeInTheDocument();
   });
 
   it("показывает несохранённый текст и сохраняет его повтором", async () => {
@@ -154,6 +159,7 @@ describe("публикации: редактор", () => {
     const { user } = open(`/publications/${draft.id_}`);
     const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
     expect(editor).toHaveTextContent("Превет!");
+    await expandAgent(user);
     const agent = await screen.findByRole("radio", { name: /DeepSeek/ });
     await waitFor(() => expect(agent).toBeChecked());
     expect(screen.getByRole("radio", { name: /ChatGPT/ })).toBeDisabled();
@@ -182,6 +188,7 @@ describe("публикации: редактор", () => {
 
   it("показывает рецензию, не меняя текст", async () => {
     const { user } = open(`/publications/${draft.id_}`);
+    await expandAgent(user);
     await waitFor(() => expect(screen.getByRole("radio", { name: /DeepSeek/ })).toBeChecked());
     await user.click(screen.getByRole("button", { name: "Получить рецензию" }));
     expect(await screen.findByText(MOCK_READING)).toBeInTheDocument();
@@ -190,7 +197,10 @@ describe("публикации: редактор", () => {
   });
 
   it("без ключей агенты недоступны", async () => {
-    open(`/publications/${draft.id_}`, { providers: { openai: false, deepseek: false } });
+    const { user } = open(`/publications/${draft.id_}`, {
+      providers: { openai: false, deepseek: false },
+    });
+    await expandAgent(user);
     expect(await screen.findByText(/Ни у одного агента нет ключа/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Отправить на проверку" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Получить рецензию" })).toBeDisabled();
@@ -281,7 +291,8 @@ describe("публикации из трекера", () => {
       ],
     });
     resetTracker([stalker]);
-    const { user, router } = renderApp("/tracker/movies");
+    // Трекер по умолчанию показывает только текущие, а фильм уже просмотрен
+    const { user, router } = renderApp("/tracker/movies?status=all");
     const card = await screen.findByRole("listitem", { name: "Сталкер" });
     await user.click(
       await within(card).findByRole("button", { name: "Создать заготовку поста: Сталкер" }),
@@ -291,7 +302,12 @@ describe("публикации из трекера", () => {
     });
     const [publication] = publicationItems();
     expect(publication).toMatchObject({ title: "Сталкер", source_key: `tracker:${stalker.id_}` });
-    expect(publication?.text).toContain("Пересмотреть осенью");
+    // Заметки трекера становятся планом поста, а текст остаётся автору
+    expect(publication?.text).toBe("");
+    expect(publication?.plan).toEqual([
+      { text: "Оценка: 10/10", done: false },
+      { text: "Пересмотреть осенью", done: false },
+    ]);
     expect(publication?.quotes).toMatchObject([
       { text: "Пусть исполнится то, что задумано", source: "Писатель" },
     ]);
@@ -316,7 +332,7 @@ describe("публикации из трекера", () => {
 
     await waitFor(() => expect(publicationItems()).toHaveLength(1));
     await waitFor(() => expect(trackerItems()[0]?.publication_id).toBe(publicationItems()[0]?.id_));
-    expect(publicationItems()[0]?.text).toContain("Оценка: 9/10");
+    expect(publicationItems()[0]?.plan).toContainEqual({ text: "Оценка: 9/10", done: false });
   });
 
   it("забывает ссылку на удалённую заготовку", async () => {
@@ -327,7 +343,8 @@ describe("публикации из трекера", () => {
       publication_id: crypto.randomUUID(),
     });
     resetTracker([item]);
-    renderApp("/tracker/movies");
+    // Позиция запланирована, а трекер по умолчанию показывает только текущие
+    renderApp("/tracker/movies?status=all");
     const card = await screen.findByRole("listitem", { name: "Зеркало" });
     expect(
       await within(card).findByRole("button", { name: "Создать заготовку поста: Зеркало" }),
@@ -453,6 +470,7 @@ describe("публикации: вкладки и ошибки", () => {
     );
     const { user } = open(`/publications/${draft.id_}`);
     const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
+    await expandAgent(user);
     await waitFor(() => expect(screen.getByRole("radio", { name: /DeepSeek/ })).toBeChecked());
     await user.click(screen.getByRole("button", { name: "Отправить на проверку" }));
     await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "false"));
@@ -465,6 +483,7 @@ describe("публикации: вкладки и ошибки", () => {
   it("откатывает вычитку и показывает историю ответов", async () => {
     const { user } = open(`/publications/${draft.id_}`);
     const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
+    await expandAgent(user);
     await waitFor(() => expect(screen.getByRole("radio", { name: /DeepSeek/ })).toBeChecked());
     await user.click(screen.getByRole("button", { name: "Получить рецензию" }));
     await screen.findByText(MOCK_READING);
@@ -528,5 +547,113 @@ describe("публикации: вкладки и ошибки", () => {
     const view = renderApp(`/publications/${crypto.randomUUID()}`);
     expect(await view.findByText(/Не удалось открыть публикацию/)).toBeInTheDocument();
     void user;
+  });
+});
+
+describe("публикации: панель агента", () => {
+  it("свёрнута по умолчанию и помнит, что её развернули", async () => {
+    const { user, unmount } = open(`/publications/${draft.id_}`);
+    const toggle = await screen.findByRole("button", { name: "Агент" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Отправить на проверку" })).toBeNull();
+
+    await user.click(toggle);
+    expect(screen.getByRole("button", { name: "Агент" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Отправить на проверку" })).toBeInTheDocument();
+    unmount();
+
+    const reopened = open(`/publications/${draft.id_}`);
+    await screen.findByRole("button", { name: "Отправить на проверку" });
+    await reopened.user.click(screen.getByRole("button", { name: "Агент" }));
+    expect(screen.queryByRole("button", { name: "Отправить на проверку" })).toBeNull();
+  });
+
+  it("не ограничивает длину текста лимитами Telegram", async () => {
+    const long = mockPublication({ title: "Длинный", text: `<p>${"слово ".repeat(1000)}</p>` });
+    resetPublications([long]);
+    renderApp(`/publications/${long.id_}`);
+    expect(await screen.findByText("1000 слов · 5999 симв.")).toBeInTheDocument();
+    expect(screen.queryByText(/Telegram/)).toBeNull();
+  });
+});
+
+describe("публикации: план поста", () => {
+  it("добавляет пункты, отмечает упомянутое и сохраняет план отдельно от текста", async () => {
+    const { user } = open(`/publications/${inWork.id_}`);
+    const plan = await screen.findByRole("region", { name: "План поста" });
+    const input = within(plan).getByLabelText("Новый пункт плана");
+    await user.type(input, "Почему осенью{Enter}");
+    await user.type(input, "Финал{Enter}");
+    expect(input).toHaveValue("");
+    await user.click(within(plan).getByRole("checkbox", { name: "Упомянуто: Почему осенью" }));
+    expect(within(plan).getByText("упомянуто 1/2")).toBeInTheDocument();
+
+    await waitFor(
+      () =>
+        expect(stored(inWork.id_)?.plan).toEqual([
+          { text: "Почему осенью", done: true },
+          { text: "Финал", done: false },
+        ]),
+      { timeout: 3000 },
+    );
+    expect(stored(inWork.id_)?.text).toBe(inWork.text);
+
+    await user.click(within(plan).getByRole("button", { name: "Удалить пункт: Финал" }));
+    await waitFor(
+      () => expect(stored(inWork.id_)?.plan).toEqual([{ text: "Почему осенью", done: true }]),
+      { timeout: 3000 },
+    );
+  });
+
+  it("убирает стёртый пункт и не отправляет его на сервер", async () => {
+    const withPlan = mockPublication({
+      title: "С планом",
+      plan: [
+        { text: "Первый", done: false },
+        { text: "Второй", done: false },
+      ],
+    });
+    resetPublications([withPlan]);
+    const { user } = renderApp(`/publications/${withPlan.id_}`);
+    const point = await screen.findByRole("textbox", { name: "Пункт плана: Первый" });
+    await user.clear(point);
+    await waitFor(
+      () => expect(stored(withPlan.id_)?.plan).toEqual([{ text: "Второй", done: false }]),
+      { timeout: 3000 },
+    );
+    await user.tab();
+    expect(screen.queryByRole("textbox", { name: /пустой пункт/ })).toBeNull();
+  });
+
+  it("после удаления стёртого пункта отмечает именно тот пункт, по которому щёлкнули", async () => {
+    const withPlan = mockPublication({
+      title: "Три пункта",
+      plan: ["Первый", "Второй", "Третий"].map((text) => ({ text, done: false })),
+    });
+    resetPublications([withPlan]);
+    const { user } = renderApp(`/publications/${withPlan.id_}`);
+    await user.clear(await screen.findByRole("textbox", { name: "Пункт плана: Первый" }));
+    // Щелчок уводит фокус из пустого пункта: тот удаляется, и список сдвигается до конца щелчка
+    await user.click(screen.getByRole("checkbox", { name: "Упомянуто: Второй" }));
+    await waitFor(
+      () =>
+        expect(stored(withPlan.id_)?.plan).toEqual([
+          { text: "Второй", done: true },
+          { text: "Третий", done: false },
+        ]),
+      { timeout: 3000 },
+    );
+  });
+
+  it("сворачивается и помнит это", async () => {
+    const { user, unmount } = open(`/publications/${draft.id_}`);
+    await user.click(await screen.findByRole("button", { name: "План" }));
+    expect(screen.queryByRole("region", { name: "План поста" })).toBeNull();
+    unmount();
+    open(`/publications/${draft.id_}`);
+    expect(await screen.findByRole("button", { name: "План" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
   });
 });

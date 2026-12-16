@@ -1,55 +1,38 @@
 """
-Текст заготовки поста о позиции трекера в HTML редактора публикаций
+Заготовка поста о позиции трекера: заголовок и план, по которому пишется текст
 """
 
-from html import escape
 from typing import Final
 
 from services.tracker.diary_note import FinishedItem, fact_lines
 
 TITLE_LENGTH: Final = 200
-# Совпадает с TEXT_LIMIT сервиса Publications: длиннее текст заготовки не примут
-TEXT_LENGTH: Final = 200_000
+# Совпадают с PLAN_POINTS_LIMIT и PLAN_POINT_LIMIT сервиса Publications: больше план не примет
+PLAN_POINTS: Final = 200
+POINT_LENGTH: Final = 1000
 
 
-def paragraph(lines: list[str]) -> str:
+def clipped(text: str, limit: int) -> str:
     """
-    Абзац HTML из строк, разделённых переносом
+    Строка в пределах длины; обрезанная заканчивается многоточием
     """
-    return f"<p>{'<br>'.join(escape(line) for line in lines)}</p>"
+    return text if len(text) <= limit else f"{text[: limit - 1]}…"
 
 
 def draft_title(item: FinishedItem) -> str:
     """
     Заголовок заготовки — название позиции в пределах длины заголовка публикации
     """
-    title = item.title.strip()
-    return title if len(title) <= TITLE_LENGTH else f"{title[: TITLE_LENGTH - 1]}…"
+    return clipped(item.title.strip(), TITLE_LENGTH)
 
 
-def draft_text(item: FinishedItem) -> str:
+def draft_plan(item: FinishedItem) -> list[str]:
     """
-    Сведения о позиции первым абзацем и мысли о ней абзацами, как они написаны
+    Сведения о позиции и строки заметок пунктами плана
 
-    Абзацы, которые не помещаются в лимит текста публикации, отбрасываются.
+    Заметки — это скелет поста, а не его текст: автор подглядывает в план, пока пишет,
+    и отмечает упомянутое. Пустые строки пропускаются, лишние пункты отбрасываются.
     """
-    blocks = [paragraph(facts)] if (facts := fact_lines(item)) else []
-    comment = (item.comment or "").strip()
-    for block in comment.split("\n\n") if comment else []:
-        if lines := [line.strip() for line in block.splitlines() if line.strip()]:
-            blocks.append(paragraph(lines))
-    return "".join(within_limit(blocks, TEXT_LENGTH))
-
-
-def within_limit(blocks: list[str], limit: int) -> list[str]:
-    """
-    Первые блоки, суммарная длина которых не превышает лимит
-    """
-    kept: list[str] = []
-    total = 0
-    for block in blocks:
-        total += len(block)
-        if total > limit:
-            break
-        kept.append(block)
-    return kept
+    notes = (line.strip() for line in (item.comment or "").splitlines())
+    points = [*fact_lines(item), *(line for line in notes if line)]
+    return [clipped(point, POINT_LENGTH) for point in points[:PLAN_POINTS]]

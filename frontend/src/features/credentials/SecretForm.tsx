@@ -12,7 +12,7 @@ import { Field, Input, REQUIRED, Select, Textarea } from "@/components/ui/Field"
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/errors";
 
-import { SECRET_KINDS, type Secret, type SecretDraft } from "./api";
+import { kindHasValue, SECRET_KINDS, type Secret, type SecretDraft, type SecretKind } from "./api";
 import { FieldsEditor } from "./FieldsEditor";
 import { useCreateSecret, useSecretGroups, useUpdateSecret } from "./hooks";
 import { CONNECTION_FIELD, HOST_FIELD, KIND_VIEWS, kindView, PORT_FIELD } from "./kinds";
@@ -61,8 +61,27 @@ function requireKeyForServices(
   }
 }
 
-function formSchema(valueRequired: boolean) {
-  const value = z.string().max(VALUE_MAX, "Слишком длинное значение");
+/**
+ * Значение нужно виду с секретом, если у записи его ещё нет; ссылке нужен адрес
+ *
+ * Сервер проверяет то же: ссылка хранится без значения, а при переводе из ссылки
+ * в другой вид значение обязательно.
+ */
+function requireKindFields(
+  hasStoredValue: boolean,
+  values: { kind: SecretKind; url: string; value: string },
+  context: z.RefinementCtx,
+) {
+  if (kindHasValue(values.kind)) {
+    if (!hasStoredValue && !values.value) {
+      context.addIssue({ code: "custom", message: REQUIRED, path: ["value"] });
+    }
+  } else if (!values.url) {
+    context.addIssue({ code: "custom", message: REQUIRED, path: ["url"] });
+  }
+}
+
+function formSchema(hasStoredValue: boolean) {
   return z
     .object({
       name: z.string().trim().min(1, REQUIRED).max(NAME_MAX),
@@ -89,10 +108,11 @@ function formSchema(valueRequired: boolean) {
         .trim()
         .regex(KEY_PATTERN, "Латиница в нижнем регистре, цифры, «.», «_» и «-»")
         .or(z.literal("")),
-      value: valueRequired ? value.min(1, REQUIRED) : value,
+      value: z.string().max(VALUE_MAX, "Слишком длинное значение"),
       allowedServices: z.array(z.enum(SERVICES)),
     })
-    .superRefine(requireKeyForServices);
+    .superRefine(requireKeyForServices)
+    .superRefine((values, context) => requireKindFields(hasStoredValue, values, context));
 }
 
 type FormValues = z.infer<ReturnType<typeof formSchema>>;
@@ -128,8 +148,11 @@ function toFormValues(secret: Secret): FormValues {
 }
 
 function toDraft({ value: _value, ...values }: FormValues): SecretDraft {
+  const hasValue = kindHasValue(values.kind);
   return {
     ...values,
+    // Ссылку сервисы не читают: значения у неё нет
+    allowedServices: hasValue ? values.allowedServices : [],
     group: values.group || null,
     source: values.source || null,
     username: values.username || null,
@@ -144,14 +167,20 @@ function generatePassword(): string {
   return Array.from(bytes, (byte) => GENERATED_ALPHABET[byte % GENERATED_ALPHABET.length]).join("");
 }
 
+/** Значение уходит на сервер только у видов, которые его хранят */
+function valueOf(values: FormValues): string {
+  return kindHasValue(values.kind) ? values.value : "";
+}
+
 interface SecretFormProps {
   readonly defaultValues: FormValues;
-  readonly valueRequired: boolean;
+  /** У записи уже сохранено значение, поэтому пустое поле его не меняет */
+  readonly hasStoredValue: boolean;
   readonly submitLabel: string;
   readonly onSubmit: (values: FormValues) => Promise<void>;
 }
 
-function SecretForm({ defaultValues, valueRequired, submitLabel, onSubmit }: SecretFormProps) {
+function SecretForm({ defaultValues, hasStoredValue, submitLabel, onSubmit }: SecretFormProps) {
   const {
     register,
     handleSubmit,
@@ -159,17 +188,19 @@ function SecretForm({ defaultValues, valueRequired, submitLabel, onSubmit }: Sec
     getValues,
     control,
     formState: { errors, isSubmitting },
-  } = useForm<FormValues>({ resolver: zodResolver(formSchema(valueRequired)), defaultValues });
+  } = useForm<FormValues>({ resolver: zodResolver(formSchema(hasStoredValue)), defaultValues });
   const allowed = useWatch({ control, name: "allowedServices" });
   const kind = useWatch({ control, name: "kind" });
   const fieldRows = useFieldArray({ control, name: "fields" });
   const view = kindView(kind);
+  const hasValue = kindHasValue(kind);
+  const valueRequired = hasValue && !hasStoredValue;
   const presentNames = new Set(useWatch({ control, name: "fields" }).map((field) => field.name));
   const suggestions = view.fieldSuggestions.filter((name) => !presentNames.has(name));
   // Поле, которого нет у вида, остаётся видимым, пока в нём есть значение
   const showUsername = view.usernameLabel !== null || Boolean(defaultValues.username);
   const showUrl = view.urlLabel !== null || Boolean(defaultValues.url);
-  const showKey = allowed.length > 0 || Boolean(defaultValues.key);
+  const showKey = hasValue && (allowed.length > 0 || Boolean(defaultValues.key));
 
   /** Строка ssh заполняет пустые логин, хост и порт */
   const fillFromConnection = (index: number) => {
@@ -264,41 +295,47 @@ function SecretForm({ defaultValues, valueRequired, submitLabel, onSubmit }: Sec
             </Field>
           ) : null}
           {showUrl ? (
-            <Field label={view.urlLabel ?? "Адрес"} error={errors.url?.message}>
+            <Field
+              label={view.urlLabel ?? "Адрес"}
+              required={!hasValue}
+              error={errors.url?.message}
+            >
               {(control) => <Input placeholder="https://" {...control} {...register("url")} />}
             </Field>
           ) : null}
         </div>
       ) : null}
-      <Field
-        label={view.valueLabel}
-        required={valueRequired}
-        error={errors.value?.message}
-        hint={
-          valueRequired ? view.valueHint : "Оставь пустым, чтобы не менять сохранённое значение"
-        }
-      >
-        {(control) => (
-          <div className="flex gap-1">
-            <Textarea
-              className="min-h-9 font-mono"
-              rows={view.multiline ? 4 : 1}
-              autoComplete="off"
-              spellCheck={false}
-              {...control}
-              {...register("value")}
-            />
-            {view.generator ? (
-              <IconButton
-                label="Сгенерировать пароль"
-                onClick={() => setValue("value", generatePassword(), { shouldValidate: true })}
-              >
-                <Dices className="size-4" />
-              </IconButton>
-            ) : null}
-          </div>
-        )}
-      </Field>
+      {hasValue ? (
+        <Field
+          label={view.valueLabel}
+          required={valueRequired}
+          error={errors.value?.message}
+          hint={
+            valueRequired ? view.valueHint : "Оставь пустым, чтобы не менять сохранённое значение"
+          }
+        >
+          {(control) => (
+            <div className="flex gap-1">
+              <Textarea
+                className="min-h-9 font-mono"
+                rows={view.multiline ? 4 : 1}
+                autoComplete="off"
+                spellCheck={false}
+                {...control}
+                {...register("value")}
+              />
+              {view.generator ? (
+                <IconButton
+                  label="Сгенерировать пароль"
+                  onClick={() => setValue("value", generatePassword(), { shouldValidate: true })}
+                >
+                  <Dices className="size-4" />
+                </IconButton>
+              ) : null}
+            </div>
+          )}
+        </Field>
+      ) : null}
       <FieldsEditor
         rows={fieldRows.fields}
         fieldProps={(index, part) => register(`fields.${index}.${part}`)}
@@ -308,28 +345,30 @@ function SecretForm({ defaultValues, valueRequired, submitLabel, onSubmit }: Sec
         onRemove={fieldRows.remove}
         onValueBlur={fillFromConnection}
       />
-      <Field label="Доступ сервисам">
-        {(_control, labelId) => (
-          <div role="group" aria-labelledby={labelId} className="flex flex-wrap gap-1.5">
-            {SERVICES.map((service) => (
-              <button
-                key={service}
-                type="button"
-                aria-pressed={allowed.includes(service)}
-                onClick={() => toggleService(service)}
-                className={cn(
-                  "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
-                  allowed.includes(service)
-                    ? "border-accent bg-accent/20 text-ink"
-                    : "border-line text-muted hover:text-ink",
-                )}
-              >
-                {service}
-              </button>
-            ))}
-          </div>
-        )}
-      </Field>
+      {hasValue ? (
+        <Field label="Доступ сервисам">
+          {(_control, labelId) => (
+            <div role="group" aria-labelledby={labelId} className="flex flex-wrap gap-1.5">
+              {SERVICES.map((service) => (
+                <button
+                  key={service}
+                  type="button"
+                  aria-pressed={allowed.includes(service)}
+                  onClick={() => toggleService(service)}
+                  className={cn(
+                    "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+                    allowed.includes(service)
+                      ? "border-accent bg-accent/20 text-ink"
+                      : "border-line text-muted hover:text-ink",
+                  )}
+                >
+                  {service}
+                </button>
+              ))}
+            </div>
+          )}
+        </Field>
+      ) : null}
       {/* Ключ нужен, только когда запись читают сервисы */}
       {showKey ? (
         <Field
@@ -363,7 +402,7 @@ export function CreateSecretDialog({
   const create = useCreateSecret();
   const submit = async (values: FormValues) => {
     try {
-      const id = await create.mutateAsync({ ...toDraft(values), value: values.value });
+      const id = await create.mutateAsync({ ...toDraft(values), value: valueOf(values) });
       toast.success("Запись сохранена");
       control.onOpenChange(false);
       onCreated(id);
@@ -375,7 +414,7 @@ export function CreateSecretDialog({
     <Dialog {...control} title="Новая запись">
       <SecretForm
         defaultValues={EMPTY_FORM}
-        valueRequired
+        hasStoredValue={false}
         submitLabel="Сохранить"
         onSubmit={submit}
       />
@@ -390,7 +429,7 @@ export function EditSecretDialog({
   const update = useUpdateSecret(secret.id);
   const submit = async (values: FormValues) => {
     try {
-      await update.mutateAsync({ ...toDraft(values), value: values.value || undefined });
+      await update.mutateAsync({ ...toDraft(values), value: valueOf(values) || undefined });
       toast.success("Изменения сохранены");
       control.onOpenChange(false);
     } catch (error) {
@@ -401,7 +440,7 @@ export function EditSecretDialog({
     <Dialog {...control} title="Изменить запись" description={secret.name}>
       <SecretForm
         defaultValues={toFormValues(secret)}
-        valueRequired={false}
+        hasStoredValue={kindHasValue(secret.kind)}
         submitLabel="Сохранить"
         onSubmit={submit}
       />

@@ -1,4 +1,4 @@
-import { ChevronDown, Copy, Search, SquareTerminal, UserRound } from "lucide-react";
+import { ChevronDown, Copy, Link2, Search, SquareTerminal, UserRound } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
 import { toast } from "sonner";
@@ -10,7 +10,7 @@ import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/errors";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
-import { SECRET_KINDS, type Secret, type SecretKind } from "./api";
+import { kindHasValue, SECRET_KINDS, type Secret, type SecretKind } from "./api";
 import { useCollapsedGroups } from "./collapsedGroups";
 import { groupSecrets, NO_GROUP } from "./grouping";
 import { useCopySecretValue, useSecretGroups, useSecretList } from "./hooks";
@@ -173,6 +173,7 @@ function SecretRow({ secret }: { readonly secret: Secret }) {
           <span className="block truncate text-xs text-muted">
             {quickFieldValue(secret) ??
               secret.username ??
+              (kindHasValue(secret.kind) ? null : secret.url) ??
               secret.source ??
               KIND_VIEWS[secret.kind].label}
           </span>
@@ -222,13 +223,22 @@ function QuickCopy({ secret }: { readonly secret: Secret }) {
           <UserRound className="size-4" />
         </IconButton>
       ) : null}
-      <IconButton
-        label={`Копировать значение: ${secret.name}`}
-        disabled={copyValue.isPending}
-        onClick={() => copyValue.mutate(secret.id)}
-      >
-        <Copy className="size-4" />
-      </IconButton>
+      {kindHasValue(secret.kind) ? (
+        <IconButton
+          label={`Копировать значение: ${secret.name}`}
+          disabled={copyValue.isPending}
+          onClick={() => copyValue.mutate(secret.id)}
+        >
+          <Copy className="size-4" />
+        </IconButton>
+      ) : (
+        <IconButton
+          label={`Копировать адрес: ${secret.name}`}
+          onClick={() => void copyOpenText(secret.url ?? "", "Адрес скопирован")}
+        >
+          <Link2 className="size-4" />
+        </IconButton>
+      )}
     </span>
   );
 }

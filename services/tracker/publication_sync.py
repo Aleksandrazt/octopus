@@ -13,7 +13,7 @@ from services.common.db.transactions import Transactions
 from services.common.diary.delivery import FilePaths
 from services.tracker.contracts import ItemData, Items
 from services.tracker.diary_sync import finished_item
-from services.tracker.post_draft import draft_text, draft_title
+from services.tracker.post_draft import draft_plan, draft_title
 from services.tracker.publications_client import (
     AlbumFullError,
     IllustrationRejectedError,
@@ -34,9 +34,9 @@ class PublicationDrafts(Protocol):
     Заготовки публикаций, нужные трекеру
     """
 
-    async def create_draft(self, title: str, text: str, source_key: str) -> UUID:
+    async def create_draft(self, title: str, plan: Sequence[str], source_key: str) -> UUID:
         """
-        Создаёт заготовку или возвращает уже созданную из того же источника
+        Создаёт заготовку с планом или возвращает уже созданную из того же источника
         """
         ...
 
@@ -126,7 +126,7 @@ class PostDrafter[Session]:
             raise ItemNotFoundError(item_id)
         source = finished_item(item)
         publication_id = await self._publications.create_draft(
-            draft_title(source), draft_text(source), item_source(item.id_)
+            draft_title(source), draft_plan(source), item_source(item.id_)
         )
         if publication_id != item.publication_id:
             await self._transfer_images(publication_id, item)

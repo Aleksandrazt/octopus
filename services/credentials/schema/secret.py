@@ -91,21 +91,51 @@ class SecretMetadata(BaseModel):
     fields: SecretFields = []
 
 
+KIND_VALUE_ERRORS: Final = {
+    "value_required": "Для этого вида нужно значение",
+    "value_forbidden": "Ссылка хранится без значения",
+    "url_required": "Для ссылки нужен адрес",
+}
+
+
+def kind_value_error(kind: SecretKind, has_value: bool, url: str | None) -> str | None:
+    """
+    Код несоответствия записи виду: ссылке нужен адрес без значения, остальным — значение
+    """
+    if kind.has_value:
+        return None if has_value else "value_required"
+    if has_value:
+        return "value_forbidden"
+    return None if url and url.strip() else "url_required"
+
+
 class CreateSecret(SecretMetadata):
     """
-    Создание записи со значением
+    Создание записи; значение не передаётся только для ссылки
     """
 
     name: Name
     kind: SecretKind
-    value: SecretValue
+    value: SecretValue | None = None
     key: SecretKey | None = None
     allowed_services: list[Service] = []
+
+    @model_validator(mode="after")
+    def value_matches_kind(self) -> Self:
+        """
+        Проверить, что значение и адрес соответствуют виду записи
+        """
+        error = kind_value_error(self.kind, self.value is not None, self.url)
+        if error:
+            raise PydanticCustomError(error, KIND_VALUE_ERRORS[error])
+        return self
 
 
 class UpdateSecret(SecretMetadata):
     """
     Изменение записи; пропущенные поля сохраняют значения
+
+    Соответствие значения виду проверяет сервис: ему известен прежний вид записи.
     """
 
     # MISSING означает пропуск поля PATCH и исключается из JSON и схемы ответа
@@ -220,7 +250,7 @@ class ExportedSecret(BaseModel):
     notes: str | None
     fields: list[SecretField]
     allowed_services: list[str]
-    value: str
+    value: str | None
 
 
 class SecretsExport(BaseModel):

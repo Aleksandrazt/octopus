@@ -9,6 +9,7 @@ import { Input, Select } from "@/components/ui/Field";
 import { SaveState } from "@/components/ui/SaveState";
 import { cn } from "@/lib/cn";
 import { useAutosave, useLeaveWarning } from "@/lib/autosave";
+import { useStoredFlag } from "@/lib/useStoredFlag";
 
 import { AIPanel } from "./AIPanel";
 import { publicationsApi, type EditableStatus, type Publication } from "./api";
@@ -20,12 +21,19 @@ import {
   useUpdatePublication,
 } from "./hooks";
 import { IllustrationsTab } from "./IllustrationsTab";
+import { editablePlan, savablePlan, type EditablePlanPoint } from "./plan";
+import { PlanPanel } from "./PlanPanel";
 import { localIsoDate, STATUS_LABELS, STATUS_TONES } from "./options";
 import { PublishDialog } from "./PublishDialog";
 import { QuotesTab } from "./QuotesTab";
-import { htmlToPlain, TELEGRAM_CAPTION_LIMIT, TELEGRAM_MESSAGE_LIMIT } from "./text";
+import { htmlToPlain } from "./text";
 import { TextEditor } from "./TextEditor";
 import { VersionsTab } from "./VersionsTab";
+
+/** Ключ localStorage: развёрнута ли панель агента; по умолчанию свёрнута, чтобы не мешать тексту */
+const AGENT_PANEL_KEY = "conductor.publications.agentPanelOpen";
+/** Ключ localStorage: развёрнут ли план; по умолчанию открыт, в него подглядывают по ходу */
+const PLAN_PANEL_KEY = "conductor.publications.planPanelOpen";
 
 /** Открытая публикация: редактор, картинки, цитаты, версии и AI-проверка */
 export function PublicationPage() {
@@ -56,6 +64,11 @@ function Workspace({ publication }: { readonly publication: Publication }) {
   const [title, setTitle] = useState(publication.title ?? "");
   const [text, setText] = useState(publication.text);
   const [publishing, setPublishing] = useState(false);
+  // Начальный план — тот же массив, что в состоянии: иначе автосохранение сочтёт его изменённым
+  const [initialPlan] = useState(() => editablePlan(publication.plan));
+  const [plan, setPlan] = useState(initialPlan);
+  const [agentOpen, toggleAgent] = useStoredFlag(AGENT_PANEL_KEY, false);
+  const [planOpen, togglePlan] = useStoredFlag(PLAN_PANEL_KEY, true);
 
   const saveTitle = useCallback(
     (value: string) => update.mutateAsync({ title: value.trim() || null }),
@@ -64,14 +77,20 @@ function Workspace({ publication }: { readonly publication: Publication }) {
   const saveText = useCallback((value: string) => update.mutateAsync({ text: value }), [update]);
   const titleSave = useAutosave(title, publication.title ?? "", saveTitle);
   const textSave = useAutosave(text, publication.text, saveText);
+  const savePlan = useCallback(
+    (value: ReadonlyArray<EditablePlanPoint>) => update.mutateAsync({ plan: savablePlan(value) }),
+    [update],
+  );
+  const planSave = useAutosave(plan, initialPlan, savePlan);
 
   /** Перед вычиткой, версией и публикацией сервер должен знать последний текст */
   const flush = useCallback(async () => {
-    await Promise.all([titleSave.flush(), textSave.flush()]);
-  }, [titleSave, textSave]);
+    await Promise.all([titleSave.flush(), textSave.flush(), planSave.flush()]);
+  }, [titleSave, textSave, planSave]);
 
-  const failed = titleSave.failed || textSave.failed;
-  useLeaveWarning(titleSave.dirty || textSave.dirty || failed);
+  const failed = titleSave.failed || textSave.failed || planSave.failed;
+  const dirty = titleSave.dirty || textSave.dirty || planSave.dirty;
+  useLeaveWarning(dirty || failed);
 
   /**
    * Действие, которое меняет текст на сервере (вычитка, возврат версии): редактор
@@ -122,7 +141,7 @@ function Workspace({ publication }: { readonly publication: Publication }) {
         <SaveState
           saving={update.isPending}
           failed={failed}
-          dirty={titleSave.dirty || textSave.dirty}
+          dirty={dirty}
           onRetry={() => void flush().catch(() => undefined)}
         />
         <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -136,7 +155,14 @@ function Workspace({ publication }: { readonly publication: Publication }) {
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:px-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div
+          className={cn(
+            "mx-auto grid max-w-[1600px] gap-6 px-4 py-6 md:px-8",
+            agentOpen || planOpen
+              ? "lg:grid-cols-[minmax(0,1fr)_320px]"
+              : "lg:grid-cols-[minmax(0,1fr)_auto]",
+          )}
+        >
           <div className="flex min-w-0 flex-col gap-4">
             <input
               value={title}
@@ -161,7 +187,7 @@ function Workspace({ publication }: { readonly publication: Publication }) {
               </Tabs.List>
               <Tabs.Content value="text" className="flex flex-col gap-2">
                 <TextEditor value={text} onChange={setText} readOnly={textLocked} />
-                <CharCounter length={plain.length} />
+                <TextStats text={plain} />
               </Tabs.Content>
               <Tabs.Content value="images">
                 <IllustrationsTab publication={publication} />
@@ -179,7 +205,17 @@ function Workspace({ publication }: { readonly publication: Publication }) {
               </Tabs.Content>
             </Tabs.Root>
           </div>
-          <AIPanel publicationId={publication.id} flush={flush} changeText={changeText} />
+          {/* План и агент рядом с текстом и не уезжают при прокрутке длинного поста */}
+          <div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto">
+            <PlanPanel plan={plan} onChange={setPlan} open={planOpen} onToggle={togglePlan} />
+            <AIPanel
+              publicationId={publication.id}
+              flush={flush}
+              changeText={changeText}
+              open={agentOpen}
+              onToggle={toggleAgent}
+            />
+          </div>
         </div>
       </div>
       {publishing ? (
@@ -204,21 +240,21 @@ function TabTrigger({ value, children }: { readonly value: string; readonly chil
   );
 }
 
-/** Длина текста без разметки и подсказка о лимитах Telegram */
-function CharCounter({ length }: { readonly length: number }) {
-  const overCaption = length > TELEGRAM_CAPTION_LIMIT;
-  const overMessage = length > TELEGRAM_MESSAGE_LIMIT;
+/** Объём текста без разметки, как счётчик в документах; ограничения на длину нет */
+function TextStats({ text }: { readonly text: string }) {
+  const words = text.split(/\s+/).filter(Boolean).length;
   return (
-    <p className={cn("text-xs text-faint", overMessage && "text-red-300")}>
-      {length} симв. · сообщение Telegram до {TELEGRAM_MESSAGE_LIMIT}, подпись к фото до{" "}
-      {TELEGRAM_CAPTION_LIMIT}
-      {overMessage
-        ? " — не влезет в одно сообщение"
-        : overCaption
-          ? " — в подпись к фото не влезет, картинки уйдут отдельным сообщением"
-          : null}
+    <p className="text-xs text-faint">
+      {words} {plural(words, "слово", "слова", "слов")} · {text.length} симв.
     </p>
   );
+}
+
+const PLURAL_RULES = new Intl.PluralRules("ru");
+
+function plural(count: number, one: string, few: string, many: string): string {
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = { one, few, many };
+  return forms[PLURAL_RULES.select(count)] ?? many;
 }
 
 const EDITABLE_STATUSES: ReadonlyArray<EditableStatus> = ["draft", "in_progress"];

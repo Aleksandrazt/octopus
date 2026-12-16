@@ -700,7 +700,7 @@ curl.exe -F "file=@C:\Photos\snow.jpg" -F "caption=Сад" "http://127.0.0.1:800
 
 | Метод и путь | Результат |
 | --- | --- |
-| `POST /credentials` | `name`, `kind` (`password`, `api_key`, `token`, `webhook`, `server`, `session`, `note`, `custom`), `value`; необязательны `group`, `source`, `username`, `url`, `notes`, `fields`, `key` и `allowed_services` |
+| `POST /credentials` | `name`, `kind` (`password`, `api_key`, `token`, `webhook`, `server`, `session`, `note`, `custom`, `link`), `value`; необязательны `group`, `source`, `username`, `url`, `notes`, `fields`, `key` и `allowed_services`. Ссылка (`link`) хранится без `value`, но с обязательным `url` |
 | `GET /credentials` | Метаданные без значений; `search` по названию, логину, адресу, источнику и доп. полям, `kind`, `group`, `key` |
 | `GET`, `PATCH /credentials/{id}` | Метаданные и изменение; новое `value` перешифровывается |
 | `POST /credentials/{id}/reveal` | Расшифрованное значение для копирования |
@@ -747,9 +747,9 @@ Publications хранит заготовки постов. В Telegram серв�
 
 | Метод и путь | Результат |
 | --- | --- |
-| `POST /publications` | Заготовка: `title`, `text` (HTML редактора, можно пустой), `source_key`; с тем же `source_key` возвращает уже созданную |
+| `POST /publications` | Заготовка: `title`, `text` (HTML редактора, можно пустой), `plan` (пункты `{text, done}`, до 200), `source_key`; с тем же `source_key` возвращает уже созданную |
 | `GET /publications` | Список с картинками и цитатами, фильтр `status` (можно повторять), сортировка `created_at` или `updated_at` |
-| `GET`, `PATCH /publications/{id}` | Чтение и изменение `title`, `text`, `status` (`draft`, `in_progress`) и `post_url` |
+| `GET`, `PATCH /publications/{id}` | Чтение и изменение `title`, `text`, `plan`, `status` (`draft`, `in_progress`) и `post_url`; `plan` заменяется целиком |
 | `POST /publications/bulk-delete` | Удаление вместе с картинками, цитатами, версиями и проверками |
 | `POST /publications/existing` | Какие из переданных UUID ещё есть |
 | `POST /publications/{id}/publish` | «Выложено»: необязательные `post_url` и `published_on`; ответ `{diary_entry_id, diary_error}` |

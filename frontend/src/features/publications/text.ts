@@ -1,9 +1,5 @@
 import { diffWords as diffWordTokens } from "diff";
 
-/** Ограничения Telegram: сообщение и подпись к фото или альбому */
-export const TELEGRAM_MESSAGE_LIMIT = 4096;
-export const TELEGRAM_CAPTION_LIMIT = 1024;
-
 /** Блочные теги редактора: после них в обычном тексте начинается новая строка */
 const BLOCK_TAGS = new Set(["P", "H1", "H2", "H3", "LI", "BLOCKQUOTE", "PRE", "DIV"]);
 

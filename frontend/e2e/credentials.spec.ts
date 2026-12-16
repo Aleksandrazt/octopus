@@ -24,7 +24,7 @@ test.describe("учётные данные", () => {
 
     await page.getByRole("combobox", { name: "Группа" }).selectOption("Разработка");
     await expect(page.getByRole("link", { name: /OpenAI/ })).toBeHidden();
-    await expect(page.getByRole("list", { name: "Записи" }).getByRole("link")).toHaveCount(3);
+    await expect(page.getByRole("list", { name: "Записи" }).getByRole("link")).toHaveCount(4);
   });
 
   test("копирует значение прямо из списка", async ({ page, context }) => {
@@ -45,7 +45,7 @@ test.describe("учётные данные", () => {
     expect(file.suggestedFilename()).toMatch(/^credentials-\d{4}-\d{2}-\d{2}\.json$/);
 
     await page.getByLabel("Файл импорта").setInputFiles(await file.path());
-    await expect(page.getByText("Импорт завершён: создано 0, обновлено 8")).toBeVisible();
+    await expect(page.getByText("Импорт завершён: создано 0, обновлено 9")).toBeVisible();
   });
 
   test("сохраняет сервер из строки ssh и копирует её из списка", async ({ page, context }) => {

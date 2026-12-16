@@ -24,10 +24,12 @@ const DAY_MS = 86_400_000;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString();
 
 export function mockSecret(
-  fields: Partial<MockSecret> & Pick<MockSecret, "name" | "kind" | "value">,
+  fields: Partial<MockSecret> & Pick<MockSecret, "name" | "kind">,
 ): MockSecret {
   return {
     id_: crypto.randomUUID(),
+    // Ссылка хранится без значения, reveal отдаёт пустую строку, как сервис
+    value: "",
     key: null,
     group: null,
     source: null,
@@ -122,6 +124,13 @@ function demoSecrets(): MockSecret[] {
       url: "https://hub.docker.com",
       value: "dh-secret",
     }),
+    mockSecret({
+      name: "Вики команды",
+      kind: "link",
+      group: "Разработка",
+      url: "https://wiki.example.com",
+      notes: "Регламенты и онбординг",
+    }),
   ];
 }
 
@@ -165,7 +174,10 @@ function groups() {
     .map(([name, count]) => ({ name, count }));
 }
 
-type ImportedSecret = Omit<MockSecret, "id_" | "created_at" | "updated_at">;
+/** У ссылки в файле экспорта значение null */
+type ImportedSecret = Omit<MockSecret, "id_" | "created_at" | "updated_at" | "value"> & {
+  value: string | null;
+};
 
 /** Та же замена совпавших записей, что у POST /credentials/import */
 function importSecrets(items: ReadonlyArray<ImportedSecret>) {
@@ -174,7 +186,8 @@ function importSecrets(items: ReadonlyArray<ImportedSecret>) {
   const now = new Date().toISOString();
   // Каждая запись заменяется не больше одного раза, как skip в репозитории
   const handled = new Set<string>();
-  for (const item of items) {
+  for (const { value, ...item } of items) {
+    const record = { ...item, value: value ?? "" };
     const existing = [...store.values()].find(
       (secret) =>
         !handled.has(secret.id_) &&
@@ -183,11 +196,11 @@ function importSecrets(items: ReadonlyArray<ImportedSecret>) {
           : !secret.key && secret.name === item.name && secret.group === item.group),
     );
     if (existing) {
-      store.set(existing.id_, { ...existing, ...item, updated_at: now });
+      store.set(existing.id_, { ...existing, ...record, updated_at: now });
       handled.add(existing.id_);
       updated += 1;
     } else {
-      const secret = mockSecret({ ...item, created_at: now, updated_at: now });
+      const secret = mockSecret({ ...record, created_at: now, updated_at: now });
       store.set(secret.id_, secret);
       handled.add(secret.id_);
       created += 1;
@@ -218,7 +231,10 @@ export const credentialsHandlers = [
       version: 1,
       exported_at: new Date().toISOString(),
       items: [...store.values()].map(
-        ({ id_: _id, created_at: _created, updated_at: _updated, ...item }) => item,
+        ({ id_: _id, created_at: _created, updated_at: _updated, ...item }) => ({
+          ...item,
+          value: item.kind === "link" ? null : item.value,
+        }),
       ),
     }),
   ),
@@ -231,7 +247,8 @@ export const credentialsHandlers = [
     return item ? HttpResponse.json(metadata(item)) : notFound();
   }),
   http.post(url(""), async ({ request }) => {
-    const body = (await request.json()) as Pick<MockSecret, "name" | "kind" | "value">;
+    const body = (await request.json()) as Pick<MockSecret, "name" | "kind"> &
+      Partial<Pick<MockSecret, "value">>;
     const now = new Date().toISOString();
     const created = mockSecret({ ...body, created_at: now, updated_at: now });
     store.set(created.id_, created);

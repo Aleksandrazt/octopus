@@ -40,7 +40,12 @@ from services.credentials.schema.secret import (
     ServiceSecret,
     UpdateSecret,
 )
-from services.credentials.service import AccessDeniedError, SecretNotFoundError, SecretService
+from services.credentials.service import (
+    AccessDeniedError,
+    KindValueError,
+    SecretNotFoundError,
+    SecretService,
+)
 
 SECRET_NOT_FOUND: Final = "Запись не найдена"
 BEARER_PREFIX: Final = "Bearer "
@@ -172,7 +177,11 @@ async def update(
     """
     Изменить метаданные или заменить значение
     """
-    if not await service.update(secret_id, record):
+    try:
+        updated = await service.update(secret_id, record)
+    except KindValueError as exc:
+        raise HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc)) from None
+    if not updated:
         raise secret_not_found()
     return OperationStatus(status=Status.OK)
 

@@ -20,8 +20,14 @@ export const SECRET_KINDS = [
   "session",
   "note",
   "custom",
+  "link",
 ] as const;
 export type SecretKind = (typeof SECRET_KINDS)[number];
+
+/** Ссылка хранит только название и адрес, как SecretKind.has_value в services/credentials */
+export function kindHasValue(kind: SecretKind): boolean {
+  return kind !== "link";
+}
 
 /** Открытое доп. поле записи: модель API, строка подключения, хост */
 const secretFieldSchema = z.object({ name: z.string(), value: z.string() });
@@ -79,7 +85,8 @@ const exportedSecretSchema = z.object({
   notes: z.string().nullable(),
   fields: z.array(secretFieldSchema).default([]),
   allowed_services: z.array(z.string()),
-  value: z.string(),
+  /** У ссылки значения нет */
+  value: z.string().nullable(),
 });
 
 /** Файл экспорта: его же без изменений принимает импорт */
@@ -117,6 +124,7 @@ export interface SecretDraft {
 }
 
 export interface NewSecret extends SecretDraft {
+  /** Пустое значение у ссылки не отправляется */
   readonly value: string;
 }
 
