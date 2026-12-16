@@ -45,7 +45,7 @@ from services.common.uploads import UPLOAD_CHUNK_BYTES, upload_chunks, upload_er
 from services.tracker.config import TrackerConfig
 from services.tracker.contracts import Images, Items, Quotes
 from services.tracker.db.repository import ImageRepository, ItemRepository, QuoteRepository
-from services.tracker.diary_sync import DiaryWriter, ItemNotCompletedError
+from services.tracker.diary_sync import DiaryWriter, ItemNotCompletedError, QuoteNotFoundError
 from services.tracker.livelib import parse_read_shelf
 from services.tracker.publication_sync import PostDrafter
 from services.tracker.publications_client import (
@@ -94,6 +94,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     files = LocalFileStorage(config.files_dir)
     # На экземплярах ORM поля Mapped возвращают значения, описанные в контрактах.
     items_factory = cast(Callable[[AsyncSession], Items], ItemRepository)
+    quotes_factory = cast(Callable[[AsyncSession], Quotes], QuoteRepository)
     app.state.tracker_service = TrackerService(
         engine,
         items_factory,
@@ -101,9 +102,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         files,
         UploadRules.images(config.max_image_bytes),
     )
-    app.state.quote_service = QuoteService(
-        engine, items_factory, cast(Callable[[AsyncSession], Quotes], QuoteRepository)
-    )
+    app.state.quote_service = QuoteService(engine, items_factory, quotes_factory)
     app.state.max_import_bytes = config.max_import_bytes
     app.state.diary_writer = None
     app.state.post_drafter = None
@@ -111,7 +110,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         if config.diary_url:
             http = await stack.enter_async_context(httpx.AsyncClient(timeout=DIARY_HTTP_TIMEOUT))
             diary = HttpDiary(http, config.diary_url)
-            app.state.diary_writer = DiaryWriter(engine, items_factory, diary, files)
+            app.state.diary_writer = DiaryWriter(
+                engine, items_factory, quotes_factory, diary, files
+            )
         if config.publications_url:
             http = await stack.enter_async_context(
                 httpx.AsyncClient(timeout=PUBLICATIONS_HTTP_TIMEOUT)
@@ -217,10 +218,8 @@ async def sync_diary_links(writer: DiaryWriterDependency) -> ForgottenDiaryEntri
     """
     Убрать ссылки на записи, удалённые в дневнике: после этого снова можно добавить запись
     """
-    if writer is None:
-        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, DIARY_DISABLED)
     try:
-        return ForgottenDiaryEntries(cleared=await writer.forget_deleted())
+        return ForgottenDiaryEntries(cleared=await require_writer(writer).forget_deleted())
     except DiaryUnavailableError:
         raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, DIARY_UNAVAILABLE) from None
 
@@ -296,10 +295,8 @@ async def add_to_diary(item_id: UUID, writer: DiaryWriterDependency) -> CreatedR
     """
     Записать в дневник завершённую позицию; повторный вызов вернёт ту же запись
     """
-    if writer is None:
-        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, DIARY_DISABLED)
     try:
-        entry_id = await writer.write(item_id)
+        entry_id = await require_writer(writer).write(item_id)
     except ItemNotFoundError:
         raise not_found(ITEM_NOT_FOUND) from None
     except ItemNotCompletedError:
@@ -307,6 +304,15 @@ async def add_to_diary(item_id: UUID, writer: DiaryWriterDependency) -> CreatedR
     except (DiaryUnavailableError, DiaryEntryGoneError):
         raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, DIARY_UNAVAILABLE) from None
     return CreatedRecord(id=entry_id)
+
+
+def require_writer(writer: DiaryWriter | None) -> DiaryWriter:
+    """
+    Вернуть запись в дневник или отказать, если Diary не подключён
+    """
+    if writer is None:
+        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, DIARY_DISABLED)
+    return writer
 
 
 @items.post("/{item_id}/publication-draft", status_code=HTTPStatus.CREATED)
@@ -395,6 +401,20 @@ async def update_quote(
     if not await service.update(quote_id, record):
         raise not_found(QUOTE_NOT_FOUND)
     return OperationStatus(status=Status.OK)
+
+
+@quotes.post("/{quote_id}/diary-entry", status_code=HTTPStatus.CREATED)
+async def add_quote_to_diary(quote_id: UUID, writer: DiaryWriterDependency) -> CreatedRecord:
+    """
+    Записать цитату в дневник отдельной записью; повторный вызов вернёт ту же запись
+    """
+    try:
+        entry_id = await require_writer(writer).write_quote(quote_id)
+    except QuoteNotFoundError:
+        raise not_found(QUOTE_NOT_FOUND) from None
+    except (DiaryUnavailableError, DiaryEntryGoneError):
+        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, DIARY_UNAVAILABLE) from None
+    return CreatedRecord(id=entry_id)
 
 
 @quotes.delete("/{quote_id}")

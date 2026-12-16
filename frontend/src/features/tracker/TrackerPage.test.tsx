@@ -413,6 +413,75 @@ describe("трекер: страница", () => {
     expect(await within(quotes).findByText(/Цитат пока нет/)).toBeInTheDocument();
   });
 
+  it("отправляет отдельную цитату в дневник и снова предлагает её после удаления записи", async () => {
+    const user = userEvent.setup();
+    const quote = (text: string, diaryEntryId: string | null, position: number) => ({
+      id_: crypto.randomUUID(),
+      text,
+      source: null,
+      diary_entry_id: diaryEntryId,
+      position,
+      created_at: "2026-01-01T00:00:00Z",
+    });
+    const picnic = mockItem({
+      kind: "book",
+      title: "Пикник на обочине",
+      status: "in_progress",
+      quotes: [quote("Счастье для всех, даром", null, 0), quote("Зона", "entry-zone", 1)],
+    });
+    resetTracker([picnic]);
+    deleteMockDiaryEntry("entry-zone");
+    renderApp("/tracker/books?status=all");
+    await user.click(await screen.findByRole("button", { name: "Открыть: Пикник на обочине" }));
+    const dialog = await screen.findByRole("dialog", { name: "Пикник на обочине" });
+    const quotes = within(dialog).getByRole("region", { name: "Цитаты" });
+    const stored = () =>
+      trackerItems().find((item) => item.title === "Пикник на обочине")?.quotes ?? [];
+
+    // Запись второй цитаты удалили в дневнике: сверка при открытии вернула ей кнопку
+    await waitFor(() => expect(stored()[1]?.diary_entry_id).toBeNull());
+    expect(
+      await within(quotes).findByRole("button", { name: "В дневник: Цитата 2" }),
+    ).toBeInTheDocument();
+
+    // Позиция ещё не прочитана, но цитату записать уже можно
+    await user.click(within(quotes).getByRole("button", { name: "В дневник: Цитата 1" }));
+    await waitFor(() => expect(stored()[0]?.diary_entry_id).toBeTruthy());
+    expect(await screen.findByText("Цитата добавлена в дневник")).toBeInTheDocument();
+    expect(
+      await within(quotes).findByRole("img", { name: "Есть запись в дневнике: Цитата 1" }),
+    ).toBeInTheDocument();
+    expect(
+      within(quotes).queryByRole("button", { name: "В дневник: Цитата 1" }),
+    ).not.toBeInTheDocument();
+    expect(trackerItems()[0]?.diary_entry_id).toBeNull();
+  });
+
+  it("не предлагает отправить цитату в дневник без подключённого дневника", async () => {
+    const user = userEvent.setup();
+    const quoted = mockItem({
+      kind: "movie",
+      title: "Солярис",
+      quotes: [
+        {
+          id_: crypto.randomUUID(),
+          text: "Человеку нужен человек",
+          source: null,
+          diary_entry_id: null,
+          position: 0,
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    });
+    resetTracker([quoted], { diary: false });
+    renderApp("/tracker/movies?status=all");
+    await user.click(await screen.findByRole("button", { name: "Открыть: Солярис" }));
+    const dialog = await screen.findByRole("dialog", { name: "Солярис" });
+    const row = await within(dialog).findByRole("listitem", { name: "Цитата 1" });
+    expect(within(row).getByRole("button", { name: "Копировать: Цитата 1" })).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /В дневник/ })).not.toBeInTheDocument();
+  });
+
   it("не сохраняет поле с ошибкой и досохраняет правку при закрытии окна", async () => {
     const user = userEvent.setup();
     open();

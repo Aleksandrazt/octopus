@@ -1,4 +1,4 @@
-import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
+import { BookHeart, BookPlus, Copy, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -17,6 +17,8 @@ export interface QuoteDraft {
 
 export interface QuoteItem extends QuoteDraft {
   readonly id: string;
+  /** Запись дневника с цитатой, если цитату туда уже отправили */
+  readonly diaryEntryId?: string | null;
 }
 
 interface QuoteListProps {
@@ -24,6 +26,8 @@ interface QuoteListProps {
   readonly onAdd: (draft: QuoteDraft) => Promise<unknown>;
   readonly onUpdate: (id: string, draft: QuoteDraft) => Promise<unknown>;
   readonly onRemove: (id: string) => Promise<unknown>;
+  /** Отправить цитату в дневник отдельной записью; без обработчика кнопки нет */
+  readonly onSendToDiary?: (id: string) => Promise<unknown>;
   /** Подсказка под пустым списком */
   readonly emptyText: string;
   /** Подсказка в поле источника: «Автор, книга, серия» или «Персонаж, глава, таймкод» */
@@ -36,6 +40,7 @@ export function QuoteList({
   onAdd,
   onUpdate,
   onRemove,
+  onSendToDiary,
   emptyText,
   sourcePlaceholder = "Автор, книга, серия",
 }: QuoteListProps) {
@@ -52,6 +57,7 @@ export function QuoteList({
               placeholder={sourcePlaceholder}
               onUpdate={(draft) => onUpdate(quote.id, draft)}
               onRemove={() => onRemove(quote.id)}
+              onSendToDiary={onSendToDiary ? () => onSendToDiary(quote.id) : undefined}
             />
           ))}
         </ul>
@@ -142,11 +148,13 @@ interface QuoteRowProps {
   readonly placeholder: string;
   readonly onUpdate: (draft: QuoteDraft) => Promise<unknown>;
   readonly onRemove: () => Promise<unknown>;
+  readonly onSendToDiary?: () => Promise<unknown>;
 }
 
-function QuoteRow({ quote, name, placeholder, onUpdate, onRemove }: QuoteRowProps) {
+function QuoteRow({ quote, name, placeholder, onUpdate, onRemove, onSendToDiary }: QuoteRowProps) {
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [sending, setSending] = useState(false);
 
   if (editing) {
     return (
@@ -178,6 +186,13 @@ function QuoteRow({ quote, name, placeholder, onUpdate, onRemove }: QuoteRowProp
       .finally(() => setRemoving(false));
   };
 
+  const sendToDiary = (send: () => Promise<unknown>) => {
+    setSending(true);
+    send()
+      .catch(() => undefined)
+      .finally(() => setSending(false));
+  };
+
   return (
     <li aria-label={name} className="flex gap-2 rounded-xl border border-line bg-panel px-3 py-2">
       <blockquote className="min-w-0 flex-1 border-l-2 border-amber-400/60 pl-3">
@@ -187,6 +202,25 @@ function QuoteRow({ quote, name, placeholder, onUpdate, onRemove }: QuoteRowProp
         ) : null}
       </blockquote>
       <div className="flex shrink-0 items-start">
+        {quote.diaryEntryId ? (
+          <span
+            role="img"
+            aria-label={`Есть запись в дневнике: ${name}`}
+            title="Есть запись в дневнике"
+            className="inline-flex size-8 items-center justify-center text-rose-300"
+          >
+            <BookHeart className="size-3.5" />
+          </span>
+        ) : onSendToDiary ? (
+          <IconButton
+            label={`В дневник: ${name}`}
+            disabled={sending}
+            className="hover:text-rose-300"
+            onClick={() => sendToDiary(onSendToDiary)}
+          >
+            <BookPlus className="size-3.5" />
+          </IconButton>
+        ) : null}
         <IconButton label={`Копировать: ${name}`} onClick={() => void copy()}>
           <Copy className="size-3.5" />
         </IconButton>

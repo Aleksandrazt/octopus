@@ -115,7 +115,10 @@ export function useRemoveImage() {
   });
 }
 
-/** Добавить, изменить и удалить цитаты позиции; после каждого изменения список перечитывается */
+/**
+ * Добавить, изменить, удалить цитаты позиции и записать цитату в дневник;
+ * после каждого изменения список перечитывается
+ */
 export function useItemQuotes(itemId: string) {
   const invalidate = useInvalidateTracker();
   const add = useMutation({
@@ -134,7 +137,15 @@ export function useItemQuotes(itemId: string) {
     onSuccess: invalidate,
     onError: notifyError,
   });
-  return { add, update, remove };
+  const toDiary = useMutation({
+    mutationFn: (id: string) => trackerApi.addQuoteToDiary(id),
+    onSuccess: async () => {
+      toast.success("Цитата добавлена в дневник");
+      await invalidate();
+    },
+    onError: notifyError,
+  });
+  return { add, update, remove, toDiary };
 }
 
 export function useImportLivelib() {

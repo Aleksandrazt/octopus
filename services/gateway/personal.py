@@ -84,6 +84,7 @@ tracker = service_router(
         Route("/tracker/items/{item_id}/quotes", POST, CREATED),
         Route("/tracker/quotes/{quote_id}", PATCH),
         Route("/tracker/quotes/{quote_id}", DELETE),
+        Route("/tracker/quotes/{quote_id}/diary-entry", POST, CREATED),
         Route("/tracker/import/livelib", POST, stream=True),
         Route("/tracker/creators/top", GET),
     ],

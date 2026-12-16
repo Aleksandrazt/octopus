@@ -88,6 +88,7 @@ export interface MockQuote {
   id_: string;
   text: string;
   source: string | null;
+  diary_entry_id: string | null;
   position: number;
   created_at: string;
 }
@@ -191,9 +192,9 @@ export function resetTracker(
   publicationsConnected = publications;
   items.forEach((item) => {
     store.set(item.id_, item);
-    if (item.diary_entry_id) {
-      diaryEntries.add(item.diary_entry_id);
-    }
+    [item.diary_entry_id, ...item.quotes.map((quote) => quote.diary_entry_id)]
+      .filter((entryId) => entryId !== null)
+      .forEach((entryId) => diaryEntries.add(entryId));
   });
 }
 
@@ -369,11 +370,21 @@ export const trackerHandlers = [
     if (!diaryConnected) {
       return diaryDisabled();
     }
+    const alive = (entryId: string | null) => !entryId || diaryEntries.has(entryId);
     let cleared = 0;
     store.forEach((item) => {
-      if (item.diary_entry_id && !diaryEntries.has(item.diary_entry_id)) {
-        store.set(item.id_, { ...item, diary_entry_id: null });
-        cleared += 1;
+      const quotes = item.quotes.map((quote) =>
+        alive(quote.diary_entry_id) ? quote : { ...quote, diary_entry_id: null },
+      );
+      const goneQuotes = quotes.filter((quote, index) => quote !== item.quotes[index]).length;
+      const goneItem = alive(item.diary_entry_id) ? 0 : 1;
+      if (goneItem || goneQuotes) {
+        store.set(item.id_, {
+          ...item,
+          diary_entry_id: goneItem ? null : item.diary_entry_id,
+          quotes,
+        });
+        cleared += goneItem + goneQuotes;
       }
     });
     return HttpResponse.json({ cleared });
@@ -433,6 +444,7 @@ export const trackerHandlers = [
       id_: crypto.randomUUID(),
       text: body.text.trim(),
       source: body.source?.trim() || null,
+      diary_entry_id: null,
       position: item.quotes.length,
       created_at: new Date(Date.UTC(2026, 0, 1)).toISOString(),
     };
@@ -452,6 +464,25 @@ export const trackerHandlers = [
       ),
     });
     return HttpResponse.json({ status: "ok" });
+  }),
+  http.post(url("/quotes/:id/diary-entry"), ({ params }) => {
+    if (!diaryConnected) {
+      return diaryDisabled();
+    }
+    const owner = quoteOwner(String(params.id));
+    const quote = owner?.quotes.find((candidate) => candidate.id_ === params.id);
+    if (!owner || !quote) {
+      return quoteNotFound();
+    }
+    const entryId = quote.diary_entry_id ?? crypto.randomUUID();
+    diaryEntries.add(entryId);
+    store.set(owner.id_, {
+      ...owner,
+      quotes: owner.quotes.map((candidate) =>
+        candidate.id_ === quote.id_ ? { ...candidate, diary_entry_id: entryId } : candidate,
+      ),
+    });
+    return HttpResponse.json({ id: entryId }, { status: 201 });
   }),
   http.delete(url("/quotes/:id"), ({ params }) => {
     const owner = quoteOwner(String(params.id));

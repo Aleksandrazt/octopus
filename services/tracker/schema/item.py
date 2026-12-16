@@ -189,6 +189,7 @@ class ReadQuote(BaseObject):
 
     text: str
     source: str | None
+    diary_entry_id: UUID | None
     position: int
     created_at: datetime
 
@@ -303,7 +304,7 @@ class ImportResult(BaseModel):
 
 class ForgottenDiaryEntries(BaseModel):
     """
-    Сколько позиций потеряли ссылку на удалённую в дневнике запись
+    Сколько позиций и цитат потеряли ссылку на удалённую в дневнике запись
     """
 
     cleared: int

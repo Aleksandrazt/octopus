@@ -1,12 +1,14 @@
 """
-Текст записи дневника о завершённой позиции
+Текст записи дневника о завершённой позиции и о цитате из неё
 """
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Final
+from uuid import UUID
 
+from services.common.diary.client import QUOTE_AUTHOR_FIELD, QUOTE_SOURCE_FIELD
 from services.common.diary.delivery import DiaryNote, NoteImage, diary_title
 from services.tracker.enums import TitleKind
 
@@ -87,4 +89,72 @@ def diary_note(item: FinishedItem, today: date) -> DiaryNote:
         title=note_title(item),
         text=note_text(item),
         images=item.images,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class QuotedItem:
+    """
+    Цитата и поля позиции, из которых собирается запись дневника
+    """
+
+    kind: TitleKind
+    title: str
+    creator: str | None
+    text: str
+    source: str | None
+
+
+def quote_source(quote: QuotedItem) -> str:
+    """
+    Источник цитаты для подписи: название позиции и, если указано, место в ней
+    """
+    return f"{quote.title}, {quote.source}" if quote.source else quote.title
+
+
+def quote_values(quote: QuotedItem) -> dict[str, str]:
+    """
+    Значения полей типа «Цитата»: автор позиции и источник, без пустых
+    """
+    values = {QUOTE_AUTHOR_FIELD: quote.creator, QUOTE_SOURCE_FIELD: quote_source(quote)}
+    return {field: value for field, value in values.items() if value}
+
+
+def quote_note_title(quote: QuotedItem) -> str:
+    """
+    Заголовок обычной записи вида «Цитата из «Тихий Дон»»
+    """
+    return diary_title(f"Цитата из «{quote.title}»")
+
+
+def quote_note_text(quote: QuotedItem) -> str:
+    """
+    Текст обычной записи: цитата в кавычках, её источник и автор позиции отдельным абзацем
+    """
+    quoted = f"«{quote.text.strip()}»" + (f"\n— {quote.source}" if quote.source else "")
+    creator = f"{CREATOR_LABELS[quote.kind]}: {quote.creator}" if quote.creator else ""
+    return "\n\n".join(paragraph for paragraph in (quoted, creator) if paragraph)
+
+
+def quote_diary_note(quote: QuotedItem, today: date, template_id: UUID | None) -> DiaryNote:
+    """
+    Собрать запись дневника с цитатой за сегодняшний день
+
+    С типом «Цитата» запись хранит голый текст цитаты, а автора и источник — в полях типа,
+    заголовка у неё нет. Без такого типа в дневнике запись обычная.
+    """
+    if template_id is None:
+        return DiaryNote(
+            entry_date=today,
+            title=quote_note_title(quote),
+            text=quote_note_text(quote),
+            images=(),
+        )
+    return DiaryNote(
+        entry_date=today,
+        title=None,
+        text=quote.text.strip(),
+        images=(),
+        template_id=template_id,
+        values=quote_values(quote),
     )

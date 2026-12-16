@@ -3,8 +3,8 @@
 """
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from itertools import batched
 from pathlib import Path
@@ -34,13 +34,18 @@ class NoteImage:
 @dataclass(frozen=True, slots=True)
 class DiaryNote:
     """
-    Запись дневника: дата, заголовок, текст и прикрепляемые изображения
+    Запись дневника: дата, заголовок, текст, прикрепляемые изображения и тип записи
+
+    Без типа запись обычная. Заголовок записи с типом собирает Diary по шаблону типа,
+    поэтому у неё title может быть None.
     """
 
     entry_date: date
-    title: str
+    title: str | None
     text: str
     images: Sequence[NoteImage]
+    template_id: UUID | None = None
+    values: Mapping[str, str] = field(default_factory=dict)
 
 
 class DiaryEntries(Protocol):
@@ -48,9 +53,16 @@ class DiaryEntries(Protocol):
     Записи дневника, нужные доставке
     """
 
-    async def create_entry(self, entry_date: date, title: str, text: str) -> UUID:
+    async def create_entry(
+        self,
+        entry_date: date,
+        title: str | None,
+        text: str,
+        template_id: UUID | None = None,
+        values: Mapping[str, str] | None = None,
+    ) -> UUID:
         """
-        Создаёт запись и возвращает её UUID
+        Создаёт запись, обычную или по типу записи, и возвращает её UUID
         """
         ...
 
@@ -97,7 +109,8 @@ class DiaryDelivery:
 
     UUID записи запоминается до загрузки изображений, поэтому повтор только догружает
     кадры, а одинаковые файлы Diary не дублирует. Если запись удалили в дневнике,
-    создаётся новая.
+    создаётся новая: об удалении скажет загрузка кадра, а у записи без кадров
+    его проверяет отдельный запрос.
     """
 
     def __init__(self, diary: DiaryEntries, files: FilePaths) -> None:
@@ -138,10 +151,21 @@ class DiaryDelivery:
         Создать запись, если её ещё нет, и прикрепить к ней изображения
         """
         if entry_id is None:
-            entry_id = await self._diary.create_entry(note.entry_date, note.title, note.text)
+            entry_id = await self._diary.create_entry(
+                note.entry_date, note.title, note.text, note.template_id, note.values
+            )
             await remember(entry_id)
+        elif not note.images:
+            await self._ensure_exists(entry_id)
         await self._attach_images(entry_id, note)
         return entry_id
+
+    async def _ensure_exists(self, entry_id: UUID) -> None:
+        """
+        Сообщить DiaryEntryGoneError, если записи уже нет в дневнике
+        """
+        if entry_id not in await self._diary.existing_entries([entry_id]):
+            raise DiaryEntryGoneError(entry_id)
 
     async def _attach_images(self, entry_id: UUID, note: DiaryNote) -> None:
         """

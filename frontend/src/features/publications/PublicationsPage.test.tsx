@@ -277,6 +277,7 @@ describe("публикации из трекера", () => {
           id_: crypto.randomUUID(),
           text: "Пусть исполнится то, что задумано",
           source: "Писатель",
+          diary_entry_id: null,
           position: 0,
           created_at: "2026-01-01T00:00:00Z",
         },

@@ -33,6 +33,7 @@ import {
 import {
   useAddImages,
   useCreateItem,
+  useDiaryConnected,
   useInvalidateTracker,
   useRemoveImage,
   useUpdateItem,
@@ -318,7 +319,8 @@ export function EditItemDialog({
  * потому что вложить одну форму в другую нельзя
  */
 function ItemQuotes({ item }: { readonly item: TrackedItem }) {
-  const { add, update, remove } = useItemQuotes(item.id);
+  const { add, update, remove, toDiary } = useItemQuotes(item.id);
+  const diaryConnected = useDiaryConnected();
   return (
     <section aria-label="Цитаты" className="mt-6 flex flex-col gap-2 border-t border-line pt-4">
       <h3 className="text-xs font-medium text-muted">Цитаты</h3>
@@ -327,6 +329,7 @@ function ItemQuotes({ item }: { readonly item: TrackedItem }) {
         onAdd={(draft) => add.mutateAsync(draft)}
         onUpdate={(id, draft) => update.mutateAsync({ id, ...draft })}
         onRemove={(id) => remove.mutateAsync(id)}
+        onSendToDiary={diaryConnected ? (id) => toDiary.mutateAsync(id) : undefined}
         sourcePlaceholder="Персонаж, глава, страница или таймкод"
         emptyText="Цитат пока нет. Сохрани фразы, которые хочется запомнить: они уйдут и в заготовку поста."
       />

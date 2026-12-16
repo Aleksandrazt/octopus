@@ -172,5 +172,7 @@ class TrackedQuote(Base):
     text: Mapped[str] = mapped_column(String(QUOTE_LENGTH))
     # Кто сказал или где найти: персонаж, глава, страница, таймкод
     source: Mapped[str | None] = mapped_column(String(QUOTE_SOURCE_LENGTH))
+    # Запись дневника с цитатой: повторная отправка новую запись не создаёт
+    diary_entry_id: Mapped[UUID | None] = mapped_column(Uuid)
     position: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

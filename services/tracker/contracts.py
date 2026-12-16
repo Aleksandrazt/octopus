@@ -45,6 +45,7 @@ class QuoteData(Protocol):
     item_id: UUID
     text: str
     source: str | None
+    diary_entry_id: UUID | None
     position: int
     created_at: datetime
 
@@ -186,6 +187,12 @@ class Quotes(Protocol):
         """
         ...
 
+    async def get(self, record_id: UUID) -> QuoteData | None:
+        """
+        Читает цитату
+        """
+        ...
+
     async def update(self, record_id: UUID, record: UpdateQuote) -> QuoteData | None:
         """
         Меняет текст, источник или место цитаты
@@ -201,5 +208,23 @@ class Quotes(Protocol):
     async def next_position(self, item_id: UUID) -> int:
         """
         Возвращает место для новой цитаты в конце позиции
+        """
+        ...
+
+    async def set_diary_entry(self, quote_id: UUID, entry_id: UUID | None) -> None:
+        """
+        Запоминает запись дневника с цитатой
+        """
+        ...
+
+    async def diary_entries(self) -> list[UUID]:
+        """
+        Возвращает записи дневника, на которые ссылаются цитаты
+        """
+        ...
+
+    async def forget_diary_entries(self, entry_ids: Collection[UUID]) -> int:
+        """
+        Убирает ссылки на удалённые записи дневника и возвращает число цитат
         """
         ...
