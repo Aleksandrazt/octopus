@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated, Any, Final, Protocol, Self
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import (
     MISSING,
@@ -27,6 +27,7 @@ MAX_LIST_ROWS: Final = 50
 MAX_TEXT_VALUE: Final = 2000
 FIELD_ID_LENGTH: Final = 12
 MAX_TITLE_LENGTH: Final = 200
+MAX_CHOICE_OPTIONS: Final = 20
 
 TemplateName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
@@ -35,6 +36,7 @@ FieldLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=
 FieldUnit = Annotated[str, StringConstraints(strip_whitespace=True, max_length=20)]
 FieldId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
 TextValue = Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_TEXT_VALUE)]
+OptionLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
 TitlePattern = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TITLE_LENGTH)
 ]
@@ -60,20 +62,22 @@ MONTHS_GENITIVE: Final = (
 
 class ColumnKind(StrEnum):
     """
-    Вид значения колонки списка и простого поля шаблона
+    Вид значения колонки списка и простого поля шаблона: число, текст или выбор варианта
     """
 
     NUMBER = "number"
     TEXT = "text"
+    CHOICE = "choice"
 
 
 class FieldKind(StrEnum):
     """
-    Вид значения поля шаблона: число, текст или список строк с колонками
+    Вид значения поля шаблона: число, текст, выбор варианта или список строк с колонками
     """
 
     NUMBER = "number"
     TEXT = "text"
+    CHOICE = "choice"
     LIST = "list"
 
 
@@ -102,9 +106,43 @@ def new_field_id() -> str:
     return uuid4().hex[:FIELD_ID_LENGTH]
 
 
-class ColumnField(BaseModel):
+def distinct_options(options: list[str]) -> list[str]:
     """
-    Колонка списка: подпись, вид значения и единица измерения для чисел
+    Проверить, что варианты выбора не повторяются без учёта регистра
+    """
+    if len({option.casefold() for option in options}) != len(options):
+        raise ValueError("Варианты выбора повторяются")
+    return options
+
+
+ChoiceOptions = Annotated[
+    list[OptionLabel],
+    Field(min_length=1, max_length=MAX_CHOICE_OPTIONS),
+    AfterValidator(distinct_options),
+]
+
+
+class Valued(BaseModel):
+    """
+    Поле или колонка с видом значения; у выбора есть варианты, например группы мышц
+    """
+
+    kind: ColumnKind | FieldKind
+    options: ChoiceOptions | None = None
+
+    @model_validator(mode="after")
+    def options_only_for_choice(self) -> Self:
+        """
+        Потребовать варианты у выбора и не допустить их у других видов
+        """
+        if (self.kind == ColumnKind.CHOICE) != (self.options is not None):
+            raise ValueError("Варианты задаются только у выбора, и у него они обязательны")
+        return self
+
+
+class ColumnField(Valued):
+    """
+    Колонка списка: подпись, вид значения, единица для чисел и варианты для выбора
     """
 
     id: FieldId = Field(default_factory=new_field_id)
@@ -142,9 +180,21 @@ ListColumns = Annotated[
 ]
 
 
-class TemplateField(BaseModel):
+# Значение поля в записи: число, текст или строки списка со значениями колонок
+ScalarValue = float | TextValue
+ListRow = dict[FieldId, ScalarValue]
+ListValue = Annotated[list[ListRow], Field(max_length=MAX_LIST_ROWS)]
+FieldValue = ScalarValue | ListValue
+FieldValues = dict[FieldId, FieldValue]
+
+
+class TemplateField(Valued):
     """
     Поле шаблона; у списка есть колонки, например упражнение, подходы, повторы и вес
+
+    У списка могут быть колонка-выбор, по которой строки делятся на группы (группа
+    мышц), и план — строки, которые подставляются в новую запись, например программа
+    тренировки.
     """
 
     id: FieldId = Field(default_factory=new_field_id)
@@ -152,14 +202,37 @@ class TemplateField(BaseModel):
     kind: FieldKind = FieldKind.NUMBER
     unit: FieldUnit | None = None
     columns: ListColumns | None = None
+    group_by: FieldId | None = None
+    preset: ListValue | None = None
 
     @model_validator(mode="after")
     def columns_only_for_list(self) -> Self:
         """
-        Потребовать колонки у списка и не допустить их у простого поля
+        Потребовать колонки у списка и не допустить их, группировки и плана у простого поля
         """
         if (self.kind is FieldKind.LIST) != (self.columns is not None):
             raise ValueError("Колонки задаются только у поля-списка, и у него они обязательны")
+        if self.columns is None and (self.group_by is not None or self.preset is not None):
+            raise ValueError("Группировка и план задаются только у поля-списка")
+        return self
+
+    @model_validator(mode="after")
+    def group_by_choice(self) -> Self:
+        """
+        Группировать строки можно только по колонке-выбору этого списка
+        """
+        choices = {column.id for column in self.columns or [] if column.kind is ColumnKind.CHOICE}
+        if self.group_by is not None and self.group_by not in choices:
+            raise ValueError("Группировать строки можно только по колонке-выбору этого списка")
+        return self
+
+    @model_validator(mode="after")
+    def preset_fits(self) -> Self:
+        """
+        Строки плана задают значения только колонок списка и подходящего вида
+        """
+        if self.preset is not None and not value_fits(self, self.preset):
+            raise ValueError("Строки плана не подходят к колонкам списка")
         return self
 
 
@@ -168,12 +241,6 @@ TemplateFields = Annotated[
     Field(min_length=1, max_length=MAX_TEMPLATE_FIELDS),
     AfterValidator(distinct_fields),
 ]
-
-# Значение поля в записи: число, текст или строки списка со значениями колонок
-ScalarValue = float | TextValue
-ListValue = Annotated[list[dict[FieldId, ScalarValue]], Field(max_length=MAX_LIST_ROWS)]
-FieldValue = ScalarValue | ListValue
-FieldValues = dict[FieldId, FieldValue]
 
 
 class CreateTemplate(BaseModel):
@@ -189,6 +256,8 @@ class CreateTemplate(BaseModel):
     display: TemplateDisplay = TemplateDisplay.DEFAULT
     # Заголовок собирается из даты и полей, например «Замер от {дата}»; без него вводится вручную
     title_pattern: TitlePattern | None = None
+    # Тип записи, которую нужно заполнить на следующий день, например крепатура после тренировки
+    follow_up_template_id: UUID | None = None
 
     @model_validator(mode="after")
     def title_uses_fields(self) -> Self:
@@ -210,6 +279,7 @@ class UpdateTemplate(BaseModel):
     required_media: RequiredMedia | None | MISSING = MISSING
     display: TemplateDisplay | MISSING = MISSING
     title_pattern: TitlePattern | None | MISSING = MISSING
+    follow_up_template_id: UUID | None | MISSING = MISSING
 
 
 class ReadTemplate(BaseObject):
@@ -225,6 +295,7 @@ class ReadTemplate(BaseObject):
     required_media: RequiredMedia | None
     display: TemplateDisplay
     title_pattern: str | None
+    follow_up_template_id: UUID | None
     created_at: datetime
     updated_at: datetime
 
@@ -283,9 +354,11 @@ def is_number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
-SCALAR_CHECKS: Final[Mapping[str, Callable[[Any], bool]]] = {
-    ColumnKind.NUMBER: is_number,
-    ColumnKind.TEXT: lambda value: isinstance(value, str),
+SCALAR_CHECKS: Final[Mapping[str, Callable[[Valued, Any], bool]]] = {
+    ColumnKind.NUMBER: lambda _, value: is_number(value),
+    ColumnKind.TEXT: lambda _, value: isinstance(value, str),
+    # Вариант сверяется точно: так он совпадёт с подписью группы в сравнениях
+    ColumnKind.CHOICE: lambda valued, value: value in (valued.options or []),
 }
 
 
@@ -295,20 +368,20 @@ def row_fits(columns: list[ColumnField], row: Any) -> bool:
     """
     if not isinstance(row, Mapping):
         return False
-    kinds = {column.id: column.kind for column in columns}
-    return row.keys() <= kinds.keys() and all(
-        SCALAR_CHECKS[kinds[key]](value) for key, value in row.items()
+    by_id = {column.id: column for column in columns}
+    return row.keys() <= by_id.keys() and all(
+        SCALAR_CHECKS[by_id[key].kind](by_id[key], value) for key, value in row.items()
     )
 
 
-def value_fits(field: TemplateField, value: Any) -> bool:
+def value_fits(field: "TemplateField", value: Any) -> bool:
     """
     Значение подходит к виду поля шаблона
     """
     if field.kind is FieldKind.LIST:
         columns = field.columns or []
         return isinstance(value, list) and all(row_fits(columns, row) for row in value)
-    return SCALAR_CHECKS[field.kind](value)
+    return SCALAR_CHECKS[field.kind](field, value)
 
 
 class TemplateRules(BaseModel):

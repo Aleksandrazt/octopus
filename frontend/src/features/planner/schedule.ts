@@ -27,6 +27,7 @@ export const SOURCE_LABELS: Record<PlanSource, string> = {
   tracker: "Трекер",
   publication: "Публикации",
   routine: "Регулярное",
+  diary: "Дневник",
 };
 
 /** День недели по ISO для даты YYYY-MM-DD */

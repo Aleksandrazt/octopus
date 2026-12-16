@@ -93,6 +93,13 @@ class PlanItems(Protocol):
         """
         ...
 
+    async def create_once(self, record: CreatePlanItem) -> tuple[UUID, bool]:
+        """
+        Добавляет напоминание дневника, если в этот день его с той же ссылкой ещё нет;
+        возвращает идентификатор и признак, что дело создано сейчас
+        """
+        ...
+
     async def update(self, item_id: UUID, record: UpdatePlanItem) -> PlanItemData | None:
         """
         Меняет переданные поля дела

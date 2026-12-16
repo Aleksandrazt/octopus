@@ -59,6 +59,11 @@ class DiaryTemplate(Base):
     display: Mapped[str] = mapped_column(String(10), server_default=text("'default'"))
     # Шаблон заголовка записи, например «Замер от {дата}»; без него заголовок вводится вручную
     title_pattern: Mapped[str | None] = mapped_column(String(200))
+    # Тип записи на следующий день, например крепатура после тренировки; при его удалении
+    # напоминание просто перестаёт создаваться
+    follow_up_template_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey(f"{SCHEMA}.templates.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

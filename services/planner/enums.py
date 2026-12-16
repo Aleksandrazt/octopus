@@ -7,13 +7,15 @@ from enum import StrEnum
 
 class PlanSource(StrEnum):
     """
-    Откуда пришло дело: вписано вручную, взято из трекера, публикаций или регулярного дела
+    Откуда пришло дело: вписано вручную, взято из трекера, публикаций, регулярного дела
+    или поставлено дневником, например заполнить крепатуру на следующий день после тренировки
     """
 
     MANUAL = "manual"
     TRACKER = "tracker"
     PUBLICATION = "publication"
     ROUTINE = "routine"
+    DIARY = "diary"
 
 
 class Frequency(StrEnum):

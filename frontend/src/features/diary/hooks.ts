@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
+import { plannerApi } from "@/features/planner/api";
+import { plannerKeys } from "@/features/planner/hooks";
 import { errorText } from "@/lib/errors";
 
 import {
@@ -8,8 +10,10 @@ import {
   type EntryDraft,
   type NewPhoto,
   type PhotoChanges,
+  type Template,
   type TemplateDraft,
 } from "./api";
+import { formatShortDay, parseIsoDate, shiftDay, toIsoDate } from "./dates";
 import { describeUploaded, kindOf, type MediaKind } from "./media";
 
 /** Сколько случайных воспоминаний показывать в подборке */
@@ -123,19 +127,71 @@ function notifyError(error: Error) {
   toast.error(error.message);
 }
 
+/** День после даты записи в формате YYYY-MM-DD */
+function nextDay(date: string): string | null {
+  const day = parseIsoDate(date);
+  return day ? toIsoDate(shiftDay(day, 1)) : null;
+}
+
+/**
+ * Напоминание в планировщике на следующий день: заполнить запись типа, который указан
+ * у шаблона, например крепатуру после тренировки. Ссылка дела — этот тип записи:
+ * по ней планировщик открывает его черновик и не ставит второе напоминание в тот же день
+ */
+function useScheduleFollowUp() {
+  const queryClient = useQueryClient();
+  return async (date: string, templateId: string | null) => {
+    const templates = queryClient.getQueryData<Template[]>(diaryKeys.templates()) ?? [];
+    const template = templates.find(({ id }) => id === templateId);
+    const followUp = templates.find(({ id }) => id === template?.followUpTemplateId);
+    const day = nextDay(date);
+    if (!template || !followUp || !day) {
+      return;
+    }
+    try {
+      const { created } = await plannerApi.createItem({
+        day,
+        title: `Заполнить «${followUp.name}»`,
+        notes: `После записи «${template.name}» за ${formatShortDay(date)}`,
+        startTime: null,
+        endTime: null,
+        source: "diary",
+        sourceRef: followUp.id,
+      });
+      // Вторая запись за день не ставит второе напоминание — и не сообщает о нём снова
+      if (created) {
+        toast.success(`Напоминание «${followUp.name}» добавлено в план на ${formatShortDay(day)}`);
+      }
+      await queryClient.invalidateQueries({ queryKey: plannerKeys.day(day) });
+    } catch (error) {
+      // Запись уже сохранена: сбой планировщика не должен выглядеть как ошибка записи
+      toast.error(
+        `Запись сохранена, но напоминание не добавлено: ${errorText(error, "планировщик недоступен")}`,
+      );
+    }
+  };
+}
+
 /** Новая запись из черновика: сохраняется вместе с выбранными файлами, пустой не бывает */
 export function useCreateEntry(date: string) {
   const invalidate = useInvalidateDiary();
+  const scheduleFollowUp = useScheduleFollowUp();
   return useMutation({
     mutationFn: async ({ draft, photos = [] }: NewEntry) => {
       const id = await diaryApi.create(date, draft);
-      if (!photos.length) {
-        return null;
-      }
-      const uploads = await uploadAll(id, photos);
+      const uploads = photos.length ? await uploadAll(id, photos) : null;
       // Запись из одних файлов, которые уже есть в этом дне, осталась бы пустой
-      if (!uploads.added.length && !draft.title && !draft.text) {
+      const removed =
+        uploads !== null &&
+        !uploads.added.length &&
+        !draft.title &&
+        !draft.text &&
+        !Object.keys(draft.values).length;
+      if (removed) {
         await diaryApi.remove([id]);
+      } else {
+        // Сохранение записи не ждёт планировщик: сбой напоминания показывается отдельно
+        void scheduleFollowUp(date, draft.templateId);
       }
       return uploads;
     },

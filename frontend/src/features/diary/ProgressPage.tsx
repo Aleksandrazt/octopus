@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 import type { Entry, Template } from "./api";
 import { formatShortDay, today } from "./dates";
 import { DiaryLayout } from "./DiaryLayout";
+import { ExerciseComparison } from "./ExerciseComparison";
 import { useDeleteTemplate, useTemplateEntries, useTemplates } from "./hooks";
 import { MediaPreview } from "./MediaPreview";
 import { ProgressChart } from "./ProgressChart";
@@ -58,7 +59,11 @@ export function ProgressPage() {
           ) : null}
         </aside>
         {selected ? (
-          <TemplateProgress key={selected.id} template={selected} />
+          <TemplateProgress
+            key={selected.id}
+            template={selected}
+            followUp={templates?.find(({ id }) => id === selected.followUpTemplateId)}
+          />
         ) : templates?.length === 0 ? (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line px-6 py-12 text-center">
             <Activity className="size-10 text-faint" />
@@ -83,7 +88,14 @@ export function ProgressPage() {
   );
 }
 
-function TemplateProgress({ template }: { readonly template: Template }) {
+function TemplateProgress({
+  template,
+  followUp,
+}: {
+  readonly template: Template;
+  /** Тип записи следующего дня, например крепатура после тренировки */
+  readonly followUp: Template | undefined;
+}) {
   const { data: entries, isPending, isError, error } = useTemplateEntries(template.id);
   const [editing, setEditing] = useState(false);
   const remove = useDeleteTemplate();
@@ -137,6 +149,18 @@ function TemplateProgress({ template }: { readonly template: Template }) {
           ))}
         </div>
       ) : null}
+      {entries?.length
+        ? template.fields
+            .filter(({ kind }) => kind === "list")
+            .map((field) => (
+              <ExerciseComparison
+                key={field.id}
+                field={field}
+                entries={entries}
+                followUp={followUp}
+              />
+            ))
+        : null}
       {entries?.length ? <ProgressTable template={template} entries={entries} /> : null}
       {editing ? <TemplateDialog template={template} onClose={() => setEditing(false)} /> : null}
     </section>

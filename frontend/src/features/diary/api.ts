@@ -45,7 +45,7 @@ export type ListRow = z.output<typeof listRowSchema>;
 export type FieldValue = z.output<typeof fieldValueSchema>;
 export type FieldValues = Readonly<Record<string, FieldValue>>;
 
-export const COLUMN_KINDS = ["number", "text"] as const;
+export const COLUMN_KINDS = ["number", "text", "choice"] as const;
 export const FIELD_KINDS = [...COLUMN_KINDS, "list"] as const;
 export type ColumnKind = (typeof COLUMN_KINDS)[number];
 export type FieldKind = (typeof FIELD_KINDS)[number];
@@ -55,22 +55,33 @@ export type RequiredMedia = (typeof REQUIRED_MEDIA)[number];
 export const DISPLAYS = ["default", "quote"] as const;
 export type Display = (typeof DISPLAYS)[number];
 
+/** Варианты выбора, например группы мышц; у других видов их нет */
+const optionsSchema = z.array(z.string()).nullable().default(null);
+
 const columnSchema = z.object({
   id: z.string(),
   label: z.string(),
   kind: z.enum(COLUMN_KINDS),
   unit: z.string().nullable(),
+  options: optionsSchema,
 });
 
 export type Column = z.output<typeof columnSchema>;
 
-const templateFieldSchema = z.object({
-  id: z.string(),
-  label: z.string(),
-  kind: z.enum(FIELD_KINDS),
-  unit: z.string().nullable(),
-  columns: z.array(columnSchema).nullable().default(null),
-});
+const templateFieldSchema = z
+  .object({
+    id: z.string(),
+    label: z.string(),
+    kind: z.enum(FIELD_KINDS),
+    unit: z.string().nullable(),
+    options: optionsSchema,
+    columns: z.array(columnSchema).nullable().default(null),
+    // Колонка-выбор, по которой строки списка делятся на группы, например группа мышц
+    group_by: z.string().nullable().default(null),
+    // План: строки, которые подставляются в новую запись, например программа тренировки
+    preset: z.array(listRowSchema).nullable().default(null),
+  })
+  .transform(({ group_by, ...rest }) => ({ ...rest, groupBy: group_by }));
 
 export type TemplateField = z.output<typeof templateFieldSchema>;
 
@@ -84,39 +95,55 @@ const templateSchema = z
     display: z.enum(DISPLAYS),
     // Шаблон заголовка, например «Замер от {дата}»; без него заголовок вводится вручную
     title_pattern: z.string().nullable().default(null),
+    // Тип записи, которую нужно заполнить на следующий день, например крепатура
+    follow_up_template_id: z.uuid().nullable().default(null),
   })
-  .transform(({ id_, show_in_memories, required_media, title_pattern, ...rest }) => ({
-    ...rest,
-    id: id_,
-    showInMemories: show_in_memories,
-    requiredMedia: required_media,
-    titlePattern: title_pattern,
-  }));
+  .transform(
+    ({ id_, show_in_memories, required_media, title_pattern, follow_up_template_id, ...rest }) => ({
+      ...rest,
+      id: id_,
+      showInMemories: show_in_memories,
+      requiredMedia: required_media,
+      titlePattern: title_pattern,
+      followUpTemplateId: follow_up_template_id,
+    }),
+  );
 
 export type Template = z.output<typeof templateSchema>;
 
 type WithOptionalId<T> = Omit<T, "id"> & { readonly id?: string };
 
-/** Шаблон, как его отправляет форма: у нового поля идентификатора ещё нет */
+/** Поле шаблона, как его отправляет форма: у нового поля идентификатора ещё нет */
+export type FieldDraft = WithOptionalId<Omit<TemplateField, "columns">> & {
+  readonly columns: ReadonlyArray<WithOptionalId<Column>> | null;
+};
+
+/** Шаблон, как его отправляет форма */
 export interface TemplateDraft {
   readonly name: string;
-  readonly fields: ReadonlyArray<
-    WithOptionalId<Omit<TemplateField, "columns">> & {
-      readonly columns: ReadonlyArray<WithOptionalId<Column>> | null;
-    }
-  >;
+  readonly fields: ReadonlyArray<FieldDraft>;
   readonly showInMemories: boolean;
   readonly requiredMedia: RequiredMedia | null;
   readonly display: Display;
   readonly titlePattern: string | null;
+  readonly followUpTemplateId: string | null;
 }
 
-function templateBody({ showInMemories, requiredMedia, titlePattern, ...rest }: TemplateDraft) {
+function templateBody({
+  showInMemories,
+  requiredMedia,
+  titlePattern,
+  followUpTemplateId,
+  fields,
+  ...rest
+}: TemplateDraft) {
   return {
     ...rest,
+    fields: fields.map(({ groupBy, ...field }) => ({ ...field, group_by: groupBy })),
     show_in_memories: showInMemories,
     required_media: requiredMedia,
     title_pattern: titlePattern,
+    follow_up_template_id: followUpTemplateId,
   };
 }
 
