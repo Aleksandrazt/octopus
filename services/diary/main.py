@@ -71,6 +71,7 @@ from services.diary.schema.template import (
 from services.diary.service import (
     DiaryService,
     EntryNotFoundError,
+    InvalidFollowUpError,
     TaggedPhoto,
     TemplateInUseError,
     TemplateNotFoundError,
@@ -408,6 +409,7 @@ app.add_exception_handler(IntegrityError, integrity_error_response)
 app.add_exception_handler(UploadError, upload_error_response)
 app.add_exception_handler(InvalidValuesError, unprocessable_response)
 app.add_exception_handler(InvalidTitlePatternError, unprocessable_response)
+app.add_exception_handler(InvalidFollowUpError, unprocessable_response)
 app.add_exception_handler(TemplateNotFoundError, template_not_found_response)
 app.include_router(health_router(Service.DIARY))
 app.include_router(entries)

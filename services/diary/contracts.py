@@ -73,6 +73,7 @@ class TemplateData(Protocol):
     required_media: str | None
     display: str
     title_pattern: str | None
+    follow_up_template_id: UUID | None
     created_at: datetime
     updated_at: datetime
 

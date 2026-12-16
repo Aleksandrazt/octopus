@@ -1,4 +1,5 @@
-import { Eye, ImagePlus, Plus, Trash2, X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Eye, ImagePlus, Trash2, X } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -7,12 +8,15 @@ import { Confirm } from "@/components/ui/Dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
 
-import type { Entry, EntryDraft, RequiredMedia, Template, TemplateField } from "./api";
+import { diaryApi, type Entry, type EntryDraft, type RequiredMedia, type Template } from "./api";
 import { EntryView } from "./EntryView";
+import { TemplateInputs } from "./FieldInputs";
 import {
+  diaryKeys,
   useAddPhotos,
   useCreateEntry,
   useDeleteEntry,
+  useTemplateEntries,
   useTemplates,
   useUpdateEntry,
 } from "./hooks";
@@ -20,12 +24,12 @@ import { ACCEPTED_MEDIA_TYPES, kindOf, selectMedia, type MediaKind } from "./med
 import { PhotoCard } from "./PhotoCard";
 import {
   inputsFromValues,
+  presetInputs,
   sameInputs,
   titleFromPattern,
   titleMode,
   valuesFromInputs,
   type FieldInputs,
-  type RowInput,
 } from "./templates";
 
 /** Значение списка «Тип записи» для произвольной записи без шаблона */
@@ -77,7 +81,7 @@ function useEntryFields(initial: EntryFields) {
   const [fields, setFields] = useState(initial);
   const change = (changes: Partial<EntryFields>) =>
     setFields((current) => ({ ...current, ...changes }));
-  return { fields, change };
+  return { fields, change, update: setFields };
 }
 
 type EntryFieldsState = ReturnType<typeof useEntryFields>;
@@ -120,10 +124,10 @@ function hasContent({ title, text, values }: EntryDraft): boolean {
   return Boolean(title ?? text) || Object.keys(values).length > 0;
 }
 
-/** Сообщить о числовых полях с ошибкой; true — черновик можно сохранять */
+/** Сообщить о полях с ошибкой; true — черновик можно сохранять */
 function checkNumbers(invalid: ReadonlyArray<string>): boolean {
   if (invalid.length) {
-    toast.error(`Нужно число: ${invalid.join(", ")}`);
+    toast.error(`Проверь значения: ${invalid.join(", ")}`);
   }
   return !invalid.length;
 }
@@ -232,9 +236,38 @@ function EntryEditor({
   );
 }
 
+/** Есть ли у шаблона план, который подставляется в новую запись */
+function hasPreset(template: Template | undefined): boolean {
+  return Boolean(template?.fields.some(({ preset }) => preset?.length));
+}
+
+/** Последняя запись шаблона до дня новой записи: из неё переносятся рабочие веса */
+function previousEntry(entries: ReadonlyArray<Entry>, date: string): Entry | undefined {
+  return entries.filter((entry) => entry.date <= date).at(-1);
+}
+
+/** Подставить план типа записи, когда его выбрали в форме: прошлые записи догружаются */
+function usePrefill(date: string) {
+  const queryClient = useQueryClient();
+  return async (template: Template | undefined): Promise<FieldInputs> => {
+    if (!template || !hasPreset(template)) {
+      return {};
+    }
+    const entries = await queryClient
+      .fetchQuery({
+        queryKey: diaryKeys.templateEntries(template.id),
+        queryFn: ({ signal }) => diaryApi.templateEntries(template.id, signal),
+      })
+      // Без прошлых записей план всё равно подставляется, только без весов
+      .catch(() => []);
+    return presetInputs(template, previousEntry(entries, date));
+  };
+}
+
 /**
  * Черновик новой записи. На сервере запись появляется только с текстом, значениями
- * или файлами, поэтому открытый и брошенный черновик не оставляет пустых записей
+ * или файлами, поэтому открытый и брошенный черновик не оставляет пустых записей.
+ * Тип, выбранный заранее, сразу получает свой план, например упражнения тренировки
  */
 export function DraftEntryCard({
   date,
@@ -242,16 +275,56 @@ export function DraftEntryCard({
   onClose,
 }: {
   readonly date: string;
-  /** Шаблон, выбранный заранее, например со страницы прогресса */
+  /** Шаблон, выбранный заранее, например со страницы прогресса или из планировщика */
   readonly templateId?: string;
   readonly onClose: () => void;
 }) {
-  const { data: templates = [] } = useTemplates();
-  const state = useEntryFields({ title: "", text: "", templateId, inputs: {} });
+  const templates = useTemplates();
+  const template = templates.data?.find(({ id }) => id === templateId);
+  const entries = useTemplateEntries(hasPreset(template) ? templateId : undefined);
+  const ready = templates.isSuccess && (!hasPreset(template) || !entries.isPending);
+  const inputs =
+    template && ready ? presetInputs(template, previousEntry(entries.data ?? [], date)) : {};
+  return (
+    <DraftEntryForm
+      // Форма пересоздаётся один раз, когда план и прошлые веса загрузились
+      key={ready ? "ready" : "loading"}
+      date={date}
+      templates={templates.data ?? []}
+      initial={{ title: "", text: "", templateId, inputs }}
+      onClose={onClose}
+    />
+  );
+}
+
+function DraftEntryForm({
+  date,
+  templates,
+  initial,
+  onClose,
+}: {
+  readonly date: string;
+  readonly templates: ReadonlyArray<Template>;
+  readonly initial: EntryFields;
+  readonly onClose: () => void;
+}) {
+  const state = useEntryFields(initial);
   const create = useCreateEntry(date);
+  const prefill = usePrefill(date);
   const { draft, invalid } = buildDraft(state.fields, templates);
   const template = templates.find(({ id }) => id === state.fields.templateId);
   const required = missingMedia(template, []);
+
+  const chooseTemplate = async (templateId: string) => {
+    state.change({ templateId, inputs: {} });
+    const inputs = await prefill(templates.find(({ id }) => id === templateId));
+    // Пока план грузился, тип могли сменить ещё раз или начать заполнять поля
+    state.update((current) =>
+      current.templateId === templateId && !Object.keys(current.inputs).length
+        ? { ...current, inputs }
+        : current,
+    );
+  };
 
   const saveWithFiles = (files: File[]) => {
     const missing = missingMedia(
@@ -274,6 +347,7 @@ export function DraftEntryCard({
       autoFocus
       state={state}
       templates={templates}
+      onTemplate={(templateId) => void chooseTemplate(templateId)}
       requirement={
         template && required
           ? `${requirementText(template, required)}: запись сохранится вместе с выбранным файлом`
@@ -299,6 +373,8 @@ interface EntryFormProps {
   readonly day: string;
   readonly state: EntryFieldsState;
   readonly templates: ReadonlyArray<Template>;
+  /** Выбор типа записи; без обработчика меняется только тип */
+  readonly onTemplate?: (templateId: string) => void;
   /** Подсказка об обязательном фото или видео */
   readonly requirement?: string;
   readonly canSave: boolean;
@@ -316,6 +392,7 @@ function EntryForm({
   day,
   state: { fields, change },
   templates,
+  onTemplate = (templateId) => change({ templateId }),
   requirement,
   canSave,
   uploading,
@@ -349,7 +426,7 @@ function EntryForm({
                 <Select
                   {...control}
                   value={fields.templateId}
-                  onChange={(event) => change({ templateId: event.target.value })}
+                  onChange={(event) => onTemplate(event.target.value)}
                 >
                   <option value={PLAIN}>Произвольная</option>
                   {templates.map(({ id, name }) => (
@@ -466,127 +543,6 @@ function AutoTitle({
     <p className="text-xs text-muted">
       Заголовок: <span className="text-ink">{title ?? "появится, когда заполнишь поля"}</span>
     </p>
-  );
-}
-
-function labelWithUnit({ label, unit }: { readonly label: string; readonly unit: string | null }) {
-  return unit ? `${label}, ${unit}` : label;
-}
-
-/** Поля шаблона: числа с единицей в подписи, текст и списки строк с колонками */
-function TemplateInputs({
-  template,
-  inputs,
-  onInput,
-}: {
-  readonly template: Template;
-  readonly inputs: FieldInputs;
-  readonly onInput: (id: string, value: FieldInputs[string]) => void;
-}) {
-  return (
-    <fieldset className="grid grid-cols-2 gap-3 rounded-lg border border-line p-3 sm:grid-cols-3">
-      <legend className="px-1 text-xs font-medium text-muted">{template.name}</legend>
-      {template.fields.map((field) => {
-        const input = inputs[field.id];
-        if (field.kind === "list") {
-          return (
-            <ListInput
-              key={field.id}
-              field={field}
-              rows={typeof input === "string" || !input ? [] : input}
-              onRows={(rows) => onInput(field.id, rows)}
-            />
-          );
-        }
-        return (
-          <Field
-            key={field.id}
-            label={labelWithUnit(field)}
-            // Текст длиннее числа: название песни не должно обрезаться
-            className={field.kind === "text" ? "col-span-full" : undefined}
-          >
-            {(control) => (
-              <Input
-                {...control}
-                value={typeof input === "string" ? input : ""}
-                inputMode={field.kind === "number" ? "decimal" : undefined}
-                maxLength={field.kind === "number" ? 20 : 2000}
-                onChange={(event) => onInput(field.id, event.target.value)}
-              />
-            )}
-          </Field>
-        );
-      })}
-    </fieldset>
-  );
-}
-
-/** Список строк с колонками, например упражнения: название, подходы, повторы и вес */
-function ListInput({
-  field,
-  rows,
-  onRows,
-}: {
-  readonly field: TemplateField;
-  readonly rows: ReadonlyArray<RowInput>;
-  readonly onRows: (rows: RowInput[]) => void;
-}) {
-  const columns = field.columns ?? [];
-  // Пустая строка в конце не нужна: новую добавляет кнопка, а начинается список с одной
-  const shown = rows.length ? rows : [{}];
-  const changeCell = (index: number, column: string, value: string) =>
-    onRows(shown.map((row, position) => (position === index ? { ...row, [column]: value } : row)));
-
-  return (
-    <div role="group" aria-label={field.label} className="col-span-full flex flex-col gap-2">
-      <span className="text-xs font-medium text-muted">{field.label}</span>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left text-xs text-faint">
-            <tr>
-              {columns.map((column) => (
-                <th key={column.id} scope="col" className="pr-2 pb-1 font-normal">
-                  {labelWithUnit(column)}
-                </th>
-              ))}
-              <th aria-hidden />
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((row, index) => (
-              <tr key={index}>
-                {columns.map((column) => (
-                  <td
-                    key={column.id}
-                    className={column.kind === "text" ? "min-w-36 pr-2 pb-1.5" : "w-24 pr-2 pb-1.5"}
-                  >
-                    <Input
-                      aria-label={`${column.label}, строка ${index + 1}`}
-                      value={row[column.id] ?? ""}
-                      inputMode={column.kind === "number" ? "decimal" : undefined}
-                      maxLength={column.kind === "number" ? 20 : 2000}
-                      onChange={(event) => changeCell(index, column.id, event.target.value)}
-                    />
-                  </td>
-                ))}
-                <td className="pb-1.5">
-                  <IconButton
-                    label={`Убрать строку ${index + 1}`}
-                    onClick={() => onRows(shown.filter((_, position) => position !== index))}
-                  >
-                    <X className="size-4" />
-                  </IconButton>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <Button className="w-fit" onClick={() => onRows([...shown, {}])}>
-        <Plus className="size-4" />
-        Добавить строку
-      </Button>
-    </div>
   );
 }
 

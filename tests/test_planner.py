@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import cycle
 from types import SimpleNamespace
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -106,6 +107,7 @@ def test_item_schema_checks_time_and_source():
             CreatePlanItem(day=DAY, title="x", **times)
     with pytest.raises(ValidationError):
         CreatePlanItem(day=DAY, title="x", source="routine")
+    assert CreatePlanItem(day=DAY, title="x", source="diary", source_ref="t").source == "diary"
     assert UpdatePlanItem(done=True).model_dump(exclude_unset=True) == {"done": True}
     with pytest.raises(ValidationError):
         UpdatePlanItem(title=None)
@@ -774,6 +776,48 @@ async def test_planner_api_items_and_routines(client):
                     await client.delete(f"/planner/items/{item['id_']}")
     assert (await client.get(f"/planner/routines/{routine_id}")).status_code == 404
     assert all(not t.startswith(title) for t in await day_titles(client, day + timedelta(days=21)))
+
+
+@pytest.mark.anyio
+async def test_planner_api_diary_reminder_once_per_day(client):
+    """
+    Поставить напоминание дневника один раз в день: повтор возвращает то же дело,
+    а ручное дело с той же ссылкой и напоминание в другой день создаются отдельно
+    """
+    day = date.today() + timedelta(days=11)
+    ref = str(uuid4())
+    reminder = {
+        "day": str(day),
+        "title": "Заполнить «Крепатура»",
+        "source": "diary",
+        "source_ref": ref,
+    }
+    first = await client.post("/planner/items", json=reminder)
+    assert first.status_code == 201, first.text
+    again = await client.post("/planner/items", json=reminder)
+    manual = await client.post("/planner/items", json={**reminder, "source": "manual"})
+    later = await client.post(
+        "/planner/items", json={**reminder, "day": str(day + timedelta(days=1))}
+    )
+    # Два одновременных запроса не обходят проверку: дубль отсекает индекс в базе
+    racing = {**reminder, "day": str(day + timedelta(days=2))}
+    raced = await asyncio.gather(*(client.post("/planner/items", json=racing) for _ in range(2)))
+    raced_ids = {response.json()["id"] for response in raced}
+    created = [first.json()["id"], manual.json()["id"], later.json()["id"], *raced_ids]
+    try:
+        assert again.json()["id"] == first.json()["id"]
+        assert (first.json()["created"], again.json()["created"]) == (True, False)
+        assert manual.json()["created"] is True
+        assert sorted(response.json()["created"] for response in raced) == [False, True]
+        assert [response.status_code for response in raced] == [201, 201]
+        assert len(raced_ids) == 1
+        assert len(set(created)) == 4
+        plan = (await client.get(f"/planner/days/{day}")).json()
+        sources = [(item["source"], item["source_ref"]) for item in plan["items"]]
+        assert sources.count(("diary", ref)) == 1
+    finally:
+        for item_id in created:
+            await client.delete(f"/planner/items/{item_id}")
 
 
 @pytest.mark.anyio

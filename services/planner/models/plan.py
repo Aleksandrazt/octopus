@@ -89,6 +89,10 @@ class Routine(Base):
     )
 
 
+DIARY_REMINDER_INDEX = "uq_items_diary_reminder_day"
+DIARY_REMINDER_WHERE = "source = 'diary'"
+
+
 class PlanItem(Base):
     """
     Дело на конкретный день, со временем или без
@@ -100,6 +104,14 @@ class PlanItem(Base):
         CheckConstraint(TIME_ORDER, name="ck_items_time_order"),
         # Повторение регулярного дела появляется в дне не больше одного раза
         UniqueConstraint("routine_id", "day", name="uq_items_routine_day"),
+        # Напоминание дневника с одной ссылкой появляется в дне не больше одного раза
+        Index(
+            DIARY_REMINDER_INDEX,
+            "day",
+            "source_ref",
+            unique=True,
+            postgresql_where=text(DIARY_REMINDER_WHERE),
+        ),
         Index("ix_items_day", "day"),
         {"schema": SCHEMA},
     )

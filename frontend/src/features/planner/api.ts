@@ -5,7 +5,7 @@ import { gateway } from "@/api/gateway";
 import type { HttpClient } from "@/api/http";
 
 /** Совпадают с PlanSource и Frequency в services/planner/enums.py */
-export const PLAN_SOURCES = ["manual", "tracker", "publication", "routine"] as const;
+export const PLAN_SOURCES = ["manual", "tracker", "publication", "routine", "diary"] as const;
 export type PlanSource = (typeof PLAN_SOURCES)[number];
 
 export const FREQUENCIES = ["daily", "weekly", "monthly"] as const;
@@ -43,6 +43,10 @@ const planItemSchema = z
   }));
 
 export type PlanItem = z.output<typeof planItemSchema>;
+
+/** Добавленное дело: created=false — такое напоминание в этот день уже было */
+const createdItemSchema = z.object({ id: z.uuid(), created: z.boolean().default(true) });
+export type CreatedItem = z.output<typeof createdItemSchema>;
 
 const calendarEventSchema = z
   .object({
@@ -216,8 +220,8 @@ export class PlannerApi {
     return this.client.get(`${BASE_PATH}/suggestions`, suggestionsSchema, { signal });
   }
 
-  createItem(item: NewItem): Promise<string> {
-    return this.client.post(`${BASE_PATH}/items`, createdRecordSchema, { body: toPayload(item) });
+  createItem(item: NewItem): Promise<CreatedItem> {
+    return this.client.post(`${BASE_PATH}/items`, createdItemSchema, { body: toPayload(item) });
   }
 
   updateItem(id: string, changes: ItemChanges): Promise<void> {

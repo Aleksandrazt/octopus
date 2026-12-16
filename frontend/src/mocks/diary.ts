@@ -34,13 +34,18 @@ export interface MockEntry {
 interface MockColumn {
   id: string;
   label: string;
-  kind: "number" | "text";
+  kind: "number" | "text" | "choice";
   unit: string | null;
+  options?: string[] | null;
 }
 
+type MockRow = Record<string, number | string>;
+
 interface MockField extends Omit<MockColumn, "kind"> {
-  kind: "number" | "text" | "list";
+  kind: "number" | "text" | "choice" | "list";
   columns: MockColumn[] | null;
+  group_by?: string | null;
+  preset?: MockRow[] | null;
 }
 
 /** Шаблон в формате ReadTemplate из services/diary/schema/template.py */
@@ -52,6 +57,7 @@ export interface MockTemplate {
   required_media: "photo" | "video" | null;
   display: "default" | "quote";
   title_pattern: string | null;
+  follow_up_template_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -66,6 +72,7 @@ export function mockTemplate(
     required_media: null,
     display: "default",
     title_pattern: null,
+    follow_up_template_id: null,
     created_at: now,
     updated_at: now,
     ...fields,
@@ -163,30 +170,63 @@ const BODY = mockTemplate({
     number("hips", "Бёдра", "см"),
   ],
 });
+const MUSCLE_GROUPS = ["Ноги", "Руки", "Пресс", "Спина"];
+const SORENESS_LEVELS = ["нет", "лёгкая", "сильная"];
+/** Типы, как после миграции services/diary 0006_workout_plan_soreness */
+const SORENESS = mockTemplate({
+  id_: "0d1a0000-0000-4000-8000-000000000006",
+  name: "Крепатура",
+  title_pattern: "Крепатура {дата}",
+  fields: MUSCLE_GROUPS.map((label, index) => ({
+    id: `sore_${index + 1}`,
+    label,
+    kind: "choice",
+    unit: null,
+    columns: null,
+    options: SORENESS_LEVELS,
+  })),
+});
 const SPORT = mockTemplate({
   id_: "0d1a0000-0000-4000-8000-000000000005",
   name: "Спорт",
   title_pattern: "Тренировка {дата}",
+  follow_up_template_id: SORENESS.id_,
   fields: [
     {
       id: "exercises",
       label: "Упражнения",
       kind: "list",
       unit: null,
+      group_by: "group",
+      preset: null,
       columns: [
         { id: "name", label: "Упражнение", kind: "text", unit: null },
+        {
+          id: "group",
+          label: "Группа мышц",
+          kind: "choice",
+          unit: null,
+          options: MUSCLE_GROUPS,
+        },
         { id: "sets", label: "Подходы", kind: "number", unit: null },
         { id: "reps", label: "Повторы", kind: "number", unit: null },
         { id: "weight", label: "Рабочий вес", kind: "number", unit: "кг" },
+        {
+          id: "weight_mode",
+          label: "Вес указан",
+          kind: "choice",
+          unit: null,
+          options: ["общий", "на каждую руку"],
+        },
       ],
     },
   ],
 });
 
-export const DEFAULT_TEMPLATES = { QUOTE, DANCE, MUSIC, BODY, SPORT } as const;
+export const DEFAULT_TEMPLATES = { QUOTE, DANCE, MUSIC, BODY, SPORT, SORENESS } as const;
 
 function demoTemplates(): MockTemplate[] {
-  return [QUOTE, DANCE, MUSIC, BODY, SPORT];
+  return [QUOTE, DANCE, MUSIC, BODY, SPORT, SORENESS];
 }
 
 function demoEntries(): MockEntry[] {
@@ -209,14 +249,32 @@ function demoEntries(): MockEntry[] {
     ),
     ...squat.map((weight, index) =>
       mockEntry({
-        entry_date: daysAgo(57 - index * 14),
+        entry_date: daysAgo(58 - index * 14),
         template_id: SPORT.id_,
         values: {
           exercises: [
-            { name: "Присед", sets: 4, reps: 8, weight },
-            { name: "Жим лёжа", sets: 3, reps: 10, weight: 25 + index * 2.5 },
-            { name: "Планка", sets: 3 },
+            { name: "Присед", group: "Ноги", sets: 4, reps: 8, weight, weight_mode: "общий" },
+            {
+              name: "Мёртвый жук",
+              group: "Пресс",
+              sets: 3,
+              reps: 10,
+              weight: 2 + index * 0.5,
+              weight_mode: "на каждую руку",
+            },
+            { name: "Скручивания", group: "Пресс", sets: 3, reps: 12 + index * 2 },
           ],
+        },
+      }),
+    ),
+    ...squat.map((_, index) =>
+      mockEntry({
+        // Крепатура на следующий день после тренировки; сегодня остаётся одна запись с фото
+        entry_date: daysAgo(57 - index * 14),
+        template_id: SORENESS.id_,
+        values: {
+          sore_1: SORENESS_LEVELS[index % 3] ?? "нет",
+          sore_3: index < 2 ? "лёгкая" : "нет",
         },
       }),
     ),
@@ -297,11 +355,18 @@ function withTitle(entry: MockEntry): MockEntry {
     {
       id: template.id_,
       name: template.name,
-      fields: template.fields,
+      fields: template.fields.map(({ group_by, preset, options, columns, ...field }) => ({
+        ...field,
+        options: options ?? null,
+        columns: columns?.map((column) => ({ ...column, options: column.options ?? null })) ?? null,
+        groupBy: group_by ?? null,
+        preset: preset ?? null,
+      })),
       showInMemories: template.show_in_memories,
       requiredMedia: template.required_media,
       display: template.display,
       titlePattern: template.title_pattern,
+      followUpTemplateId: template.follow_up_template_id,
     },
     entry.entry_date,
     entry.values,

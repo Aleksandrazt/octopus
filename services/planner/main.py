@@ -50,6 +50,7 @@ from services.planner.schema.day import (
     SuggestionsResponse,
 )
 from services.planner.schema.plan import (
+    CreatedPlanItem,
     CreatePlanItem,
     CreateRoutine,
     CreateTemplate,
@@ -197,11 +198,12 @@ async def suggestions(service: SuggestionDependency) -> SuggestionsResponse:
 
 
 @router.post("/items", status_code=HTTPStatus.CREATED)
-async def create_item(record: CreatePlanItem, service: PlannerDependency) -> CreatedRecord:
+async def create_item(record: CreatePlanItem, service: PlannerDependency) -> CreatedPlanItem:
     """
-    Добавить дело на день
+    Добавить дело на день; повтор напоминания дневника возвращает уже созданное дело
     """
-    return CreatedRecord(id=await service.add_item(record))
+    item_id, created = await service.add_item(record)
+    return CreatedPlanItem(id=item_id, created=created)
 
 
 @router.patch("/items/{item_id}")

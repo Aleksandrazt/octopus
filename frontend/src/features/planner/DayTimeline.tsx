@@ -27,9 +27,11 @@ import { eventRange, timedEntries } from "./timeline";
 import { SOURCE_LABELS, timeRange } from "./schedule";
 
 /** Куда ведёт отметка источника дела */
-const SOURCE_LINKS: Partial<Record<PlanSource, (ref: string) => string>> = {
+const SOURCE_LINKS: Partial<Record<PlanSource, (ref: string, day: string) => string>> = {
   tracker: () => "/tracker",
   publication: (ref) => `/publications/${ref}`,
+  // Напоминание дневника открывает черновик записи нужного типа в день дела
+  diary: (ref, day) => `/diary/day/${day}?template=${ref}`,
 };
 
 /** План дня: состояние календаря, события на весь день, лента по времени и дела без времени */
@@ -209,7 +211,7 @@ function ItemRow({ item, previous, next }: ItemRowProps) {
   const update = useUpdateItem();
   const remove = useDeleteItem();
   const range = timeRange(item.startTime, item.endTime);
-  const link = item.sourceRef ? SOURCE_LINKS[item.source]?.(item.sourceRef) : undefined;
+  const link = item.sourceRef ? SOURCE_LINKS[item.source]?.(item.sourceRef, item.day) : undefined;
   const swap = (other: PlanItem) => {
     update.mutate({ id: item.id, changes: { position: other.position } });
     update.mutate({ id: other.id, changes: { position: item.position } });

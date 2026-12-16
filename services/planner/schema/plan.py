@@ -16,7 +16,7 @@ from pydantic import (
     model_validator,
 )
 
-from services.common.schemas.schema import BaseObject
+from services.common.schemas.schema import BaseObject, CreatedRecord
 from services.planner.enums import Frequency, PlanSource
 
 TITLE_LENGTH = 200
@@ -31,8 +31,11 @@ SourceRef = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 Weekday = Annotated[int, Field(ge=1, le=7)]
 Weekdays = Annotated[list[Weekday], AfterValidator(lambda days: sorted(set(days)))]
 Every = Annotated[int, Field(ge=1, le=MAX_EVERY)]
-# Через API дело создают вручную или из подсказки; повторения регулярных дел создаёт сервис
-ChosenSource = Literal[PlanSource.MANUAL, PlanSource.TRACKER, PlanSource.PUBLICATION]
+# Через API дело создают вручную, из подсказки или напоминанием дневника; повторения
+# регулярных дел создаёт сервис
+ChosenSource = Literal[
+    PlanSource.MANUAL, PlanSource.TRACKER, PlanSource.PUBLICATION, PlanSource.DIARY
+]
 
 
 def check_time_order(start: time | None, end: time | None) -> None:
@@ -76,6 +79,14 @@ class CreatePlanItem(TimedFields):
     end_time: time | None = None
     source: ChosenSource = PlanSource.MANUAL
     source_ref: SourceRef | None = None
+
+
+class CreatedPlanItem(CreatedRecord):
+    """
+    Добавленное дело: created=False, если такое напоминание в этот день уже было
+    """
+
+    created: bool = True
 
 
 class UpdatePlanItem(TimedFields):

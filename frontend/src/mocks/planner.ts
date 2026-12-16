@@ -12,7 +12,7 @@ export interface MockPlanItem {
   end_time: string | null;
   done: boolean;
   position: number;
-  source: "manual" | "tracker" | "publication" | "routine";
+  source: "manual" | "tracker" | "publication" | "routine" | "diary";
   source_ref: string | null;
   routine_id: string | null;
   created_at: string;
@@ -211,9 +211,20 @@ export const plannerHandlers = [
   http.get(url("/suggestions"), () => HttpResponse.json(SUGGESTIONS)),
   http.post(url("/items"), async ({ request }) => {
     const body = (await request.json()) as Partial<MockPlanItem> & { day: string; title: string };
+    // Как в Planner: напоминание дневника с той же ссылкой в день ставится один раз
+    const same = state.items.find(
+      (item) =>
+        body.source === "diary" &&
+        item.source === body.source &&
+        item.day === body.day &&
+        item.source_ref === body.source_ref,
+    );
+    if (same) {
+      return HttpResponse.json({ id: same.id_, created: false }, { status: 201 });
+    }
     const item = mockPlanItem({ ...body, position: nextPosition(body.day) });
     state.items.push(item);
-    return HttpResponse.json({ id: item.id_ }, { status: 201 });
+    return HttpResponse.json({ id: item.id_, created: true }, { status: 201 });
   }),
   http.patch(url("/items/:id"), async ({ params, request }) => {
     const item = state.items.find((candidate) => candidate.id_ === params.id);

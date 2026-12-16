@@ -31,6 +31,17 @@ export function formatNumber(value: number): string {
   return NUMBER.format(value);
 }
 
+/** Подпись поля или колонки с единицей: «Рабочий вес, кг» */
+export function labelWithUnit({
+  label,
+  unit,
+}: {
+  readonly label: string;
+  readonly unit: string | null;
+}): string {
+  return unit ? `${label}, ${unit}` : label;
+}
+
 /** Простое значение для показа: число с единицей измерения или текст */
 export function formatScalar(column: Pick<Column, "unit">, value: ScalarValue): string {
   if (typeof value === "number") {
@@ -64,6 +75,11 @@ function scalarInput(value: ScalarValue): string {
 
 function rowInput(row: ListRow): RowInput {
   return Object.fromEntries(Object.entries(row).map(([key, value]) => [key, scalarInput(value)]));
+}
+
+/** Строки списка в строки формы, например план шаблона */
+export function rowInputs(rows: ReadonlyArray<ListRow>): RowInput[] {
+  return rows.map(rowInput);
 }
 
 /** Значения записи в строки формы по полям шаблона */
@@ -101,7 +117,7 @@ export function sameInputs(a: FieldInputs, b: FieldInputs): boolean {
 
 export interface ParsedValues {
   readonly values: FieldValues;
-  /** Подписи числовых полей и колонок, где набрано не число */
+  /** Подписи полей и колонок, где набрано не число или выбран неизвестный вариант */
   readonly invalid: string[];
 }
 
@@ -110,7 +126,10 @@ interface ParsedScalar {
   readonly invalid: boolean;
 }
 
-function parseScalar(column: { readonly kind: string }, input: string): ParsedScalar {
+function parseScalar(
+  column: { readonly kind: string; readonly options: ReadonlyArray<string> | null },
+  input: string,
+): ParsedScalar {
   const trimmed = input.trim();
   if (!trimmed) {
     return { invalid: false };
@@ -118,11 +137,17 @@ function parseScalar(column: { readonly kind: string }, input: string): ParsedSc
   if (column.kind === "text") {
     return { value: trimmed, invalid: false };
   }
+  if (column.kind === "choice") {
+    // Вариант могли убрать из шаблона после записи: такой сервер не примет
+    return column.options?.includes(trimmed)
+      ? { value: trimmed, invalid: false }
+      : { invalid: true };
+  }
   const number = parseNumber(trimmed);
   return number === null ? { invalid: true } : { value: number, invalid: false };
 }
 
-/** Строки списка в значения: пустые строки пропускаются, числа проверяются */
+/** Строки списка в значения: пустые строки и строки с одной группой пропускаются, числа проверяются */
 function parseRows(field: TemplateField, rows: ReadonlyArray<RowInput>, invalid: string[]) {
   const parsed: ListRow[] = [];
   for (const row of rows) {
@@ -135,7 +160,8 @@ function parseRows(field: TemplateField, rows: ReadonlyArray<RowInput>, invalid:
         values[column.id] = value;
       }
     }
-    if (Object.keys(values).length) {
+    // Строка только с группой — это нажатое и не заполненное «Добавить» в группе
+    if (Object.keys(values).some((id) => id !== field.groupBy)) {
       parsed.push(values);
     }
   }
@@ -207,62 +233,100 @@ export interface ProgressSeries {
   readonly points: ProgressPoint[];
 }
 
-/**
- * Колонка списка, по которой видно развитие: числовая с единицей (рабочий вес),
- * иначе последняя числовая
- */
-function trackedColumn(columns: ReadonlyArray<Column>): Column | undefined {
-  const numbers = columns.filter(({ kind }) => kind === "number");
-  return numbers.find(({ unit }) => unit) ?? numbers.at(-1);
-}
-
-/**
- * Графики по записям шаблона: по одному на числовое поле и по одному на каждое
- * название в списке (упражнение) с лучшим значением отслеживаемой колонки за день
- */
+/** Графики числовых полей шаблона; списки сравниваются по строкам, см. workout.ts */
 export function progressSeries(
   template: Template,
   entries: ReadonlyArray<Entry>,
 ): ProgressSeries[] {
-  return template.fields.flatMap((field): ProgressSeries[] => {
-    if (field.kind === "number") {
-      const points = entries.flatMap(({ date, values }) => {
+  return template.fields
+    .filter(({ kind }) => kind === "number")
+    .map((field) => ({
+      key: field.id,
+      label: field.label,
+      unit: field.unit,
+      points: entries.flatMap(({ date, values }) => {
         const value = values[field.id];
         return typeof value === "number" ? [{ date, value }] : [];
-      });
-      return [{ key: field.id, label: field.label, unit: field.unit, points }];
-    }
-    if (field.kind !== "list") {
-      return [];
-    }
-    const columns = field.columns ?? [];
-    const name = columns.find(({ kind }) => kind === "text");
-    const tracked = trackedColumn(columns);
-    if (!name || !tracked) {
-      return [];
-    }
-    const byName = new Map<string, ProgressPoint[]>();
-    for (const { date, values } of entries) {
-      const rows = values[field.id];
-      const best = new Map<string, number>();
-      for (const row of Array.isArray(rows) ? rows : []) {
-        const title = row[name.id];
-        const value = row[tracked.id];
-        if (typeof title === "string" && typeof value === "number") {
-          best.set(title, Math.max(value, best.get(title) ?? -Infinity));
-        }
-      }
-      best.forEach((value, title) =>
-        byName.set(title, [...(byName.get(title) ?? []), { date, value }]),
-      );
-    }
-    return [...byName].map(([title, points]) => ({
-      key: `${field.id}:${title}`,
-      label: `${title}: ${tracked.label.toLocaleLowerCase("ru")}`,
-      unit: tracked.unit,
-      points,
+      }),
     }));
+}
+
+/** Колонка с названием строки списка, например упражнения: первая текстовая */
+export function nameColumn(field: Pick<TemplateField, "columns">): Column | undefined {
+  return field.columns?.find(({ kind }) => kind === "text");
+}
+
+/** Ключ названия без учёта регистра и пробелов: «присед» и «Присед » — одно упражнение */
+export function nameKey(name: string): string {
+  return name.trim().toLocaleLowerCase("ru");
+}
+
+/**
+ * Строки плана для новой записи. Пустые ячейки плана заполняются значениями той же
+ * строки (по названию) из прошлой записи: план задаёт упражнения, подходы и повторы,
+ * а рабочий вес переносится с прошлой тренировки
+ */
+function presetRows(field: TemplateField, previous: ListRow[]): RowInput[] {
+  const name = nameColumn(field);
+  const last = new Map(
+    previous.flatMap((row) => {
+      const title = name ? row[name.id] : undefined;
+      return typeof title === "string" ? [[nameKey(title), row] as const] : [];
+    }),
+  );
+  return (field.preset ?? []).map((row) => {
+    const title = name ? row[name.id] : undefined;
+    const before = typeof title === "string" ? last.get(nameKey(title)) : undefined;
+    return rowInput({ ...before, ...row });
   });
+}
+
+/** Значения новой записи: у списков с планом — его строки, остальные поля пусты */
+export function presetInputs(template: Template, previous?: Entry): FieldInputs {
+  return Object.fromEntries(
+    template.fields
+      .filter(({ kind, preset }) => kind === "list" && preset?.length)
+      .map((field) => {
+        const rows = previous?.values[field.id];
+        return [field.id, presetRows(field, Array.isArray(rows) ? rows : [])];
+      }),
+  );
+}
+
+/** Группа строк списка по колонке-выбору: подпись и номера строк по порядку */
+export interface RowGroup {
+  /** Вариант выбора; пустая строка — строки без группы */
+  readonly name: string;
+  readonly indices: number[];
+}
+
+/** Колонка, по которой строки списка делятся на группы, например группа мышц */
+export function groupColumn(field: Pick<TemplateField, "columns" | "groupBy">): Column | undefined {
+  return field.columns?.find(({ id, kind }) => id === field.groupBy && kind === "choice");
+}
+
+/**
+ * Строки списка по группам в порядке вариантов выбора; строки без группы или с
+ * убранным из шаблона вариантом — в конце
+ */
+export function rowGroups(
+  field: Pick<TemplateField, "columns" | "groupBy">,
+  rows: ReadonlyArray<Readonly<Record<string, ScalarValue>>>,
+): RowGroup[] {
+  const column = groupColumn(field);
+  if (!column) {
+    return [{ name: "", indices: rows.map((_, index) => index) }];
+  }
+  const options = column.options ?? [];
+  const byName = new Map<string, number[]>(options.map((option) => [option, []]));
+  rows.forEach((row, index) => {
+    const value = row[column.id];
+    const name = typeof value === "string" && byName.has(value) ? value : "";
+    byName.set(name, [...(byName.get(name) ?? []), index]);
+  });
+  return [...byName]
+    .map(([name, indices]) => ({ name, indices }))
+    .sort((a, b) => Number(a.name === "") - Number(b.name === ""));
 }
 
 /** Цитата из записи: текст записи и подпись из текстовых полей (автор, источник) */
