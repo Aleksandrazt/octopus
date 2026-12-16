@@ -5,10 +5,13 @@
 import hmac
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Self
+from typing import Final, Self
 
 from services.common.config import secret_setting
 from services.common.constant.enums import Service
+
+# Сервисы с узким доступом: только наборы env проектов, обычные записи им не выдаются
+ENV_SET_READERS: Final = frozenset({Service.EXECUTION_WORKER})
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,4 +58,11 @@ class ServiceAccess:
         """
         Сообщить, разрешено ли сервису читать значение записи
         """
-        return service.value in allowed_services
+        return service not in ENV_SET_READERS and service.value in allowed_services
+
+    @staticmethod
+    def reads_env_sets(service: Service) -> bool:
+        """
+        Сообщить, может ли сервис читать и записывать наборы env проектов
+        """
+        return service in ENV_SET_READERS

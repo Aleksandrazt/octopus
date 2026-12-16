@@ -261,6 +261,12 @@ services:
             - ./services/execution_worker/.env.example
             - path: ./services/execution_worker/.env
               required: false
+        # Токен Credentials с доступом только к наборам env проектов
+        volumes:
+            - secrets-execution-worker:/run/conductor/secrets:ro
+        depends_on:
+            secrets-init:
+                condition: service_completed_successfully
 
     # go сервисы
     notifications:
@@ -354,6 +360,7 @@ services:
             - secrets-credentials:/run/conductor/services/credentials
             - secrets-development:/run/conductor/services/development
             - secrets-diary:/run/conductor/services/diary
+            - secrets-execution-worker:/run/conductor/services/execution-worker
             - secrets-planner:/run/conductor/services/planner
             - secrets-publications:/run/conductor/services/publications
             - secrets-tracker:/run/conductor/services/tracker
@@ -435,6 +442,7 @@ volumes:
     secrets-credentials:
     secrets-development:
     secrets-diary:
+    secrets-execution-worker:
     secrets-planner:
     secrets-publications:
     secrets-tracker:

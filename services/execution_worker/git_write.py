@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
+from typing import Final
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -21,7 +22,7 @@ from services.execution_worker.git_cli import (
 )
 from services.execution_worker.git_input import required_text
 from services.execution_worker.git_read import RepositoryState, repository_status
-from services.execution_worker.git_write_commands import BUILDERS, WriteCommand
+from services.execution_worker.git_write_commands import BUILDERS, DEFAULT_REMOTE, WriteCommand
 from services.execution_worker.task_context import TaskContext, requires_confirmed_write
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,9 @@ class WriteOutcome(StrEnum):
 
 type ConflictDetails = Callable[[WriteCommand, RepositoryState], dict[str, JsonValue]]
 type FailureExplanation = Callable[[GitAction, RepositoryState], str]
+type ResultDetails = Callable[[WriteCommand, RepositoryState, bytes], dict[str, JsonValue]]
+
+PUSH_OUTPUT_LIMIT = 4000
 
 
 def reserve_task(git_directory: Path, task_id: UUID) -> None:
@@ -62,11 +66,18 @@ def _execute(
     Запускает команду и сообщает о конфликте или результате
     """
     try:
-        _, truncated = read_git(operation.repository, command, operation.deadline)
+        output, truncated = read_git(
+            operation.repository,
+            command,
+            operation.deadline,
+            allowed=ALLOWED_EXIT_CODES.get(action, (0,)),
+        )
     except GitOperationError as error:
         return diagnose(operation, action, error)
     if truncated:
         raise GitOperationError("Вывод Git превысил лимит. Проверь состояние репозитория")
+    if (check := OUTPUT_CHECKS.get(action)) is not None:
+        check(output)
     try:
         state = repository_status(operation.repository, operation.deadline)
     except GitOperationError as error:
@@ -76,7 +87,59 @@ def _execute(
     outcome = (
         WriteOutcome.AWAITING_MANUAL_COMMIT if operation.merge_pending else WriteOutcome.COMPLETED
     )
-    return {"action": action, "outcome": outcome, "state": state.payload()}
+    details = RESULT_DETAILS.get(action)
+    return {
+        "action": action,
+        "outcome": outcome,
+        "state": state.payload(),
+        **(details(operation, state, output) if details else {}),
+    }
+
+
+def _push_details(
+    operation: WriteCommand, state: RepositoryState, output: bytes
+) -> dict[str, JsonValue]:
+    """
+    Сообщает отправленную ветку, remote, итоговый upstream и сокращённый отчёт Git
+    """
+    text = output.decode("utf-8", errors="replace").strip()
+    branch = operation.task.input["branch"]
+    remote = operation.task.input.get("remote", DEFAULT_REMOTE)
+    return {
+        "push": {
+            "branch": branch,
+            "remote": remote,
+            # Куда ушла ветка; upstream может указывать на другой remote, если его не меняли
+            "pushed_to": f"{remote}/{branch}",
+            "upstream": state.upstream,
+            "output": text[:PUSH_OUTPUT_LIMIT],
+        }
+    }
+
+
+PUSH_DONE: Final = "Done"
+PUSH_REJECTED_PREFIX: Final = "!"
+BEHIND_REASONS: Final = ("non-fast-forward", "fetch first", "stale info")
+
+
+def check_push_output(output: bytes) -> None:
+    """
+    Разбирает отчёт git push --porcelain: отказ remote объясняется по его причине
+
+    Код 1 Git возвращает и при отказе ветки, и при сбое связи, поэтому решает отчёт,
+    а не устаревшие сведения об отставании локальной ветки.
+    """
+    lines = output.decode("utf-8", errors="replace").splitlines()
+    rejected = [line for line in lines if line.startswith(PUSH_REJECTED_PREFIX)]
+    if any(reason in line for line in rejected for reason in BEHIND_REASONS):
+        raise GitOperationError(PUSH_BEHIND_MESSAGE)
+    if rejected:
+        reason = rejected[0].rsplit("\t", 1)[-1].strip()
+        raise GitOperationError(f"Remote отклонил отправку: {reason}")
+    if PUSH_DONE not in (line.strip() for line in lines):
+        raise GitOperationError(
+            "Не удалось выполнить push. Проверь доступность remote и права доступа"
+        )
 
 
 def _merge_details(operation: WriteCommand, state: RepositoryState) -> dict[str, JsonValue]:
@@ -115,12 +178,32 @@ def _explain_pull_failure(action: GitAction, state: RepositoryState) -> str:
     return _explain_remote_failure(action, state)
 
 
+def _explain_push_failure(action: GitAction, state: RepositoryState) -> str:
+    """
+    Отличает отставание от удалённой ветки от недоступности remote
+    """
+    if state.behind:
+        return PUSH_BEHIND_MESSAGE
+    return _explain_remote_failure(action, state)
+
+
+PUSH_BEHIND_MESSAGE: Final = (
+    "Удалённая ветка ушла вперёд: сначала подтяни изменения, перезапись не выполняется"
+)
+# Код 1 у push означает и отказ remote, и сбой связи: их различает отчёт --porcelain
+ALLOWED_EXIT_CODES: dict[GitAction, tuple[int, ...]] = {GitAction.PUSH: (0, 1)}
+OUTPUT_CHECKS: dict[GitAction, Callable[[bytes], None]] = {GitAction.PUSH: check_push_output}
+
 CONFLICT_DETAILS: dict[GitAction, ConflictDetails] = {
     GitAction.MERGE: _merge_details,
+}
+RESULT_DETAILS: dict[GitAction, ResultDetails] = {
+    GitAction.PUSH: _push_details,
 }
 FAILURE_EXPLANATIONS: dict[GitAction, FailureExplanation] = {
     GitAction.FETCH: _explain_remote_failure,
     GitAction.PULL: _explain_pull_failure,
+    GitAction.PUSH: _explain_push_failure,
 }
 
 

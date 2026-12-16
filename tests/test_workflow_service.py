@@ -72,7 +72,11 @@ async def test_existing_progress_decodes_and_keeps_wire_shape():
     assert StoredProgress.model_validate(state).model_dump(mode="json") == snapshot
     assert RunResponse.model_validate(state).model_dump(mode="json") == snapshot
     assert {field.name for field in fields(ScenarioState)} == set(StoredProgress.model_fields)
-    assert set(RunResponse.model_fields) == set(StoredProgress.model_fields) - {"review_command"}
+    # Ответ дополняет прогресс задачей Битрикс24 запуска разработки
+    subject = {"project_id", "bitrix_task_id", "title"}
+    assert set(RunResponse.model_fields) - subject == set(StoredProgress.model_fields) - {
+        "review_command"
+    }
 
 
 async def test_corrupt_result_does_not_block_next_run():

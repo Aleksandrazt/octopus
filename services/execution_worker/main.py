@@ -3,7 +3,6 @@ HTTP-интерфейс выполнения фоновых задач
 """
 
 import logging
-from threading import Lock
 
 from fastapi import FastAPI
 from pydantic import JsonValue
@@ -15,6 +14,7 @@ from services.execution_worker.claude import Claude, ClaudeClient, ClaudeError
 from services.execution_worker.config import WorkerConfig
 from services.execution_worker.development_tasks import drafts, implement, review_and_check
 from services.execution_worker.development_worktree import cleanup_worktree
+from services.execution_worker.env_sets import project_env_apply, project_env_capture
 from services.execution_worker.git_cli import GitOperationError
 from services.execution_worker.git_diagnostics import apply_conflict, diagnose, propose_conflict
 from services.execution_worker.git_drafts import commit_message, pull_request_description
@@ -30,7 +30,7 @@ from services.execution_worker.git_read import (
 from services.execution_worker.git_write import git_write
 from services.execution_worker.project_env import project_env, project_env_set
 from services.execution_worker.projects import DevelopmentProjectResolver, ProjectResolver
-from services.execution_worker.task_context import Handler, TaskContext
+from services.execution_worker.task_context import Handler, RepositoryLocks, TaskContext
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +56,8 @@ HANDLERS: dict[WorkerTask | ClaudeTask, Handler] = {
     WorkerTask.GIT_CLEANUP_WORKTREE: cleanup_worktree,
     WorkerTask.PROJECT_ENV: project_env,
     WorkerTask.PROJECT_ENV_SET: project_env_set,
+    WorkerTask.PROJECT_ENV_CAPTURE: project_env_capture,
+    WorkerTask.PROJECT_ENV_APPLY: project_env_apply,
     ClaudeTask.DEVELOP: implement,
     ClaudeTask.REVIEW: review_and_check,
     ClaudeTask.DEVELOPMENT_DRAFTS: drafts,
@@ -73,7 +75,7 @@ def create_app(
     Создаёт Worker и внедряет его зависимости
     """
     app = FastAPI()
-    write_lock = Lock()
+    write_locks = RepositoryLocks()
     claude = claude or ClaudeClient()
 
     @app.post("/execute")
@@ -85,7 +87,7 @@ def create_app(
             return TaskFailure(error="Неизвестный тип задачи")
         try:
             return TaskSuccess(
-                result=handler(TaskContext(task, config, resolver, write_lock, claude))
+                result=handler(TaskContext(task, config, resolver, write_locks, claude))
             )
         except (GitOperationError, ClaudeError) as exc:
             return TaskFailure(error=str(exc))

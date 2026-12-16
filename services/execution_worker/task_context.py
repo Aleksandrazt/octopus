@@ -4,7 +4,7 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import wraps
 from pathlib import Path
 from threading import Lock
@@ -20,6 +20,28 @@ from services.execution_worker.git_input import required_uuid
 from services.execution_worker.projects import ProjectResolver
 
 CONFIRMED_KEY = "confirmed"
+REPOSITORY_KEY = "repository"
+
+
+class RepositoryLocks:
+    """
+    Блокировки записи по репозиториям: разные репозитории пишутся параллельно
+    """
+
+    def __init__(self) -> None:
+        """
+        Создаёт пустой реестр блокировок
+        """
+        self._guard = Lock()
+        self._locks: dict[Path, Lock] = {}
+
+    def for_repository(self, repository: Path) -> Lock:
+        """
+        Возвращает блокировку репозитория, создавая её при первом обращении
+        """
+        key = repository.resolve()
+        with self._guard:
+            return self._locks.setdefault(key, Lock())
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,8 +53,10 @@ class TaskContext:
     task: Task
     config: WorkerConfig
     resolver: ProjectResolver
-    write_lock: Lock
+    write_locks: RepositoryLocks
     claude: Claude
+    # Репозиторий ищется через Development один раз за задачу
+    _resolved: dict[str, Path] = field(default_factory=dict, repr=False)
 
     @property
     def confirmed(self) -> bool:
@@ -52,23 +76,27 @@ class TaskContext:
         """
         Проверяет UUID проекта и находит подключённый репозиторий
         """
+        if (cached := self._resolved.get(REPOSITORY_KEY)) is not None:
+            return cached
         project_id = required_uuid(self.task, "project_id", "Ожидается UUID проекта в project_id")
         repository = self.resolver.resolve(project_id)
         if not (repository / ".git").exists():
             raise GitOperationError("Не удалось прочитать подключённый Git-репозиторий")
+        self._resolved[REPOSITORY_KEY] = repository
         return repository
 
     @contextmanager
     def writing(self) -> Iterator[None]:
         """
-        Резервирует право записи на время операции без ожидания
+        Резервирует право записи в репозиторий задачи на время операции без ожидания
         """
-        if not self.write_lock.acquire(blocking=False):
+        lock = self.write_locks.for_repository(self.repository())
+        if not lock.acquire(blocking=False):
             raise GitOperationError("В репозитории уже выполняется операция записи")
         try:
             yield
         finally:
-            self.write_lock.release()
+            lock.release()
 
 
 class Handler(Protocol):

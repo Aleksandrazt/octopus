@@ -75,24 +75,27 @@ class SecretCipher:
         """
         return cls.from_setting(secret_setting("CREDENTIALS_KEYS"))
 
-    def seal(self, record_id: UUID, value: str) -> Sealed:
+    def seal(self, record_id: UUID, value: str, domain: bytes = b"") -> Sealed:
         """
-        Зашифровать значение, привязав его к UUID записи
+        Зашифровать значение, привязав его к UUID записи и виду данных
+
+        Домен отличает шифротексты разных таблиц: строку одной таблицы нельзя
+        расшифровать, подложив её в другую с тем же UUID.
         """
         nonce = os.urandom(NONCE_BYTES)
         cipher = AESGCM(self.keys[self.active_key_id])
-        ciphertext = cipher.encrypt(nonce, value.encode("utf-8"), record_id.bytes)
+        ciphertext = cipher.encrypt(nonce, value.encode("utf-8"), domain + record_id.bytes)
         return Sealed(self.active_key_id, nonce, ciphertext)
 
-    def open(self, record_id: UUID, sealed: Sealed) -> str:
+    def open(self, record_id: UUID, sealed: Sealed, domain: bytes = b"") -> str:
         """
-        Расшифровать значение записи и проверить его целостность
+        Расшифровать значение записи и проверить его целостность и вид данных
         """
         key = self.keys.get(sealed.key_id)
         if key is None:
             raise CipherError(f"Ключ {sealed.key_id} не настроен")
         try:
-            plain = AESGCM(key).decrypt(sealed.nonce, sealed.ciphertext, record_id.bytes)
+            plain = AESGCM(key).decrypt(sealed.nonce, sealed.ciphertext, domain + record_id.bytes)
         except InvalidTag as exc:
             raise CipherError("Значение повреждено или зашифровано другим ключом") from exc
         return plain.decode("utf-8")

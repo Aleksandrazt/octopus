@@ -35,6 +35,7 @@ class RunSummary(BaseModel):
     step: str
     project_id: UUID
     bitrix_task_id: int
+    title: str = ""
 
 
 class CompletionDescription(BaseModel):
@@ -74,3 +75,7 @@ class RunResponse(BaseModel):
     pause_data: OmittedIfNone[dict[str, JsonValue]] = Field(
         default=None, serialization_alias="merge"
     )
+    # Сведения о задаче есть только у запусков разработки
+    project_id: OmittedIfNone[UUID] = None
+    bitrix_task_id: OmittedIfNone[int] = None
+    title: OmittedIfNone[str] = None

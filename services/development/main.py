@@ -20,13 +20,18 @@ from services.common.health import health_router
 from services.common.schemas.response import OperationStatus
 from services.common.timeouts import INTEGRATION_REQUEST_SECONDS
 from services.development.bitrix_client import BitrixClient
+from services.development.bitrix_routes import groups_router as bitrix_groups_router
 from services.development.bitrix_routes import router as bitrix_router
 from services.development.config import DevelopmentConfig
 from services.development.cursor import InvalidProjectCursor
 from services.development.db.engine import create_development_engine
 from services.development.db.repository import ProjectRepository
 from services.development.development_run import WorkflowClient
-from services.development.run_service import DevelopmentRunService, ProjectNotFoundError
+from services.development.run_service import (
+    CommentsNotFoundError,
+    DevelopmentRunService,
+    ProjectNotFoundError,
+)
 from services.development.schema.project import (
     CreatedProject,
     CreateProject,
@@ -34,6 +39,7 @@ from services.development.schema.project import (
     ProjectListQuery,
     ProjectPage,
     ReadProject,
+    ReplaceBitrixGroups,
     UpdateProject,
 )
 from services.development.schema.run import DevelopmentRunAccepted, StartDevelopmentRun
@@ -76,6 +82,7 @@ app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(IntegrationError, integration_error_response)
 app.include_router(health_router(Service.DEVELOPMENT))
 app.include_router(bitrix_router)
+app.include_router(bitrix_groups_router)
 
 
 def project_not_found() -> HTTPException:
@@ -96,6 +103,11 @@ async def start_development(
         await runs.start(run_id, body)
     except ProjectNotFoundError:
         raise project_not_found() from None
+    except CommentsNotFoundError as exc:
+        missing = ", ".join(map(str, exc.missing))
+        raise HTTPException(
+            HTTPStatus.UNPROCESSABLE_ENTITY, f"Комментарии не найдены в задаче: {missing}"
+        ) from None
     return DevelopmentRunAccepted(run_id=run_id)
 
 
@@ -115,6 +127,18 @@ async def update(
     Обновить информацию о проекте
     """
     if not await service.update(project_id, record):
+        raise project_not_found()
+    return OperationStatus(status=Status.OK)
+
+
+@app.put("/projects/{project_id}/bitrix-groups")
+async def replace_bitrix_groups(
+    project_id: UUID, body: ReplaceBitrixGroups, service: ProjectServiceDependency
+) -> OperationStatus:
+    """
+    Задать полный набор проектов Битрикс24, которые ведутся в репозитории
+    """
+    if not await service.replace_bitrix_groups(project_id, body.groups):
         raise project_not_found()
     return OperationStatus(status=Status.OK)
 

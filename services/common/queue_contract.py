@@ -26,6 +26,8 @@ class WorkerTask(StrEnum):
     GIT_CLEANUP_WORKTREE = "git_cleanup_worktree"
     PROJECT_ENV = "project_env"
     PROJECT_ENV_SET = "project_env_set"
+    PROJECT_ENV_CAPTURE = "project_env_capture"
+    PROJECT_ENV_APPLY = "project_env_apply"
 
 
 class ClaudeTask(StrEnum):

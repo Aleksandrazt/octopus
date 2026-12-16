@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Self
 
 DEFAULT_DEVELOPMENT_URL = "http://development:8000"
+DEFAULT_CODE_ROOT = Path("/code")
 PROTECTED_BRANCHES = frozenset({"main", "master"})
 
 
@@ -23,6 +24,9 @@ class WorkerConfig:
     allow_write: bool = False
     protected_branches: frozenset[str] = PROTECTED_BRANCHES
     mount: Path = Path("/git-project")
+    # Общая папка с кодом: путь на хосте и точка монтирования в Worker
+    code_root_host: str | None = None
+    code_root: Path = DEFAULT_CODE_ROOT
     claude_timeout: int = 0
     development_checks: tuple[tuple[str, ...], ...] = ()
 
@@ -49,7 +53,9 @@ class WorkerConfig:
         ):
             raise ValueError("DEVELOPMENT_CHECK_COMMANDS должен содержать списки аргументов команд")
         return cls(
-            project_path=os.getenv("GIT_PROJECT_PATH"),
+            project_path=os.getenv("GIT_PROJECT_PATH") or None,
+            code_root_host=os.getenv("GIT_CODE_ROOT_HOST") or None,
+            code_root=Path(os.getenv("GIT_CODE_ROOT") or DEFAULT_CODE_ROOT),
             development_url=os.getenv("DEVELOPMENT_URL", DEFAULT_DEVELOPMENT_URL),
             allow_write=os.getenv("GIT_ALLOW_WRITE") == "1",
             protected_branches=PROTECTED_BRANCHES | names,

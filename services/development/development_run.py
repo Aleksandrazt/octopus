@@ -4,14 +4,20 @@
 
 from enum import StrEnum
 from http import HTTPStatus
-from typing import Final, Literal, Protocol, TypedDict
+from typing import Final, Literal, NotRequired, Protocol, TypedDict
 from uuid import UUID
 
 import httpx
 
+from services.common.constant.development import (
+    COMMENT_AUTHOR_MAX,
+    COMMENT_TEXT_MAX,
+    TRUNCATED_MARK,
+    clip,
+)
 from services.common.errors import IntegrationError, transport_errors
 from services.common.queue_contract import ClaudeTask
-from services.development.schema.bitrix import BitrixTask
+from services.development.schema.bitrix import BitrixComment, BitrixTask
 from services.development.schema.run import StartDevelopmentRun
 
 DEVELOPMENT_CATEGORY: Final = "development"
@@ -28,6 +34,16 @@ class StepId(StrEnum):
     DRAFTS = "drafts"
 
 
+class TaskComment(TypedDict):
+    """
+    Комментарий задачи, переданный исполнителю по выбору пользователя
+    """
+
+    author: str
+    created_at: str | None
+    text: str
+
+
 class DevelopmentInput(TypedDict):
     """
     Аргументы шага реализации задачи
@@ -41,6 +57,7 @@ class DevelopmentInput(TypedDict):
     description: str
     instructions: str
     confirmed: bool
+    comments: NotRequired[list[TaskComment]]
 
 
 class ImplementationStep(TypedDict):
@@ -87,25 +104,47 @@ class RunRegistrationError(IntegrationError):
     """
 
 
+def _task_comment(comment: BitrixComment) -> TaskComment:
+    """
+    Переводит комментарий Битрикс24 во вход исполнителя в пределах его ограничений
+
+    Длинный комментарий (лог, вставленный код) обрезается с пометкой, иначе запуск
+    зарегистрировался бы и упал уже на шаге реализации.
+    """
+    created_at = comment.created_at.isoformat() if comment.created_at else None
+    return {
+        "author": clip(comment.author_name, COMMENT_AUTHOR_MAX),
+        "created_at": created_at,
+        "text": clip(comment.text, COMMENT_TEXT_MAX, TRUNCATED_MARK),
+    }
+
+
 def development_scenario(
-    run_id: UUID, body: StartDevelopmentRun, project: ProjectBranch, source_task: BitrixTask
+    run_id: UUID,
+    body: StartDevelopmentRun,
+    project: ProjectBranch,
+    source_task: BitrixTask,
+    comments: list[BitrixComment] | None = None,
 ) -> DevelopmentScenario:
     """
     Формирует фиксированный сценарий с ручной проверкой перед черновиками
     """
+    step_input: DevelopmentInput = {
+        "run_id": str(run_id),
+        "project_id": str(body.project_id),
+        "bitrix_task_id": source_task.id,
+        "base_ref": f"{BRANCH_REF_PREFIX}{project.default_branch}",
+        "title": source_task.title,
+        "description": (source_task.description or "") if body.include_description else "",
+        "instructions": body.instructions,
+        "confirmed": body.confirmed,
+    }
+    if comments:
+        step_input["comments"] = [_task_comment(comment) for comment in comments]
     implementation: ImplementationStep = {
         "id": StepId.IMPLEMENTATION,
         "type": ClaudeTask.DEVELOP,
-        "input": {
-            "run_id": str(run_id),
-            "project_id": str(body.project_id),
-            "bitrix_task_id": source_task.id,
-            "base_ref": f"{BRANCH_REF_PREFIX}{project.default_branch}",
-            "title": source_task.title,
-            "description": source_task.description or "",
-            "instructions": body.instructions,
-            "confirmed": body.confirmed,
-        },
+        "input": step_input,
     }
     return {
         "category": DEVELOPMENT_CATEGORY,

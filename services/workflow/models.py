@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Index, UniqueConstraint, func, text
+from sqlalchemy import DateTime, ForeignKey, Index, UniqueConstraint, func, literal_column, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -36,6 +36,15 @@ class TaskRecord(Base):
     step_name: Mapped[str | None]
 
 
+# Выражения истории разработки записаны константами SQL: так запрос совпадает с
+# выражениями индексов и в подготовленных запросах, где параметры не подставляются.
+# В самих индексах выражения даны в нормализованной форме Postgres, иначе сверка
+# схемы Alembic находит в них расхождение.
+DEVELOPMENT_RUN = text("definition ->> 'category' = 'development'")
+RUN_PROJECT_ID = literal_column("definition -> 'steps' -> 0 -> 'input' ->> 'project_id'")
+RUN_BITRIX_TASK_ID = literal_column("definition -> 'steps' -> 0 -> 'input' ->> 'bitrix_task_id'")
+
+
 class ScenarioRun(Base):
     """
     Определение запуска и прогресс последнего атомарного перехода
@@ -44,6 +53,29 @@ class ScenarioRun(Base):
     __tablename__ = "scenarios"
     __table_args__ = (
         Index("scenarios_active", "checked_at", postgresql_where=text("active")),
+        Index(
+            "scenarios_development_created",
+            text("created_at DESC"),
+            text("id DESC"),
+            postgresql_where=DEVELOPMENT_RUN,
+        ),
+        Index(
+            "scenarios_development_project",
+            text(
+                "((((definition -> 'steps'::text) -> 0) -> 'input'::text) ->> 'project_id'::text)"
+            ),
+            text("created_at"),
+            postgresql_where=DEVELOPMENT_RUN,
+        ),
+        Index(
+            "scenarios_development_task",
+            text(
+                "((((definition -> 'steps'::text) -> 0) -> 'input'::text)"
+                " ->> 'bitrix_task_id'::text)"
+            ),
+            text("created_at"),
+            postgresql_where=DEVELOPMENT_RUN,
+        ),
         {"schema": "workflow"},
     )
     id: Mapped[UUID] = mapped_column(primary_key=True)

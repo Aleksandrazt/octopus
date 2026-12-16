@@ -11,6 +11,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, JsonValue, ValidationError
 
+from services.common.constant.development import (
+    COMMENT_AUTHOR_MAX,
+    COMMENT_DATE_MAX,
+    COMMENT_TEXT_MAX,
+)
 from services.common.schemas.task import Task
 from services.execution_worker.development_checks import CheckResult, run_checks, seconds_left
 from services.execution_worker.development_worktree import (
@@ -26,7 +31,8 @@ from services.execution_worker.git_write import reserve_task
 from services.execution_worker.task_context import TaskContext, requires_confirmed_write
 
 EDIT_INSTRUCTION = (
-    "Выполни задачу в текущем рабочем дереве. Вход содержит задачу и инструкции пользователя. "
+    "Выполни задачу в текущем рабочем дереве. Вход содержит задачу, выбранные комментарии "
+    "к ней и инструкции пользователя. "
     "Используй только переданные инструменты, не редактируй метаданные Git, не создавай коммиты. "
     "Если переданы замечания или коды проверок, исправь выявленную проблему. "
     "Верни краткое описание выполненной работы."
@@ -44,6 +50,16 @@ REVIEW_ATTEMPTS: Final = 2
 DEVELOPMENT_CONSENT_ERROR = "Для разработки нужны включённый Claude Code и подтверждение записи"
 
 
+class TaskComment(BaseModel):
+    """
+    Комментарий задачи, выбранный пользователем для передачи исполнителю
+    """
+
+    author: str = Field(default="", max_length=COMMENT_AUTHOR_MAX)
+    created_at: str | None = Field(None, max_length=COMMENT_DATE_MAX)
+    text: str = Field(default="", max_length=COMMENT_TEXT_MAX)
+
+
 class DevelopmentInput(BaseModel):
     """
     Контекст, который передаётся между этапами одного запуска
@@ -56,6 +72,7 @@ class DevelopmentInput(BaseModel):
     title: str = Field(min_length=1, max_length=1024)
     description: str = Field(default="", max_length=16000)
     instructions: str = Field(default="", max_length=8000)
+    comments: list[TaskComment] = Field(default_factory=list, max_length=100)
     review_feedback: str = Field(default="", max_length=8000)
     confirmed: bool
 
@@ -132,6 +149,7 @@ def _edit_context(item: DevelopmentInput, **feedback: JsonValue) -> bytes:
             "title": item.title,
             "description": item.description,
             "instructions": item.instructions,
+            "comments": [comment.model_dump() for comment in item.comments],
             **feedback,
         },
         ensure_ascii=False,

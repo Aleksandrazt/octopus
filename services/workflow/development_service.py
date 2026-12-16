@@ -13,11 +13,15 @@ from services.workflow.contracts import RunJournal
 from services.workflow.development_contract import (
     DEVELOPMENT_CATEGORY,
     DRAFT_STEP,
+    NO_FILTER,
     REVIEW_FEEDBACK_FIELD,
     DevelopmentHistory,
     DevelopmentRunRecord,
+    HistoryFilter,
     ReviewRequests,
+    RunSubject,
     review_step_name,
+    run_subject,
 )
 from services.workflow.errors import (
     DecisionConflict,
@@ -65,12 +69,25 @@ class DevelopmentRunService[Session]:
     history_repository: Callable[[Session], DevelopmentHistory]
     review_repository: Callable[[Session], ReviewRequests]
 
-    async def development_history(self, limit: int, offset: int) -> list[DevelopmentRunRecord]:
+    async def development_history(
+        self, limit: int, offset: int, filters: HistoryFilter = NO_FILTER
+    ) -> list[DevelopmentRunRecord]:
         """
-        Читает страницу журнала запусков разработки
+        Читает страницу журнала запусков разработки с отбором
         """
         async with self.engine.transaction() as db:
-            return await self.history_repository(db).history(limit, offset)
+            return await self.history_repository(db).history(limit, offset, filters)
+
+    async def read_run(self, run_id: UUID) -> tuple[ScenarioState, RunSubject | None]:
+        """
+        Читает прогресс запуска и, для разработки, его задачу Битрикс24 одним снимком
+        """
+        async with self.engine.transaction() as db:
+            snapshot = await self.run_repository(db).snapshot(run_id)
+        if snapshot is None:
+            raise WorkflowRecordMissing
+        scenario, state = snapshot
+        return state, run_subject(scenario)
 
     async def completion_description(self, run_id: UUID, pull_request_url: str) -> str:
         """

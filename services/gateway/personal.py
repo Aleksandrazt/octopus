@@ -1,7 +1,7 @@
 """
 Маршруты Wishlist, Tracker, Diary, Credentials, Publications, Roadmap и Planner в Gateway
 
-Внутренний маршрут выдачи секретов сервисам (/internal/secrets) намеренно не открыт.
+Внутренние маршруты выдачи секретов и наборов env сервисам (/internal/...) намеренно не открыты.
 """
 
 from http import HTTPStatus
@@ -120,6 +120,8 @@ credentials = service_router(
         Route("/credentials/groups", GET),
         Route("/credentials/export", GET),
         Route("/credentials/import", POST),
+        *crud_routes("/credentials/env-sets"),
+        Route("/credentials/env-sets/{env_set_id}/reveal", POST),
         *crud_routes("/credentials"),
         Route("/credentials/{secret_id}/reveal", POST),
     ],

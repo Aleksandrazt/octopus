@@ -16,7 +16,13 @@ CONFIG_PATH = Path(__file__).resolve().parents[1] / "services/development/alembi
     ("operation", "revision", "expected"),
     [
         (command.upgrade, "head", "CREATE TABLE development.projects"),
+        (command.upgrade, "head", "CREATE TABLE development.project_bitrix_groups"),
         (command.downgrade, "0001_create_projects:base", "DROP TABLE development.projects"),
+        (
+            command.downgrade,
+            "0002_project_bitrix_groups:0001_create_projects",
+            "DROP TABLE development.project_bitrix_groups",
+        ),
     ],
 )
 def test_migration_sql(monkeypatch, operation, revision, expected):

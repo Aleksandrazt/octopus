@@ -2,12 +2,13 @@
 Представление и контракты истории разработки
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Final, Protocol
 from uuid import UUID
 
 from services.workflow.run_types import RunStatus
+from services.workflow.scenario_models import LiteralStep, Scenario
 
 DEVELOPMENT_CATEGORY: Final = "development"
 REVIEW_STEP: Final = "review"
@@ -34,6 +35,49 @@ class DevelopmentRunRecord:
     step: str
     project_id: UUID
     bitrix_task_id: int
+    title: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class RunSubject:
+    """
+    Проект, задача Битрикс24 и заголовок запуска разработки
+    """
+
+    project_id: UUID
+    bitrix_task_id: int
+    title: str = ""
+
+
+def run_subject(scenario: Scenario) -> RunSubject | None:
+    """
+    Проект, задача и заголовок из входа первого шага; у других запусков их нет
+    """
+    initial = scenario.steps[0]
+    if scenario.category != DEVELOPMENT_CATEGORY or not isinstance(initial, LiteralStep):
+        return None
+    try:
+        return RunSubject(
+            UUID(str(initial.input["project_id"])),
+            int(str(initial.input["bitrix_task_id"])),
+            str(initial.input.get("title") or ""),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryFilter:
+    """
+    Отбор журнала разработки по проекту, задаче и состояниям; пустые поля не фильтруют
+    """
+
+    project_id: UUID | None = None
+    bitrix_task_id: int | None = None
+    statuses: frozenset[RunStatus] = field(default_factory=frozenset)
+
+
+NO_FILTER: Final = HistoryFilter()
 
 
 class DevelopmentHistory(Protocol):
@@ -41,7 +85,9 @@ class DevelopmentHistory(Protocol):
     Чтение журнала разработки
     """
 
-    async def history(self, limit: int, offset: int) -> list[DevelopmentRunRecord]:
+    async def history(
+        self, limit: int, offset: int, filters: HistoryFilter = NO_FILTER
+    ) -> list[DevelopmentRunRecord]:
         """
         Возвращает страницу истории запусков
         """

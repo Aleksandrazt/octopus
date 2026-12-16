@@ -159,3 +159,16 @@ def test_secret_setting_reads_file(tmp_path):
     path.write_text("from-file\n")
 
     assert secret_setting("TOKEN", {"TOKEN": "", "TOKEN_FILE": str(path)}) == "from-file"
+
+
+def test_execution_worker_gets_only_its_credentials_token(tmp_path, monkeypatch):
+    """
+    Worker получает в свой том только токен Credentials, Credentials знает этот токен
+    """
+    assert run(monkeypatch, tmp_path, EXECUTION_WORKER_CREDENTIALS_TOKEN="worker-seed") == 0
+
+    services = tmp_path.parent / f"{tmp_path.name}-services"
+    worker_files = sorted(path.name for path in (services / "execution-worker").iterdir())
+    assert worker_files == ["execution-worker_credentials_token"]
+    access = ServiceAccess.from_setting((tmp_path / "credentials_service_tokens").read_text())
+    assert access.identify("worker-seed") == "execution-worker"

@@ -5,7 +5,7 @@ HTTP-интерфейс фоновых задач Workflow
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from http import HTTPStatus
 from typing import Annotated, Final
 from uuid import UUID
@@ -29,7 +29,7 @@ from services.common.schemas.task import AcceptedTask, TaskInput, TaskState
 from services.common.task_queue import TaskQueueRepository
 from services.common.timeouts import verification_timeout
 from services.workflow.config import NOTIFICATION_HTTP_TIMEOUT, WorkflowConfig
-from services.workflow.development_contract import DEVELOPMENT_CATEGORY
+from services.workflow.development_contract import DEVELOPMENT_CATEGORY, HistoryFilter
 from services.workflow.development_policy import DevelopmentCategory
 from services.workflow.development_repository import DevelopmentRepository
 from services.workflow.development_service import DevelopmentRunService
@@ -55,6 +55,7 @@ from services.workflow.responses import (
     RunResponse,
     RunSummary,
 )
+from services.workflow.run_types import RunStatus
 from services.workflow.scenario_models import Scenario
 from services.workflow.scenario_repository import ScenarioRepository
 from services.workflow.service import WorkflowService
@@ -227,11 +228,15 @@ async def start_run(run_id: UUID, scenario: Scenario, service: Dependency) -> Ac
 
 @app.get("/runs/{run_id}")
 @storage_unavailable
-async def read_run(run_id: UUID, service: Dependency) -> RunResponse:
+async def read_run(run_id: UUID, development: DevelopmentDependency) -> RunResponse:
     """
-    Возвращает прогресс сценария и результаты завершённых шагов
+    Возвращает прогресс сценария, результаты шагов и задачу Битрикс24 запуска разработки
     """
-    return RunResponse.model_validate(await service.read_run(run_id))
+    state, subject = await development.read_run(run_id)
+    response = RunResponse.model_validate(state)
+    if subject is None:
+        return response
+    return response.model_copy(update=asdict(subject))
 
 
 @app.get("/development/runs")
@@ -240,13 +245,17 @@ async def development_history(
     service: DevelopmentDependency,
     limit: Annotated[int, Query(ge=1, le=MAX_HISTORY_LIMIT)] = DEFAULT_HISTORY_LIMIT,
     offset: Annotated[int, Query(ge=0)] = 0,
+    project_id: UUID | None = None,
+    bitrix_task_id: Annotated[int | None, Query(gt=0)] = None,
+    status: Annotated[list[RunStatus] | None, Query()] = None,
 ) -> list[RunSummary]:
     """
-    Возвращает журнал запусков разработки с последними состояниями
+    Возвращает журнал запусков разработки, новые сверху, с отбором по проекту, задаче и состоянию
     """
+    filters = HistoryFilter(project_id, bitrix_task_id, frozenset(status or ()))
     return [
         RunSummary.model_validate(row, from_attributes=True)
-        for row in await service.development_history(limit, offset)
+        for row in await service.development_history(limit, offset, filters)
     ]
 
 

@@ -8,7 +8,6 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from threading import Lock
 from time import monotonic
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -29,6 +28,7 @@ from services.execution_worker.git_write_commands import WriteCommand
 from services.execution_worker.main import create_app
 from services.execution_worker.process import stop_process
 from services.execution_worker.task_context import (
+    RepositoryLocks,
     TaskContext,
     requires_confirmation,
     requires_confirmed_write,
@@ -201,12 +201,15 @@ def test_development_writes_to_its_worktree(repository):
     source = repository / "local.txt"
     source.write_text("пользовательские правки", encoding="utf-8")
     edits = []
+    contexts = []
+    comment = {"author": "Иван", "created_at": None, "text": "Нужен экспорт"}
 
     def edit(instruction, context, timeout, worktree):
         """
         Имитирует реализацию и исправление замечания только в worktree
         """
         edits.append(worktree)
+        contexts.append(json.loads(context))
         (worktree / "new.txt").write_text(f"revision {len(edits)}\n", encoding="utf-8")
         return "Готово"
 
@@ -235,10 +238,12 @@ def test_development_writes_to_its_worktree(repository):
             "project_id": project,
             "base_ref": "refs/heads/main",
             "title": "Пример",
+            "comments": [comment],
             "confirmed": True,
         },
     )
     assert implementation["status"] == "succeeded", implementation
+    assert contexts[0]["comments"] == [comment]
     review = submit(client, "claude_review_checks", implementation["result"])
     assert review["status"] == "succeeded", review
     assert review["result"]["attempts"] == 2
@@ -522,7 +527,7 @@ def guarded_context(config: WorkerConfig, payload: dict) -> TaskContext:
         Task(id=uuid4(), type="git_write", input=payload),
         config,
         LocalProjects(Path()),
-        Lock(),
+        RepositoryLocks(),
         SimpleNamespace(),
     )
 

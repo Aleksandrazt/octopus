@@ -18,7 +18,8 @@ DATABASE_SERVICES: Final = (
     "wishlist",
     "workflow",
 )
-CREDENTIALS_CONSUMERS: Final = ("planner", "publications")
+# Execution Worker получает из Credentials только наборы env проектов, см. access_policy
+CREDENTIALS_CONSUMERS: Final = ("execution-worker", "planner", "publications")
 PASSWORD_BYTES: Final = 24
 MASTER_KEY_BYTES: Final = 32
 FIRST_KEY_ID: Final = "k1"
@@ -63,6 +64,13 @@ def consumer_token_file(service: str) -> str:
     return f"{service}_credentials_token"
 
 
+def consumer_token_variable(service: str) -> str:
+    """
+    Переменная с начальным значением токена сервиса: дефис в имени сервиса меняется на «_»
+    """
+    return f"{service.replace('-', '_').upper()}_CREDENTIALS_TOKEN"
+
+
 def secret_specs() -> list[SecretSpec]:
     """
     Все секреты, которые создаёт secrets-init
@@ -75,7 +83,7 @@ def secret_specs() -> list[SecretSpec]:
         ),
         SecretSpec(CREDENTIALS_KEYS_FILE, "CREDENTIALS_KEYS", master_key),
         *(
-            SecretSpec(consumer_token_file(service), f"{service.upper()}_CREDENTIALS_TOKEN")
+            SecretSpec(consumer_token_file(service), consumer_token_variable(service))
             for service in CREDENTIALS_CONSUMERS
         ),
     ]
@@ -91,5 +99,5 @@ def service_files() -> dict[str, tuple[str, ...]]:
     files = {service: (f"{service}{DB_PASSWORD_SUFFIX}",) for service in DATABASE_SERVICES}
     files[CREDENTIALS_SERVICE] += (CREDENTIALS_KEYS_FILE, SERVICE_TOKENS_FILE)
     for service in CREDENTIALS_CONSUMERS:
-        files[service] += (consumer_token_file(service),)
+        files[service] = (*files.get(service, ()), consumer_token_file(service))
     return files

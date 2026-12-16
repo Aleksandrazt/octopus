@@ -2,6 +2,7 @@
 Адаптер чтения задач через REST API Битрикс24
 """
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from http import HTTPStatus
@@ -10,12 +11,56 @@ from typing import Any, Final
 import httpx
 from pydantic import ValidationError
 
+from services.common.constant.enums import SortDirection
 from services.common.errors import IntegrationError, transport_errors
-from services.development.schema.bitrix import BitrixTask, BitrixTaskPage, TaskQuery
+from services.development.schema.bitrix import (
+    BitrixComment,
+    BitrixCommentList,
+    BitrixGroup,
+    BitrixGroupList,
+    BitrixGroupSummary,
+    BitrixTask,
+    BitrixTaskBoard,
+    BitrixTaskPage,
+    TaskQuery,
+    TaskRole,
+    TaskSortField,
+)
 
-FIELDS: Final = ("ID", "TITLE", "DESCRIPTION", "STATUS", "DEADLINE", "CREATED_BY", "RESPONSIBLE_ID")
+logger = logging.getLogger(__name__)
+
+FIELDS: Final = (
+    "ID",
+    "TITLE",
+    "DESCRIPTION",
+    "STATUS",
+    "PRIORITY",
+    "DEADLINE",
+    "CREATED_DATE",
+    "CHANGED_DATE",
+    "CREATED_BY",
+    "RESPONSIBLE_ID",
+    "GROUP_ID",
+)
 TASK_LIST_METHOD: Final = "tasks.task.list"
 TASK_GET_METHOD: Final = "tasks.task.get"
+COMMENT_LIST_METHOD: Final = "task.commentitem.getlist"
+USER_GROUPS_METHOD: Final = "sonet_group.user.groups"
+ROLE_FILTERS: Final = {
+    TaskRole.RESPONSIBLE: "RESPONSIBLE_ID",
+    TaskRole.ACCOMPLICE: "ACCOMPLICE",
+    TaskRole.AUDITOR: "AUDITOR",
+    TaskRole.CREATOR: "CREATED_BY",
+}
+SORT_FIELDS: Final = {
+    TaskSortField.ID: "ID",
+    TaskSortField.DEADLINE: "DEADLINE",
+    TaskSortField.PRIORITY: "PRIORITY",
+    TaskSortField.CHANGED: "CHANGED_DATE",
+}
+# Доска собирает выборку целиком, но не больше этого числа задач (10 страниц Битрикс24)
+BOARD_LIMIT: Final = 500
+NO_GROUP_NAME: Final = "Без проекта"
 TASK_NOT_FOUND: Final = "ERROR_TASK_NOT_FOUND"
 WEBHOOK_SCHEME: Final = "https"
 WEBHOOK_ROOT: Final = "rest"
@@ -73,20 +118,15 @@ class BitrixClient:
 
     async def fetch_page(self, query: TaskQuery) -> BitrixTaskPage:
         """
-        Запрашивает страницу задач владельца вебхука с фильтрами срока
+        Запрашивает страницу задач владельца вебхука с фильтрами и сортировкой
         """
         webhook = self.webhook()
-        filters: dict[str, int | str] = {"RESPONSIBLE_ID": _webhook_owner_id(webhook)}
-        if query.deadline_from:
-            filters[">=DEADLINE"] = query.deadline_from.isoformat()
-        if query.deadline_to:
-            filters["<=DEADLINE"] = query.deadline_to.isoformat()
         data = await self.call(
             webhook,
             TASK_LIST_METHOD,
             {
-                "filter": filters,
-                "order": {"ID": "asc"},
+                "filter": _task_filter(query, _webhook_owner_id(webhook)),
+                "order": _task_order(query),
                 "select": FIELDS,
                 "start": query.start,
             },
@@ -102,6 +142,62 @@ class BitrixClient:
                 HTTPStatus.BAD_GATEWAY, "Битрикс24 вернул некорректное смещение страницы"
             )
         return page
+
+    async def fetch_board(self, query: TaskQuery) -> BitrixTaskBoard:
+        """
+        Собирает всю выборку постранично до лимита и раскладывает задачи по проектам
+        """
+        items: list[BitrixTask] = []
+        start: int | None = query.start
+        while start is not None and len(items) < BOARD_LIMIT:
+            try:
+                page = await self.fetch_page(query.model_copy(update={"start": start}))
+            except BitrixError:
+                # Без первой страницы показывать нечего; дальше отдаём собранное
+                # с пометкой об обрезке, например при лимите запросов Битрикс24
+                if not items:
+                    raise
+                logger.warning("Сборка доски задач Битрикс24 прервана на смещении %s", start)
+                break
+            items.extend(page.items)
+            start = page.next_start
+        truncated = start is not None or len(items) > BOARD_LIMIT
+        items = items[:BOARD_LIMIT]
+        return BitrixTaskBoard(items=items, groups=_group_summary(items), truncated=truncated)
+
+    async def groups(self) -> BitrixGroupList:
+        """
+        Возвращает проекты Битрикс24, где состоит владелец вебхука
+        """
+        data = await self.call(self.webhook(), USER_GROUPS_METHOD, {})
+        try:
+            groups = [BitrixGroup.model_validate(item) for item in data["result"]]
+        except (KeyError, TypeError, ValidationError):
+            raise BitrixError(
+                HTTPStatus.BAD_GATEWAY, "Битрикс24 вернул некорректный список проектов"
+            ) from None
+        members = [group for group in groups if group.is_member]
+        return BitrixGroupList(items=sorted(members, key=lambda group: group.name.casefold()))
+
+    async def comments(self, task_id: int) -> BitrixCommentList:
+        """
+        Читает комментарии задачи в порядке публикации
+        """
+        response, data = await self._post(
+            self.webhook(),
+            COMMENT_LIST_METHOD,
+            {"TASKID": task_id, "ORDER": {"POST_DATE": "asc"}},
+        )
+        if data.get("error") == TASK_NOT_FOUND:
+            raise BitrixError(HTTPStatus.NOT_FOUND, "Задача Битрикс24 не найдена")
+        _ensure_success(response, data)
+        try:
+            items = [BitrixComment.model_validate(item) for item in data["result"]]
+        except (KeyError, TypeError, ValidationError):
+            raise BitrixError(
+                HTTPStatus.BAD_GATEWAY, "Битрикс24 вернул некорректные комментарии"
+            ) from None
+        return BitrixCommentList(items=items)
 
     async def get(self, task_id: int) -> BitrixTask:
         """
@@ -165,6 +261,49 @@ class BitrixClient:
         if not isinstance(data, dict):
             raise BitrixError(HTTPStatus.BAD_GATEWAY, INVALID_RESPONSE)
         return response, data
+
+
+def _task_filter(query: TaskQuery, owner_id: int) -> dict[str, object]:
+    """
+    Формирует фильтр tasks.task.list по роли владельца вебхука, статусу, проекту и сроку
+    """
+    filters: dict[str, object] = {ROLE_FILTERS[query.role]: owner_id}
+    if query.status:
+        filters["STATUS"] = list(query.status)
+    if query.group_id is not None:
+        filters["GROUP_ID"] = query.group_id
+    if query.deadline_from:
+        filters[">=DEADLINE"] = query.deadline_from.isoformat()
+    if query.deadline_to:
+        filters["<=DEADLINE"] = query.deadline_to.isoformat()
+    return filters
+
+
+def _task_order(query: TaskQuery) -> dict[str, str]:
+    """
+    Формирует порядок выдачи с ID последним ключом для устойчивой пагинации
+    """
+    direction = "desc" if query.direction == SortDirection.DESC else "asc"
+    order = {SORT_FIELDS[query.sort_by]: direction}
+    order.setdefault("ID", "asc")
+    return order
+
+
+def _group_summary(items: list[BitrixTask]) -> list[BitrixGroupSummary]:
+    """
+    Считает задачи по проектам: сначала именованные проекты по алфавиту, затем без проекта
+    """
+    counts: dict[int | None, BitrixGroupSummary] = {}
+    for task in items:
+        group_id = task.group.id if task.group else task.group_id
+        name = task.group.name if task.group and task.group.name else None
+        summary = counts.get(group_id)
+        if summary is None:
+            fallback = NO_GROUP_NAME if group_id is None else f"Проект {group_id}"
+            counts[group_id] = BitrixGroupSummary(id=group_id, name=name or fallback, count=1)
+        else:
+            summary.count += 1
+    return sorted(counts.values(), key=lambda group: (group.id is None, group.name.casefold()))
 
 
 def _ensure_success(response: httpx.Response, data: BitrixResponse) -> None:

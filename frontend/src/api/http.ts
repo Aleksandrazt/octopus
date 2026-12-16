@@ -36,7 +36,10 @@ export class GatewayUnavailableError extends ApiError {
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
-export type Query = Readonly<Record<string, string | number | boolean | undefined>>;
+type QueryValue = string | number | boolean;
+
+/** Параметры адреса; массив повторяет параметр: status=2&status=3 */
+export type Query = Readonly<Record<string, QueryValue | ReadonlyArray<QueryValue> | undefined>>;
 
 export interface RequestOptions {
   readonly query?: Query;
@@ -87,9 +90,11 @@ export class HttpClient {
 
   url(path: string, query: Query = {}): string {
     const url = new URL(`${this.baseUrl}${path}`, globalThis.location?.origin);
-    Object.entries(query)
-      .filter(([, value]) => value !== undefined)
-      .forEach(([key, value]) => url.searchParams.set(key, String(value)));
+    Object.entries(query).forEach(([key, value]) => {
+      if (value === undefined) return;
+      const values: ReadonlyArray<QueryValue> = Array.isArray(value) ? value : [value];
+      values.forEach((item) => url.searchParams.append(key, String(item)));
+    });
     return url.toString();
   }
 

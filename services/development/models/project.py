@@ -5,8 +5,18 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, String, Text, Uuid, func
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    Uuid,
+    func,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 class Base(DeclarativeBase):
@@ -39,3 +49,29 @@ class Project(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+    bitrix_groups: Mapped[list["ProjectBitrixGroup"]] = relationship(
+        lazy="selectin",
+        order_by="ProjectBitrixGroup.group_name",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class ProjectBitrixGroup(Base):
+    """
+    Связь проекта с проектом Битрикс24: один репозиторий может вести несколько проектов
+    Битрикс24, а проект Битрикс24 — несколько репозиториев
+    """
+
+    __tablename__ = "project_bitrix_groups"
+    __table_args__ = (
+        CheckConstraint("group_id > 0", name="ck_project_bitrix_groups_group_id_positive"),
+        Index("ix_development_project_bitrix_groups_group_id", "group_id"),
+        {"schema": "development"},
+    )
+
+    project_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("development.projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    group_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_name: Mapped[str] = mapped_column(Text, server_default="")

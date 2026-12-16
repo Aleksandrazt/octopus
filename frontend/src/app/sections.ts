@@ -15,7 +15,7 @@ import {
 import type { ServiceName } from "@/api/services";
 
 export const SECTION_IDS = [
-  "projects",
+  "development",
   "workflow",
   "planner",
   "publications",
@@ -45,15 +45,15 @@ export interface Section {
 
 /** Реестр разделов: меню входа и боковая панель строятся по нему, новый раздел — новая запись */
 export const SECTIONS = {
-  projects: {
-    id: "projects",
-    title: "Проекты",
-    description: "Репозитории, задачи Битрикс24 и сценарий разработки",
+  development: {
+    id: "development",
+    title: "Разработка",
+    description: "Задачи Битрикс24 по проектам, репозитории и сценарий разработки",
     icon: FolderGit2,
     tone: "from-sky-400 to-blue-600",
     glow: "shadow-sky-500/30",
     services: ["development"],
-    ready: false,
+    ready: true,
   },
   workflow: {
     id: "workflow",

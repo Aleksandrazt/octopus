@@ -1,4 +1,4 @@
-import type { RouteObject } from "react-router";
+import { Navigate, type RouteObject } from "react-router";
 
 import { AppShell } from "@/components/layout/AppShell";
 import { HomePage } from "@/pages/HomePage";
@@ -15,6 +15,37 @@ export const routes: RouteObject[] = [
         // Каждый раздел грузится отдельным чанком, когда пользователь в него заходит
         lazy: async () => ({
           Component: (await import("@/features/credentials/CredentialsPage")).CredentialsPage,
+        }),
+      },
+      { path: "development", element: <Navigate replace to="/development/tasks" /> },
+      {
+        path: "development/tasks/:taskId?",
+        lazy: async () => ({
+          Component: (await import("@/features/development/TasksPage")).TasksPage,
+        }),
+      },
+      {
+        path: "development/runs/:runId?",
+        lazy: async () => ({
+          Component: (await import("@/features/development/RunsPage")).RunsPage,
+        }),
+      },
+      {
+        path: "development/git/:projectId?",
+        lazy: async () => ({
+          Component: (await import("@/features/development/GitPage")).GitPage,
+        }),
+      },
+      {
+        path: "development/env/:projectId?",
+        lazy: async () => ({
+          Component: (await import("@/features/development/EnvPage")).EnvPage,
+        }),
+      },
+      {
+        path: "development/repos",
+        lazy: async () => ({
+          Component: (await import("@/features/development/ReposPage")).ReposPage,
         }),
       },
       {

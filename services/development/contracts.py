@@ -9,11 +9,21 @@ from uuid import UUID
 
 from services.common.schemas.page import PageKey
 from services.development.schema.project import (
+    BitrixGroupLink,
     CreateProject,
     ProjectFilter,
     ProjectSort,
     UpdateProject,
 )
+
+
+class BitrixGroupData(Protocol):
+    """
+    Связь проекта с проектом Битрикс24 независимо от способа хранения
+    """
+
+    group_id: int
+    group_name: str
 
 
 class ProjectData(Protocol):
@@ -27,6 +37,7 @@ class ProjectData(Protocol):
     description: str | None
     repository: str | None
     default_branch: str
+    bitrix_groups: Sequence[BitrixGroupData]
     created_at: datetime
     updated_at: datetime
 
@@ -51,6 +62,12 @@ class Projects(Protocol):
     async def update(self, record_id: UUID, record: UpdateProject) -> ProjectData | None:
         """
         Обновляет проект
+        """
+        ...
+
+    async def replace_bitrix_groups(self, project_id: UUID, groups: list[BitrixGroupLink]) -> bool:
+        """
+        Заменяет связи проекта с проектами Битрикс24 и сообщает, найден ли проект
         """
         ...
 

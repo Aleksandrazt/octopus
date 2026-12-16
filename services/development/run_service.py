@@ -10,7 +10,7 @@ from services.development.development_run import (
     ProjectBranch,
     development_scenario,
 )
-from services.development.schema.bitrix import BitrixTask
+from services.development.schema.bitrix import BitrixComment, BitrixCommentList, BitrixTask
 from services.development.schema.run import StartDevelopmentRun
 
 
@@ -18,6 +18,19 @@ class ProjectNotFoundError(LookupError):
     """
     Проект для запуска разработки не зарегистрирован
     """
+
+
+class CommentsNotFoundError(LookupError):
+    """
+    Выбранные для передачи комментарии не найдены в задаче
+    """
+
+    def __init__(self, missing: list[int]) -> None:
+        """
+        Запоминает номера отсутствующих комментариев
+        """
+        super().__init__(missing)
+        self.missing = missing
 
 
 class ProjectLookup(Protocol):
@@ -40,6 +53,12 @@ class TaskSource(Protocol):
     async def get(self, task_id: int) -> BitrixTask:
         """
         Читает карточку задачи
+        """
+        ...
+
+    async def comments(self, task_id: int) -> BitrixCommentList:
+        """
+        Читает комментарии задачи
         """
         ...
 
@@ -79,4 +98,21 @@ class DevelopmentRunService:
         if project is None:
             raise ProjectNotFoundError(command.project_id)
         source = await self._tasks.get(command.bitrix_task_id)
-        await self._runs.submit(run_id, development_scenario(run_id, command, project, source))
+        comments = await self._selected_comments(command)
+        await self._runs.submit(
+            run_id, development_scenario(run_id, command, project, source, comments)
+        )
+
+    async def _selected_comments(self, command: StartDevelopmentRun) -> list[BitrixComment]:
+        """
+        Возвращает выбранные пользователем комментарии в порядке публикации
+        """
+        if not command.comment_ids:
+            return []
+        selected = set(command.comment_ids)
+        comments = (await self._tasks.comments(command.bitrix_task_id)).items
+        found = [comment for comment in comments if comment.id in selected]
+        missing = sorted(selected - {comment.id for comment in found})
+        if missing:
+            raise CommentsNotFoundError(missing)
+        return found
