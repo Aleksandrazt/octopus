@@ -15,12 +15,21 @@ describe("приложение", () => {
     expect(await screen.findByRole("heading", { name: "С чего начнём?" })).toBeInTheDocument();
   });
 
-  it("показывает заглушку раздела, который ещё не готов", async () => {
-    renderApp("/workflow");
+  it("возвращает в меню со старого адреса убранного раздела «Сценарии»", async () => {
+    const { router } = renderApp("/workflow");
 
-    expect(await screen.findByRole("heading", { name: "Сценарии" })).toBeInTheDocument();
-    expect(screen.getByText(/появится в следующих задачах/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "С чего начнём?" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/");
   });
+
+  it.each(["/development/runs", "/development/runs/0b8c3c2e-5a3a-4f7e-9d43-1c2b3a4d5e6f"])(
+    "ведёт со старого адреса убранных «Запусков» %s к задачам",
+    async (path) => {
+      const { router } = renderApp(path);
+
+      await waitFor(() => expect(router.state.location.pathname).toBe("/development/tasks"));
+    },
+  );
 
   it("возвращает в меню с неизвестного раздела", async () => {
     const { router } = renderApp("/unknown");

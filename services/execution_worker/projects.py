@@ -14,11 +14,11 @@ from urllib.request import urlopen
 from uuid import UUID
 
 from services.common.timeouts import development_lookup_timeout
-from services.execution_worker.config import WorkerConfig
+from services.execution_worker.config import CodeRoot, WorkerConfig
 from services.execution_worker.git_cli import GitOperationError
 
 WINDOWS_DRIVE: Final = re.compile(r"^[A-Za-z]:/")
-OUTSIDE_ROOT: Final = "Папка проекта находится вне общей папки с кодом"
+OUTSIDE_ROOT: Final = "Папка проекта находится вне папок с кодом, подключённых к Worker"
 
 
 class ProjectResolver(Protocol):
@@ -44,7 +44,7 @@ def _host_parts(path: str) -> tuple[bool, list[str]]:
 
 def container_path(local_path: str, host_root: str, mount: Path) -> Path:
     """
-    Переводит путь проекта на хосте в путь внутри общей папки, примонтированной в Worker
+    Переводит путь проекта на хосте в путь внутри папки с кодом, примонтированной в Worker
 
     Пути Windows сравниваются без учёта регистра, выход за пределы папки отклоняется.
     """
@@ -66,10 +66,40 @@ def container_path(local_path: str, host_root: str, mount: Path) -> Path:
     return target
 
 
+def root_of(local_path: str, roots: tuple[CodeRoot, ...]) -> CodeRoot:
+    """
+    Находит папку с кодом, внутри которой лежит путь хоста, сама папка тоже подходит
+    """
+    windows, parts = _host_parts(local_path)
+    for root in roots:
+        root_windows, root_parts = _host_parts(root.host)
+        fold = str.casefold if windows else str
+        if windows == root_windows and [fold(part) for part in parts[: len(root_parts)]] == [
+            fold(part) for part in root_parts
+        ]:
+            return root
+    raise GitOperationError(OUTSIDE_ROOT)
+
+
+def is_root_path(local_path: str, root: CodeRoot) -> bool:
+    """
+    Сообщает, указывает ли путь хоста на саму папку с кодом
+    """
+    return len(_host_parts(local_path)[1]) == len(_host_parts(root.host)[1])
+
+
+def resolve_in_roots(local_path: str, roots: tuple[CodeRoot, ...]) -> Path:
+    """
+    Переводит путь проекта на хосте в путь Worker внутри одной из папок с кодом
+    """
+    root = root_of(local_path, roots)
+    return container_path(local_path, root.host, root.mount)
+
+
 @dataclass(frozen=True, slots=True)
 class DevelopmentProjectResolver:
     """
-    Находит репозиторий проекта из Development в общей папке с кодом или в одиночном подключении
+    Находит репозиторий проекта из Development в папках с кодом или в одиночном подключении
     """
 
     config: WorkerConfig
@@ -79,11 +109,12 @@ class DevelopmentProjectResolver:
         """
         Проверяет регистрацию проекта и возвращает путь в Worker
         """
-        if not self.config.code_root_host and not self.config.project_path:
+        roots = self.config.code_roots
+        if not roots and not self.config.project_path:
             raise GitOperationError("Git-репозиторий не подключён к Worker")
         local_path = self._local_path(project_id)
-        if self.config.code_root_host:
-            return container_path(local_path, self.config.code_root_host, self.config.code_root)
+        if roots:
+            return resolve_in_roots(local_path, roots)
         if local_path != self.config.project_path:
             raise GitOperationError("Путь проекта не соответствует подключённому репозиторию")
         return self.config.mount

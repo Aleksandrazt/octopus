@@ -16,6 +16,7 @@ export interface MockTask {
   group: { id: number; name: string } | null;
   creator: { id: number; name: string } | null;
   responsible: { id: number; name: string } | null;
+  tags: string[];
   /** Роли владельца вебхука, по которым задача попадает в выборку */
   roles: string[];
 }
@@ -59,6 +60,7 @@ export function mockTask(fields: Partial<MockTask> & Pick<MockTask, "id" | "titl
     group: null,
     creator: LEAD,
     responsible: ME,
+    tags: [],
     roles: ["responsible"],
     ...fields,
   };
@@ -73,6 +75,7 @@ function demoTasks(): MockTask[] {
       deadline: fromNow(-5),
       group_id: SITE.id,
       group: SITE,
+      tags: ["отчёты", "P1"],
       description:
         "Нужен [b]экспорт[/b] отчёта.\n[list][*]Колонки как на экране[*]Фильтры сохраняются[/list]\nМакет: [url=https://example.com/mock]ссылка[/url]",
     }),
@@ -82,6 +85,7 @@ function demoTasks(): MockTask[] {
       deadline: fromNow(30),
       group_id: SITE.id,
       group: SITE,
+      tags: ["вёрстка"],
     }),
     mockTask({
       id: 103,
@@ -149,15 +153,12 @@ const bitrixGroups = [SITE, BACKEND, { id: 12, name: "Мобильное при�
 let tasks = demoTasks();
 let comments = demoComments();
 let projects = demoProjects();
-/** Принятые запуски: UUID и тело запроса */
-export const startedRuns: { id: string; body: unknown }[] = [];
 
 /** Возвращает демо-данные раздела; тесты передают свои задачи и репозитории */
 export function resetDevelopment(options: { tasks?: MockTask[]; projects?: MockProject[] } = {}) {
   tasks = options.tasks ?? demoTasks();
   comments = demoComments();
   projects = options.projects ?? demoProjects();
-  startedRuns.length = 0;
 }
 
 function groupSummary(items: MockTask[]) {
@@ -185,8 +186,12 @@ export const developmentHandlers = [
     const params = new URL(request.url).searchParams;
     const role = params.get("role") ?? "responsible";
     const statuses = params.getAll("status").map(Number);
+    const withDeadline = params.get("has_deadline") === "true";
     const items = tasks.filter(
-      (task) => task.roles.includes(role) && (!statuses.length || statuses.includes(task.status)),
+      (task) =>
+        task.roles.includes(role) &&
+        (!statuses.length || statuses.includes(task.status)) &&
+        (!withDeadline || task.deadline !== null),
     );
     return HttpResponse.json({
       items: items.map(publicTask),
@@ -235,82 +240,7 @@ export const developmentHandlers = [
     projects = projects.filter((project) => !ids.includes(project.id_));
     return HttpResponse.json({ deleted: before - projects.length });
   }),
-  http.put(apiUrl("/development/runs/:runId"), async ({ params, request }) => {
-    const runId = String(params.runId);
-    const body = (await request.json()) as { project_id: string; bitrix_task_id: number };
-    startedRuns.push({ id: runId, body });
-    const task = tasks.find((item) => item.id === body.bitrix_task_id);
-    runs.push(
-      mockRun({
-        run_id: runId,
-        project_id: body.project_id,
-        bitrix_task_id: body.bitrix_task_id,
-        title: task?.title ?? "",
-        created_at: new Date().toISOString(),
-        status: "running",
-        step: "implementation",
-        step_index: 0,
-        completed: {},
-        pause: undefined,
-      }),
-    );
-    return HttpResponse.json({ run_id: runId }, { status: 202 });
-  }),
 ];
-
-/** Запуск в формате ответа Workflow (RunResponse) вместе с данными журнала */
-export interface MockRun {
-  run_id: string;
-  created_at: string;
-  status: string;
-  step: string;
-  task_id: string | null;
-  completed: Record<string, { task_id: string; result: unknown }>;
-  error: string | null;
-  step_index: number;
-  pause?: string;
-  merge?: Record<string, unknown>;
-  project_id: string;
-  bitrix_task_id: number;
-  title: string;
-  /** Что отправлено в запуск: решения, замечания, ссылки PR */
-  log: string[];
-}
-
-const completedStep = (result: unknown) => ({ task_id: crypto.randomUUID(), result });
-
-export function mockRun(fields: Partial<MockRun> & Pick<MockRun, "project_id">): MockRun {
-  return {
-    run_id: crypto.randomUUID(),
-    created_at: fromNow(-2),
-    status: "waiting_for_input",
-    step: "review",
-    task_id: null,
-    completed: {
-      implementation: completedStep({
-        title: "Экспорт отчёта в Excel",
-        summary: "Добавлен экспорт отчёта",
-        branch: "conductor/run-1",
-        worktree: ".git/conductor-runs/1",
-      }),
-      review: completedStep({
-        review: "OK",
-        check_exit_codes: [0, 0],
-        attempts: 1,
-        manual_test: "Открой отчёт и нажми «Экспорт»",
-      }),
-    },
-    error: null,
-    step_index: 1,
-    pause: "development_review",
-    bitrix_task_id: 101,
-    title: "Экспорт отчёта в Excel",
-    log: [],
-    ...fields,
-  };
-}
-
-let runs: MockRun[] = [];
 
 /** Состояние env: наборы со значениями и содержимое файлов .env по репозиториям */
 export interface MockEnvSet {
@@ -358,8 +288,69 @@ export function mockEnvSet(
   };
 }
 
+/** Папки с кодом для обзора: путь — вложенные папки; branch — репозиторий с remote */
+const CODE_ROOTS = ["F:\\job", "F:\\Code"];
+const codeTree: Readonly<
+  Record<string, ReadonlyArray<{ name: string; remote?: string; branch?: string }>>
+> = {
+  "F:\\job": [{ name: "crm", remote: "git@git.example:job/crm.git", branch: "main" }],
+  "F:\\Code": [
+    { name: "clients" },
+    { name: "conductor", remote: "git@github.com:me/conductor.git", branch: "main" },
+    { name: "site", remote: "https://git.example/team/site.git", branch: "develop" },
+  ],
+  "F:\\Code\\clients": [{ name: "shop", branch: "master" }],
+};
+
+function codeFolder(path: string) {
+  const parent = path.slice(0, path.lastIndexOf("\\"));
+  const name = path.slice(path.lastIndexOf("\\") + 1);
+  return codeTree[parent]?.find((item) => item.name === name);
+}
+
+function listCodeFolders(path: string | null) {
+  if (path === null) {
+    const folders = CODE_ROOTS.map((root) => ({ name: root, path: root, repository: false }));
+    return { root: "", path: "", parent: null, folders, truncated: false };
+  }
+  const root = CODE_ROOTS.find((item) => path.toLowerCase().startsWith(item.toLowerCase()));
+  const items = codeTree[path];
+  if (!root || (!items && !codeFolder(path))) return null;
+  return {
+    root,
+    path,
+    parent: path === root ? "" : path.slice(0, path.lastIndexOf("\\")),
+    folders: (items ?? []).map((item) => ({
+      name: item.name,
+      path: `${path}\\${item.name}`,
+      repository: Boolean(item.branch),
+    })),
+    truncated: false,
+  };
+}
+
 function defaultWorkerHandlers(): Map<string, WorkerHandler> {
   return new Map<string, WorkerHandler>([
+    [
+      "code_folders",
+      (input) => {
+        const listing = listCodeFolders(typeof input.path === "string" ? input.path : null);
+        return listing ? { result: listing } : { error: "Папка не найдена" };
+      },
+    ],
+    [
+      "repository_info",
+      (input) => {
+        const folder = codeFolder(String(input.path));
+        return {
+          result: {
+            repository: Boolean(folder?.branch),
+            remote: folder?.remote ?? null,
+            default_branch: folder?.branch ?? null,
+          },
+        };
+      },
+    ],
     [
       "project_env",
       () => ({
@@ -427,11 +418,8 @@ function resetWorker() {
   envFiles.clear();
 }
 
-/** Сбрасывает запуски, наборы env, задачи Worker и репозитории Git */
-export function resetDevelopmentWorkspace(
-  options: { runs?: MockRun[]; envSets?: MockEnvSet[] } = {},
-) {
-  runs = options.runs ?? [];
+/** Сбрасывает наборы env, задачи Worker и репозитории Git */
+export function resetDevelopmentWorkspace(options: { envSets?: MockEnvSet[] } = {}) {
   envSets = options.envSets ?? [];
   resetWorker();
   repos.clear();
@@ -440,78 +428,7 @@ export function resetDevelopmentWorkspace(
 
 resetWorker();
 
-const runSummary = (run: MockRun) => ({
-  run_id: run.run_id,
-  created_at: run.created_at,
-  status: run.status,
-  step: run.step,
-  project_id: run.project_id,
-  bitrix_task_id: run.bitrix_task_id,
-  title: run.title,
-});
-
-const publicRun = ({ log: _log, created_at: _created, ...run }: MockRun) => run;
-const findRun = (id: unknown) => runs.find((run) => run.run_id === id);
-
 export const developmentExtraHandlers = [
-  http.get(apiUrl("/development/runs"), ({ request }) => {
-    const params = new URL(request.url).searchParams;
-    const statuses = params.getAll("status");
-    const projectId = params.get("project_id");
-    const taskId = params.get("bitrix_task_id");
-    const items = runs.filter(
-      (run) =>
-        (!statuses.length || statuses.includes(run.status)) &&
-        (!projectId || run.project_id === projectId) &&
-        (!taskId || run.bitrix_task_id === Number(taskId)),
-    );
-    return HttpResponse.json(items.map(runSummary));
-  }),
-  http.get(apiUrl("/runs/:runId"), ({ params }) => {
-    const run = findRun(params.runId);
-    return run ? HttpResponse.json(publicRun(run)) : notFound("Запуск не найден");
-  }),
-  http.put(apiUrl("/runs/:runId/decision"), async ({ params, request }) => {
-    const run = findRun(params.runId);
-    if (!run) return notFound("Запуск не найден");
-    const { decision } = (await request.json()) as { decision: string };
-    if (run.status !== "waiting_for_input") {
-      return HttpResponse.json({ detail: "Запуск не ожидает решения" }, { status: 409 });
-    }
-    run.log.push(`decision:${decision}`);
-    delete run.pause;
-    if (decision === "cancel") {
-      run.status = "cancelled";
-    } else if (decision === "approve") {
-      run.status = "succeeded";
-      run.step = "drafts";
-      run.completed.drafts = completedStep({
-        message: "Добавлен экспорт отчёта",
-        description: "## Зачем\nЭкспорт отчёта",
-        branch: "conductor/run-1",
-      });
-    } else {
-      run.status = "running";
-    }
-    return HttpResponse.json(publicRun(run));
-  }),
-  http.put(apiUrl("/development/runs/:runId/review/:requestId"), async ({ params, request }) => {
-    const run = findRun(params.runId);
-    if (!run) return notFound("Запуск не найден");
-    const body = (await request.json()) as { feedback?: string };
-    run.log.push(`review:${String(params.requestId)}:${body.feedback ?? ""}`);
-    run.status = "running";
-    delete run.pause;
-    run.error = null;
-    return HttpResponse.json({ id: crypto.randomUUID() }, { status: 202 });
-  }),
-  http.post(apiUrl("/development/runs/:runId/completion"), async ({ params, request }) => {
-    const run = findRun(params.runId);
-    if (!run) return notFound("Запуск не найден");
-    const { pull_request_url: url } = (await request.json()) as { pull_request_url: string };
-    run.log.push(`completion:${url}`);
-    return HttpResponse.json({ description: `Готово, PR: ${url}` });
-  }),
   http.put(apiUrl("/tasks/:taskId"), async ({ params, request }) => {
     const { type, input } = (await request.json()) as {
       type: string;
@@ -668,6 +585,10 @@ const GIT_WRITES: Record<string, GitWrite> = {
     return undefined;
   },
   stash_drop: (repo, input) => {
+    // Как Worker: номер записи сверяется с подтверждённым хешем
+    if (repo.stashes[Number(input.index)]?.hash !== input.expected_hash) {
+      return "Запись stash изменилась, обнови список";
+    }
     repo.stashes.splice(Number(input.index), 1);
     return undefined;
   },

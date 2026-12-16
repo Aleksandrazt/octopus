@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Search } from "lucide-react";
+import { FolderSearch, Search } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -7,9 +7,13 @@ import { z } from "zod";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field, Input, REQUIRED, Textarea } from "@/components/ui/Field";
+import { InlineNotice } from "@/components/ui/Notice";
 
 import type { BitrixRef, Project, ProjectDraft } from "./api";
+import { FolderBrowser } from "./FolderBrowser";
+import { useRepositoryInfo } from "./folderHooks";
 import { type ProjectSave, useBitrixGroups, useCreateProject, useUpdateProject } from "./hooks";
+import { BITRIX_SETUP_TITLE, isBitrixNotConfigured } from "./problems";
 
 /** Ограничения совпадают с CreateProject в services/development/schema/project.py */
 const NAME_MAX = 200;
@@ -119,14 +123,43 @@ interface ProjectFormProps {
 
 function ProjectForm({ project, submitLabel, onCancel, onSubmit }: ProjectFormProps) {
   const [groups, setGroups] = useState<ReadonlyArray<BitrixRef>>(project?.bitrixGroups ?? []);
+  const [browsing, setBrowsing] = useState(false);
+  const info = useRepositoryInfo();
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    getValues,
+    setValue,
+    formState: { errors, isSubmitting, dirtyFields },
   } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: toFormValues(project),
   });
+
+  /** Подставляет remote и основную ветку из Git, не трогая то, что пользователь уже ввёл */
+  const fillFromRepository = async (path: string) => {
+    const found = await info.mutateAsync(path).catch(() => null);
+    if (!found?.repository) return;
+    if (found.remote && !getValues("repository").trim()) {
+      setValue("repository", found.remote, { shouldDirty: true });
+    }
+    if (found.defaultBranch && !dirtyFields.defaultBranch) {
+      setValue("defaultBranch", found.defaultBranch, { shouldValidate: true });
+    }
+  };
+
+  const pick = (path: string, name: string) => {
+    setBrowsing(false);
+    setValue("localPath", path, { shouldDirty: true, shouldValidate: true });
+    if (!getValues("name").trim()) setValue("name", name, { shouldValidate: true });
+    void fillFromRepository(path);
+  };
+
+  const localPathHint = info.isPending
+    ? "Читаю репозиторий…"
+    : info.data && !info.data.repository
+      ? "В этой папке нет Git-репозитория"
+      : "Путь на компьютере, где лежит клон репозитория";
 
   const submit = handleSubmit(async (values) => {
     try {
@@ -141,21 +174,35 @@ function ProjectForm({ project, submitLabel, onCancel, onSubmit }: ProjectFormPr
       <Field label="Название" required error={errors.name?.message}>
         {(control) => <Input {...control} {...register("name")} placeholder="Сайт" autoFocus />}
       </Field>
-      <Field
-        label="Папка с кодом"
-        required
-        error={errors.localPath?.message}
-        hint="Путь на компьютере, где лежит клон репозитория"
-      >
+      <Field label="Папка с кодом" required error={errors.localPath?.message} hint={localPathHint}>
         {(control) => (
-          <Input
-            {...control}
-            {...register("localPath")}
-            placeholder="F:\Code\site"
-            className="font-mono"
-          />
+          <div className="flex gap-2">
+            <Input
+              {...control}
+              {...register("localPath", {
+                onBlur: (event: { target: { value: string } }) => {
+                  const path = event.target.value.trim();
+                  if (ABSOLUTE_PATH.test(path) && !getValues("repository").trim()) {
+                    void fillFromRepository(path);
+                  }
+                },
+              })}
+              placeholder="F:\Code\site"
+              className="min-w-0 flex-1 font-mono"
+            />
+            <Button onClick={() => setBrowsing((open) => !open)} aria-expanded={browsing}>
+              <FolderSearch className="size-4" /> Обзор…
+            </Button>
+          </div>
         )}
       </Field>
+      {browsing ? (
+        <FolderBrowser
+          start={getValues("localPath").trim() || null}
+          onPick={pick}
+          onClose={() => setBrowsing(false)}
+        />
+      ) : null}
       <div className="grid grid-cols-[1fr_9rem] gap-3">
         <Field label="Удалённый репозиторий">
           {(control) => (
@@ -207,40 +254,50 @@ function GroupPicker({ value, onChange }: GroupPickerProps) {
       <legend className="mb-1.5 text-xs font-medium text-muted">
         Проекты Битрикс24 {value.length ? `· выбрано ${value.length}` : ""}
       </legend>
-      <label className="flex h-8 items-center gap-2 rounded-md border border-line bg-canvas px-2.5 focus-within:border-accent">
-        <Search className="size-4 text-faint" />
-        <input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Найти проект"
-          aria-label="Найти проект Битрикс24"
-          className="w-full bg-transparent text-sm outline-none placeholder:text-faint"
-        />
-      </label>
+      {/* Без вебхука и без связанных проектов искать не в чем */}
+      {groups.isError && !known.size ? null : (
+        <label className="flex h-8 items-center gap-2 rounded-md border border-line bg-canvas px-2.5 focus-within:border-accent">
+          <Search className="size-4 text-faint" />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Найти проект"
+            aria-label="Найти проект Битрикс24"
+            className="w-full bg-transparent text-sm outline-none placeholder:text-faint"
+          />
+        </label>
+      )}
       {groups.isError ? (
-        <p role="alert" className="text-xs text-red-300">
-          {groups.error.message}
-        </p>
+        isBitrixNotConfigured(groups.error) ? (
+          <InlineNotice tone="info" title={BITRIX_SETUP_TITLE}>
+            Проекты появятся после настройки вебхука. Репозиторий можно сохранить и без них.
+          </InlineNotice>
+        ) : (
+          <InlineNotice title="Проекты не загрузились">{groups.error.message}</InlineNotice>
+        )
       ) : null}
       {groups.isPending ? <p className="text-xs text-muted">Загрузка проектов…</p> : null}
-      <ul className="flex max-h-48 flex-col gap-0.5 overflow-y-auto rounded-md border border-line p-1">
-        {options.map((group) => (
-          <li key={group.id}>
-            <label className="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-raised">
-              <input
-                type="checkbox"
-                checked={selected.has(group.id)}
-                onChange={() => toggle(group)}
-                className="accent-accent"
-              />
-              {group.name || `Проект ${group.id}`}
-            </label>
-          </li>
-        ))}
-        {groups.data && !options.length ? (
-          <li className="px-2 py-1 text-xs text-faint">Ничего не найдено</li>
-        ) : null}
-      </ul>
+      {/* Пустая рамка списка выглядит как сломанное поле, поэтому без вариантов её нет */}
+      {options.length || groups.data ? (
+        <ul className="flex max-h-48 flex-col gap-0.5 overflow-y-auto rounded-md border border-line p-1">
+          {options.map((group) => (
+            <li key={group.id}>
+              <label className="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-raised">
+                <input
+                  type="checkbox"
+                  checked={selected.has(group.id)}
+                  onChange={() => toggle(group)}
+                  className="accent-accent"
+                />
+                {group.name || `Проект ${group.id}`}
+              </label>
+            </li>
+          ))}
+          {groups.data && !options.length ? (
+            <li className="px-2 py-1 text-xs text-faint">Ничего не найдено</li>
+          ) : null}
+        </ul>
+      ) : null}
     </fieldset>
   );
 }

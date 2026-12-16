@@ -2,14 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import {
-  mockProject,
-  mockRun,
-  mockTask,
-  resetDevelopment,
-  resetDevelopmentWorkspace,
-  startedRuns,
-} from "@/mocks/development";
+import { mockProject, mockTask, resetDevelopment } from "@/mocks/development";
 import { apiUrl } from "@/mocks/url";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
@@ -44,16 +37,18 @@ describe("задачи Битрикс24", () => {
       "Экспорт отчёта в Excel",
       "Логи запросов к API",
       "Поправить вёрстку формы",
+      // Ждёт выполнения: в Битрикс24 такие задачи тоже в работе
+      "Ревью миграций",
       "Обновить зависимости",
     ]);
     expect(screen.getByRole("img", { name: "Высокий приоритет" })).toBeInTheDocument();
     const nav = folders();
-    expect(within(nav).getByRole("button", { name: /Все задачи\s*4/ })).toHaveAttribute(
+    expect(within(nav).getByRole("button", { name: /Все задачи\s*5/ })).toHaveAttribute(
       "aria-current",
       "true",
     );
     expect(
-      within(nav).getByRole("button", { name: /Бэкенд.*Репозиторий не связан\s*1/ }),
+      within(nav).getByRole("button", { name: /Бэкенд.*Репозиторий не связан\s*2/ }),
     ).toBeInTheDocument();
     expect(
       within(nav).getByRole("button", { name: /Сайт.*site-frontend\s*2/ }),
@@ -85,12 +80,12 @@ describe("задачи Битрикс24", () => {
     await waitFor(async () => expect(await taskTitles()).toEqual(["Проверить отчёт коллеги"]));
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Статус" }), "deferred");
-    expect(await screen.findByText("Задач по этим фильтрам нет.")).toBeInTheDocument();
+    expect(await screen.findByText("Задач нет")).toBeInTheDocument();
     expect(router.state.location.search).toContain("status=deferred");
     expect(router.state.location.search).toContain("role=auditor");
   });
 
-  it("открывает задачу и передаёт в разработку выбранные комментарии и указания", async () => {
+  it("открывает задачу и копирует для Claude выбранные комментарии и указания", async () => {
     const { user } = renderApp("/development/tasks?folder=7");
 
     await user.click(await screen.findByRole("link", { name: /Экспорт отчёта в Excel/ }));
@@ -112,25 +107,38 @@ describe("задачи Битрикс24", () => {
 
     await user.click(card.getByRole("checkbox", { name: "Передать комментарий Иван Петров" }));
     await user.click(card.getByRole("checkbox", { name: "Передать описание" }));
-    await user.type(card.getByRole("textbox", { name: "Указания исполнителю" }), "Без миграций");
-    expect(
-      card.getByText(/Передаётся: название, комментарии: 1, твои указания/),
-    ).toBeInTheDocument();
+    await user.type(card.getByRole("textbox", { name: "Указания для Claude" }), "Без миграций");
+    await user.click(card.getByText("Что будет скопировано"));
+    const preview = card.getByLabelText("Текст для Claude");
+    expect(preview).toHaveTextContent("# Задача #101: Экспорт отчёта в Excel");
+    expect(preview).toHaveTextContent("site-frontend — `F:\\Code\\site`");
+    expect(preview).toHaveTextContent("### Иван Петров");
+    expect(preview).not.toHaveTextContent("## Описание");
 
-    await user.click(card.getByRole("button", { name: "Запустить разработку" }));
+    await user.click(card.getByRole("button", { name: "Скопировать для Claude" }));
 
-    const link = await card.findByRole("link", { name: /Запуск принят/ });
-    expect(startedRuns).toHaveLength(1);
-    const [run] = startedRuns;
-    expect(link).toHaveAttribute("href", `/development/runs/${run?.id}`);
-    expect(run?.body).toEqual({
-      project_id: expect.any(String),
-      bitrix_task_id: 101,
-      instructions: "Без миграций",
-      include_description: false,
-      comment_ids: [501],
-      confirmed: true,
-    });
+    expect(await screen.findByText("Скопировано для Claude")).toBeInTheDocument();
+    const copied = await navigator.clipboard.readText();
+    expect(copied).toBe(preview.textContent);
+    expect(copied).toContain("Добавь ещё колонку *Сумма*");
+    expect(copied).toContain("## Указания\n\nБез миграций\n");
+    expect(copied).not.toContain("Ок, сделаю");
+  });
+
+  it("не даёт копировать, пока ничего не выбрано, и позволяет не указывать репозиторий", async () => {
+    const { user } = renderApp("/development/tasks/101");
+    const card = within(await screen.findByRole("article"));
+    await card.findByText("Ок, сделаю");
+    const copy = card.getByRole("button", { name: "Скопировать для Claude" });
+    expect(copy).toBeEnabled();
+
+    await user.click(card.getByRole("checkbox", { name: "Передать описание" }));
+    expect(copy).toBeDisabled();
+    await user.type(card.getByRole("textbox", { name: "Указания для Claude" }), "Глянь");
+    expect(copy).toBeEnabled();
+
+    await user.selectOptions(card.getByRole("combobox", { name: "Репозиторий" }), "");
+    expect(card.getByLabelText("Текст для Claude")).not.toHaveTextContent("## Репозиторий");
   });
 
   it("выбирает все комментарии и снимает выбор одной кнопкой", async () => {
@@ -147,14 +155,15 @@ describe("задачи Битрикс24", () => {
     );
   });
 
-  it("предлагает любой репозиторий, если проект задачи не связан", async () => {
+  it("предлагает любой репозиторий, но не выбирает его, если проект задачи не связан", async () => {
     renderApp("/development/tasks/103");
     const card = within(await screen.findByRole("article"));
 
     expect(await card.findByText("Комментариев нет.")).toBeInTheDocument();
     expect(card.getByText("Описания нет.")).toBeInTheDocument();
-    expect(card.getByRole("combobox", { name: "Репозиторий" })).toHaveDisplayValue("site-frontend");
+    expect(card.getByRole("combobox", { name: "Репозиторий" })).toHaveDisplayValue("Не указывать");
     expect(card.getByRole("group", { name: "Репозитории" })).toBeInTheDocument();
+    expect(card.getByRole("button", { name: "Скопировать для Claude" })).toBeDisabled();
   });
 
   it("зовёт добавить первый репозиторий, если их нет", async () => {
@@ -180,6 +189,29 @@ describe("задачи Битрикс24", () => {
     expect(card.getAllByText("—")).toHaveLength(2);
   });
 
+  it("без вебхука вместо колонок показывает, как подключить Битрикс24", async () => {
+    server.use(
+      http.get(apiUrl("/bitrix/tasks/board"), () =>
+        HttpResponse.json(
+          { detail: "Не настроен входящий вебхук Битрикс24", code: "bitrix_not_configured" },
+          { status: 503 },
+        ),
+      ),
+    );
+    const { user } = renderApp("/development/tasks");
+
+    expect(await screen.findByText("Битрикс24 не подключён")).toBeInTheDocument();
+    expect(screen.getByText("bitrix.webhook_url")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Открыть учётные данные" })).toHaveAttribute(
+      "href",
+      "/credentials",
+    );
+    expect(screen.queryByRole("navigation", { name: "Проекты Битрикс24" })).not.toBeInTheDocument();
+    server.resetHandlers();
+    await user.click(screen.getByRole("button", { name: "Проверить снова" }));
+    expect(await taskList()).toBeInTheDocument();
+  });
+
   it("сообщает об ошибках Битрикс24 в списке, карточке и комментариях", async () => {
     server.use(
       http.get(apiUrl("/bitrix/tasks/board"), () =>
@@ -198,7 +230,7 @@ describe("задачи Битрикс24", () => {
   it("сообщает, что задача не найдена", async () => {
     renderApp("/development/tasks/999");
 
-    expect(await screen.findByText("Задача Битрикс24 не найдена")).toHaveAttribute("role", "alert");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Задача Битрикс24 не найдена");
   });
 
   it("предупреждает об обрезанной выборке и обновляет задачи по кнопке", async () => {
@@ -224,19 +256,5 @@ describe("задачи Битрикс24", () => {
 
     expect(await taskTitles()).toEqual(["Обновить зависимости"]);
     expect(router.state.location.search).toBe("?folder=none");
-  });
-
-  it("показывает прошлые запуски по задаче со ссылкой на ход работы", async () => {
-    const run = mockRun({ project_id: crypto.randomUUID(), bitrix_task_id: 101 });
-    resetDevelopmentWorkspace({
-      runs: [run, mockRun({ project_id: run.project_id, bitrix_task_id: 5 })],
-    });
-    renderApp("/development/tasks/101");
-
-    const section = within(await screen.findByRole("region", { name: "Запуски по задаче" }));
-    const links = section.getAllByRole("link");
-    expect(links).toHaveLength(1);
-    expect(links[0]).toHaveAttribute("href", `/development/runs/${run.run_id}`);
-    expect(section.getByText("Ждёт тебя")).toBeInTheDocument();
   });
 });

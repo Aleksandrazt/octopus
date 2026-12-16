@@ -17,12 +17,16 @@ class IntegrationError(Exception):
     Ошибка внешней интеграции с HTTP-статусом и безопасным текстом для API
     """
 
-    def __init__(self, status: int, message: str) -> None:
+    def __init__(self, status: int, message: str, code: str | None = None) -> None:
         """
-        Сохраняет статус для вызывающего сервиса и сообщение без секретов
+        Сохраняет статус, сообщение без секретов и необязательный код причины
+
+        По коду интерфейс отличает причину, которую пользователь исправляет сам,
+        например ненастроенную интеграцию, не разбирая текст сообщения.
         """
         super().__init__(message)
         self.status = status
+        self.code = code
 
 
 @contextmanager
@@ -45,8 +49,10 @@ async def integration_error_response(request: Request, exc: Exception) -> JSONRe
     """
     Возвращает статус и текст ошибки интеграции
     """
-    status = exc.status if isinstance(exc, IntegrationError) else HTTPStatus.BAD_GATEWAY
-    return JSONResponse(status_code=status, content={"detail": str(exc)})
+    if not isinstance(exc, IntegrationError):
+        return JSONResponse(status_code=HTTPStatus.BAD_GATEWAY, content={"detail": str(exc)})
+    content = {"detail": str(exc)} | ({"code": exc.code} if exc.code else {})
+    return JSONResponse(status_code=exc.status, content=content)
 
 
 async def bad_request_response(request: Request, exc: Exception) -> JSONResponse:

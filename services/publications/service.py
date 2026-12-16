@@ -18,7 +18,6 @@ from services.publications.contracts import (
     PublicationData,
     Publications,
     PublicationStores,
-    ReviewData,
     VersionData,
 )
 from services.publications.enums import VersionSource
@@ -314,12 +313,3 @@ class PublicationService[Session](
             await snapshot_text(stores, publication)
             await stores.publications.set_text(publication.id_, version.text)
             return True
-
-    async def reviews(self, publication_id: UUID) -> list[ReviewData]:
-        """
-        Вернуть проверки публикации от новых к старым
-        """
-        async with self._stores() as stores:
-            if await stores.publications.get(publication_id) is None:
-                raise PublicationNotFoundError(publication_id)
-            return await stores.reviews.for_publication(publication_id)

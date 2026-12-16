@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from services.common.constant.enums import TaskStatus
-from services.common.queue_contract import KEY_PREFIX, STREAM, ClaudeTask
+from services.common.queue_contract import KEY_PREFIX, STREAM
 
 
 def render() -> str:
@@ -33,20 +33,6 @@ def render() -> str:
                 "",
             ]
         )
-    lines.extend(
-        [
-            "// UsesClaude сообщает, что команда требует бюджета Claude Code",
-            "func UsesClaude(kind string) bool {",
-            "\tswitch kind {",
-            "\tcase " + ", ".join(f'"{kind.value}"' for kind in ClaudeTask) + ":",
-            "\t\treturn true",
-            "\tdefault:",
-            "\t\treturn false",
-            "\t}",
-            "}",
-            "",
-        ]
-    )
     return "\n".join(lines)
 
 

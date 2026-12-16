@@ -2,7 +2,6 @@
 Модели HTTP-ответов Workflow
 """
 
-from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -22,28 +21,6 @@ class AcceptedRun(BaseModel):
     """
 
     run_id: UUID
-
-
-class RunSummary(BaseModel):
-    """
-    Краткая запись истории запуска разработки
-    """
-
-    run_id: UUID
-    created_at: datetime
-    status: RunStatus
-    step: str
-    project_id: UUID
-    bitrix_task_id: int
-    title: str = ""
-
-
-class CompletionDescription(BaseModel):
-    """
-    Текст для ручного закрытия задачи разработки
-    """
-
-    description: str
 
 
 class StepResponse(BaseModel):
@@ -75,7 +52,3 @@ class RunResponse(BaseModel):
     pause_data: OmittedIfNone[dict[str, JsonValue]] = Field(
         default=None, serialization_alias="merge"
     )
-    # Сведения о задаче есть только у запусков разработки
-    project_id: OmittedIfNone[UUID] = None
-    bitrix_task_id: OmittedIfNone[int] = None
-    title: OmittedIfNone[str] = None

@@ -7,7 +7,6 @@ import json
 import shutil
 from contextlib import contextmanager
 from pathlib import Path
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -80,7 +79,7 @@ def test_container_path_rejects_outside_root(tmp_path, local_path, host_root):
     """
     Отклоняет пути вне общей папки, саму папку и выход через ..
     """
-    with pytest.raises(GitOperationError, match="вне общей папки"):
+    with pytest.raises(GitOperationError, match="вне папок с кодом"):
         container_path(local_path, host_root, tmp_path)
 
 
@@ -116,6 +115,20 @@ def test_resolver_uses_code_root_and_keeps_single_mode(tmp_path):
         DevelopmentProjectResolver(WorkerConfig(), development_returning("x")).resolve(uuid4())
 
 
+def test_resolver_finds_project_in_any_code_root(tmp_path):
+    """
+    Проекты из разных папок с кодом находятся каждый в своём слоте монтирования
+    """
+    config = WorkerConfig(code_roots_host=(r"F:\job", "", "F:\\Code\\"), code_root=tmp_path)
+    assert [root.mount for root in config.code_roots] == [tmp_path / "1", tmp_path / "3"]
+    job = DevelopmentProjectResolver(config, development_returning(r"f:\JOB\crm"))
+    assert job.resolve(uuid4()) == tmp_path / "1" / "crm"
+    code = DevelopmentProjectResolver(config, development_returning(r"F:\Code\site"))
+    assert code.resolve(uuid4()) == tmp_path / "3" / "site"
+    with pytest.raises(GitOperationError, match="вне папок с кодом"):
+        DevelopmentProjectResolver(config, development_returning(r"D:\work\x")).resolve(uuid4())
+
+
 def test_config_reads_code_root(monkeypatch):
     """
     Читает общую папку из окружения и подставляет точку монтирования по умолчанию
@@ -128,6 +141,12 @@ def test_config_reads_code_root(monkeypatch):
     monkeypatch.setenv("GIT_CODE_ROOT_HOST", "")
     config = WorkerConfig.from_env()
     assert (config.code_root_host, config.code_root) == (None, Path("/mnt/code"))
+    monkeypatch.setenv("GIT_CODE_ROOTS", r"F:\job;F:\Code;")
+    roots = WorkerConfig.from_env().code_roots
+    assert [(root.host, root.mount) for root in roots] == [
+        (r"F:\job", Path("/mnt/code/1")),
+        (r"F:\Code", Path("/mnt/code/2")),
+    ]
 
 
 def locked_context(locks: RepositoryLocks, path: Path) -> TaskContext:
@@ -136,7 +155,7 @@ def locked_context(locks: RepositoryLocks, path: Path) -> TaskContext:
     """
     (path / ".git").mkdir(parents=True, exist_ok=True)
     task = Task(id=uuid4(), type="git_write", input={"project_id": str(uuid4())})
-    return TaskContext(task, WorkerConfig(), LocalProjects(path), locks, SimpleNamespace())
+    return TaskContext(task, WorkerConfig(), LocalProjects(path), locks)
 
 
 def test_write_lock_is_per_repository(tmp_path):

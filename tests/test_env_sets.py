@@ -566,7 +566,7 @@ def test_apply_creates_new_file_owner_only_in_set_target(repository, credentials
 @pytest.mark.parametrize(
     ("payload", "allow_write", "error"),
     [
-        ({}, False, "разрешение записи"),
+        ({}, False, "GIT_ALLOW_WRITE"),
         ({"confirmed": False}, True, "разрешение записи"),
         ({"target": ".git/config"}, True, "target"),
         ({"target": "nested/dir/.env"}, True, "Каталога"),

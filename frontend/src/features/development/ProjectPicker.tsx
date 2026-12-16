@@ -1,12 +1,11 @@
-import { FolderGit2 } from "lucide-react";
+import { FolderGit2, FolderSearch, FolderX, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, NavLink } from "react-router";
 
+import { InlineNotice, StatePanel } from "@/components/ui/Notice";
 import { cn } from "@/lib/cn";
 
 import { useProjects } from "./hooks";
-
-const HINT = "flex h-full items-center justify-center p-6 text-center text-sm text-muted";
 
 interface ProjectPickerProps {
   /** Начало адреса вкладки: /development/git или /development/env */
@@ -31,12 +30,33 @@ export function ProjectPicker({ basePath, projectId, children, emptyHint }: Proj
     if (projects.isError || items.some((project) => project.id === id)) return children(id);
     if (projects.isPending) return <span />;
     return (
-      <p role="alert" className={HINT}>
-        Репозиторий не найден. Выбери другой в списке.
-      </p>
+      <StatePanel icon={FolderX} tone="error" title="Репозиторий не найден">
+        Возможно, его удалили. Выбери другой в списке.
+      </StatePanel>
     );
   }
   const selected = projectId ? panel(projectId) : null;
+
+  // Без репозиториев выбирать нечего: вместо пустой колонки — одно приглашение добавить
+  if (projects.data && !items.length) {
+    return (
+      <StatePanel
+        icon={FolderGit2}
+        title="Репозиториев пока нет"
+        className="flex-1"
+        action={
+          <Link
+            to="/development/repos"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-white hover:bg-accent/85"
+          >
+            <Plus className="size-4" /> Добавить репозиторий
+          </Link>
+        }
+      >
+        Добавь папку с кодом на вкладке «Репозитории», и здесь появятся её Git и наборы env.
+      </StatePanel>
+    );
+  }
 
   return (
     <>
@@ -49,17 +69,7 @@ export function ProjectPicker({ basePath, projectId, children, emptyHint }: Proj
       >
         {projects.isPending ? <p className="p-2 text-sm text-muted">Загрузка…</p> : null}
         {projects.isError ? (
-          <p role="alert" className="p-2 text-sm text-red-300">
-            {projects.error.message}
-          </p>
-        ) : null}
-        {projects.data && !items.length ? (
-          <p className="p-2 text-sm text-faint">
-            Репозиториев нет.{" "}
-            <Link to="/development/repos" className="text-accent hover:underline">
-              Добавить
-            </Link>
-          </p>
+          <InlineNotice className="m-1">{projects.error.message}</InlineNotice>
         ) : null}
         {items.map((project) => (
           <NavLink
@@ -83,7 +93,11 @@ export function ProjectPicker({ basePath, projectId, children, emptyHint }: Proj
         ))}
       </nav>
       <div className={cn("min-w-0 flex-1 overflow-y-auto", !projectId && "hidden md:block")}>
-        {selected ?? <p className={HINT}>{emptyHint}</p>}
+        {selected ?? (
+          <StatePanel icon={FolderSearch} title="Репозиторий не выбран">
+            {emptyHint}
+          </StatePanel>
+        )}
       </div>
     </>
   );

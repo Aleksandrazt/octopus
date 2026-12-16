@@ -183,10 +183,23 @@ describe("наборы env", () => {
   it("сверяет .env с шаблонами", async () => {
     const { user } = setup();
     await user.click(await screen.findByRole("button", { name: "Сверить с шаблонами" }));
-    const report = await screen.findByRole("region", { name: "Сверка с шаблонами" });
-    expect(report).toHaveTextContent("Не хватает: SECRET_KEY");
-    expect(report).toHaveTextContent("Пустые: SENTRY_DSN");
-    expect(report).toHaveTextContent("Нет в шаблоне: LOCAL_ONLY");
+    const report = within(await screen.findByRole("region", { name: "Сверка с шаблонами" }));
+    expect(report.getByText("не хватает 1")).toBeInTheDocument();
+    expect(report.getByText("пустых 1")).toBeInTheDocument();
+    expect(report.getByText("лишних 1")).toBeInTheDocument();
+    // Имена переменных — метками в раскрытой строке
+    await user.click(report.getByText("не хватает 1"));
+    expect(
+      within(report.getByRole("list", { name: "Не хватает" })).getByText("SECRET_KEY"),
+    ).toBeVisible();
+    expect(
+      within(report.getByRole("list", { name: "Пустые" })).getByText("SENTRY_DSN"),
+    ).toBeVisible();
+    expect(
+      within(report.getByRole("list", { name: "Нет в шаблоне" })).getByText("LOCAL_ONLY"),
+    ).toBeVisible();
+    await user.click(report.getByRole("button", { name: "Скрыть сверку" }));
+    expect(screen.queryByRole("region", { name: "Сверка с шаблонами" })).not.toBeInTheDocument();
   });
 
   it("сообщает, что шаблонов нет, и показывает сбои файлов", async () => {
@@ -212,7 +225,22 @@ describe("наборы env", () => {
     }));
     await user.click(screen.getByRole("button", { name: "Сверить с шаблонами" }));
     expect(await screen.findByText("Файл слишком большой")).toBeInTheDocument();
-    expect(screen.getByText("Файла a/.env нет")).toBeInTheDocument();
+    // Готовые файлы скрыты, пока не попросить показать все
+    expect(screen.queryByText("Все переменные шаблона заданы")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Показать все (2)" }));
     expect(screen.getByText("Все переменные шаблона заданы")).toBeInTheDocument();
+
+    workerHandlers.set("project_env", () => ({
+      result: {
+        ok: false,
+        files: [
+          { template: "a/.env.example", env_file: "a/.env", env_exists: false, ok: false },
+          { template: ".env.example", env_file: ".env", env_exists: true, ok: true },
+        ],
+      },
+    }));
+    await user.click(screen.getByRole("button", { name: "Сверить с шаблонами" }));
+    expect(await screen.findByText("нет файла .env")).toBeInTheDocument();
+    expect(screen.getByText("без .env 1")).toBeInTheDocument();
   });
 });

@@ -18,10 +18,9 @@ from pydantic import (
     computed_field,
 )
 
-from services.common.ai.base import AIProvider
 from services.common.schemas.schema import BaseObject, SortedPagination
 from services.common.schemas.sorting import SortField
-from services.publications.enums import PublicationStatus, ReviewKind, VersionSource
+from services.publications.enums import PublicationStatus, VersionSource
 
 # Предел размера HTML поста: с запасом для длинного текста с разметкой
 TEXT_LIMIT = 200_000
@@ -42,7 +41,6 @@ PostUrl = Annotated[AnyHttpUrl, Field(max_length=2048), PlainSerializer(str, ret
 PlanText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=PLAN_POINT_LIMIT)
 ]
-ReviewProvider = Literal[AIProvider.OPENAI, AIProvider.DEEPSEEK]
 # Стадии, которые выбираются вручную; «выложено» ставится только публикацией
 EditableStatus = Literal[PublicationStatus.DRAFT, PublicationStatus.IN_PROGRESS]
 
@@ -269,57 +267,6 @@ class ForgottenDiaryEntries(BaseModel):
     cleared: int
 
 
-class RequestReview(BaseModel):
-    """
-    Запрос AI-проверки текущего текста публикации
-    """
-
-    provider: ReviewProvider
-    kind: ReviewKind
-
-
-class ReadReview(BaseObject):
-    """
-    Результат AI-проверки
-    """
-
-    model_config = ConfigDict(from_attributes=True)
-
-    publication_id: UUID
-    provider: AIProvider
-    kind: ReviewKind
-    source_text: str
-    result: str
-    notes: str | None
-    created_at: datetime
-
-
-class ReviewList(BaseModel):
-    """
-    Проверки публикации от новых к старым
-    """
-
-    items: list[ReadReview]
-
-
-class ReadProvider(BaseModel):
-    """
-    AI-провайдер проверки и наличие ключа для него
-    """
-
-    provider: AIProvider
-    name: str
-    configured: bool
-
-
-class ProviderList(BaseModel):
-    """
-    Провайдеры, которым можно отправить текст
-    """
-
-    items: list[ReadProvider]
-
-
 class ReadVersion(BaseObject):
     """
     Сохранённая версия текста
@@ -330,7 +277,6 @@ class ReadVersion(BaseObject):
     publication_id: UUID
     text: str
     source: VersionSource
-    provider: AIProvider | None
     created_at: datetime
 
 
@@ -373,17 +319,3 @@ class StoredVersion(BaseModel):
     publication_id: UUID
     text: str
     source: VersionSource
-    provider: AIProvider | None = None
-
-
-class StoredReview(BaseModel):
-    """
-    Результат проверки для сохранения в базе
-    """
-
-    publication_id: UUID
-    provider: AIProvider
-    kind: ReviewKind
-    source_text: str
-    result: str
-    notes: str | None = None

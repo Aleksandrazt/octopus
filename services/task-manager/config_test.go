@@ -43,8 +43,7 @@ func TestReadTimeout(t *testing.T) {
 	}{
 		{"значение по умолчанию", "", 4, 4 * time.Second, false, false},
 		{"заданное значение", "9", 4, 9 * time.Second, false, false},
-		{"ноль для отключаемого", "0", 0, 0, false, false},
-		{"ноль для обязательного", "0", 4, 0, true, false},
+		{"ноль", "0", 4, 0, true, false},
 		{"отрицательное значение", "-1", 4, 0, true, false},
 		{"не число", "abc", 4, 0, true, true},
 	} {

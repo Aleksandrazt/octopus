@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import { mockProject, resetDevelopment } from "@/mocks/development";
+import { mockProject, resetDevelopment, workerHandlers } from "@/mocks/development";
 import { apiUrl } from "@/mocks/url";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
@@ -39,9 +39,12 @@ describe("репозитории", () => {
   it("добавляет репозиторий и связывает его с проектами Битрикс24", async () => {
     resetDevelopment({ projects: [] });
     const { user } = renderApp("/development/repos");
-    expect(await screen.findByText("Репозиториев пока нет.")).toBeInTheDocument();
+    expect(await screen.findByText("Репозиториев пока нет")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Добавить репозиторий" }));
+    // Кнопка есть и в заголовке, и в пустом состоянии: берём ту, что в пустом состоянии
+    await user.click(
+      screen.getAllByRole("button", { name: "Добавить репозиторий" })[1] as HTMLElement,
+    );
     const dialog = within(await screen.findByRole("dialog", { name: "Новый репозиторий" }));
     await user.click(dialog.getByRole("button", { name: "Добавить" }));
     expect(dialog.getByRole("textbox", { name: "Название" })).toHaveAttribute(
@@ -112,6 +115,103 @@ describe("репозитории", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("без вебхука объясняет, что проекты Битрикс24 можно связать позже", async () => {
+    server.use(
+      http.get(apiUrl("/bitrix/groups"), () =>
+        HttpResponse.json(
+          { detail: "Не настроен входящий вебхук Битрикс24", code: "bitrix_not_configured" },
+          { status: 503 },
+        ),
+      ),
+    );
+    resetDevelopment({ projects: [] });
+    const { user } = renderApp("/development/repos");
+
+    await user.click(
+      (await screen.findAllByRole("button", { name: "Добавить репозиторий" }))[0] as HTMLElement,
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: "Новый репозиторий" }));
+    expect(await dialog.findByText("Битрикс24 не подключён")).toBeInTheDocument();
+    expect(dialog.getByText(/сохранить и без них/u)).toBeInTheDocument();
+    // Пустая рамка списка проектов не рисуется
+    expect(dialog.queryByRole("list")).not.toBeInTheDocument();
+  });
+
+  it("выбирает папку в обзоре и подставляет название, remote и ветку", async () => {
+    resetDevelopment({ projects: [] });
+    const { user } = renderApp("/development/repos");
+    await user.click(
+      (await screen.findAllByRole("button", { name: "Добавить репозиторий" }))[0] as HTMLElement,
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: "Новый репозиторий" }));
+
+    await user.click(dialog.getByRole("button", { name: /Обзор/u }));
+    const browser = within(await dialog.findByRole("region", { name: "Обзор папок" }));
+    // Верхний уровень — папки с кодом этого устройства
+    expect(await browser.findByRole("button", { name: "F:\\job" })).toBeInTheDocument();
+    expect(browser.getByRole("button", { name: "На уровень выше" })).toBeDisabled();
+    await user.click(browser.getByRole("button", { name: "F:\\Code" }));
+    await user.click(await browser.findByRole("button", { name: "clients" }));
+    expect(await browser.findByRole("button", { name: "shop" })).toBeInTheDocument();
+    await user.click(browser.getByRole("button", { name: "На уровень выше" }));
+    expect(await browser.findByRole("button", { name: "Выбрать site" })).toBeInTheDocument();
+    await user.click(browser.getByRole("button", { name: "На уровень выше" }));
+    expect(await browser.findByRole("button", { name: "F:\\job" })).toBeInTheDocument();
+    await user.click(browser.getByRole("button", { name: "F:\\Code" }));
+    await user.click(await browser.findByRole("button", { name: "Выбрать site" }));
+
+    expect(dialog.queryByRole("region", { name: "Обзор папок" })).not.toBeInTheDocument();
+    expect(dialog.getByRole("textbox", { name: /Папка с кодом/u })).toHaveValue("F:\\Code\\site");
+    expect(dialog.getByRole("textbox", { name: /Название/u })).toHaveValue("site");
+    await waitFor(() =>
+      expect(dialog.getByRole("textbox", { name: /Удалённый репозиторий/u })).toHaveValue(
+        "https://git.example/team/site.git",
+      ),
+    );
+    expect(dialog.getByRole("textbox", { name: /Основная ветка/u })).toHaveValue("develop");
+  });
+
+  it("по введённому вручную пути подставляет remote и сообщает, если репозитория нет", async () => {
+    resetDevelopment({ projects: [] });
+    const { user } = renderApp("/development/repos");
+    await user.click(
+      (await screen.findAllByRole("button", { name: "Добавить репозиторий" }))[0] as HTMLElement,
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: "Новый репозиторий" }));
+    const path = dialog.getByRole("textbox", { name: /Папка с кодом/u });
+
+    await user.type(path, "F:\\Code\\clients");
+    await user.tab();
+    expect(await dialog.findByText("В этой папке нет Git-репозитория")).toBeInTheDocument();
+
+    await user.clear(path);
+    await user.type(path, "F:\\Code\\conductor");
+    await user.tab();
+    await waitFor(() =>
+      expect(dialog.getByRole("textbox", { name: /Удалённый репозиторий/u })).toHaveValue(
+        "git@github.com:me/conductor.git",
+      ),
+    );
+  });
+
+  it("объясняет, что папки с кодом не подключены к Worker", async () => {
+    resetDevelopment({ projects: [] });
+    const { user } = renderApp("/development/repos");
+    workerHandlers.set("code_folders", () => ({
+      error: "Папки с кодом не подключены к Worker: перечисли их в CODE_ROOT_1, CODE_ROOT_2…",
+    }));
+    await user.click(
+      (await screen.findAllByRole("button", { name: "Добавить репозиторий" }))[0] as HTMLElement,
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: "Новый репозиторий" }));
+    await user.click(dialog.getByRole("button", { name: /Обзор/u }));
+
+    expect(await dialog.findByText("Папки не прочитались")).toBeInTheDocument();
+    expect(dialog.getByText(/CODE_ROOT_1/u)).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Скрыть обзор" }));
+    expect(dialog.queryByRole("region", { name: "Обзор папок" })).not.toBeInTheDocument();
+  });
+
   it("оставляет окно открытым, если сохранить не удалось", async () => {
     server.use(
       http.patch(apiUrl("/projects/:id"), () =>
@@ -140,7 +240,7 @@ describe("репозитории", () => {
     expect(confirm.getByText(/Папка с кодом на диске не меняется/)).toBeInTheDocument();
     await user.click(confirm.getByRole("button", { name: "Удалить" }));
 
-    expect(await screen.findByText("Репозиториев пока нет.")).toBeInTheDocument();
+    expect(await screen.findByText("Репозиториев пока нет")).toBeInTheDocument();
     expect(await screen.findByText("Репозиторий удалён из приложения")).toBeInTheDocument();
   });
 

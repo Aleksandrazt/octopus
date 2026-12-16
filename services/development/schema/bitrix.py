@@ -20,7 +20,6 @@ from services.common.constant.enums import SortDirection
 # 5 — завершена, 6 — отложена, 7 — отклонена
 MIN_TASK_STATUS: Final = 1
 MAX_TASK_STATUS: Final = 7
-MAX_SELECTED_COMMENTS: Final = 100
 
 TaskStatus = Annotated[int, Field(ge=MIN_TASK_STATUS, le=MAX_TASK_STATUS)]
 
@@ -59,6 +58,8 @@ class TaskQuery(BaseModel):
     Фильтры роли, статуса, проекта и срока, сортировка и смещение страницы задач
     """
 
+    # True — только задачи со сроком
+    has_deadline: bool = False
     deadline_from: AwareDatetime | None = None
     deadline_to: AwareDatetime | None = None
     role: TaskRole = TaskRole.RESPONSIBLE
@@ -100,6 +101,17 @@ OptionalRef = Annotated[BitrixRef | None, BeforeValidator(_ref_or_none)]
 OptionalId = Annotated[int | None, BeforeValidator(_empty_as_none)]
 
 
+def _tag_titles(value: Any) -> list[str]:
+    """
+    Достаёт названия тегов из ответа Битрикс24: словаря {id: {title}} или списка
+    """
+    if not value:
+        return []
+    items = value.values() if isinstance(value, dict) else value
+    titles = (item.get("title") if isinstance(item, dict) else item for item in items)
+    return sorted({str(title).strip() for title in titles if title and str(title).strip()})
+
+
 class BitrixTask(BaseModel):
     """
     Карточка задачи с ответственным, сроком, приоритетом, проектом и состоянием
@@ -123,6 +135,10 @@ class BitrixTask(BaseModel):
     group: OptionalRef = None
     creator: OptionalRef = None
     responsible: OptionalRef = None
+    # Названия тегов: идентификаторы у каждого проекта свои, поэтому фильтр идёт по названию
+    tags: Annotated[list[str], BeforeValidator(_tag_titles)] = Field(default_factory=list)
+    # Чат задачи нового формата, где лежат комментарии; в ответ API не попадает
+    chat_id: OptionalId = Field(None, validation_alias="chatId", exclude=True)
 
 
 class BitrixTaskPage(BaseModel):

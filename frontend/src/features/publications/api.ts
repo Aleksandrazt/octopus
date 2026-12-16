@@ -16,12 +16,6 @@ export type PublicationStatus = (typeof PUBLICATION_STATUSES)[number];
 /** Статусы, которые меняются обычной правкой; «выложено» ставится отдельным действием */
 export type EditableStatus = Exclude<PublicationStatus, "published">;
 
-export const REVIEW_KINDS = ["proofreading", "reading"] as const;
-export type ReviewKind = (typeof REVIEW_KINDS)[number];
-
-export const AI_PROVIDERS = ["openai", "deepseek"] as const;
-export type AIProvider = (typeof AI_PROVIDERS)[number];
-
 export const VERSION_SOURCES = ["author", "proofreading"] as const;
 export type VersionSource = (typeof VERSION_SOURCES)[number];
 
@@ -117,7 +111,6 @@ const versionSchema = z
     publication_id: z.uuid(),
     text: z.string(),
     source: z.enum(VERSION_SOURCES),
-    provider: z.enum(AI_PROVIDERS).nullable(),
     created_at: timestampSchema,
   })
   .transform(({ id_, publication_id, created_at, ...rest }) => ({
@@ -131,41 +124,6 @@ export type TextVersion = z.output<typeof versionSchema>;
 
 const versionListSchema = z
   .object({ items: z.array(versionSchema) })
-  .transform(({ items }) => items);
-
-const reviewSchema = z
-  .object({
-    id_: z.uuid(),
-    publication_id: z.uuid(),
-    provider: z.enum(AI_PROVIDERS),
-    kind: z.enum(REVIEW_KINDS),
-    source_text: z.string(),
-    result: z.string(),
-    notes: z.string().nullable(),
-    created_at: timestampSchema,
-  })
-  .transform(({ id_, publication_id, source_text, created_at, ...rest }) => ({
-    ...rest,
-    id: id_,
-    publicationId: publication_id,
-    sourceText: source_text,
-    createdAt: new Date(created_at),
-  }));
-
-export type Review = z.output<typeof reviewSchema>;
-
-const reviewListSchema = z.object({ items: z.array(reviewSchema) }).transform(({ items }) => items);
-
-const providerSchema = z.object({
-  provider: z.enum(AI_PROVIDERS),
-  name: z.string(),
-  configured: z.boolean(),
-});
-
-export type ProviderInfo = z.output<typeof providerSchema>;
-
-const providerListSchema = z
-  .object({ items: z.array(providerSchema) })
   .transform(({ items }) => items);
 
 const featuresSchema = z.object({ diary: z.boolean() });
@@ -300,20 +258,6 @@ export class PublicationsApi {
 
   restoreVersion(versionId: string): Promise<void> {
     return this.client.post(`${BASE_PATH}/versions/${versionId}/restore`, operationStatusSchema);
-  }
-
-  providers(signal?: AbortSignal): Promise<ProviderInfo[]> {
-    return this.client.get(`${BASE_PATH}/ai-providers`, providerListSchema, { signal });
-  }
-
-  review(id: string, provider: AIProvider, kind: ReviewKind): Promise<Review> {
-    return this.client.post(`${BASE_PATH}/${id}/reviews`, reviewSchema, {
-      body: { provider, kind },
-    });
-  }
-
-  reviews(id: string, signal?: AbortSignal): Promise<Review[]> {
-    return this.client.get(`${BASE_PATH}/${id}/reviews`, reviewListSchema, { signal });
   }
 }
 

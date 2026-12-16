@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { Button, IconButton } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
+import { InlineNotice, StatePanel } from "@/components/ui/Notice";
 
 import type { Project } from "./api";
 import { DevelopmentLayout } from "./DevelopmentLayout";
@@ -36,13 +37,20 @@ export function ReposPage() {
           репозиториев.
         </p>
         {projects.isPending ? <p className="text-sm text-muted">Загрузка репозиториев…</p> : null}
-        {projects.isError ? (
-          <p role="alert" className="text-sm text-red-300">
-            {projects.error.message}
-          </p>
-        ) : null}
+        {projects.isError ? <InlineNotice>{projects.error.message}</InlineNotice> : null}
         {projects.data && !projects.data.length ? (
-          <p className="text-sm text-faint">Репозиториев пока нет.</p>
+          <StatePanel
+            icon={FolderGit2}
+            title="Репозиториев пока нет"
+            className="h-auto rounded-lg border border-dashed border-line py-10"
+            action={
+              <Button variant="primary" onClick={() => setEditing(null)}>
+                <Plus className="size-4" /> Добавить репозиторий
+              </Button>
+            }
+          >
+            Добавь папку с кодом, чтобы смотреть Git, хранить наборы env и запускать разработку.
+          </StatePanel>
         ) : null}
         <ul aria-label="Репозитории" className="grid gap-3 lg:grid-cols-2">
           {projects.data?.map((project) => (

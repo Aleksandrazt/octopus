@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 
 import type { TextVersion } from "./api";
 import { useRestoreVersion, useSaveVersion, useVersions } from "./hooks";
-import { formatDateTime, PROVIDER_NAMES, VERSION_LABELS } from "./options";
+import { formatDateTime, VERSION_LABELS } from "./options";
 import { diffWords, htmlToPlain } from "./text";
 
 interface VersionsTabProps {
@@ -19,8 +19,7 @@ interface VersionsTabProps {
 }
 
 function versionTitle(version: TextVersion): string {
-  const provider = version.provider ? ` · ${PROVIDER_NAMES[version.provider]}` : "";
-  return `${VERSION_LABELS[version.source]}${provider}`;
+  return VERSION_LABELS[version.source];
 }
 
 /** История текста: сохранить версию, сравнить с текущим как в git diff и вернуть */
@@ -52,7 +51,7 @@ export function VersionsTab({ publicationId, currentText, flush, changeText }: V
           Сохранить версию
         </Button>
         <span className="text-xs text-faint">
-          Версии появляются сами перед вычиткой и возвратом, вручную — когда захочешь.
+          Версии появляются сами перед возвратом, вручную — когда захочешь.
         </span>
       </div>
       {versions.isPending ? <p className="text-muted">Загрузка…</p> : null}

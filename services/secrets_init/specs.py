@@ -18,8 +18,9 @@ DATABASE_SERVICES: Final = (
     "wishlist",
     "workflow",
 )
-# Execution Worker получает из Credentials только наборы env проектов, см. access_policy
-CREDENTIALS_CONSUMERS: Final = ("execution-worker", "planner", "publications")
+# Execution Worker получает из Credentials только наборы env проектов,
+# см. access_policy
+CREDENTIALS_CONSUMERS: Final = ("development", "execution-worker", "planner")
 PASSWORD_BYTES: Final = 24
 MASTER_KEY_BYTES: Final = 32
 FIRST_KEY_ID: Final = "k1"

@@ -2,21 +2,26 @@ import { format } from "date-fns";
 import { ru } from "date-fns/locale/ru";
 import {
   CheckCircle2,
+  ChevronDown,
+  CircleAlert,
   Copy,
   Download,
   FileCode2,
+  FileQuestion,
   Pencil,
   Plus,
   ScanSearch,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useParams } from "react-router";
 
 import { Button, IconButton } from "@/components/ui/Button";
 import { Confirm, Dialog } from "@/components/ui/Dialog";
 import { Field, Input, REQUIRED, Select, Textarea } from "@/components/ui/Field";
+import { InlineNotice } from "@/components/ui/Notice";
 
 import { DevelopmentLayout } from "./DevelopmentLayout";
 import type { EnvComparison, EnvSet } from "./envApi";
@@ -88,15 +93,13 @@ function EnvPanel({ projectId }: { readonly projectId: string }) {
         </Button>
       </header>
 
-      {compare.data ? <ComparisonCard comparison={compare.data} /> : null}
+      {compare.data ? (
+        <ComparisonCard comparison={compare.data} onClose={() => compare.reset()} />
+      ) : null}
 
       <section aria-label="Наборы env" className="flex flex-col gap-3">
         {sets.isPending ? <p className="text-sm text-muted">Загрузка наборов…</p> : null}
-        {sets.isError ? (
-          <p role="alert" className="text-sm text-red-300">
-            {sets.error.message}
-          </p>
-        ) : null}
+        {sets.isError ? <InlineNotice>{sets.error.message}</InlineNotice> : null}
         {sets.data && !sets.data.length ? (
           <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">
             Наборов пока нет. «Запомнить текущий» сохранит настроенный локально .env, «Новый набор»
@@ -122,35 +125,155 @@ function EnvPanel({ projectId }: { readonly projectId: string }) {
   );
 }
 
-function ComparisonCard({ comparison }: { readonly comparison: EnvComparison }) {
-  if (!comparison.files.length) {
-    return (
-      <p className="rounded-lg border border-line bg-panel p-3 text-sm text-muted">
-        В репозитории нет шаблонов .env.example, .env.sample, .env.template или .env.dist.
-      </p>
-    );
-  }
+type ComparedFile = EnvComparison["files"][number];
+
+/** Строгость состояния файла: сначала то, что требует внимания */
+function fileRank(file: ComparedFile): number {
+  if (file.error) return 0;
+  if (!file.envExists) return 1;
+  if (file.missing.length) return 2;
+  if (file.empty.length) return 3;
+  return 4;
+}
+
+/** Папка шаблона внутри репозитория или «корень» для файлов верхнего уровня */
+function folderOf(path: string): string {
+  const slash = path.lastIndexOf("/");
+  return slash === -1 ? "корень" : path.slice(0, slash);
+}
+
+function fileName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+function ComparisonCard({
+  comparison,
+  onClose,
+}: {
+  readonly comparison: EnvComparison;
+  readonly onClose: () => void;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const files = [...comparison.files].sort(
+    (left, right) =>
+      fileRank(left) - fileRank(right) || left.template.localeCompare(right.template),
+  );
+  const ready = files.filter((file) => file.ok).length;
+  const absent = files.filter((file) => !file.error && !file.envExists).length;
+  const lacking = files.length - ready - absent;
+  const visible = showAll ? files : files.filter((file) => !file.ok);
+
   return (
-    <section aria-label="Сверка с шаблонами" className="flex flex-col gap-2">
-      {comparison.files.map((file) => (
-        <div key={file.template} className="rounded-lg border border-line bg-panel p-3 text-sm">
-          <p className="flex items-center gap-2 font-mono text-xs">
-            {file.ok ? <CheckCircle2 className="size-4 text-emerald-400" /> : null}
-            {file.template} → {file.envFile}
+    <section
+      aria-label="Сверка с шаблонами"
+      className="overflow-hidden rounded-lg border border-line bg-panel text-sm"
+    >
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-3 py-2">
+        <h2 className="font-medium">Сверка с шаблонами</h2>
+        {files.length ? (
+          <p className="flex flex-wrap gap-x-3 text-xs text-muted">
+            <span>Файлов: {files.length}</span>
+            <span className="text-emerald-300">готово {ready}</span>
+            {lacking ? <span className="text-red-300">с пропусками {lacking}</span> : null}
+            {absent ? <span className="text-amber-200">без .env {absent}</span> : null}
           </p>
-          {file.error ? <p className="mt-1 text-red-300">{file.error}</p> : null}
-          {!file.envExists ? <p className="mt-1 text-amber-200">Файла {file.envFile} нет</p> : null}
-          {file.ok ? <p className="mt-1 text-muted">Все переменные шаблона заданы</p> : null}
-          <KeyLine label="Не хватает" keys={file.missing} tone="text-red-300" />
-          <KeyLine label="Пустые" keys={file.empty} tone="text-amber-200" />
-          <KeyLine label="Нет в шаблоне" keys={file.extra} tone="text-muted" />
-        </div>
-      ))}
+        ) : null}
+        <span className="flex-1" />
+        {ready && ready < files.length ? (
+          <Button
+            variant="ghost"
+            className="h-7 px-2 text-xs"
+            onClick={() => setShowAll((value) => !value)}
+          >
+            {showAll ? "Только с проблемами" : `Показать все (${files.length})`}
+          </Button>
+        ) : null}
+        <IconButton label="Скрыть сверку" className="size-7" onClick={onClose}>
+          <X className="size-4" />
+        </IconButton>
+      </header>
+      {!files.length ? (
+        <p className="p-3 text-muted">
+          В репозитории нет шаблонов .env.example, .env.sample, .env.template или .env.dist.
+        </p>
+      ) : null}
+      {files.length && !visible.length ? (
+        <p className="flex items-center gap-2 p-3 text-muted">
+          <CheckCircle2 className="size-4 text-emerald-400" /> Все переменные шаблонов заданы
+        </p>
+      ) : null}
+      <ul className="divide-y divide-line">
+        {visible.map((file) => (
+          <ComparedFileRow key={file.template} file={file} />
+        ))}
+      </ul>
     </section>
   );
 }
 
-function KeyLine({
+/** Файл одной строкой со счётчиками; имена переменных раскрываются по нажатию */
+function ComparedFileRow({ file }: { readonly file: ComparedFile }) {
+  const status = file.error
+    ? { icon: CircleAlert, tone: "text-red-300" }
+    : !file.envExists
+      ? { icon: FileQuestion, tone: "text-amber-200" }
+      : file.ok
+        ? { icon: CheckCircle2, tone: "text-emerald-400" }
+        : { icon: CircleAlert, tone: file.missing.length ? "text-red-300" : "text-amber-200" };
+  const Icon = status.icon;
+  const expandable = file.envExists && !file.error && !file.ok;
+  const summary = (
+    <>
+      <Icon className={`size-4 shrink-0 ${status.tone}`} aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-mono text-xs text-ink">{folderOf(file.template)}</span>
+        <span className="block truncate font-mono text-[11px] text-muted">
+          {fileName(file.template)} → {fileName(file.envFile)}
+        </span>
+      </span>
+      <span className="flex shrink-0 flex-wrap justify-end gap-1 text-[11px]">
+        {file.error ? <Badge tone="bg-red-500/15 text-red-300">{file.error}</Badge> : null}
+        {!file.error && !file.envExists ? (
+          <Badge tone="bg-amber-500/15 text-amber-200">нет файла {fileName(file.envFile)}</Badge>
+        ) : null}
+        {file.envExists && file.missing.length ? (
+          <Badge tone="bg-red-500/15 text-red-300">не хватает {file.missing.length}</Badge>
+        ) : null}
+        {file.envExists && file.empty.length ? (
+          <Badge tone="bg-amber-500/15 text-amber-200">пустых {file.empty.length}</Badge>
+        ) : null}
+        {file.envExists && file.extra.length ? (
+          <Badge tone="bg-raised text-muted">лишних {file.extra.length}</Badge>
+        ) : null}
+        {file.ok ? <span className="text-muted">Все переменные шаблона заданы</span> : null}
+      </span>
+    </>
+  );
+  if (!expandable) {
+    return <li className="flex items-center gap-3 px-3 py-2">{summary}</li>;
+  }
+  return (
+    <li>
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center gap-3 px-3 py-2 hover:bg-raised/40">
+          {summary}
+          <ChevronDown className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="flex flex-col gap-2 px-3 pb-3 pl-10">
+          <KeyChips label="Не хватает" keys={file.missing} tone="border-red-500/30 text-red-200" />
+          <KeyChips label="Пустые" keys={file.empty} tone="border-amber-500/30 text-amber-100" />
+          <KeyChips label="Нет в шаблоне" keys={file.extra} tone="border-line text-muted" />
+        </div>
+      </details>
+    </li>
+  );
+}
+
+function Badge({ tone, children }: { readonly tone: string; readonly children: ReactNode }) {
+  return <span className={`rounded-full px-2 py-0.5 ${tone}`}>{children}</span>;
+}
+
+function KeyChips({
   label,
   keys,
   tone,
@@ -161,9 +284,16 @@ function KeyLine({
 }) {
   if (!keys.length) return null;
   return (
-    <p className={`mt-1 ${tone}`}>
-      {label}: <span className="font-mono text-xs">{keys.join(", ")}</span>
-    </p>
+    <div>
+      <p className="mb-1 text-xs text-muted">{label}</p>
+      <ul aria-label={label} className="flex flex-wrap gap-1">
+        {keys.map((key) => (
+          <li key={key} className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${tone}`}>
+            {key}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

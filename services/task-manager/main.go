@@ -43,11 +43,11 @@ func run(parent context.Context, cfg config) error {
 	var group sync.WaitGroup
 	httpClient := &http.Client{}
 	defer httpClient.CloseIdleConnections()
-	minIdle := max(minClaimIdle, max(cfg.workerTimeout, cfg.claudeTimeout)+claimIdleMargin)
+	minIdle := max(minClaimIdle, cfg.workerTimeout+claimIdleMargin)
 	for _, url := range cfg.workerURLs {
 		repo := newQueueRepository(client, host+"/"+url, minIdle)
 		group.Go(func() {
-			dispatch(ctx, repo, httpWorker{httpClient, url, cfg.workerTimeout, cfg.claudeTimeout})
+			dispatch(ctx, repo, httpWorker{httpClient, url, cfg.workerTimeout})
 		})
 	}
 	err = app.RunOnPort(ctx, serviceName, cfg.port)

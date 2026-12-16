@@ -1,19 +1,18 @@
 import { format } from "date-fns";
 import { ru } from "date-fns/locale/ru";
-import { ArrowLeft, MessageSquare } from "lucide-react";
+import { ArrowLeft, CloudOff, MessageSquare } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { cn } from "@/lib/cn";
+import { InlineNotice, StatePanel } from "@/components/ui/Notice";
 
 import type { Project, TaskComment } from "./api";
 import { BbText } from "./BbText";
+import { ClaudeBriefForm } from "./ClaudeBriefForm";
 import { DeadlineBadge } from "./DeadlineBadge";
 import { useTask, useTaskComments } from "./hooks";
 import { PRIORITY_LABELS, STATUS_LABELS } from "./options";
-import { RunStatusBadge } from "./RunStatusBadge";
-import { useRuns } from "./runsHooks";
-import { StartRunForm } from "./StartRunForm";
 
 interface TaskDetailsProps {
   readonly taskId: number;
@@ -22,7 +21,7 @@ interface TaskDetailsProps {
   readonly search: string;
 }
 
-/** Карточка задачи: сведения, описание, комментарии и выбор того, что передать в работу */
+/** Карточка задачи: сведения, описание, комментарии и выбор того, что передать в Claude */
 export function TaskDetails({ taskId, projects, search }: TaskDetailsProps) {
   const task = useTask(taskId);
   const comments = useTaskComments(taskId);
@@ -39,9 +38,9 @@ export function TaskDetails({ taskId, projects, search }: TaskDetailsProps) {
   if (task.isPending) return <p className="p-6 text-sm text-muted">Загрузка задачи…</p>;
   if (task.isError) {
     return (
-      <p role="alert" className="p-6 text-sm text-red-300">
+      <StatePanel icon={CloudOff} tone="error" title="Задача не загрузилась">
         {task.error.message}
-      </p>
+      </StatePanel>
     );
   }
   const data = task.data;
@@ -113,11 +112,7 @@ export function TaskDetails({ taskId, projects, search }: TaskDetailsProps) {
           ) : null}
         </h2>
         {comments.isPending ? <p className="text-sm text-muted">Загрузка комментариев…</p> : null}
-        {comments.isError ? (
-          <p role="alert" className="text-sm text-red-300">
-            {comments.error.message}
-          </p>
-        ) : null}
+        {comments.isError ? <InlineNotice>{comments.error.message}</InlineNotice> : null}
         {comments.data && !items.length ? (
           <p className="text-sm text-faint">Комментариев нет.</p>
         ) : null}
@@ -134,41 +129,13 @@ export function TaskDetails({ taskId, projects, search }: TaskDetailsProps) {
         </ol>
       </section>
 
-      <TaskRuns taskId={data.id} />
-
-      <StartRunForm
+      <ClaudeBriefForm
         task={data}
         projects={projects}
         includeDescription={includeDescription}
-        commentIds={items.filter((comment) => selected.has(comment.id)).map((c) => c.id)}
+        comments={items.filter((comment) => selected.has(comment.id))}
       />
     </article>
-  );
-}
-
-/** Прошлые запуски разработки по этой задаче */
-function TaskRuns({ taskId }: { readonly taskId: number }) {
-  const runs = useRuns({ taskId });
-  if (!runs.data?.length) return null;
-  return (
-    <section aria-label="Запуски по задаче" className="flex flex-col gap-1.5">
-      <h2 className="text-sm font-medium">Запуски по задаче</h2>
-      <ul className="flex flex-col gap-1">
-        {runs.data.map((run) => (
-          <li key={run.id}>
-            <Link
-              to={`/development/runs/${run.id}`}
-              className="flex items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-raised"
-            >
-              <RunStatusBadge status={run.status} />
-              <span className="text-muted">
-                {format(run.createdAt, "d MMM yyyy, HH:mm", { locale: ru })}
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 

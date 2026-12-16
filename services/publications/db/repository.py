@@ -1,5 +1,5 @@
 """
-Операции с публикациями, иллюстрациями, цитатами, версиями и проверками в PostgreSQL
+Операции с публикациями, иллюстрациями, цитатами, версиями в PostgreSQL
 """
 
 from collections.abc import Collection, Sequence
@@ -16,7 +16,6 @@ from services.publications.models.publication import (
     Illustration,
     Publication,
     Quote,
-    Review,
     TextVersion,
 )
 from services.publications.schema.publication import (
@@ -25,7 +24,6 @@ from services.publications.schema.publication import (
     PublicationFilter,
     PublishedState,
     QuoteSlot,
-    StoredReview,
     StoredVersion,
     TextChange,
     UpdateIllustration,
@@ -196,7 +194,7 @@ class NewestFirstMixin:
     Записи публикации от новых к старым
     """
 
-    table: type[TextVersion] | type[Review]
+    table: type[TextVersion]
     _session: AsyncSession
 
     def _newest_first(self, publication_id: UUID) -> Select:
@@ -230,13 +228,3 @@ class VersionRepository(
         Вернуть последнюю версию публикации
         """
         return await self._session.scalar(self._newest_first(publication_id).limit(1))
-
-
-class ReviewRepository(
-    NewestFirstMixin, Repository[Review, UUID, StoredReview, BaseModel, BaseModel]
-):
-    """
-    Репозиторий результатов AI-проверок
-    """
-
-    table = Review

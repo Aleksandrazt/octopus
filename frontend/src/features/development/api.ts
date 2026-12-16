@@ -37,6 +37,7 @@ const taskSchema = z
     group: refSchema.nullable().optional(),
     creator: refSchema.nullable().optional(),
     responsible: refSchema.nullable().optional(),
+    tags: z.array(z.string()).default([]),
   })
   .transform((task) => ({
     id: task.id,
@@ -51,6 +52,7 @@ const taskSchema = z
     groupName: task.group?.name ?? null,
     creator: task.creator ?? null,
     responsible: task.responsible ?? null,
+    tags: task.tags,
   }));
 
 export type BitrixTask = z.output<typeof taskSchema>;
@@ -114,13 +116,14 @@ const projectSchema = z
 export type Project = z.output<typeof projectSchema>;
 
 const projectPageSchema = cursorPageSchema(projectSchema);
-const runAcceptedSchema = z.object({ run_id: z.uuid() }).transform(({ run_id }) => run_id);
 
 /** Фильтры доски задач, которые применяет Битрикс24 */
 export interface BoardFilter {
   readonly role: TaskRole;
   /** Пустой список — задачи в любом статусе */
   readonly statuses: ReadonlyArray<number>;
+  /** Только задачи со сроком */
+  readonly withDeadline?: boolean;
 }
 
 /** Поля проекта-репозитория в форме */
@@ -132,19 +135,10 @@ export interface ProjectDraft {
   readonly description: string | null;
 }
 
-/** Что пользователь передаёт исполнителю при запуске работы по задаче */
-export interface RunRequest {
-  readonly projectId: string;
-  readonly taskId: number;
-  readonly instructions: string;
-  readonly includeDescription: boolean;
-  readonly commentIds: ReadonlyArray<number>;
-}
-
 /** Проектов у одного человека немного: читаем список одной страницей с запасом */
 const PROJECTS_LIMIT = 100;
 
-/** Клиент маршрутов Битрикс24, проектов и запуска разработки в Gateway */
+/** Клиент маршрутов Битрикс24, и проектов в Gateway */
 export class DevelopmentApi {
   constructor(private readonly client: HttpClient) {}
 
@@ -154,6 +148,7 @@ export class DevelopmentApi {
       status: [...filter.statuses],
       sort_by: "priority",
       direction: "desc",
+      ...(filter.withDeadline ? { has_deadline: "true" } : {}),
     };
     return this.client.get("/bitrix/tasks/board", boardSchema, { query, signal });
   }
@@ -192,19 +187,6 @@ export class DevelopmentApi {
   setBitrixGroups(id: string, groups: ReadonlyArray<BitrixRef>): Promise<void> {
     const body = { groups };
     return this.client.put(`/projects/${id}/bitrix-groups`, operationStatusSchema, { body });
-  }
-
-  /** UUID запуска создаётся на клиенте: повтор запроса не заведёт второй запуск */
-  startRun(runId: string, request: RunRequest): Promise<string> {
-    const body = {
-      project_id: request.projectId,
-      bitrix_task_id: request.taskId,
-      instructions: request.instructions,
-      include_description: request.includeDescription,
-      comment_ids: request.commentIds,
-      confirmed: true,
-    };
-    return this.client.put(`/development/runs/${runId}`, runAcceptedSchema, { body });
   }
 }
 

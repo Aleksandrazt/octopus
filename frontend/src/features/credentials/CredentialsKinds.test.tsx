@@ -43,20 +43,20 @@ describe("виды записей", () => {
   it("сохраняет API-ключ с доп. полями и показывает их в карточке", async () => {
     const { user, dialog } = await openNewForm();
 
-    await user.type(within(dialog).getByLabelText("Название"), "DeepSeek");
+    await user.type(within(dialog).getByLabelText("Название"), "Mapbox");
     await user.selectOptions(within(dialog).getByLabelText("Вид"), "API-ключ");
     await user.type(within(dialog).getByLabelText("Ключ"), "sk-deep");
     await user.click(within(dialog).getByRole("button", { name: "+ Модель" }));
     expect(within(dialog).queryByRole("button", { name: "+ Модель" })).toBeNull();
-    await user.type(within(dialog).getByLabelText("Значение поля 1"), "deepseek-flash");
+    await user.type(within(dialog).getByLabelText("Значение поля 1"), "streets-v12");
     await user.click(within(dialog).getByRole("button", { name: "Поле" }));
     await user.type(within(dialog).getByLabelText("Название поля 2"), "Лишнее");
     await user.click(within(dialog).getByRole("button", { name: "Удалить поле 2" }));
     await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
 
-    await screen.findByRole("heading", { name: "DeepSeek" });
+    await screen.findByRole("heading", { name: "Mapbox" });
     expect(screen.getByText("Модель")).toBeInTheDocument();
-    expect(screen.getByText("deepseek-flash")).toBeInTheDocument();
+    expect(screen.getByText("streets-v12")).toBeInTheDocument();
     expect(screen.queryByText("Лишнее")).not.toBeInTheDocument();
   });
 

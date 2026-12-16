@@ -29,8 +29,8 @@ describe("Git репозитория", () => {
   it("предлагает выбрать репозиторий и ведёт в настройки, если их нет", async () => {
     resetDevelopment({ projects: [] });
     renderApp("/development/git");
-    expect(await screen.findByText(/Репозиториев нет/u)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Добавить" })).toHaveAttribute(
+    expect(await screen.findByText("Репозиториев пока нет")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Добавить репозиторий" })).toHaveAttribute(
       "href",
       "/development/repos",
     );
@@ -131,6 +131,8 @@ describe("Git репозитория", () => {
 
     expect(await screen.findByText("Удалено веток: 1")).toBeInTheDocument();
     expect(await cleanup.findByText(/Ветка изменилась/u)).toBeInTheDocument();
+    expect(within(cleanup.getByRole("alert")).getByText("Не удалено веток: 1")).toBeVisible();
+    expect(within(cleanup.getByRole("alert")).getByText("fix/old")).toBeVisible();
     expect(writes("branch_delete").map((call) => call.input.branch)).toEqual([
       "fix/old",
       "feature/done",
@@ -172,6 +174,53 @@ describe("Git репозитория", () => {
       within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Удалить" }),
     );
     expect(await screen.findByText("Stash пуст.")).toBeInTheDocument();
+  });
+
+  it("удаляет выбранные записи stash разом, от старших номеров к младшим", async () => {
+    const repo = mockRepo({
+      stashes: [
+        { hash: "1".repeat(40), subject: "первый" },
+        { hash: "2".repeat(40), subject: "второй" },
+        { hash: "3".repeat(40), subject: "третий" },
+      ],
+    });
+    const { user } = setup(repo);
+    const stash = await region("Stash");
+    const drop = await stash.findByRole("button", { name: "Удалить выбранные (0)" });
+    expect(drop).toBeDisabled();
+
+    await user.click(stash.getByRole("checkbox", { name: "Выбрать «первый»" }));
+    await user.click(stash.getByRole("checkbox", { name: "Выбрать «третий»" }));
+    await user.click(stash.getByRole("button", { name: "Удалить выбранные (2)" }));
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Удалить" }),
+    );
+
+    expect(await screen.findByText("Удалено записей stash: 2")).toBeInTheDocument();
+    expect(writes("stash_drop").map((write) => write.input.index)).toEqual([2, 0]);
+    expect(repo.stashes.map((entry) => entry.subject)).toEqual(["второй"]);
+  });
+
+  it("выбирает все записи stash и показывает отказы по причине", async () => {
+    const repo = mockRepo({
+      stashes: [
+        { hash: "1".repeat(40), subject: "первый" },
+        { hash: "2".repeat(40), subject: "второй" },
+      ],
+    });
+    const { user } = setup(repo);
+    const stash = await region("Stash");
+    await user.click(await stash.findByRole("checkbox", { name: "Выбрать все (2)" }));
+    // Пока список на экране, кто-то уже поменял stash: запись по номеру 1 другая
+    repo.stashes[1] = { hash: "9".repeat(40), subject: "чужой" };
+    await user.click(stash.getByRole("button", { name: "Удалить выбранные (2)" }));
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Удалить" }),
+    );
+
+    expect(await stash.findByText("Не удалено записей stash: 1")).toBeInTheDocument();
+    expect(stash.getByText("Запись stash изменилась, обнови список")).toBeInTheDocument();
+    expect(repo.stashes.map((entry) => entry.subject)).toEqual(["чужой"]);
   });
 
   it("сохраняет изменения в stash с подписью", async () => {

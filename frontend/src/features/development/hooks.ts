@@ -1,13 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import {
-  type BitrixRef,
-  type BoardFilter,
-  developmentApi,
-  type ProjectDraft,
-  type RunRequest,
-} from "./api";
+import { type BitrixRef, type BoardFilter, developmentApi, type ProjectDraft } from "./api";
 
 export const developmentKeys = {
   all: ["development"] as const,
@@ -116,13 +110,4 @@ export function useDeleteProject() {
 export interface ProjectSave {
   readonly draft: ProjectDraft;
   readonly groups: ReadonlyArray<BitrixRef>;
-}
-
-/** Запуск разработки по задаче; UUID запуска приходит из формы и не меняется при повторе */
-export function useStartRun() {
-  return useMutation({
-    mutationFn: ({ runId, request }: { runId: string; request: RunRequest }) =>
-      developmentApi.startRun(runId, request),
-    onError: (error) => toast.error(error.message),
-  });
 }

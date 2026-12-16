@@ -87,3 +87,45 @@ function closeTag(stack: MutableElement[], tag: string, raw: string) {
   }
   stack.length = index;
 }
+
+type MarkdownRenderer = (element: BbElement, inner: string) => string;
+
+function nodesText(nodes: ReadonlyArray<BbNode>): string {
+  return nodes.map((node) => (typeof node === "string" ? node : nodesText(node.children))).join("");
+}
+
+const wrap = (mark: string) => (_: BbElement, inner: string) =>
+  inner ? `${mark}${inner}${mark}` : "";
+
+/** Как переписать тег в Markdown; теги оформления без пары в Markdown отдают содержимое */
+const MARKDOWN_RENDERERS: Readonly<Record<string, MarkdownRenderer>> = {
+  b: wrap("**"),
+  i: wrap("*"),
+  s: wrap("~~"),
+  url: (element, inner) => (element.arg ? `[${inner || element.arg}](${element.arg})` : inner),
+  img: (element) => `![](${element.arg ?? nodesText(element.children)})`,
+  list: (_, inner) => `\n${inner.trimEnd()}\n`,
+  "*": (_, inner) => `- ${inner.trim()}\n`,
+  quote: (_, inner) => `\n${inner.trim().replace(/^/gmu, "> ")}\n`,
+  code: (element) => `\n\`\`\`\n${nodesText(element.children).trim()}\n\`\`\`\n`,
+  user: (_, inner) => `@${inner}`,
+  disk: () => "[вложение]",
+  br: () => "\n",
+};
+
+function toMarkdown(nodes: ReadonlyArray<BbNode>): string {
+  return nodes
+    .map((node) => {
+      if (typeof node === "string") return node;
+      const inner = toMarkdown(node.children);
+      return MARKDOWN_RENDERERS[node.tag]?.(node, inner) ?? inner;
+    })
+    .join("");
+}
+
+/** Переписывает BBCode Битрикс24 в Markdown для передачи текста в чат */
+export function bbCodeToMarkdown(source: string): string {
+  return toMarkdown(parseBbCode(source))
+    .replace(/\n{3,}/gu, "\n\n")
+    .trim();
+}

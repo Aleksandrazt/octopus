@@ -1,4 +1,4 @@
-import { FileCode2, FolderGit2, GitBranch, ListTodo, Rocket } from "lucide-react";
+import { FileCode2, FolderGit2, GitBranch, ListTodo } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 
@@ -6,10 +6,9 @@ import { SECTIONS } from "@/app/sections";
 import { SectionIcon } from "@/components/ui/SectionIcon";
 import { cn } from "@/lib/cn";
 
-/** Вкладки раздела: задачи, запуски, Git, наборы env и репозитории */
+/** Вкладки раздела: задачи, Git, наборы env и репозитории */
 const TABS = [
   { to: "/development/tasks", label: "Задачи", icon: ListTodo },
-  { to: "/development/runs", label: "Запуски", icon: Rocket },
   { to: "/development/git", label: "Git", icon: GitBranch },
   { to: "/development/env", label: "Env", icon: FileCode2 },
   { to: "/development/repos", label: "Репозитории", icon: FolderGit2 },

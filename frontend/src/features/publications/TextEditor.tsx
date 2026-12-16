@@ -21,7 +21,7 @@ import { useEffect } from "react";
 import { cn } from "@/lib/cn";
 
 interface TextEditorProps {
-  /** HTML текста; новое значение снаружи (вычитка, возврат версии) заменяет содержимое */
+  /** HTML текста; новое значение снаружи (возврат версии) заменяет содержимое */
   readonly value: string;
   readonly onChange: (html: string) => void;
   /** Ввод закрыт, пока сервер меняет текст: правки иначе затёрлись бы его ответом */

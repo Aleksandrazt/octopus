@@ -33,7 +33,6 @@ type config struct {
 	redisAddress  string
 	workerURLs    []string
 	workerTimeout time.Duration
-	claudeTimeout time.Duration
 }
 
 // loadConfig загружает конфигурацию при запуске приложения
@@ -47,7 +46,7 @@ func loadConfig() (config, error) {
 		redisAddress: app.EnvOr("REDIS_ADDR", defaultRedisAddress),
 		workerURLs:   workerURLs,
 	}
-	result.workerTimeout, result.claudeTimeout, err = loadTimeouts()
+	result.workerTimeout, err = loadWorkerTimeout()
 	if err != nil {
 		return config{}, err
 	}
@@ -72,40 +71,34 @@ func parseWorkerURLs(raw string) ([]string, error) {
 	return urls, nil
 }
 
-// loadTimeouts вычисляет бюджеты обычной команды и команды Claude Code, ноль отключает второй
-func loadTimeouts() (worker, claude time.Duration, err error) {
-	margin, err := readTimeout("WORKER_RESPONSE_MARGIN_SECONDS", 4)
-	if err != nil {
-		return 0, 0, err
+// loadWorkerTimeout вычисляет бюджет запроса к воркеру из поиска проекта, команды Git и запаса
+func loadWorkerTimeout() (time.Duration, error) {
+	var total time.Duration
+	for _, part := range []struct {
+		name           string
+		defaultSeconds int
+	}{
+		{"WORKER_RESPONSE_MARGIN_SECONDS", 4},
+		{"DEVELOPMENT_LOOKUP_SECONDS", 3},
+		{"GIT_COMMAND_SECONDS", 8},
+	} {
+		value, err := readTimeout(part.name, part.defaultSeconds)
+		if err != nil {
+			return 0, err
+		}
+		total += value
 	}
-	lookup, err := readTimeout("DEVELOPMENT_LOOKUP_SECONDS", 3)
-	if err != nil {
-		return 0, 0, err
-	}
-	git, err := readTimeout("GIT_COMMAND_SECONDS", 8)
-	if err != nil {
-		return 0, 0, err
-	}
-	claudeCode, err := readTimeout("CLAUDE_CODE_TIMEOUT_SECONDS", 0)
-	if err != nil {
-		return 0, 0, err
-	}
-	worker = lookup + git + margin
-	if claudeCode > 0 {
-		claude = lookup + git + claudeCode + margin
-	}
-	return worker, claude, nil
+	return total, nil
 }
 
-// readTimeout читает бюджет в секундах и допускает ноль для отключаемого обработчика
+// readTimeout читает положительный бюджет в секундах
 func readTimeout(name string, defaultSeconds int) (time.Duration, error) {
-	fallback := time.Duration(defaultSeconds) * time.Second
-	value, err := app.EnvSeconds(name, fallback)
+	value, err := app.EnvSeconds(name, time.Duration(defaultSeconds)*time.Second)
 	if err != nil {
 		return 0, fmt.Errorf("%w %s: %w", ErrInvalidTimeout, name, err)
 	}
-	if value == 0 && fallback != 0 {
-		return 0, fmt.Errorf("%w %s: ноль допустим только для отключаемого обработчика", ErrInvalidTimeout, name)
+	if value == 0 {
+		return 0, fmt.Errorf("%w %s: бюджет должен быть больше нуля", ErrInvalidTimeout, name)
 	}
 	return value, nil
 }

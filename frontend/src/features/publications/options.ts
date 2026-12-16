@@ -1,4 +1,4 @@
-import type { AIProvider, PublicationStatus, VersionSource } from "./api";
+import type { PublicationStatus, VersionSource } from "./api";
 
 export const STATUS_LABELS: Readonly<Record<PublicationStatus, string>> = {
   draft: "Заготовка",
@@ -26,11 +26,6 @@ export const DEFAULT_TAB: ListTab = "active";
 export function isListTab(value: string | null): value is ListTab {
   return value !== null && Object.hasOwn(LIST_TABS, value);
 }
-
-export const PROVIDER_NAMES: Readonly<Record<AIProvider, string>> = {
-  openai: "ChatGPT",
-  deepseek: "DeepSeek",
-};
 
 export const VERSION_LABELS: Readonly<Record<VersionSource, string>> = {
   author: "Авторский текст",

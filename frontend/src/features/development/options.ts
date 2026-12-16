@@ -13,6 +13,7 @@ export const STATUS_LABELS: Readonly<Record<number, string>> = {
 
 export const STATUS_PRESET_IDS = [
   "progress",
+  "started",
   "pending",
   "open",
   "review",
@@ -30,7 +31,9 @@ interface StatusPreset {
 
 /** Наборы статусов для фильтра; по умолчанию показываются выполняемые задачи */
 export const STATUS_PRESETS = {
-  progress: { label: "В работе", statuses: [3] },
+  // Как список «В работе» в Битрикс24: и ждущие выполнения, и уже начатые
+  progress: { label: "В работе", statuses: [1, 2, 3] },
+  started: { label: "Выполняются", statuses: [3] },
   pending: { label: "Ждут выполнения", statuses: [2] },
   open: { label: "Все незавершённые", statuses: [1, 2, 3, 4, 6] },
   review: { label: "Ждут контроля", statuses: [4] },

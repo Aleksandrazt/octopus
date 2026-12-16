@@ -11,7 +11,7 @@ const secret = mockSecret({
   url: "https://github.com",
   value: "gh-secret-value",
 });
-const other = mockSecret({ name: "OpenAI", kind: "api_key", value: "sk-value" });
+const other = mockSecret({ name: "Unsplash", kind: "api_key", value: "sk-value" });
 
 function openSecret() {
   resetSecrets([secret, other]);
@@ -23,7 +23,7 @@ describe("раздел учётных данных", () => {
     openSecret();
 
     expect(await screen.findByRole("heading", { name: "GitHub" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /OpenAI/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Unsplash/ })).toBeInTheDocument();
     expect(screen.getByText("••••••••••••")).toBeInTheDocument();
     expect(screen.queryByText("gh-secret-value")).not.toBeInTheDocument();
   });

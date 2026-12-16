@@ -15,6 +15,7 @@ import { useParams } from "react-router";
 import { Button } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
 import { Input, Select } from "@/components/ui/Field";
+import { InlineNotice } from "@/components/ui/Notice";
 import { cn } from "@/lib/cn";
 
 import { DevelopmentLayout } from "./DevelopmentLayout";
@@ -22,6 +23,7 @@ import { defaultBase, type GitBranch, type GitStatus } from "./gitApi";
 import {
   type CleanupReport,
   useChangeStash,
+  useDropStashes,
   useCreateBranch,
   useDeleteMerged,
   useFetch,
@@ -77,11 +79,7 @@ function GitPanel({ projectId }: { readonly projectId: string }) {
       </header>
 
       {status.isPending ? <p className="text-sm text-muted">Читаю состояние репозитория…</p> : null}
-      {status.isError ? (
-        <p role="alert" className="text-sm text-red-300">
-          {status.error.message}
-        </p>
-      ) : null}
+      {status.isError ? <InlineNotice>{status.error.message}</InlineNotice> : null}
       {status.data ? (
         <>
           <SyncCard projectId={projectId} status={status.data} />
@@ -257,7 +255,7 @@ function BranchesCard({
   return (
     <Card title="Ветки">
       {branches.isPending ? <p className="text-sm text-muted">Загрузка веток…</p> : null}
-      {branches.isError ? <p className="text-sm text-red-300">{branches.error.message}</p> : null}
+      {branches.isError ? <InlineNotice>{branches.error.message}</InlineNotice> : null}
       <ul aria-label="Локальные ветки" className="flex flex-col gap-0.5">
         {local.map((branch) => (
           <li
@@ -377,7 +375,7 @@ function CleanupCard({
       }
     >
       {merged.isPending && base ? <p className="text-sm text-muted">Ищу слитые ветки…</p> : null}
-      {merged.isError ? <p className="text-sm text-red-300">{merged.error.message}</p> : null}
+      {merged.isError ? <InlineNotice>{merged.error.message}</InlineNotice> : null}
       {merged.data && !candidates.length ? (
         <p className="text-sm text-muted">
           Лишних веток нет: всё, что слито в {base}, уже удалено.
@@ -443,16 +441,34 @@ function CleanupCard({
           />
         </>
       ) : null}
-      {report?.failed.length ? (
-        <ul className="text-xs text-red-300">
-          {report.failed.map((item) => (
-            <li key={item.name}>
-              <span className="font-mono">{item.name}</span>: {item.reason}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {report?.failed.length ? <CleanupFailures failed={report.failed} noun="веток" /> : null}
     </Card>
+  );
+}
+
+/** Отказы удаления, собранные по причине: общая причина показывается один раз */
+function CleanupFailures({
+  failed,
+  noun,
+}: {
+  readonly failed: CleanupReport["failed"];
+  /** Что удалялось, в родительном падеже: «веток», «записей stash» */
+  readonly noun: string;
+}) {
+  const byReason = new Map<string, CleanupReport["failed"][number][]>();
+  for (const item of failed)
+    byReason.set(item.reason, [...(byReason.get(item.reason) ?? []), item]);
+  return (
+    <div className="space-y-2">
+      {[...byReason].map(([reason, items]) => (
+        <InlineNotice key={reason} title={`Не удалено ${noun}: ${items.length}`}>
+          <p>{reason}</p>
+          <p className="mt-1 font-mono text-xs text-muted">
+            {items.map((item) => item.name).join(", ")}
+          </p>
+        </InlineNotice>
+      ))}
+    </div>
   );
 }
 
@@ -461,9 +477,23 @@ function StashCard({ projectId, dirty }: { readonly projectId: string; readonly 
   const stashes = useGitStashes(projectId);
   const stash = useStash(projectId);
   const change = useChangeStash(projectId);
+  const dropMany = useDropStashes(projectId);
   const [message, setMessage] = useState("");
   const [untracked, setUntracked] = useState(true);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [report, setReport] = useState<CleanupReport | null>(null);
   const entries = stashes.data?.entries ?? [];
+  // Выбор по хешу: после обновления списка исчезнувшие записи выпадают сами
+  const picked = entries.filter((entry) => selected.has(entry.hash));
+  const allPicked = entries.length > 0 && picked.length === entries.length;
+  const busy = change.isPending || dropMany.isPending;
+  const toggle = (hash: string) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(hash)) next.delete(hash);
+      else next.add(hash);
+      return next;
+    });
 
   return (
     <Card title="Stash">
@@ -499,20 +529,65 @@ function StashCard({ projectId, dirty }: { readonly projectId: string; readonly 
         </form>
       ) : null}
       {stashes.isPending ? <p className="text-sm text-muted">Загрузка stash…</p> : null}
-      {stashes.isError ? <p className="text-sm text-red-300">{stashes.error.message}</p> : null}
+      {stashes.isError ? <InlineNotice>{stashes.error.message}</InlineNotice> : null}
       {stashes.data && !entries.length ? <p className="text-sm text-muted">Stash пуст.</p> : null}
+      {entries.length > 1 ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-xs text-muted">
+            <input
+              type="checkbox"
+              checked={allPicked}
+              onChange={() =>
+                setSelected(allPicked ? new Set() : new Set(entries.map((entry) => entry.hash)))
+              }
+            />
+            Выбрать все ({entries.length})
+          </label>
+          <Confirm
+            trigger={
+              <Button
+                variant="danger"
+                className="h-7 px-2 text-xs"
+                disabled={!picked.length || busy}
+              >
+                <Trash2 className="size-3.5" />
+                {dropMany.isPending ? "Удаляю…" : `Удалить выбранные (${picked.length})`}
+              </Button>
+            }
+            title={`Удалить записей stash: ${picked.length}?`}
+            description="Выбранные записи удалятся без возможности восстановить."
+            confirmLabel="Удалить"
+            onConfirm={() =>
+              dropMany.mutate(picked, {
+                onSuccess: (result) => {
+                  setReport(result);
+                  setSelected(new Set());
+                },
+              })
+            }
+          />
+        </div>
+      ) : null}
       <ul aria-label="Записи stash" className="flex flex-col gap-1">
         {entries.map((entry) => (
           <li
             key={entry.hash}
             className="flex flex-wrap items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-raised/50"
           >
+            {entries.length > 1 ? (
+              <input
+                type="checkbox"
+                aria-label={`Выбрать «${entry.subject}»`}
+                checked={selected.has(entry.hash)}
+                onChange={() => toggle(entry.hash)}
+              />
+            ) : null}
             <span className="font-mono text-xs text-faint">{`stash@{${entry.index}}`}</span>
             <span className="min-w-0 flex-1 truncate">{entry.subject}</span>
             <Button
               className="h-7 px-2 text-xs"
               variant="ghost"
-              disabled={dirty || change.isPending}
+              disabled={dirty || busy}
               title={dirty ? "Сначала сохрани текущие изменения" : undefined}
               onClick={() => change.mutate({ action: "stash_apply", entry })}
             >
@@ -521,14 +596,14 @@ function StashCard({ projectId, dirty }: { readonly projectId: string; readonly 
             <Button
               className="h-7 px-2 text-xs"
               variant="ghost"
-              disabled={dirty || change.isPending}
+              disabled={dirty || busy}
               onClick={() => change.mutate({ action: "stash_pop", entry })}
             >
               Применить и удалить
             </Button>
             <Confirm
               trigger={
-                <Button className="h-7 px-2 text-xs" variant="ghost" disabled={change.isPending}>
+                <Button className="h-7 px-2 text-xs" variant="ghost" disabled={busy}>
                   Удалить
                 </Button>
               }
@@ -540,6 +615,9 @@ function StashCard({ projectId, dirty }: { readonly projectId: string; readonly 
           </li>
         ))}
       </ul>
+      {report?.failed.length ? (
+        <CleanupFailures failed={report.failed} noun="записей stash" />
+      ) : null}
     </Card>
   );
 }

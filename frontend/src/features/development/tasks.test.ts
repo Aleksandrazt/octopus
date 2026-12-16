@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import type { BitrixTask, Project } from "./api";
-import { readFilters } from "./filters";
+import { readFilters, selectedTags, toggleTag } from "./filters";
 import {
   ALL_FOLDERS,
   deadlineState,
   filterTasks,
   folderKey,
+  folderTags,
   formatDeadline,
   linkedProjects,
   NO_GROUP_FOLDER,
@@ -28,6 +29,7 @@ function task(fields: Partial<BitrixTask> & Pick<BitrixTask, "id">): BitrixTask 
     groupName: null,
     creator: null,
     responsible: null,
+    tags: [],
     ...fields,
   };
 }
@@ -124,9 +126,54 @@ describe("фильтры в адресе", () => {
       sort: "priority",
       folder: ALL_FOLDERS,
       search: "",
+      deadline: "any",
+      tags: "",
     });
     expect(
-      readFilters(new URLSearchParams("status=all&role=auditor&sort=deadline&folder=7&q=лог")),
-    ).toEqual({ preset: "all", role: "auditor", sort: "deadline", folder: "7", search: "лог" });
+      readFilters(
+        new URLSearchParams(
+          "status=all&role=auditor&sort=deadline&folder=7&q=лог&deadline=set&tags=P1,ui",
+        ),
+      ),
+    ).toEqual({
+      preset: "all",
+      role: "auditor",
+      sort: "deadline",
+      folder: "7",
+      search: "лог",
+      deadline: "set",
+      tags: "P1,ui",
+    });
+    expect(readFilters(new URLSearchParams("deadline=maybe")).deadline).toBe("any");
+  });
+});
+
+describe("теги", () => {
+  const tagged = [
+    task({ id: 1, groupId: 7, tags: ["ui", "P1"] }),
+    task({ id: 2, groupId: 7, tags: ["ui"] }),
+    task({ id: 3, groupId: 7 }),
+    task({ id: 4, groupId: 9, tags: ["api"] }),
+  ];
+
+  it("собирает теги папки с числом задач, частые первыми", () => {
+    expect(folderTags(tagged, "7")).toEqual([
+      { name: "ui", count: 2 },
+      { name: "P1", count: 1 },
+    ]);
+    expect(folderTags(tagged, "9")).toEqual([{ name: "api", count: 1 }]);
+  });
+
+  it("оставляет задачи с любым из выбранных тегов", () => {
+    expect(filterTasks(tagged, "7", "", ["P1"]).map((item) => item.id)).toEqual([1]);
+    expect(filterTasks(tagged, "7", "", ["P1", "ui"]).map((item) => item.id)).toEqual([1, 2]);
+    expect(filterTasks(tagged, "7", "", []).map((item) => item.id)).toEqual([1, 2, 3]);
+  });
+
+  it("переключает тег в выборе", () => {
+    expect(toggleTag({ tags: "" }, "ui")).toBe("ui");
+    expect(toggleTag({ tags: "ui" }, "P1")).toBe("ui,P1");
+    expect(toggleTag({ tags: "ui,P1" }, "ui")).toBe("P1");
+    expect(selectedTags({ tags: "" })).toEqual([]);
   });
 });

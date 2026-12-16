@@ -9,7 +9,6 @@ from typing import Final
 
 from services.common.timeouts import (
     GATEWAY_RESPONSE_MARGIN_SECONDS,
-    ai_request_timeout,
     planner_calendar_timeout,
     planner_suggestions_timeout,
 )
@@ -48,13 +47,6 @@ def planner_suggestions_budget() -> float:
     Бюджет ответа подсказок: разделы опрашиваются параллельно, каждый в своём бюджете
     """
     return planner_suggestions_timeout() + GATEWAY_RESPONSE_MARGIN_SECONDS
-
-
-def ai_budget() -> float:
-    """
-    Бюджет ответа на запрос AI-проверки
-    """
-    return ai_request_timeout() + GATEWAY_RESPONSE_MARGIN_SECONDS
 
 
 wishlist = service_router(
@@ -133,7 +125,6 @@ publications = service_router(
     [
         # Постоянные пути идут раньше /publications/{record_id}, иначе их перехватит чтение
         Route("/publications/features", GET),
-        Route("/publications/ai-providers", GET),
         Route("/publications/diary-links/sync", POST),
         *crud_routes("/publications"),
         Route("/publications/{publication_id}/publish", POST),
@@ -148,8 +139,6 @@ publications = service_router(
         Route("/publications/{publication_id}/versions", GET),
         Route("/publications/{publication_id}/versions", POST, CREATED),
         Route("/publications/versions/{version_id}/restore", POST),
-        Route("/publications/{publication_id}/reviews", GET),
-        Route("/publications/{publication_id}/reviews", POST, CREATED, ai_budget),
     ],
 )
 

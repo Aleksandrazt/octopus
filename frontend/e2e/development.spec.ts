@@ -1,9 +1,13 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("разработка", () => {
-  test("открывает задачу из папки проекта и передаёт её в разработку", async ({ page }) => {
+  test("открывает задачу из папки проекта и копирует её для Claude", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/development");
     await expect(page).toHaveURL(/\/development\/tasks$/);
+    await expect(
+      page.getByRole("navigation", { name: "Вкладки раздела" }).getByRole("link"),
+    ).toHaveText(["Задачи", "Git", "Env", "Репозитории"]);
 
     const folders = page.getByRole("navigation", { name: "Проекты Битрикс24" });
     await folders.getByRole("button", { name: /Сайт/ }).click();
@@ -15,16 +19,21 @@ test.describe("разработка", () => {
     const card = page.getByRole("article");
     await expect(card.getByRole("heading", { name: "Экспорт отчёта в Excel" })).toBeVisible();
     await card.getByRole("checkbox", { name: "Передать комментарий Иван Петров" }).check();
-    await card.getByLabel("Указания исполнителю").fill("Без миграций");
-    await card.getByRole("button", { name: "Запустить разработку" }).click();
-    await card.getByRole("link", { name: /Запуск принят/ }).click();
+    await card.getByLabel("Указания для Claude").fill("Без миграций");
+    await card.getByText("Что будет скопировано").click();
+    await expect(card.getByLabel("Текст для Claude")).toContainText("## Указания");
+    await card.getByRole("button", { name: "Скопировать для Claude" }).click();
 
-    await expect(page).toHaveURL(/\/development\/runs\/[0-9a-f-]{36}$/);
-    await expect(page.getByRole("heading", { name: "Экспорт отчёта в Excel" })).toBeVisible();
-    await expect(page.getByRole("listitem", { name: "Ветка и реализация" })).toHaveAttribute(
-      "data-state",
-      "active",
-    );
+    await expect(page.getByText("Скопировано для Claude")).toBeVisible();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toContain("# Задача #101: Экспорт отчёта в Excel");
+    expect(copied).toContain("site-frontend");
+    expect(copied).toContain("Без миграций");
+  });
+
+  test("со старого адреса запуска ведёт к задачам", async ({ page }) => {
+    await page.goto("/development/runs/0b8c3c2e-5a3a-4f7e-9d43-1c2b3a4d5e6f");
+    await expect(page).toHaveURL(/\/development\/tasks$/);
   });
 
   test("показывает Git репозитория и сохраняет набор env", async ({ page }) => {

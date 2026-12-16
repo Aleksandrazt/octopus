@@ -3,13 +3,11 @@ import { toast } from "sonner";
 
 import {
   publicationsApi,
-  type AIProvider,
   type Illustration,
   type PublicationChanges,
   type PublicationStatus,
   type PublishRequest,
   type QuoteDraft,
-  type ReviewKind,
 } from "./api";
 
 export const publicationKeys = {
@@ -18,8 +16,6 @@ export const publicationKeys = {
     [...publicationKeys.all, "list", statuses] as const,
   detail: (id: string) => [...publicationKeys.all, "detail", id] as const,
   versions: (id: string) => [...publicationKeys.all, "versions", id] as const,
-  reviews: (id: string) => [...publicationKeys.all, "reviews", id] as const,
-  providers: () => [...publicationKeys.all, "providers"] as const,
   features: () => [...publicationKeys.all, "features"] as const,
 };
 
@@ -48,20 +44,6 @@ export function useVersions(id: string) {
   return useQuery({
     queryKey: publicationKeys.versions(id),
     queryFn: ({ signal }) => publicationsApi.versions(id, signal),
-  });
-}
-
-export function useReviews(id: string) {
-  return useQuery({
-    queryKey: publicationKeys.reviews(id),
-    queryFn: ({ signal }) => publicationsApi.reviews(id, signal),
-  });
-}
-
-export function useProviders() {
-  return useQuery({
-    queryKey: publicationKeys.providers(),
-    queryFn: ({ signal }) => publicationsApi.providers(signal),
   });
 }
 
@@ -232,7 +214,7 @@ export function useRemoveQuote(publicationId: string) {
   });
 }
 
-/** Перечитать текст и версии: после вычитки и возврата версии текст меняется на сервере */
+/** Перечитать текст и версии: после возврата версии текст меняется на сервере */
 function useInvalidateText(id: string) {
   const queryClient = useQueryClient();
   return () =>
@@ -260,22 +242,6 @@ export function useRestoreVersion(id: string) {
   return useMutation({
     mutationFn: (versionId: string) => publicationsApi.restoreVersion(versionId),
     onSuccess: invalidate,
-    onError: notifyError,
-  });
-}
-
-export function useRequestReview(id: string) {
-  const queryClient = useQueryClient();
-  const invalidateText = useInvalidateText(id);
-  return useMutation({
-    mutationFn: ({ provider, kind }: { provider: AIProvider; kind: ReviewKind }) =>
-      publicationsApi.review(id, provider, kind),
-    onSuccess: async (review) => {
-      await queryClient.invalidateQueries({ queryKey: publicationKeys.reviews(id) });
-      if (review.kind === "proofreading") {
-        await invalidateText();
-      }
-    },
     onError: notifyError,
   });
 }

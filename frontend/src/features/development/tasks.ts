@@ -72,16 +72,33 @@ export function sortTasks(tasks: ReadonlyArray<BitrixTask>, sort: TaskSort): Bit
   });
 }
 
-/** Задачи выбранной папки, у которых номер или название содержит поисковую строку */
+/** Теги задач папки с числом задач: сначала частые, затем по алфавиту */
+export function folderTags(
+  tasks: ReadonlyArray<BitrixTask>,
+  folder: string,
+): { name: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const task of tasks) {
+    if (folder !== ALL_FOLDERS && folderKey(task.groupId) !== folder) continue;
+    for (const tag of new Set(task.tags)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([name, count]) => ({ name, count }))
+    .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name, "ru"));
+}
+
+/** Задачи выбранной папки с любым из тегов, у которых номер или название содержит строку */
 export function filterTasks(
   tasks: ReadonlyArray<BitrixTask>,
   folder: string,
   search: string,
+  tags: ReadonlyArray<string> = [],
 ): BitrixTask[] {
   const needle = search.trim().toLocaleLowerCase("ru");
   return tasks.filter(
     (task) =>
       (folder === ALL_FOLDERS || folderKey(task.groupId) === folder) &&
+      (!tags.length || task.tags.some((tag) => tags.includes(tag))) &&
       (!needle ||
         String(task.id).includes(needle) ||
         task.title.toLocaleLowerCase("ru").includes(needle)),

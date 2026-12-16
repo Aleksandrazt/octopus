@@ -9,7 +9,6 @@ export const SERVICES = [
   "credentials",
   "execution-worker",
   "task-manager",
-  "notifications",
   "roadmap",
   "planner",
 ] as const;

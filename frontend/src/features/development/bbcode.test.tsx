@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { parseBbCode } from "./bbcode";
+import { bbCodeToMarkdown, parseBbCode } from "./bbcode";
 import { BbText } from "./BbText";
 
 describe("разбор BBCode", () => {
@@ -31,6 +31,36 @@ describe("разбор BBCode", () => {
     expect(parseBbCode("[i]a [DISK FILE ID=n12] b")).toEqual([
       { tag: "i", arg: null, children: ["a ", { tag: "disk", arg: null, children: [] }, " b"] },
     ]);
+  });
+});
+
+describe("BBCode в Markdown", () => {
+  it("переписывает оформление, ссылки, списки, цитаты, код и упоминания", () => {
+    expect(
+      bbCodeToMarkdown(
+        "[b]Важно[/b] [i]к[/i][u]у[/u][s]с[/s][b][/b] [url=https://example.com]макет[/url] " +
+          "[url]https://a.test[/url] [img]https://a.test/1.png[/img] [USER=3]Иван[/USER]" +
+          "[list][*]раз[*]два[/list][quote]первая\nвторая[/quote][code][b]npm test[/b][/code]" +
+          "[color=red]цвет[/color][br][disk file id=1]\n\n\n\nконец",
+      ),
+    ).toBe(
+      [
+        "**Важно** *к*у~~с~~ [макет](https://example.com) https://a.test ![](https://a.test/1.png) @Иван",
+        "- раз",
+        "- два",
+        "",
+        "> первая",
+        "> вторая",
+        "",
+        "```",
+        "[b]npm test[/b]",
+        "```",
+        "цвет",
+        "[вложение]",
+        "",
+        "конец",
+      ].join("\n"),
+    );
   });
 });
 

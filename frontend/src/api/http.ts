@@ -15,6 +15,8 @@ export class HttpError extends ApiError {
   constructor(
     readonly status: number,
     message: string,
+    /** Код причины из поля code: по нему интерфейс подсказывает, что исправить */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -83,7 +85,8 @@ export class HttpClient {
   ): Promise<T> {
     const response = await this.send(this.url(path, query), { method, signal, ...encode(body) });
     if (!response.ok) {
-      throw new HttpError(response.status, await errorMessage(response));
+      const { message, code } = await errorDetails(response);
+      throw new HttpError(response.status, message, code);
     }
     return schema.parse(await readJson(response));
   }
@@ -133,6 +136,7 @@ async function readJson(response: Response): Promise<unknown> {
 
 const detailSchema = z.object({
   detail: z.union([z.string(), z.array(z.object({ msg: z.string() })).nonempty()]),
+  code: z.string().optional(),
 });
 
 /** Тексты для ответов без detail: так отвечает прокси Vite, если Gateway не запущен */
@@ -143,12 +147,13 @@ const STATUS_FALLBACKS: Readonly<Record<number, string>> = {
 };
 
 /** FastAPI отдаёт detail строкой, а ошибки проверки — списком с полем msg */
-async function errorMessage(response: Response): Promise<string> {
+async function errorDetails(response: Response): Promise<{ message: string; code?: string }> {
   const fallback = STATUS_FALLBACKS[response.status] ?? `Ошибка ${response.status}`;
   const parsed = detailSchema.safeParse(await readJson(response).catch(() => undefined));
   if (!parsed.success) {
-    return fallback;
+    return { message: fallback };
   }
-  const { detail } = parsed.data;
-  return typeof detail === "string" ? detail : detail.map((item) => item.msg).join("; ");
+  const { detail, code } = parsed.data;
+  const message = typeof detail === "string" ? detail : detail.map((item) => item.msg).join("; ");
+  return { message, code };
 }

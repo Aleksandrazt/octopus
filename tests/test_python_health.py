@@ -16,7 +16,7 @@ pytestmark = pytest.mark.anyio
 SERVICES = [
     (f"services.{service.value.replace('-', '_')}.main", service.value)
     for service in Service
-    if service not in {Service.TASK_MANAGER, Service.NOTIFICATIONS}
+    if service != Service.TASK_MANAGER
 ]
 
 

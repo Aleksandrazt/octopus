@@ -57,15 +57,7 @@ export const KIND_VIEWS = {
     valueLabel: "Ключ",
     usernameLabel: null,
     urlLabel: "Адрес API",
-    fieldSuggestions: [
-      "Модель",
-      "Профиль API",
-      "Уровень рассуждения",
-      "Лимит шагов",
-      "Размер контекстного окна",
-      "Максимум токенов ответа",
-      "Организация",
-    ],
+    fieldSuggestions: ["Модель", "Профиль API", "Лимит запросов", "Организация"],
   },
   token: {
     label: "Токен",

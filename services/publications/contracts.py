@@ -8,16 +8,14 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from services.common.ai.base import AIProvider
 from services.common.crud import CrudStore
-from services.publications.enums import PublicationStatus, ReviewKind, VersionSource
+from services.publications.enums import PublicationStatus, VersionSource
 from services.publications.schema.publication import (
     CreatePublication,
     IllustrationSlot,
     PublicationFilter,
     PublishedState,
     QuoteSlot,
-    StoredReview,
     StoredVersion,
     UpdateIllustration,
     UpdatePublication,
@@ -82,22 +80,6 @@ class VersionData(Protocol):
     publication_id: UUID
     text: str
     source: VersionSource
-    provider: AIProvider | None
-    created_at: datetime
-
-
-class ReviewData(Protocol):
-    """
-    Результат проверки независимо от способа хранения
-    """
-
-    id_: UUID
-    publication_id: UUID
-    provider: AIProvider
-    kind: ReviewKind
-    source_text: str
-    result: str
-    notes: str | None
     created_at: datetime
 
 
@@ -271,24 +253,6 @@ class Versions(Protocol):
         ...
 
 
-class Reviews(Protocol):
-    """
-    Операции хранения результатов проверок
-    """
-
-    async def create(self, record: StoredReview) -> ReviewData:
-        """
-        Сохраняет результат проверки
-        """
-        ...
-
-    async def for_publication(self, publication_id: UUID) -> list[ReviewData]:
-        """
-        Возвращает проверки публикации
-        """
-        ...
-
-
 @dataclass(frozen=True, slots=True)
 class PublicationStores:
     """
@@ -299,4 +263,3 @@ class PublicationStores:
     illustrations: Illustrations
     quotes: Quotes
     versions: Versions
-    reviews: Reviews

@@ -2,7 +2,6 @@ import { Navigate, type RouteObject } from "react-router";
 
 import { AppShell } from "@/components/layout/AppShell";
 import { HomePage } from "@/pages/HomePage";
-import { SectionPlaceholder } from "@/pages/SectionPlaceholder";
 
 /** Маршруты приложения; новый раздел — ещё один маршрут с lazy */
 export const routes: RouteObject[] = [
@@ -24,12 +23,8 @@ export const routes: RouteObject[] = [
           Component: (await import("@/features/development/TasksPage")).TasksPage,
         }),
       },
-      {
-        path: "development/runs/:runId?",
-        lazy: async () => ({
-          Component: (await import("@/features/development/RunsPage")).RunsPage,
-        }),
-      },
+      // Убранные «Запуски» ведут к задачам: оттуда текст копируется в Claude
+      { path: "development/runs/*", element: <Navigate replace to="/development/tasks" /> },
       {
         path: "development/git/:projectId?",
         lazy: async () => ({
@@ -112,7 +107,8 @@ export const routes: RouteObject[] = [
           Component: (await import("@/features/roadmap/RoadmapPage")).RoadmapPage,
         }),
       },
-      { path: ":sectionId", element: <SectionPlaceholder /> },
+      // Неизвестный раздел, в том числе убранный «Сценарии», возвращает в меню
+      { path: "*", element: <Navigate to="/" replace /> },
     ],
   },
 ];

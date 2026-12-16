@@ -36,10 +36,9 @@ class TaskRecord(Base):
     step_name: Mapped[str | None]
 
 
-# Выражения истории разработки записаны константами SQL: так запрос совпадает с
-# выражениями индексов и в подготовленных запросах, где параметры не подставляются.
-# В самих индексах выражения даны в нормализованной форме Postgres, иначе сверка
-# схемы Alembic находит в них расхождение.
+# Индексы прежнего журнала разработки остаются в моделях, пока их не удалит миграция:
+# иначе сверка схемы Alembic находит расхождение с базой. В самих индексах выражения
+# даны в нормализованной форме Postgres по той же причине.
 DEVELOPMENT_RUN = text("definition ->> 'category' = 'development'")
 RUN_PROJECT_ID = literal_column("definition -> 'steps' -> 0 -> 'input' ->> 'project_id'")
 RUN_BITRIX_TASK_ID = literal_column("definition -> 'steps' -> 0 -> 'input' ->> 'bitrix_task_id'")
@@ -88,7 +87,9 @@ class ScenarioRun(Base):
 
 class DevelopmentNotification(Base):
     """
-    Устойчивое к перезапуску событие доставки уведомления о запуске
+    Таблица прежнего журнала уведомлений о запусках разработки
+
+    Сервис её больше не использует; модель описывает схему, созданную миграциями.
     """
 
     __tablename__ = "development_notifications"

@@ -50,8 +50,10 @@ def test_first_run_creates_every_secret(tmp_path, monkeypatch):
     cipher = SecretCipher.from_setting((tmp_path / "credentials_keys").read_text())
     assert cipher.active_key_id == "k1"
     access = ServiceAccess.from_setting((tmp_path / "credentials_service_tokens").read_text())
-    token = (tmp_path / "publications_credentials_token").read_text()
-    assert access.identify(token) == "publications"
+    token = (tmp_path / "planner_credentials_token").read_text()
+    assert access.identify(token) == "planner"
+    # Publications больше не читает Credentials: токена у него нет
+    assert not (tmp_path / "publications_credentials_token").exists()
     assert not list(tmp_path.glob(".*.tmp"))
 
 
@@ -94,7 +96,7 @@ def test_each_service_gets_only_its_secrets(tmp_path, monkeypatch):
     def files(service: str) -> set[str]:
         return {path.name for path in (services / service).iterdir()}
 
-    assert files("publications") == {"publications_db_password", "publications_credentials_token"}
+    assert files("publications") == {"publications_db_password"}
     assert files("credentials") == {
         "credentials_db_password",
         "credentials_keys",

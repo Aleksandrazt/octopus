@@ -51,6 +51,8 @@ async def test_gateway_health(gateway_client):
         ("POST", "/health", 405),
         ("POST", "/check_all_services", 405),
         ("GET", "/missing-route", 404),
+        ("GET", "/development/runs", 404),
+        ("PUT", "/development/runs/00000000-0000-0000-0000-000000000001", 404),
     ],
 )
 async def test_gateway_routing(gateway_client, method, path, status):

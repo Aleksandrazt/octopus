@@ -22,9 +22,13 @@ from sqlalchemy import text as sql_text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, MappedColumn, mapped_column, relationship
 
-from services.common.ai.base import AIProvider
 from services.common.db.types import pg_enum
-from services.publications.enums import PublicationStatus, ReviewKind, VersionSource
+from services.publications.enums import (
+    LegacyAIProvider,
+    PublicationStatus,
+    ReviewKind,
+    VersionSource,
+)
 
 SCHEMA: Final = "publications"
 
@@ -159,7 +163,10 @@ class TextVersion(Base):
     publication_id: Mapped[UUID] = publication_fk()
     text: Mapped[str] = mapped_column(Text)
     source: Mapped[VersionSource] = mapped_column(pg_enum(VersionSource, "version_source", SCHEMA))
-    provider: Mapped[AIProvider | None] = mapped_column(pg_enum(AIProvider, "ai_provider", SCHEMA))
+    # Провайдер прежней AI-вычитки: колонка оставлена ради сохранённых версий
+    provider: Mapped[LegacyAIProvider | None] = mapped_column(
+        pg_enum(LegacyAIProvider, "ai_provider", SCHEMA)
+    )
     # Время записи, а не транзакции: снимок автора и вычитка из одной транзакции
     # должны идти в истории по порядку
     created_at: Mapped[datetime] = mapped_column(
@@ -170,6 +177,9 @@ class TextVersion(Base):
 class Review(Base):
     """
     Результат AI-проверки текста публикации
+
+    AI-проверка убрана: таблица и модель оставлены, чтобы не терять сохранённые
+    результаты и не расходиться со схемой миграций. Сервис их больше не читает.
     """
 
     __tablename__ = "reviews"
@@ -185,7 +195,9 @@ class Review(Base):
         "id", Uuid, primary_key=True, server_default=func.gen_random_uuid()
     )
     publication_id: Mapped[UUID] = publication_fk()
-    provider: Mapped[AIProvider] = mapped_column(pg_enum(AIProvider, "ai_provider", SCHEMA))
+    provider: Mapped[LegacyAIProvider] = mapped_column(
+        pg_enum(LegacyAIProvider, "ai_provider", SCHEMA)
+    )
     kind: Mapped[ReviewKind] = mapped_column(pg_enum(ReviewKind, "review_kind", SCHEMA))
     source_text: Mapped[str] = mapped_column(Text)
     result: Mapped[str] = mapped_column(Text)

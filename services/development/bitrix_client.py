@@ -4,7 +4,7 @@
 
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Any, Final
 
@@ -12,7 +12,9 @@ import httpx
 from pydantic import ValidationError
 
 from services.common.constant.enums import SortDirection
+from services.common.constant.secret_keys import BITRIX_WEBHOOK_SECRET
 from services.common.errors import IntegrationError, transport_errors
+from services.common.secrets import SecretSource
 from services.development.schema.bitrix import (
     BitrixComment,
     BitrixCommentList,
@@ -41,10 +43,25 @@ FIELDS: Final = (
     "CREATED_BY",
     "RESPONSIBLE_ID",
     "GROUP_ID",
+    "TAGS",
+    "CHAT_ID",
 )
 TASK_LIST_METHOD: Final = "tasks.task.list"
 TASK_GET_METHOD: Final = "tasks.task.get"
 COMMENT_LIST_METHOD: Final = "task.commentitem.getlist"
+# Задачи нового формата хранят комментарии в чате задачи
+CHAT_MESSAGES_METHOD: Final = "im.dialog.messages.get"
+CHAT_PAGE_SIZE: Final = 50
+# Не больше 10 страниц чата на одну задачу
+CHAT_MESSAGE_LIMIT: Final = 500
+# Автор 0 — системные сообщения чата о смене статуса, срока и участников
+SYSTEM_AUTHOR_ID: Final = 0
+INSUFFICIENT_SCOPE: Final = "insufficient_scope"
+SCOPE_MISSING_CODE: Final = "bitrix_scope_missing"
+CHAT_SCOPE_MISSING: Final = (
+    "Вебхуку не хватает права «Чат и уведомления (im)»: без него не читаются комментарии "
+    "задач, которые Битрикс24 хранит в чате задачи"
+)
 USER_GROUPS_METHOD: Final = "sonet_group.user.groups"
 ROLE_FILTERS: Final = {
     TaskRole.RESPONSIBLE: "RESPONSIBLE_ID",
@@ -67,6 +84,7 @@ WEBHOOK_ROOT: Final = "rest"
 # Путь вебхука: /rest/<ID пользователя>/<токен>
 WEBHOOK_SEGMENTS: Final = 4
 WEBHOOK_NOT_CONFIGURED: Final = "Не настроен входящий вебхук Битрикс24"
+NOT_CONFIGURED_CODE: Final = "bitrix_not_configured"
 INVALID_RESPONSE: Final = "Битрикс24 вернул некорректный ответ"
 
 type BitrixResponse = dict[str, Any]
@@ -114,13 +132,14 @@ class BitrixClient:
     """
 
     http: httpx.AsyncClient
-    webhook_url: str = field(repr=False)
+    # Вебхук читается при каждом запросе: замена в Credentials не требует перезапуска
+    webhook_source: SecretSource
 
     async def fetch_page(self, query: TaskQuery) -> BitrixTaskPage:
         """
         Запрашивает страницу задач владельца вебхука с фильтрами и сортировкой
         """
-        webhook = self.webhook()
+        webhook = await self.webhook()
         data = await self.call(
             webhook,
             TASK_LIST_METHOD,
@@ -169,7 +188,7 @@ class BitrixClient:
         """
         Возвращает проекты Битрикс24, где состоит владелец вебхука
         """
-        data = await self.call(self.webhook(), USER_GROUPS_METHOD, {})
+        data = await self.call(await self.webhook(), USER_GROUPS_METHOD, {})
         try:
             groups = [BitrixGroup.model_validate(item) for item in data["result"]]
         except (KeyError, TypeError, ValidationError):
@@ -181,10 +200,61 @@ class BitrixClient:
 
     async def comments(self, task_id: int) -> BitrixCommentList:
         """
-        Читает комментарии задачи в порядке публикации
+        Читает комментарии задачи в порядке публикации: из чата задачи, а без него — из ленты
+        """
+        task = await self.get(task_id)
+        if task.chat_id:
+            items = await self._chat_comments(await self.webhook(), task.chat_id)
+            if items:
+                return BitrixCommentList(items=items)
+        return await self._legacy_comments(task_id)
+
+    async def _chat_comments(self, webhook: httpx.URL, chat_id: int) -> list[BitrixComment]:
+        """
+        Читает сообщения людей из чата задачи страницами от новых к старым
+        """
+        messages: dict[int, BitrixComment] = {}
+        last_id: int | None = None
+        while len(messages) < CHAT_MESSAGE_LIMIT:
+            arguments: dict[str, object] = {"DIALOG_ID": f"chat{chat_id}", "LIMIT": CHAT_PAGE_SIZE}
+            if last_id is not None:
+                arguments["LAST_ID"] = last_id
+            response, data = await self._post(webhook, CHAT_MESSAGES_METHOD, arguments)
+            if data.get("error") == INSUFFICIENT_SCOPE:
+                raise BitrixError(
+                    HTTPStatus.SERVICE_UNAVAILABLE, CHAT_SCOPE_MISSING, SCOPE_MISSING_CODE
+                )
+            _ensure_success(response, data)
+            try:
+                page = data["result"]["messages"]
+                names = {
+                    int(user["id"]): user.get("name") or ""
+                    for user in data["result"].get("users", [])
+                }
+                files = _files_by_id(data["result"].get("files"))
+                # Курсор следующей страницы — самый старый id; нечисловые id не мешают
+                ids = [
+                    int(m["id"]) for m in page if isinstance(m, dict) and str(m.get("id")).isdigit()
+                ]
+            except (KeyError, TypeError, ValueError, AttributeError, ValidationError):
+                raise BitrixError(
+                    HTTPStatus.BAD_GATEWAY, "Битрикс24 вернул некорректные сообщения чата задачи"
+                ) from None
+            for message in page:
+                comment = _safe_chat_comment(message, names, files)
+                if comment is not None:
+                    messages[comment.id] = comment
+            if len(page) < CHAT_PAGE_SIZE or not ids:
+                break
+            last_id = min(ids)
+        return sorted(messages.values(), key=lambda comment: comment.id)
+
+    async def _legacy_comments(self, task_id: int) -> BitrixCommentList:
+        """
+        Читает комментарии задачи старого формата из ленты задачи
         """
         response, data = await self._post(
-            self.webhook(),
+            await self.webhook(),
             COMMENT_LIST_METHOD,
             {"TASKID": task_id, "ORDER": {"POST_DATE": "asc"}},
         )
@@ -204,7 +274,7 @@ class BitrixClient:
         Читает карточку задачи по номеру
         """
         response, data = await self._post(
-            self.webhook(), TASK_GET_METHOD, {"taskId": task_id, "select": FIELDS}
+            await self.webhook(), TASK_GET_METHOD, {"taskId": task_id, "select": FIELDS}
         )
         if data.get("error") == TASK_NOT_FOUND:
             raise BitrixError(HTTPStatus.NOT_FOUND, "Задача Битрикс24 не найдена")
@@ -216,16 +286,21 @@ class BitrixClient:
                 HTTPStatus.BAD_GATEWAY, "Битрикс24 вернул некорректную карточку задачи"
             ) from None
 
-    def webhook(self) -> httpx.URL:
+    async def webhook(self) -> httpx.URL:
         """
-        Проверяет адрес входящего вебхука из настроек сервиса
+        Берёт адрес входящего вебхука из записи bitrix.webhook_url и проверяет его
         """
+        webhook_url = (await self.webhook_source.get(BITRIX_WEBHOOK_SECRET) or "").strip()
         try:
-            url = httpx.URL(self.webhook_url)
+            url = httpx.URL(webhook_url)
         except httpx.InvalidURL:
-            raise BitrixError(HTTPStatus.SERVICE_UNAVAILABLE, WEBHOOK_NOT_CONFIGURED) from None
+            raise BitrixError(
+                HTTPStatus.SERVICE_UNAVAILABLE, WEBHOOK_NOT_CONFIGURED, NOT_CONFIGURED_CODE
+            ) from None
         if not _is_valid_webhook(url):
-            raise BitrixError(HTTPStatus.SERVICE_UNAVAILABLE, WEBHOOK_NOT_CONFIGURED)
+            raise BitrixError(
+                HTTPStatus.SERVICE_UNAVAILABLE, WEBHOOK_NOT_CONFIGURED, NOT_CONFIGURED_CODE
+            )
         return url
 
     async def call(
@@ -263,6 +338,56 @@ class BitrixClient:
         return response, data
 
 
+def _files_by_id(files: Any) -> dict[str, Mapping[str, Any]]:
+    """
+    Приводит файлы чата к словарю по id: Битрикс24 отдаёт и список, и словарь
+    """
+    items = files.values() if isinstance(files, dict) else files or []
+    return {str(item["id"]): item for item in items if isinstance(item, dict) and "id" in item}
+
+
+def _safe_chat_comment(
+    message: Any, names: Mapping[int, str], files: Mapping[str, Mapping[str, Any]]
+) -> BitrixComment | None:
+    """
+    Разбирает сообщение чата; непонятное сообщение пропускает, чтобы показать остальные
+    """
+    try:
+        return _chat_comment(message, names, files)
+    except (KeyError, TypeError, ValueError, AttributeError, ValidationError):
+        logger.warning("Пропущено сообщение чата задачи Битрикс24 в неизвестном формате")
+        return None
+
+
+def _chat_comment(
+    message: Mapping[str, Any], names: Mapping[int, str], files: Mapping[str, Mapping[str, Any]]
+) -> BitrixComment | None:
+    """
+    Превращает сообщение чата задачи в комментарий; системные сообщения пропускает
+    """
+    author_id = int(message.get("author_id") or SYSTEM_AUTHOR_ID)
+    if author_id == SYSTEM_AUTHOR_ID:
+        return None
+    text = message.get("text") or ""
+    params = message.get("params") or {}
+    attached = [
+        files[str(file_id)].get("name") or "файл"
+        for file_id in (params.get("FILE_ID") or [] if isinstance(params, dict) else [])
+        if str(file_id) in files
+    ]
+    if attached:
+        text = "\n".join([text, *(f"[Файл: {name}]" for name in attached)]).strip()
+    return BitrixComment.model_validate(
+        {
+            "ID": message["id"],
+            "AUTHOR_ID": author_id,
+            "AUTHOR_NAME": names.get(author_id, ""),
+            "POST_DATE": message.get("date") or "",
+            "POST_MESSAGE": text,
+        }
+    )
+
+
 def _task_filter(query: TaskQuery, owner_id: int) -> dict[str, object]:
     """
     Формирует фильтр tasks.task.list по роли владельца вебхука, статусу, проекту и сроку
@@ -272,6 +397,8 @@ def _task_filter(query: TaskQuery, owner_id: int) -> dict[str, object]:
         filters["STATUS"] = list(query.status)
     if query.group_id is not None:
         filters["GROUP_ID"] = query.group_id
+    if query.has_deadline:
+        filters["!DEADLINE"] = ""
     if query.deadline_from:
         filters[">=DEADLINE"] = query.deadline_from.isoformat()
     if query.deadline_to:

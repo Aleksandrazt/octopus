@@ -17,7 +17,9 @@ class PublicationStatus(StrEnum):
 
 class ReviewKind(StrEnum):
     """
-    Вид AI-проверки: вычитка с правкой текста или читательская рецензия
+    Вид сохранённой AI-проверки: вычитка с правкой текста или читательская рецензия
+
+    AI-проверка убрана; перечисление описывает строки, оставшиеся в таблице reviews.
     """
 
     PROOFREADING = "proofreading"
@@ -26,8 +28,18 @@ class ReviewKind(StrEnum):
 
 class VersionSource(StrEnum):
     """
-    Происхождение версии текста: авторский снимок или результат вычитки
+    Происхождение версии текста: авторский снимок или результат прежней AI-вычитки
     """
 
     AUTHOR = "author"
     PROOFREADING = "proofreading"
+
+
+class LegacyAIProvider(StrEnum):
+    """
+    Значения типа ai_provider в базе: AI-проверка убрана, старые записи остаются
+    """
+
+    CLAUDE = "claude"
+    OPENAI = "openai"
+    DEEPSEEK = "deepseek"

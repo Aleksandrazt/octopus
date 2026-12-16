@@ -1,5 +1,5 @@
 """
-Сервис заготовок публикаций: текст, картинки, цитаты, версии, AI-проверка и дневник
+Сервис заготовок публикаций: текст, картинки, цитаты, версии и дневник
 """
 
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -25,7 +25,6 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.common.ai.base import AIError
 from services.common.constant.enums import Service, Status
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
@@ -48,46 +47,35 @@ from services.common.health import health_router
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord, DeletedRecords
-from services.common.secrets import ChainedSecrets, CredentialsSecrets, EnvSecrets
-from services.common.timeouts import INTEGRATION_REQUEST_SECONDS, ai_request_timeout
 from services.common.uploads import upload_chunks, upload_error_response
-from services.publications.ai_providers import API_KEY_VARIABLES, AIProviders
 from services.publications.config import PublicationsConfig
 from services.publications.contracts import (
     Illustrations,
     Publications,
     PublicationStores,
     Quotes,
-    Reviews,
     Versions,
 )
 from services.publications.db.repository import (
     IllustrationRepository,
     PublicationRepository,
     QuoteRepository,
-    ReviewRepository,
     VersionRepository,
 )
 from services.publications.publication_policy import PublicationConflictError
 from services.publications.publish_service import DiaryDisabledError, PublishService
-from services.publications.review_service import ReviewService
 from services.publications.schema.publication import (
     Caption,
     CreatePublication,
     CreateQuote,
     ForgottenDiaryEntries,
-    ProviderList,
     PublicationFeatures,
     PublicationListQuery,
     PublicationPage,
     PublishPublication,
     PublishResult,
-    ReadProvider,
     ReadPublication,
-    ReadReview,
     ReadVersion,
-    RequestReview,
-    ReviewList,
     SourceKey,
     UpdateIllustration,
     UpdatePublication,
@@ -117,7 +105,6 @@ def publication_stores(session: AsyncSession) -> PublicationStores:
         illustrations=cast(Illustrations, IllustrationRepository(session)),
         quotes=cast(Quotes, QuoteRepository(session)),
         versions=cast(Versions, VersionRepository(session)),
-        reviews=cast(Reviews, ReviewRepository(session)),
     )
 
 
@@ -130,29 +117,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     engine = DatabaseEngine(database_url())
     files = LocalFileStorage(config.files_dir)
     async with AsyncExitStack() as stack:
-        client = await stack.enter_async_context(
-            httpx.AsyncClient(timeout=INTEGRATION_REQUEST_SECONDS)
-        )
-        ai_client = stack.enter_context(httpx.Client(follow_redirects=False))
-        secrets = ChainedSecrets(
-            [
-                CredentialsSecrets(client, config.credentials_url, config.credentials_token),
-                EnvSecrets(API_KEY_VARIABLES),
-            ]
-        )
         delivery = None
         if config.diary_url:
             diary_http = await stack.enter_async_context(
                 httpx.AsyncClient(timeout=DIARY_HTTP_TIMEOUT)
             )
             delivery = DiaryDelivery(HttpDiary(diary_http, config.diary_url), files)
-        providers = AIProviders(ai_client, secrets, config.models)
         app.state.publication_service = PublicationService(
             engine, publication_stores, files, config.max_illustration_bytes
-        )
-        app.state.ai_providers = providers
-        app.state.review_service = ReviewService(
-            engine, publication_stores, providers, ai_request_timeout()
         )
         app.state.publish_service = PublishService(engine, publication_stores, delivery)
         try:
@@ -167,13 +139,9 @@ IdBatch = Annotated[list[UUID], Body(max_length=MAX_IDS_PER_REQUEST)]
 PublicationDependency = Annotated[
     PublicationService, Depends(state_dependency("publication_service", PublicationService))
 ]
-ReviewDependency = Annotated[
-    ReviewService, Depends(state_dependency("review_service", ReviewService))
-]
 PublishDependency = Annotated[
     PublishService, Depends(state_dependency("publish_service", PublishService))
 ]
-ProvidersDependency = Annotated[AIProviders, Depends(state_dependency("ai_providers", AIProviders))]
 
 router = APIRouter(prefix="/publications", tags=["Publications"])
 
@@ -222,19 +190,6 @@ async def features(service: PublishDependency) -> PublicationFeatures:
     Сообщить, подключён ли дневник
     """
     return PublicationFeatures(diary=service.diary_connected)
-
-
-@router.get("/ai-providers")
-async def ai_providers(providers: ProvidersDependency) -> ProviderList:
-    """
-    Перечислить AI-провайдеры и отметить те, для которых задан ключ
-    """
-    return ProviderList(
-        items=[
-            ReadProvider(provider=item.provider, name=item.name, configured=item.configured)
-            for item in await providers.states()
-        ]
-    )
 
 
 @router.post("/bulk-delete")
@@ -427,26 +382,6 @@ async def restore_version(version_id: UUID, service: PublicationDependency) -> O
     return ok()
 
 
-@router.post("/{publication_id}/reviews", status_code=HTTPStatus.CREATED)
-async def review(
-    publication_id: UUID, request: RequestReview, service: ReviewDependency
-) -> ReadReview:
-    """
-    Отправить текст на вычитку или за рецензией выбранному AI-провайдеру
-    """
-    return ReadReview.model_validate(await service.review(publication_id, request))
-
-
-@router.get("/{publication_id}/reviews")
-async def reviews(publication_id: UUID, service: PublicationDependency) -> ReviewList:
-    """
-    Получить результаты проверок от новых к старым
-    """
-    return ReviewList(
-        items=[ReadReview.model_validate(item) for item in await service.reviews(publication_id)]
-    )
-
-
 def detail_response(status: HTTPStatus) -> Callable[[Request, Exception], Awaitable[JSONResponse]]:
     """
     Создать обработчик, возвращающий текст исключения с заданным статусом
@@ -465,7 +400,6 @@ ERROR_STATUSES: Final = {
     PublicationNotFoundError: HTTPStatus.NOT_FOUND,
     PublicationConflictError: HTTPStatus.CONFLICT,
     DiaryDisabledError: HTTPStatus.SERVICE_UNAVAILABLE,
-    AIError: HTTPStatus.BAD_GATEWAY,
 }
 
 app = FastAPI(lifespan=lifespan)

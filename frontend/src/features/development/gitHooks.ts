@@ -144,6 +144,34 @@ export function useChangeStash(projectId: string) {
   });
 }
 
+/**
+ * Удаляет выбранные записи stash по одной от старших номеров к младшим:
+ * так номера ещё не удалённых записей не сдвигаются, а Worker сверяет хеш каждой
+ */
+export function useDropStashes(projectId: string) {
+  const refresh = useRefreshGit(projectId);
+  return useMutation({
+    mutationFn: async (entries: ReadonlyArray<GitStash>): Promise<CleanupReport> => {
+      const deleted: string[] = [];
+      const failed: { name: string; reason: string }[] = [];
+      for (const entry of [...entries].sort((left, right) => right.index - left.index)) {
+        try {
+          await gitApi.changeStash(projectId, "stash_drop", entry);
+          deleted.push(entry.subject);
+        } catch (error) {
+          failed.push({ name: entry.subject, reason: (error as Error).message });
+        }
+      }
+      return { deleted, failed };
+    },
+    onSuccess: ({ deleted, failed }) => {
+      if (deleted.length) toast.success(`Удалено записей stash: ${deleted.length}`);
+      if (failed.length) toast.error(`Не удалось удалить записей stash: ${failed.length}`);
+    },
+    onSettled: refresh,
+  });
+}
+
 /** Итог пакетного удаления: удалённые ветки и отказы с причиной */
 export interface CleanupReport {
   readonly deleted: ReadonlyArray<string>;
@@ -178,8 +206,7 @@ export function useDeleteMerged(projectId: string) {
     },
     onSuccess: ({ deleted, failed }) => {
       if (deleted.length) toast.success(`Удалено веток: ${deleted.length}`);
-      if (failed.length)
-        toast.error(`Не удалось удалить: ${failed.map((item) => item.name).join(", ")}`);
+      if (failed.length) toast.error(`Не удалось удалить веток: ${failed.length}`);
     },
     onSettled: refresh,
   });
