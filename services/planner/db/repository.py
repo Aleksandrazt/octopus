@@ -8,7 +8,7 @@ from typing import override
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, delete, exists, func, select, update
+from sqlalchemy import ColumnElement, delete, exists, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +16,7 @@ from services.common.db.repository import Repository
 from services.planner.contracts import CalendarEvent, CalendarSnapshot, RoutineData
 from services.planner.enums import PlanSource
 from services.planner.models.plan import (
+    DIARY_REMINDER_WHERE,
     CalendarDaySnapshot,
     PlanItem,
     Routine,
@@ -60,6 +61,37 @@ class PlanItemRepository(Repository[PlanItem, UUID, CreatePlanItem, UpdatePlanIt
         self._session.add(entity)
         await self._session.flush()
         return entity
+
+    async def create_once(self, record: CreatePlanItem) -> tuple[UUID, bool]:
+        """
+        Добавить напоминание дневника или вернуть уже созданное в этот день с той же ссылкой;
+        второй элемент — создано ли дело сейчас
+
+        Уникальный индекс решает гонку двух одновременных запросов: вставит только один.
+        """
+        position = await self.next_position(record.day)
+        statement = (
+            insert(PlanItem)
+            .values(**record.model_dump(), position=position)
+            .on_conflict_do_nothing(
+                index_elements=[PlanItem.day, PlanItem.source_ref],
+                index_where=text(DIARY_REMINDER_WHERE),
+            )
+            .returning(PlanItem.id_)
+        )
+        created = await self._session.scalar(statement)
+        if created is not None:
+            return created, True
+        existing = await self._session.scalar(
+            select(PlanItem.id_).where(
+                PlanItem.day == record.day,
+                PlanItem.source == record.source,
+                PlanItem.source_ref == record.source_ref,
+            )
+        )
+        if existing is None:
+            raise RuntimeError("Напоминание пропало между вставкой и чтением")
+        return existing, False
 
     async def detach(self, item_id: UUID) -> None:
         """

@@ -463,6 +463,26 @@ class DiaryService[Session](
         return bool(deleted)
 
 
+class InvalidFollowUpError(ValueError):
+    """
+    Тип записи на следующий день не найден или совпадает с самим шаблоном
+    """
+
+
+async def check_follow_up(
+    templates: Templates, template_id: UUID | None, follow_up_id: UUID | None
+) -> None:
+    """
+    Проверить, что тип записи на следующий день существует и это другой шаблон
+    """
+    if follow_up_id is None:
+        return
+    if follow_up_id == template_id:
+        raise InvalidFollowUpError("Шаблон не может напоминать заполнить самого себя")
+    if await templates.get(follow_up_id) is None:
+        raise InvalidFollowUpError("Типа записи для следующего дня нет")
+
+
 class TemplateService[Session](
     CrudService[Session, TemplateData, CreateTemplate, UpdateTemplate, BaseModel, Templates]
 ):
@@ -478,6 +498,15 @@ class TemplateService[Session](
             return list(await repository.all())
 
     @override
+    async def create(self, record: CreateTemplate) -> UUID:
+        """
+        Создать шаблон; тип записи на следующий день должен существовать
+        """
+        async with self._repository() as repository:
+            await check_follow_up(repository, None, record.follow_up_template_id)
+            return (await repository.create(record)).id_
+
+    @override
     async def update(self, record_id: UUID, record: UpdateTemplate) -> bool:
         """
         Изменить шаблон; заголовок проверяется по полям, которые останутся после правки
@@ -485,6 +514,8 @@ class TemplateService[Session](
         Заголовки уже сохранённых записей обновятся при их следующей правке.
         """
         async with self._repository() as repository:
+            if "follow_up_template_id" in record.model_fields_set:
+                await check_follow_up(repository, record_id, record.follow_up_template_id)
             if {"fields", "title_pattern"} & record.model_fields_set:
                 template = await repository.get(record_id)
                 if template is None:

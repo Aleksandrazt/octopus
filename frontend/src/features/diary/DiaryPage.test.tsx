@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,6 +11,7 @@ import {
   mockPhoto,
   resetDiary,
 } from "@/mocks/diary";
+import { mockPlanItem, plannerItems, resetPlanner } from "@/mocks/planner";
 import { apiUrl } from "@/mocks/url";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
@@ -626,8 +628,8 @@ describe("фото по тегам", () => {
 });
 
 describe("типы записей", () => {
-  const { BODY, DANCE, QUOTE, SPORT } = DEFAULT_TEMPLATES;
-  const templates = [QUOTE, DANCE, BODY, SPORT];
+  const { BODY, DANCE, QUOTE, SPORT, SORENESS } = DEFAULT_TEMPLATES;
+  const templates = [QUOTE, DANCE, BODY, SPORT, SORENESS];
 
   it("показывает особую запись со значениями, списком и каруселью", async () => {
     const front = mockPhoto({ caption: "Спереди", tags: ["фигура"] });
@@ -796,32 +798,157 @@ describe("типы записей", () => {
     expect(diaryEntries()[0]).toMatchObject({ values: { music: "Вальс" } });
   });
 
-  it("записывает упражнения списком и проверяет числа", async () => {
+  it("записывает упражнения по группам мышц и проверяет числа", async () => {
     resetDiary([], templates);
+    resetPlanner([]);
     const { user, router } = renderApp(`/diary/day/2026-12-07?template=${SPORT.id_}`);
 
     expect(await screen.findByLabelText("Тип записи")).toHaveValue(SPORT.id_);
-    await user.type(screen.getByLabelText("Упражнение, строка 1"), "Присед");
-    await user.type(screen.getByLabelText("Подходы, строка 1"), "4");
-    await user.type(screen.getByLabelText("Рабочий вес, строка 1"), "много");
+    const legs = screen.getByRole("region", { name: "Ноги" });
+    await user.click(within(legs).getByRole("button", { name: "Добавить строку: Ноги" }));
+    await user.type(screen.getByLabelText("Упражнение, Ноги, строка 1"), "Присед");
+    await user.type(screen.getByLabelText("Подходы, Ноги, строка 1"), "4");
+    await user.type(screen.getByLabelText("Рабочий вес, Ноги, строка 1"), "много");
+    await user.selectOptions(screen.getByLabelText("Вес указан, Ноги, строка 1"), "общий");
+    // Строки нумеруются внутри группы — так, как видны на экране
+    await user.click(within(legs).getByRole("button", { name: "Добавить строку: Ноги" }));
+    expect(screen.getByLabelText("Упражнение, Ноги, строка 2")).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Убрать: Ноги, строка 2" }));
+    expect(screen.queryByLabelText("Упражнение, Ноги, строка 2")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
-    expect(await screen.findByText("Нужно число: Упражнения: Рабочий вес")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Проверь значения: Упражнения: Рабочий вес"),
+    ).toBeInTheDocument();
     expect(diaryEntries()).toHaveLength(0);
 
-    await user.clear(screen.getByLabelText("Рабочий вес, строка 1"));
-    await user.type(screen.getByLabelText("Рабочий вес, строка 1"), "52,5");
-    await user.click(screen.getByRole("button", { name: "Добавить строку" }));
-    await user.type(screen.getByLabelText("Упражнение, строка 2"), "Тяга");
-    await user.click(screen.getByRole("button", { name: "Добавить строку" }));
+    await user.clear(screen.getByLabelText("Рабочий вес, Ноги, строка 1"));
+    await user.type(screen.getByLabelText("Рабочий вес, Ноги, строка 1"), "52,5");
+    await user.click(screen.getByRole("button", { name: "Добавить строку: Пресс" }));
+    await user.type(screen.getByLabelText("Упражнение, Пресс, строка 1"), "Мёртвый жук");
+    await user.type(screen.getByLabelText("Рабочий вес, Пресс, строка 1"), "3");
+    await user.selectOptions(
+      screen.getByLabelText("Вес указан, Пресс, строка 1"),
+      "на каждую руку",
+    );
+    // Нажатое и не заполненное «Добавить» в группе не попадает в запись
+    await user.click(screen.getByRole("button", { name: "Добавить строку: Спина" }));
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
 
     await waitFor(() => expect(diaryEntries()).toHaveLength(1));
     // После сохранения параметр уходит из адреса, и обновление не откроет черновик снова
     await waitFor(() => expect(router.state.location.search).toBe(""));
     expect(diaryEntries()[0]?.values).toEqual({
-      exercises: [{ name: "Присед", sets: 4, weight: 52.5 }, { name: "Тяга" }],
+      exercises: [
+        { name: "Присед", group: "Ноги", sets: 4, weight: 52.5, weight_mode: "общий" },
+        { name: "Мёртвый жук", group: "Пресс", weight: 3, weight_mode: "на каждую руку" },
+      ],
     });
-    expect(await screen.findByRole("table", { name: "Упражнения" })).toHaveTextContent("52,5 кг");
+    expect(await screen.findByRole("table", { name: "Упражнения" })).toHaveTextContent(
+      /Мёртвый жук.*3 кг.*на каждую руку/,
+    );
+    // На следующий день в плане — напоминание заполнить крепатуру со ссылкой на черновик
+    await waitFor(() =>
+      expect(plannerItems()).toEqual([
+        expect.objectContaining({
+          day: "2026-12-08",
+          title: "Заполнить «Крепатура»",
+          source: "diary",
+          source_ref: SORENESS.id_,
+        }),
+      ]),
+    );
+  });
+
+  it("не сообщает о напоминании снова, если оно уже стоит на следующий день", async () => {
+    resetDiary([], templates);
+    resetPlanner([
+      mockPlanItem({
+        day: "2026-12-21",
+        title: "Заполнить «Крепатура»",
+        source: "diary",
+        source_ref: SORENESS.id_,
+      }),
+    ]);
+    const success = vi.spyOn(toast, "success");
+    const reminded = vi.fn();
+    const onResponse = ({ request }: { request: Request }) => {
+      if (request.method === "POST" && request.url.endsWith("/planner/items")) {
+        reminded();
+      }
+    };
+    server.events.on("response:mocked", onResponse);
+    const { user } = renderApp(`/diary/day/2026-12-20?template=${SPORT.id_}`);
+
+    const legs = await screen.findByRole("region", { name: "Ноги" });
+    await user.click(within(legs).getByRole("button", { name: "Добавить строку: Ноги" }));
+    await user.type(screen.getByLabelText("Упражнение, Ноги, строка 1"), "Присед");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => expect(diaryEntries()).toHaveLength(1));
+    // Планировщик ответил, что напоминание уже было: второго дела и второго тоста нет
+    await waitFor(() => expect(reminded).toHaveBeenCalled());
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Запись сохранена"));
+    expect(plannerItems()).toHaveLength(1);
+    expect(success).not.toHaveBeenCalledWith(expect.stringContaining("Напоминание"));
+    server.events.removeListener("response:mocked", onResponse);
+    success.mockRestore();
+  });
+
+  it("подставляет план тренировки с весами прошлой записи", async () => {
+    const planned = structuredClone(SPORT);
+    const [exercisesField] = planned.fields;
+    if (exercisesField) {
+      exercisesField.preset = [
+        { name: "Присед", group: "Ноги", sets: 4, reps: 8, weight_mode: "общий" },
+        { name: "Планка", group: "Пресс", sets: 3 },
+      ];
+    }
+    resetDiary(
+      [
+        mockEntry({
+          entry_date: "2026-12-03",
+          template_id: SPORT.id_,
+          values: { exercises: [{ name: "Присед", group: "Ноги", reps: 6, weight: 50 }] },
+        }),
+      ],
+      [planned, SORENESS],
+    );
+    resetPlanner([]);
+    const { user } = renderApp(`/diary/day/2026-12-07?template=${SPORT.id_}`);
+
+    // Повторы — из плана, вес — с прошлой тренировки
+    expect(await screen.findByLabelText("Упражнение, Ноги, строка 1")).toHaveValue("Присед");
+    expect(screen.getByLabelText("Повторы, Ноги, строка 1")).toHaveValue("8");
+    expect(screen.getByLabelText("Рабочий вес, Ноги, строка 1")).toHaveValue("50");
+    expect(within(screen.getByRole("region", { name: "Пресс" })).getByDisplayValue("Планка"));
+    await user.clear(screen.getByLabelText("Рабочий вес, Ноги, строка 1"));
+    await user.type(screen.getByLabelText("Рабочий вес, Ноги, строка 1"), "52,5");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => expect(diaryEntries()).toHaveLength(2));
+    expect(diaryEntries()[1]?.values).toEqual({
+      exercises: [
+        { name: "Присед", group: "Ноги", sets: 4, reps: 8, weight: 52.5, weight_mode: "общий" },
+        { name: "Планка", group: "Пресс", sets: 3 },
+      ],
+    });
+  });
+
+  it("отмечает крепатуру кнопками по группам мышц", async () => {
+    resetDiary([], templates);
+    const { user } = renderApp(`/diary/day/2026-12-08?template=${SORENESS.id_}`);
+
+    const legs = await screen.findByRole("radiogroup", { name: "Ноги" });
+    await user.click(within(legs).getByRole("radio", { name: "лёгкая" }));
+    const back = screen.getByRole("radiogroup", { name: "Спина" });
+    await user.click(within(back).getByRole("radio", { name: "сильная" }));
+    // Повторное нажатие снимает ответ
+    await user.click(within(back).getByRole("radio", { name: "сильная" }));
+    expect(within(back).getByRole("radio", { name: "сильная" })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => expect(diaryEntries()).toHaveLength(1));
+    expect(diaryEntries()[0]?.values).toEqual({ sore_1: "лёгкая" });
   });
 
   it("не даёт удалить последнее обязательное видео", async () => {
@@ -910,7 +1037,7 @@ describe("типы записей", () => {
 });
 
 describe("прогресс", () => {
-  const { BODY, SPORT } = DEFAULT_TEMPLATES;
+  const { BODY, SPORT, SORENESS } = DEFAULT_TEMPLATES;
 
   function progressEntries() {
     return [
@@ -924,23 +1051,30 @@ describe("прогресс", () => {
       mockEntry({
         entry_date: "2026-11-02",
         template_id: SPORT.id_,
-        values: { exercises: [{ name: "Присед", weight: 40 }] },
+        values: {
+          exercises: [
+            { name: "Присед", group: "Ноги", weight: 40 },
+            { name: "Скручивания", group: "Пресс", sets: 3, reps: 12 },
+          ],
+        },
       }),
       mockEntry({
         entry_date: "2026-12-02",
         template_id: SPORT.id_,
         values: {
           exercises: [
-            { name: "Присед", weight: 45 },
-            { name: "Присед", weight: 50 },
+            { name: "Присед", group: "Ноги", weight: 45 },
+            { name: "Присед", group: "Ноги", weight: 50 },
+            { name: "Скручивания", group: "Пресс", sets: 3, reps: 15 },
           ],
         },
       }),
+      mockEntry({ entry_date: "2026-12-03", template_id: SORENESS.id_, values: { sore_1: "нет" } }),
     ];
   }
 
   it("показывает динамику полей и историю записей шаблона", async () => {
-    resetDiary(progressEntries(), [BODY, SPORT]);
+    resetDiary(progressEntries(), [BODY, SPORT, SORENESS]);
     const { user } = renderApp(`/diary/progress/${BODY.id_}`);
 
     const weight = await screen.findByRole("figure", { name: "Динамика: Вес" });
@@ -952,10 +1086,25 @@ describe("прогресс", () => {
     expect(within(rows[2] as HTMLElement).getByRole("img", { name: "Было" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: "Спорт" }));
-    const squat = await screen.findByRole("figure", { name: "Динамика: Присед: рабочий вес" });
+    const legs = await screen.findByRole("region", { name: "Ноги" });
+    // Крепатуры после тренировки не было — можно прибавлять
+    await waitFor(() => expect(legs).toHaveTextContent("Крепатура после 2 декабря 2026: нет"));
+    expect(legs).toHaveTextContent("можно прибавить вес или повторы");
+    const squat = within(legs).getByRole("figure", { name: "Динамика: Присед: Рабочий вес" });
     // За день берётся лучший подход
     expect(squat).toHaveTextContent("50 кг");
     expect(squat).toHaveTextContent("+10 кг");
+    // Упражнение без веса сравнивается по объёму и по повторам
+    const crunches = within(screen.getByRole("region", { name: "Пресс" })).getByRole("article", {
+      name: "Скручивания",
+    });
+    expect(
+      within(crunches).getByRole("figure", { name: /Динамика: Скручивания: Объём/ }),
+    ).toHaveTextContent("+9");
+    await user.click(within(crunches).getByRole("button", { name: "Повторы" }));
+    expect(
+      within(crunches).getByRole("figure", { name: "Динамика: Скручивания: Повторы" }),
+    ).toHaveTextContent("+3");
     expect(screen.getByRole("link", { name: "Запись за сегодня" })).toHaveAttribute(
       "href",
       `/diary/day/${TODAY}?template=${SPORT.id_}`,
@@ -1009,6 +1158,48 @@ describe("прогресс", () => {
       expect(router.state.location.pathname).toBe(`/diary/progress/${saved?.id_}`),
     );
     expect(await screen.findByRole("heading", { name: "Растяжка" })).toBeInTheDocument();
+  });
+
+  it("задаёт план тренировки по группам мышц и напоминание на следующий день", async () => {
+    resetDiary([], [SORENESS]);
+    const { user } = renderApp("/diary/progress");
+
+    await user.click(await screen.findByRole("button", { name: "Новый шаблон" }));
+    const dialog = await screen.findByRole("dialog", { name: "Новый шаблон" });
+    await user.type(within(dialog).getByLabelText("Название"), "Зал");
+    await user.type(within(dialog).getByLabelText("Поле 1: подпись"), "Упражнения");
+    await user.selectOptions(within(dialog).getByLabelText("Поле 1: вид"), "Список");
+    await user.type(within(dialog).getByLabelText("Колонка 1: подпись"), "Упражнение");
+    await user.click(within(dialog).getByRole("button", { name: "Добавить колонку" }));
+    await user.type(within(dialog).getByLabelText("Колонка 2: подпись"), "Группа");
+    await user.selectOptions(within(dialog).getByLabelText("Колонка 2: вид"), "Выбор");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("У выбора «Группа» нет вариантов");
+    await user.type(within(dialog).getByLabelText("Колонка 2: варианты"), "Ноги, Пресс, ноги");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("повторяются варианты: ноги");
+    await user.clear(within(dialog).getByLabelText("Колонка 2: варианты"));
+    await user.type(within(dialog).getByLabelText("Колонка 2: варианты"), "Ноги, Пресс");
+    await user.selectOptions(
+      within(dialog).getByLabelText("Делить строки на группы по колонке"),
+      "Группа",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Добавить строку: Ноги" }));
+    await user.type(within(dialog).getByLabelText("Упражнение, Ноги, строка 1"), "Присед");
+    await user.selectOptions(
+      within(dialog).getByLabelText("На следующий день напомнить заполнить"),
+      "Крепатура",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => expect(diaryTemplates()).toHaveLength(2));
+    const saved = diaryTemplates().find(({ name }) => name === "Зал");
+    const [list] = saved?.fields ?? [];
+    const [name, group] = list?.columns ?? [];
+    expect(saved?.follow_up_template_id).toBe(SORENESS.id_);
+    expect(group).toMatchObject({ label: "Группа", kind: "choice", options: ["Ноги", "Пресс"] });
+    expect(list).toMatchObject({
+      group_by: group?.id,
+      preset: [{ [name?.id ?? ""]: "Присед", [group?.id ?? ""]: "Ноги" }],
+    });
   });
 
   it("не даёт сохранить шаблон с повторами и объясняет, почему не удаляется", async () => {

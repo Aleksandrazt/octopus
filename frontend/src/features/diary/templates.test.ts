@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { Entry, Template, TemplateField } from "./api";
 import {
   changeLabel,
   formatValue,
   inputsFromValues,
   parseNumber,
+  presetInputs,
   progressSeries,
   quoteOf,
+  rowGroups,
   sameInputs,
   titleFieldIds,
   titleFromPattern,
@@ -15,47 +16,20 @@ import {
   unknownTitleFields,
   valuesFromInputs,
 } from "./templates";
+import { column, entry, field, template } from "./testFixtures";
 
-const weight: TemplateField = { id: "w", label: "Вес", kind: "number", unit: "кг", columns: null };
-const note: TemplateField = { id: "n", label: "Заметка", kind: "text", unit: null, columns: null };
-const exercises: TemplateField = {
+const weight = field({ id: "w", label: "Вес", kind: "number", unit: "кг" });
+const note = field({ id: "n", label: "Заметка", kind: "text" });
+const exercises = field({
   id: "ex",
   label: "Упражнения",
   kind: "list",
-  unit: null,
   columns: [
-    { id: "name", label: "Упражнение", kind: "text", unit: null },
-    { id: "reps", label: "Повторы", kind: "number", unit: null },
-    { id: "kg", label: "Вес", kind: "number", unit: "кг" },
+    column({ id: "name", label: "Упражнение", kind: "text" }),
+    column({ id: "reps", label: "Повторы", kind: "number" }),
+    column({ id: "kg", label: "Вес", kind: "number", unit: "кг" }),
   ],
-};
-
-function template(fields: TemplateField[], display: Template["display"] = "default"): Template {
-  return {
-    id: "t",
-    name: "Шаблон",
-    fields,
-    showInMemories: false,
-    requiredMedia: null,
-    display,
-    titlePattern: null,
-  };
-}
-
-function entry(date: string, values: Entry["values"], text: string | null = null): Entry {
-  const now = new Date();
-  return {
-    id: date,
-    date,
-    title: null,
-    text,
-    templateId: "t",
-    values,
-    photos: [],
-    createdAt: now,
-    updatedAt: now,
-  };
-}
+});
 
 describe("значения полей шаблона", () => {
   it("читает числа с запятой и пробелами и отклоняет не числа", () => {
@@ -99,6 +73,15 @@ describe("значения полей шаблона", () => {
     expect(valuesFromInputs([weight], { w: [] })).toEqual({ values: {}, invalid: [] });
   });
 
+  it("принимает только варианты выбора", () => {
+    const sore = field({ id: "s", label: "Ноги", kind: "choice", options: ["нет", "сильная"] });
+    expect(valuesFromInputs([sore], { s: " сильная " })).toEqual({
+      values: { s: "сильная" },
+      invalid: [],
+    });
+    expect(valuesFromInputs([sore], { s: "средняя" })).toEqual({ values: {}, invalid: ["Ноги"] });
+  });
+
   it("сравнивает формы без учёта пробелов и пустых значений", () => {
     expect(sameInputs({ w: " 61 ", ex: [] }, { w: "61" })).toBe(true);
     expect(sameInputs({ ex: [{ name: "Присед" }] }, { ex: [{ name: "Присед " }] })).toBe(true);
@@ -107,26 +90,16 @@ describe("значения полей шаблона", () => {
 });
 
 describe("динамика и цитаты", () => {
-  it("строит графики числовых полей и упражнений с лучшим подходом за день", () => {
+  it("строит графики числовых полей; списки сравниваются отдельно", () => {
     const entries = [
-      entry("2026-01-01", {
-        w: 63,
-        ex: [
-          { name: "Присед", kg: 40 },
-          { name: "Присед", kg: 45 },
-        ],
-      }),
-      entry("2026-01-08", { w: "нет" as never, ex: [{ name: "Жим", kg: 20 }, { reps: 5 }] }),
+      entry("2026-01-01", { w: 63, ex: [{ name: "Присед", kg: 40 }] }),
+      entry("2026-01-08", { w: "нет" as never }),
       entry("2026-01-15", { w: 61 }),
     ];
     const series = progressSeries(template([weight, note, exercises]), entries);
     expect(series.map(({ label, points }) => [label, points.map(({ value }) => value)])).toEqual([
       ["Вес", [63, 61]],
-      ["Присед: вес", [45]],
-      ["Жим: вес", [20]],
     ]);
-    const noName = { ...exercises, columns: exercises.columns?.slice(1) ?? null };
-    expect(progressSeries(template([noName]), entries)).toEqual([]);
   });
 
   it("подписывает изменение со знаком и единицей", () => {
@@ -149,14 +122,70 @@ describe("динамика и цитаты", () => {
   });
 });
 
+describe("план и группы списка", () => {
+  const groups = column({
+    id: "g",
+    label: "Группа",
+    kind: "choice",
+    options: ["Ноги", "Пресс"],
+  });
+  const workout = field({
+    ...exercises,
+    columns: [...(exercises.columns ?? []), groups],
+    groupBy: "g",
+    preset: [
+      { name: "Присед", g: "Ноги", reps: 8 },
+      { name: "Мёртвый жук", g: "Пресс", reps: 10, kg: 3 },
+    ],
+  });
+
+  it("подставляет план и переносит пустые ячейки из прошлой записи", () => {
+    const previous = entry("2026-01-01", {
+      ex: [
+        { name: "присед ", reps: 6, kg: 50 },
+        { name: "Мёртвый жук", kg: 2 },
+      ],
+    });
+    expect(presetInputs(template([weight, workout]), previous)).toEqual({
+      ex: [
+        // Повторы из плана, вес — с прошлой тренировки; название — как в плане
+        { name: "Присед", g: "Ноги", reps: "8", kg: "50" },
+        { name: "Мёртвый жук", g: "Пресс", reps: "10", kg: "3" },
+      ],
+    });
+    expect(presetInputs(template([workout]))).toEqual({
+      ex: [
+        { name: "Присед", g: "Ноги", reps: "8" },
+        { name: "Мёртвый жук", g: "Пресс", reps: "10", kg: "3" },
+      ],
+    });
+    expect(presetInputs(template([exercises]), previous)).toEqual({});
+  });
+
+  it("делит строки на группы в порядке вариантов, без группы — в конце", () => {
+    const rows = [{ g: "Пресс" }, { g: "" }, { g: "Ноги" }, { g: "Плечи" }];
+    expect(rowGroups(workout, rows)).toEqual([
+      { name: "Ноги", indices: [2] },
+      { name: "Пресс", indices: [0] },
+      { name: "", indices: [1, 3] },
+    ]);
+    expect(rowGroups(exercises, rows)).toEqual([{ name: "", indices: [0, 1, 2, 3] }]);
+  });
+
+  it("не сохраняет строку, где выбрана только группа", () => {
+    expect(valuesFromInputs([workout], { ex: [{ g: "Ноги" }, { g: "Пресс", reps: "" }] })).toEqual({
+      values: {},
+      invalid: [],
+    });
+    expect(valuesFromInputs([workout], { ex: [{ g: "Ноги", name: "Присед" }] })).toEqual({
+      values: { ex: [{ g: "Ноги", name: "Присед" }] },
+      invalid: [],
+    });
+  });
+});
+
 describe("заголовок по типу записи", () => {
-  const song: TemplateField = {
-    id: "m",
-    label: "Подо что танцую",
-    kind: "text",
-    unit: null,
-    columns: null,
-  };
+  const song = field({ id: "m", label: "Подо что танцую", kind: "text" });
 
   it("собирает заголовок из даты и полей по подписям", () => {
     const body = { ...template([weight, song]), titlePattern: "Замер от {дата}: {вес} кг {Нет}" };

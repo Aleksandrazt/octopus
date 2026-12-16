@@ -117,6 +117,23 @@ describe("план дня", () => {
     expect(screen.queryByText("Календарь Apple не подключён")).not.toBeInTheDocument();
   });
 
+  it("ведёт напоминание дневника на черновик записи нужного типа", async () => {
+    const soreness = mockPlanItem({
+      day: DAY,
+      title: "Заполнить «Крепатура»",
+      source: "diary",
+      source_ref: "0d1a0000-0000-4000-8000-000000000006",
+    });
+    resetPlanner([soreness]);
+    renderApp(`/planner/${DAY}`);
+
+    await screen.findByText("Заполнить «Крепатура»");
+    expect(within(section("Без времени")).getByRole("link", { name: "Дневник" })).toHaveAttribute(
+      "href",
+      `/diary/day/${DAY}?template=0d1a0000-0000-4000-8000-000000000006`,
+    );
+  });
+
   it("объясняет, как подключить календарь, и показывает его ошибку", async () => {
     open();
     expect(await screen.findByText("Календарь Apple не подключён")).toBeVisible();

@@ -13,8 +13,16 @@ const PLOT_HEIGHT = HEIGHT - PAD.top - PAD.bottom;
  * Динамика числового поля или упражнения: линия по датам записей, точки с подсказкой
  * при наведении, последнее значение и изменение с первого замера в шапке
  */
-export function ProgressChart({ series }: { readonly series: ProgressSeries }) {
+export function ProgressChart({
+  series,
+  subject,
+}: {
+  readonly series: ProgressSeries;
+  /** Чья это динамика, например упражнение: различает графики на одной странице */
+  readonly subject?: string;
+}) {
   const { points } = series;
+  const name = subject ? `${subject}: ${series.label}` : series.label;
   const [hovered, setHovered] = useState<number | null>(null);
   const last = points.at(-1);
   const values = points.map(({ value }) => value);
@@ -29,7 +37,7 @@ export function ProgressChart({ series }: { readonly series: ProgressSeries }) {
 
   return (
     <figure
-      aria-label={`Динамика: ${series.label}`}
+      aria-label={`Динамика: ${name}`}
       className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3"
     >
       <figcaption className="flex flex-col gap-0.5">
@@ -51,7 +59,7 @@ export function ProgressChart({ series }: { readonly series: ProgressSeries }) {
             viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
             className="w-full text-accent"
             role="img"
-            aria-label={`${series.label}: от ${formatNumber(min)} до ${formatNumber(max)}`}
+            aria-label={`${name}: от ${formatNumber(min)} до ${formatNumber(max)}`}
             onMouseLeave={() => setHovered(null)}
           >
             <line

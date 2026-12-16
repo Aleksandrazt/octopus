@@ -254,6 +254,40 @@ def test_template_rules_check_list_rows_by_columns():
         TemplateField(label="Вес", columns=[{"label": "Кг"}])
 
 
+def test_template_choice_groups_and_preset_are_checked():
+    """
+    Проверить варианты выбора, группировку строк по колонке-выбору и строки плана
+    """
+    group = {"id": "g", "label": "Группа", "kind": "choice", "options": ["Ноги", "Пресс"]}
+    name = {"id": "n", "label": "Упражнение", "kind": "text"}
+    exercises = TemplateField(
+        id="ex",
+        label="Упражнения",
+        kind="list",
+        columns=[name, group],
+        group_by="g",
+        preset=[{"n": "Присед", "g": "Ноги"}],
+    )
+    sore = TemplateField(id="legs", label="Ноги", kind="choice", options=["нет", "есть"])
+    rules = TemplateRules(fields=[exercises, sore])
+    rules.check({"ex": [{"n": "Планка", "g": "Пресс"}], "legs": "есть"})
+    for values in ({"ex": [{"g": "Плечи"}]}, {"legs": "сильная"}, {"legs": 1}):
+        with pytest.raises(InvalidValuesError):
+            rules.check(values)
+    invalid_fields = [
+        {"label": "Ноги", "kind": "choice"},
+        {"label": "Ноги", "kind": "choice", "options": ["нет", "Нет"]},
+        {"label": "Вес", "kind": "number", "options": ["кг"]},
+        {"label": "Вес", "group_by": "g"},
+        {"label": "Упражнения", "kind": "list", "columns": [name, group], "group_by": "n"},
+        {"label": "Упражнения", "kind": "list", "columns": [name], "preset": [{"n": 1}]},
+        {"label": "Упражнения", "kind": "list", "columns": [group], "preset": [{"g": "Спина"}]},
+    ]
+    for field in invalid_fields:
+        with pytest.raises(ValidationError):
+            TemplateField.model_validate(field)
+
+
 def test_template_fields_get_ids_and_must_differ():
     """
     Выдать полям идентификаторы и не допустить повторов подписей и идентификаторов
@@ -721,7 +755,14 @@ async def test_diary_template_entries_track_progress(client):
     ids = []
     try:
         template = (await client.get(url)).json()
-        assert template["fields"][0] == {**fields[0], "kind": "number", "columns": None}
+        assert template["fields"][0] == {
+            **fields[0],
+            "kind": "number",
+            "columns": None,
+            "options": None,
+            "group_by": None,
+            "preset": None,
+        }
         assert template["show_in_memories"] is False
 
         for day, weight in (("2047-01-10", 62), ("2047-01-01", 63.5)):
@@ -907,14 +948,34 @@ async def test_diary_default_templates(client):
     assert templates["Цитата"]["title_pattern"] is None
     [exercises] = templates["Спорт"]["fields"]
     assert exercises["kind"] == "list"
-    assert [column["id"] for column in exercises["columns"]] == ["name", "sets", "reps", "weight"]
+    assert [column["id"] for column in exercises["columns"]] == [
+        "name",
+        "group",
+        "sets",
+        "reps",
+        "weight",
+        "weight_mode",
+    ]
+    assert exercises["group_by"] == "group"
+    groups = exercises["columns"][1]["options"]
+    assert groups == ["Ноги", "Руки", "Пресс", "Спина"]
+    soreness = templates["Крепатура"]
+    assert templates["Спорт"]["follow_up_template_id"] == soreness["id_"]
+    # Вопросы крепатуры подписаны группами мышц: по ним сравнения сопоставляют ответы
+    assert [field["label"] for field in soreness["fields"]] == groups
+    assert {field["kind"] for field in soreness["fields"]} == {"choice"}
 
     created = await client.post(
         "/diary/entries",
         json={
             "entry_date": "2049-01-01",
             "template_id": templates["Спорт"]["id_"],
-            "values": {"exercises": [{"name": "Присед", "sets": 3, "reps": 10, "weight": 50}]},
+            "values": {
+                "exercises": [
+                    {"name": "Присед", "group": "Ноги", "sets": 3, "reps": 10, "weight": 50},
+                    {"name": "Мёртвый жук", "weight": 3, "weight_mode": "на каждую руку"},
+                ]
+            },
         },
     )
     assert created.status_code == 201, created.text
@@ -922,11 +983,49 @@ async def test_diary_default_templates(client):
     try:
         entry = (await client.get(f"/diary/entries/{entry_id}")).json()
         assert entry["values"]["exercises"] == [
-            {"name": "Присед", "sets": 3.0, "reps": 10.0, "weight": 50.0}
+            {"name": "Присед", "group": "Ноги", "sets": 3.0, "reps": 10.0, "weight": 50.0},
+            {"name": "Мёртвый жук", "weight": 3.0, "weight_mode": "на каждую руку"},
         ]
         assert entry["title"] == "Тренировка 1 января 2049"
     finally:
         await client.post("/diary/entries/bulk-delete", json=[entry_id])
+
+
+@pytest.mark.anyio
+async def test_diary_template_follow_up_is_checked(client):
+    """
+    Сохранить тип записи следующего дня, отклонить несуществующий и сам шаблон
+    и сбросить ссылку при удалении типа следующего дня
+    """
+    fields = [{"label": "Ноги", "kind": "choice", "options": ["нет", "есть"]}]
+    follow_up = await client.post("/diary/templates", json={"name": "Отклик", "fields": fields})
+    assert follow_up.status_code == 201, follow_up.text
+    follow_up_id = follow_up.json()["id"]
+    missing = await client.post(
+        "/diary/templates",
+        json={"name": "Зал", "fields": fields, "follow_up_template_id": str(uuid4())},
+    )
+    assert missing.status_code == 422
+    assert missing.json()["detail"] == "Типа записи для следующего дня нет"
+    created = await client.post(
+        "/diary/templates",
+        json={"name": "Зал", "fields": fields, "follow_up_template_id": follow_up_id},
+    )
+    assert created.status_code == 201, created.text
+    template_id = created.json()["id"]
+    try:
+        template = (await client.get(f"/diary/templates/{template_id}")).json()
+        assert template["follow_up_template_id"] == follow_up_id
+        itself = await client.patch(
+            f"/diary/templates/{template_id}", json={"follow_up_template_id": template_id}
+        )
+        assert itself.status_code == 422
+        assert (await client.delete(f"/diary/templates/{follow_up_id}")).status_code == 200
+        template = (await client.get(f"/diary/templates/{template_id}")).json()
+        assert template["follow_up_template_id"] is None
+    finally:
+        await client.delete(f"/diary/templates/{template_id}")
+        await client.delete(f"/diary/templates/{follow_up_id}")
 
 
 @pytest.mark.anyio

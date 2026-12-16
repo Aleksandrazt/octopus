@@ -28,6 +28,7 @@ from services.planner.contracts import (
     SuggestionSource,
     TemplateData,
 )
+from services.planner.enums import PlanSource
 from services.planner.recurrence import occurs_on
 from services.planner.schema.plan import (
     CreatePlanItem,
@@ -39,6 +40,8 @@ from services.planner.schema.plan import (
 
 ERROR_CALENDAR_SLOW: Final = "iCloud отвечает слишком долго, попробуй обновить позже"
 ERROR_SOURCE_SLOW: Final = "Раздел не ответил вовремя"
+# Источники, которые ставят одно дело на день: повтор запроса возвращает уже созданное
+ONCE_PER_DAY_SOURCES: Final = frozenset({PlanSource.DIARY})
 
 
 class PlannerService[Session]:
@@ -72,12 +75,17 @@ class PlannerService[Session]:
         """
         return await self._calendar.day(day, zone, fresh=True)
 
-    async def add_item(self, record: CreatePlanItem) -> UUID:
+    async def add_item(self, record: CreatePlanItem) -> tuple[UUID, bool]:
         """
-        Добавить дело в конец дня
+        Добавить дело в конец дня; вернуть его идентификатор и признак, что оно создано сейчас
+
+        Напоминание дневника с той же ссылкой в этот день не дублируется: например,
+        вторая тренировка за день не ставит второе напоминание о крепатуре.
         """
         async with self._stores() as stores:
-            return (await stores.items.create(record)).id_
+            if record.source in ONCE_PER_DAY_SOURCES and record.source_ref is not None:
+                return await stores.items.create_once(record)
+            return (await stores.items.create(record)).id_, True
 
     async def update_item(self, item_id: UUID, record: UpdatePlanItem) -> bool:
         """
