@@ -175,7 +175,7 @@ describe("форма записи", () => {
 
     await user.click(await screen.findByRole("button", { name: "Новая запись" }));
     const dialog = await screen.findByRole("dialog");
-    await user.type(within(dialog).getByLabelText("Название"), "OpenAI");
+    await user.type(within(dialog).getByLabelText("Название"), "Unsplash");
     await user.selectOptions(within(dialog).getByLabelText("Вид"), "API-ключ");
     await user.type(within(dialog).getByLabelText("Ключ"), "sk-test");
     await user.type(within(dialog).getByLabelText("Заметки"), "для публикаций");
@@ -187,7 +187,7 @@ describe("форма записи", () => {
     expect(key).toBeRequired();
     expect(key).toHaveAttribute("aria-invalid", "true");
     expect(key).toHaveAccessibleDescription(/По нему сервис получает значение/);
-    await user.type(key, "openai.api_key");
+    await user.type(key, "unsplash.access_key");
     await user.click(within(services).getByRole("button", { name: "diary" }));
     await user.click(within(services).getByRole("button", { name: "diary" }));
     expect(within(services).getByRole("button", { name: "diary" })).toHaveAttribute(
@@ -196,9 +196,9 @@ describe("форма записи", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
 
-    await screen.findByRole("heading", { name: "OpenAI" });
+    await screen.findByRole("heading", { name: "Unsplash" });
     expect(screen.getByText("API-ключ", { selector: "p" })).toBeInTheDocument();
-    expect(screen.getByText("openai.api_key")).toBeInTheDocument();
+    expect(screen.getByText("unsplash.access_key")).toBeInTheDocument();
     expect(main().getByText("publications")).toBeInTheDocument();
     expect(main().queryByText("diary")).not.toBeInTheDocument();
     expect(screen.getByText("для публикаций")).toBeInTheDocument();
@@ -211,7 +211,7 @@ describe("форма записи", () => {
     const dialog = await screen.findByRole("dialog");
     const key = within(dialog).getByLabelText("Машинный ключ");
     await user.clear(key);
-    await user.type(key, "Open AI");
+    await user.type(key, "My Key");
     await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
 
     expect(key).toHaveAccessibleDescription(/Латиница в нижнем регистре/);

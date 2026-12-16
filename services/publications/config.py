@@ -3,31 +3,25 @@
 """
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Self
 
-from services.common.ai.base import AIProvider
-from services.common.config import optional_url, secret_setting
+from services.common.config import optional_url
 
 DEFAULT_FILES_DIR: Final = "/var/lib/conductor/files"
 DEFAULT_MAX_ILLUSTRATION_BYTES: Final = 10 * 1024 * 1024
-DEFAULT_CREDENTIALS_URL: Final = "http://credentials:8000"
-MODEL_VARIABLES: Final = {AIProvider.OPENAI: "OPENAI_MODEL", AIProvider.DEEPSEEK: "DEEPSEEK_MODEL"}
 
 
 @dataclass(frozen=True, slots=True)
 class PublicationsConfig:
     """
-    Каталог иллюстраций, подключение к Credentials и Diary, модели AI
+    Каталог иллюстраций, предел их размера и подключение к Diary
     """
 
     files_dir: Path
     max_illustration_bytes: int
-    credentials_url: str
-    credentials_token: str = field(repr=False)
     diary_url: str
-    models: dict[AIProvider, str]
 
     @classmethod
     def from_env(cls) -> Self:
@@ -40,12 +34,5 @@ class PublicationsConfig:
         return cls(
             files_dir=Path(os.getenv("FILES_DIR") or DEFAULT_FILES_DIR),
             max_illustration_bytes=max_bytes,
-            credentials_url=os.getenv("CREDENTIALS_URL", DEFAULT_CREDENTIALS_URL),
-            credentials_token=secret_setting("CREDENTIALS_TOKEN"),
             diary_url=optional_url("DIARY_URL"),
-            models={
-                provider: model
-                for provider, variable in MODEL_VARIABLES.items()
-                if (model := os.getenv(variable))
-            },
         )

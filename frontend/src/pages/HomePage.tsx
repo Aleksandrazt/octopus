@@ -54,11 +54,7 @@ function SectionCard({ section, availability }: SectionCardProps) {
         <SectionIcon section={section} size="lg" />
         <span className="flex items-center gap-2">
           {availability === "offline" ? <Badge tone="text-red-300">нет связи</Badge> : null}
-          {section.ready ? (
-            <ArrowUpRight className="size-4 text-faint transition group-hover:text-ink" />
-          ) : (
-            <Badge tone="text-faint">скоро</Badge>
-          )}
+          <ArrowUpRight className="size-4 text-faint transition group-hover:text-ink" />
         </span>
       </div>
       <div>

@@ -13,7 +13,7 @@ import (
 
 // TestHandlerGET проверяет успешный ответ на запрос GET
 func TestHandlerGET(t *testing.T) {
-	for _, serviceName := range []string{"task-manager", "notifications"} {
+	for _, serviceName := range []string{"task-manager", "execution-worker"} {
 		t.Run(serviceName, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, health.Path, nil)
 			recorder := httptest.NewRecorder()

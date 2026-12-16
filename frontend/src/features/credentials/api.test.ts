@@ -17,7 +17,7 @@ const draft: SecretChanges = {
   username: null,
   url: null,
   notes: null,
-  fields: [{ name: "Модель", value: "gpt" }],
+  fields: [{ name: "Модель", value: "v2" }],
   key: null,
   allowedServices: ["publications"],
 };
@@ -113,7 +113,7 @@ describe("toPayload", () => {
       username: null,
       url: null,
       notes: null,
-      fields: [{ name: "Модель", value: "gpt" }],
+      fields: [{ name: "Модель", value: "v2" }],
       key: null,
       allowed_services: ["publications"],
       value: "secret",

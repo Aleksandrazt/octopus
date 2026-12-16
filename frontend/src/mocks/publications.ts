@@ -3,8 +3,6 @@ import { http, HttpResponse } from "msw";
 import { apiUrl } from "./url";
 
 type Status = "draft" | "in_progress" | "published";
-type Provider = "openai" | "deepseek";
-type ReviewKind = "proofreading" | "reading";
 
 /** Иллюстрация в формате ReadIllustration из services/publications/schema/publication.py */
 export interface MockIllustration {
@@ -48,24 +46,8 @@ export interface MockVersion {
   publication_id: string;
   text: string;
   source: "author" | "proofreading";
-  provider: Provider | null;
   created_at: string;
 }
-
-export interface MockReview {
-  id_: string;
-  publication_id: string;
-  provider: Provider;
-  kind: ReviewKind;
-  source_text: string;
-  result: string;
-  notes: string | null;
-  created_at: string;
-}
-
-/** Что «агент» возвращает в моках: вычитка правит опечатку, рецензия — короткий отклик */
-export const MOCK_PROOFREAD_NOTES = "Проверь год выхода: в тексте 1997, в трекере 1979.";
-export const MOCK_READING = "Текст держится на контрасте спокойного тона и тревоги финала.";
 
 let clock = 0;
 function nextTimestamp(): string {
@@ -107,21 +89,14 @@ export function mockIllustration(caption: string | null = null, position = 0): M
 
 const store = new Map<string, MockPublication>();
 const versions: MockVersion[] = [];
-const reviews: MockReview[] = [];
 const diaryEntries = new Set<string>();
-const configured: Record<Provider, boolean> = { openai: false, deepseek: true };
 let diaryConnected = true;
-
-/** Простейшая «вычитка»: исправляет типичную опечатку, чтобы правку было видно */
-function proofread(text: string): string {
-  return text.replaceAll("превет", "привет").replaceAll("Превет", "Привет");
-}
 
 function demoPublications(): MockPublication[] {
   return [
     mockPublication({
       title: "Сталкер",
-      text: "<p>Превет! Пересмотрела осенью и снова провалилась в Зону.</p>",
+      text: "<p>Привет! Пересмотрела осенью и снова провалилась в Зону.</p>",
       plan: [
         { text: "Режиссёр: Андрей Тарковский", done: false },
         { text: "Год: 1979", done: false },
@@ -157,17 +132,12 @@ function demoPublications(): MockPublication[] {
 
 export function resetPublications(
   items: ReadonlyArray<MockPublication> = demoPublications(),
-  {
-    diary = true,
-    providers = { openai: false, deepseek: true },
-  }: { diary?: boolean; providers?: Record<Provider, boolean> } = {},
+  { diary = true }: { diary?: boolean } = {},
 ) {
   store.clear();
   versions.length = 0;
-  reviews.length = 0;
   diaryEntries.clear();
   diaryConnected = diary;
-  Object.assign(configured, providers);
   items.forEach((item) => {
     store.set(item.id_, item);
     if (item.diary_entry_id) {
@@ -239,17 +209,12 @@ function touch(publication: MockPublication, changes: Partial<MockPublication>) 
   return next;
 }
 
-function addVersion(
-  publication: MockPublication,
-  source: MockVersion["source"],
-  provider: Provider | null = null,
-): MockVersion {
+function addVersion(publication: MockPublication, source: MockVersion["source"]): MockVersion {
   const version: MockVersion = {
     id_: crypto.randomUUID(),
     publication_id: publication.id_,
     text: publication.text,
     source,
-    provider,
     created_at: nextTimestamp(),
   };
   versions.unshift(version);
@@ -284,14 +249,6 @@ const byPosition = <T extends { position: number }>(items: T[]) =>
 /** Поддельный Publications API; форматы ответов совпадают с services/publications/main.py */
 export const publicationsHandlers = [
   http.get(url("/features"), () => HttpResponse.json({ diary: diaryConnected })),
-  http.get(url("/ai-providers"), () =>
-    HttpResponse.json({
-      items: [
-        { provider: "openai", name: "ChatGPT", configured: configured.openai },
-        { provider: "deepseek", name: "DeepSeek", configured: configured.deepseek },
-      ],
-    }),
-  ),
   http.get(url(""), ({ request }) => {
     const statuses = new URL(request.url).searchParams.getAll("status");
     const items = publicationItems()
@@ -482,40 +439,5 @@ export const publicationsHandlers = [
   http.post(url("/:id/versions"), ({ params }) => {
     const publication = store.get(String(params.id));
     return publication ? created(snapshot(publication).id_) : notFound();
-  }),
-  http.get(url("/:id/reviews"), ({ params }) => {
-    if (!store.has(String(params.id))) {
-      return notFound();
-    }
-    return HttpResponse.json({
-      items: reviews.filter((review) => review.publication_id === params.id),
-    });
-  }),
-  http.post(url("/:id/reviews"), async ({ params, request }) => {
-    const publication = store.get(String(params.id));
-    if (!publication) {
-      return notFound();
-    }
-    const { provider, kind } = (await request.json()) as { provider: Provider; kind: ReviewKind };
-    if (!configured[provider]) {
-      return HttpResponse.json({ detail: `Для ${provider} не настроен ключ` }, { status: 503 });
-    }
-    const review: MockReview = {
-      id_: crypto.randomUUID(),
-      publication_id: publication.id_,
-      provider,
-      kind,
-      source_text: publication.text,
-      result: kind === "proofreading" ? proofread(publication.text) : MOCK_READING,
-      notes: kind === "proofreading" ? MOCK_PROOFREAD_NOTES : null,
-      created_at: nextTimestamp(),
-    };
-    if (kind === "proofreading") {
-      snapshot(publication);
-      const corrected = touch(publication, { text: review.result });
-      addVersion(corrected, "proofreading", provider);
-    }
-    reviews.unshift(review);
-    return HttpResponse.json(review, { status: 201 });
   }),
 ];

@@ -4,6 +4,7 @@ import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
 
 import { resetSecrets } from "@/mocks/credentials";
+import { resetDevelopment, resetDevelopmentWorkspace } from "@/mocks/development";
 import { resetDiary } from "@/mocks/diary";
 import { resetPlanner } from "@/mocks/planner";
 import { resetPublications } from "@/mocks/publications";
@@ -28,6 +29,8 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetSecrets();
+  resetDevelopment();
+  resetDevelopmentWorkspace();
   resetDiary();
   resetWishes();
   resetTracker([]);

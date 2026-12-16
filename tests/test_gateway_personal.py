@@ -81,7 +81,6 @@ def upstream_response(status: int, body: bytes, headers: dict[str, str]) -> http
         ("GET", "/credentials/export", "credentials.test"),
         ("POST", "/credentials/import", "credentials.test"),
         ("GET", "/publications/features", "publications.test"),
-        ("GET", "/publications/ai-providers", "publications.test"),
         ("POST", f"/publications/{RECORD}/publish", "publications.test"),
         ("POST", f"/publications/{RECORD}/diary-entry", "publications.test"),
         ("GET", f"/publications/illustrations/{RECORD}/content", "publications.test"),
@@ -89,7 +88,6 @@ def upstream_response(status: int, body: bytes, headers: dict[str, str]) -> http
         ("PATCH", f"/publications/quotes/{RECORD}", "publications.test"),
         ("GET", f"/publications/{RECORD}/versions", "publications.test"),
         ("POST", f"/publications/versions/{RECORD}/restore", "publications.test"),
-        ("POST", f"/publications/{RECORD}/reviews", "publications.test"),
         ("GET", "/roadmap", "roadmap.test"),
         ("GET", "/planner/days/2026-12-16", "planner.test"),
         ("GET", "/planner/suggestions", "planner.test"),
@@ -150,6 +148,15 @@ async def test_gateway_hides_internal_secrets(gateway_client):  # noqa: F811
     Не открывать маршрут выдачи секретов сервисам
     """
     assert (await gateway_client.get("/internal/secrets/any")).status_code == 404
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_gateway_drops_publication_reviews(gateway_client, method):  # noqa: F811
+    """
+    Не проксировать убранную AI-проверку публикаций
+    """
+    response = await gateway_client.request(method, f"/publications/{RECORD}/reviews", json={})
+    assert response.status_code == 404
 
 
 async def test_gateway_streams_multipart_and_files(gateway_client):  # noqa: F811
@@ -225,26 +232,6 @@ async def test_gateway_streamed_route_reports_unavailable_service(gateway_client
         app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
         response = await gateway_client.get(f"/diary/photos/{RECORD}/content")
     assert response.status_code == 503
-
-
-async def test_gateway_uses_ai_budget_for_reviews(gateway_client, monkeypatch):  # noqa: F811
-    """
-    Ждать ответа на AI-проверку дольше обычного таймаута Gateway
-    """
-    monkeypatch.setenv("AI_REQUEST_SECONDS", "40")
-    seen = {}
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        """
-        Сохранить таймаут запроса
-        """
-        seen["timeout"] = request.extensions["timeout"]["read"]
-        return httpx.Response(201, json={})
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as upstream:
-        app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
-        await gateway_client.post(f"/publications/{RECORD}/reviews", json={})
-    assert seen["timeout"] == 42
 
 
 @pytest.mark.parametrize(

@@ -21,9 +21,11 @@ describe("HttpClient", () => {
       }),
     );
 
-    await client.get("/echo", anySchema, { query: { search: "git", kind: undefined, limit: 5 } });
+    await client.get("/echo", anySchema, {
+      query: { search: "git", kind: undefined, limit: 5, status: [2, 3], role: [] },
+    });
 
-    expect(received).toBe("?search=git&limit=5");
+    expect(received).toBe("?search=git&limit=5&status=2&status=3");
   });
 
   it("отправляет тело JSON и проверяет ответ схемой", async () => {

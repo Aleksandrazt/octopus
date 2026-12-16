@@ -42,6 +42,7 @@ class ScenarioState:
     pause: PauseReason | None = None
     pause_data: dict[str, JsonValue] | None = None
     review_decision: ReviewDecision | None = None
+    # Повторная команда проверки из снимков прежних запусков разработки
     review_command: Action | None = None
 
     def current_command(self, scenario: Scenario) -> LiteralStep | ResultStep | Action:
@@ -110,17 +111,6 @@ class ScenarioState:
         self.step_index += 1
         self.status = RunStatus.RUNNING
         return self.schedule(scenario)
-
-    def schedule_repeat(self, command: Action, task_id: UUID) -> Task:
-        """
-        Назначает дополнительную команду для текущего основного шага
-        """
-        self.step = command.id
-        self.task_id = task_id
-        self.status = RunStatus.RUNNING
-        self.pause = None
-        self.review_command = command
-        return Task(id=task_id, type=command.type, input=command.input)
 
     def pause_review(
         self, scenario: Scenario, outcome: TaskState, failure: StepFailure | None

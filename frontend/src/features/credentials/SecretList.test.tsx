@@ -8,8 +8,8 @@ import { server } from "@/test/server";
 
 const SECRETS = [
   mockSecret({ name: "GitHub", kind: "password", username: "demo", value: "1" }),
-  mockSecret({ name: "OpenAI", kind: "api_key", value: "2" }),
-  mockSecret({ name: "DeepSeek", kind: "api_key", value: "3" }),
+  mockSecret({ name: "Unsplash", kind: "api_key", value: "2" }),
+  mockSecret({ name: "Mapbox", kind: "api_key", value: "3" }),
   mockSecret({ name: "Wi-Fi", kind: "note", value: "4" }),
 ];
 
@@ -24,7 +24,7 @@ describe("список учётных данных", () => {
   it("ищет по названию после паузы во вводе", async () => {
     resetSecrets(SECRETS);
     const { user } = renderApp("/credentials");
-    await screen.findByRole("link", { name: /OpenAI/ });
+    await screen.findByRole("link", { name: /Unsplash/ });
 
     await user.type(screen.getByPlaceholderText(/Поиск по названию/), "git");
 
@@ -34,7 +34,7 @@ describe("список учётных данных", () => {
   it("сообщает, что ничего не найдено", async () => {
     resetSecrets(SECRETS);
     const { user } = renderApp("/credentials");
-    await screen.findByRole("link", { name: /OpenAI/ });
+    await screen.findByRole("link", { name: /Unsplash/ });
 
     await user.type(screen.getByPlaceholderText(/Поиск по названию/), "нет такого");
 
@@ -52,7 +52,7 @@ describe("список учётных данных", () => {
       "aria-pressed",
       "true",
     );
-    expect(await listedNames()).toEqual(["DeepSeekAPI-ключ", "OpenAIAPI-ключ"]);
+    expect(await listedNames()).toEqual(["MapboxAPI-ключ", "UnsplashAPI-ключ"]);
 
     await user.click(screen.getByRole("button", { name: "Все" }));
     expect(await screen.findByRole("link", { name: /Wi-Fi/ })).toBeInTheDocument();
@@ -73,7 +73,7 @@ describe("список учётных данных", () => {
 
     await user.click(await screen.findByRole("button", { name: "Показать ещё" }));
 
-    expect(await screen.findByRole("link", { name: /OpenAI/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Unsplash/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /GitHub/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Показать ещё" })).not.toBeInTheDocument();
   });

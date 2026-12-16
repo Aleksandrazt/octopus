@@ -7,7 +7,6 @@ from enum import StrEnum
 import sqlalchemy as sa
 from alembic import op
 
-from services.common.ai.base import AIProvider
 from services.common.db.types import pg_enum
 
 revision = "0001_create_publications"
@@ -38,6 +37,16 @@ class PublicationStatus(StrEnum):
     SCHEDULING = "scheduling"
     SCHEDULED = "scheduled"
     FAILED = "failed"
+
+
+class AIProvider(StrEnum):
+    """
+    AI-провайдер проверки
+    """
+
+    CLAUDE = "claude"
+    OPENAI = "openai"
+    DEEPSEEK = "deepseek"
 
 
 class ReviewKind(StrEnum):

@@ -9,14 +9,12 @@ import {
   type LucideIcon,
   Megaphone,
   ShoppingBag,
-  Workflow,
 } from "lucide-react";
 
 import type { ServiceName } from "@/api/services";
 
 export const SECTION_IDS = [
-  "projects",
-  "workflow",
+  "development",
   "planner",
   "publications",
   "diary",
@@ -39,31 +37,18 @@ export interface Section {
   readonly glow: string;
   /** Сервисы за Gateway, без которых раздел не работает */
   readonly services: ReadonlyArray<ServiceName>;
-  /** Раздел уже открывается; остальные пока показывают заглушку */
-  readonly ready: boolean;
 }
 
 /** Реестр разделов: меню входа и боковая панель строятся по нему, новый раздел — новая запись */
 export const SECTIONS = {
-  projects: {
-    id: "projects",
-    title: "Проекты",
-    description: "Репозитории, задачи Битрикс24 и сценарий разработки",
+  development: {
+    id: "development",
+    title: "Разработка",
+    description: "Задачи Битрикс24 по проектам, репозитории и сценарий разработки",
     icon: FolderGit2,
     tone: "from-sky-400 to-blue-600",
     glow: "shadow-sky-500/30",
     services: ["development"],
-    ready: false,
-  },
-  workflow: {
-    id: "workflow",
-    title: "Сценарии",
-    description: "Фоновые задачи и линейные сценарии из шагов",
-    icon: Workflow,
-    tone: "from-violet-400 to-fuchsia-600",
-    glow: "shadow-violet-500/30",
-    services: ["workflow", "task-manager"],
-    ready: false,
   },
   planner: {
     id: "planner",
@@ -74,17 +59,15 @@ export const SECTIONS = {
     tone: "from-orange-300 to-red-500",
     glow: "shadow-orange-500/30",
     services: ["planner"],
-    ready: true,
   },
   publications: {
     id: "publications",
     title: "Публикации",
-    description: "Заготовки постов: редактор, картинки, цитаты, вычитка и рецензия агентом",
+    description: "Заготовки постов: редактор, картинки, цитаты, план и версии текста",
     icon: Megaphone,
     tone: "from-amber-300 to-orange-500",
     glow: "shadow-amber-500/30",
     services: ["publications"],
-    ready: true,
   },
   diary: {
     id: "diary",
@@ -94,7 +77,6 @@ export const SECTIONS = {
     tone: "from-rose-400 to-pink-600",
     glow: "shadow-rose-500/30",
     services: ["diary"],
-    ready: true,
   },
   media: {
     id: "media",
@@ -106,7 +88,6 @@ export const SECTIONS = {
     glow: "shadow-slate-400/30",
     // Всё работает в браузере, сервисы за Gateway не нужны
     services: [],
-    ready: true,
   },
   tracker: {
     id: "tracker",
@@ -116,7 +97,6 @@ export const SECTIONS = {
     tone: "from-indigo-400 to-purple-600",
     glow: "shadow-indigo-500/30",
     services: ["tracker"],
-    ready: true,
   },
   wishlist: {
     id: "wishlist",
@@ -126,7 +106,6 @@ export const SECTIONS = {
     tone: "from-emerald-300 to-teal-600",
     glow: "shadow-emerald-500/30",
     services: ["wishlist"],
-    ready: true,
   },
   credentials: {
     id: "credentials",
@@ -136,7 +115,6 @@ export const SECTIONS = {
     tone: "from-cyan-300 to-sky-600",
     glow: "shadow-cyan-500/30",
     services: ["credentials"],
-    ready: true,
   },
   roadmap: {
     id: "roadmap",
@@ -146,7 +124,6 @@ export const SECTIONS = {
     tone: "from-lime-300 to-green-600",
     glow: "shadow-lime-500/30",
     services: ["roadmap"],
-    ready: true,
   },
 } as const satisfies Record<SectionId, Section>;
 

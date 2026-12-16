@@ -43,7 +43,7 @@ function withAllStatuses(path: string) {
   return path.includes("status=") ? path : `${path}${path.includes("?") ? "&" : "?"}status=all`;
 }
 
-function open(path = "/tracker") {
+function open(path = "/tracker/movies") {
   resetTracker([stalker, mirror, frieren, elden]);
   return renderApp(withAllStatuses(path));
 }
@@ -96,10 +96,20 @@ describe("трекер: страница", () => {
     expect(screen.queryByRole("listitem", { name: "Фрирен" })).not.toBeInTheDocument();
   });
 
+  it("первыми идут книги и открываются по умолчанию", async () => {
+    const dune = mockItem({ kind: "book", title: "Дюна", status: "in_progress" });
+    resetTracker([stalker, dune]);
+    renderApp("/tracker");
+    expect(await screen.findByRole("listitem", { name: "Дюна" })).toBeInTheDocument();
+    expect(screen.queryByRole("listitem", { name: "Сталкер" })).not.toBeInTheDocument();
+    const shelves = screen.getAllByRole("link", { name: /Книги|Кино/ });
+    expect(shelves[0]).toHaveAccessibleName(/Книги/);
+  });
+
   it("по умолчанию показывает только текущие", async () => {
     const solaris = mockItem({ kind: "movie", title: "Солярис", status: "in_progress" });
     resetTracker([stalker, mirror, solaris]);
-    renderApp("/tracker");
+    renderApp("/tracker/movies");
     expect(await screen.findByRole("listitem", { name: "Солярис" })).toBeInTheDocument();
     expect(screen.queryByRole("listitem", { name: "Сталкер" })).not.toBeInTheDocument();
     expect(screen.queryByRole("listitem", { name: "Зеркало" })).not.toBeInTheDocument();

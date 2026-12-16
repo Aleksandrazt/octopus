@@ -46,15 +46,14 @@ func (r workerResponse) toOutcome(taskID string) (outcome, error) {
 
 // httpWorker исполняет команду на заданном HTTP-воркере
 type httpWorker struct {
-	client        *http.Client
-	url           string
-	timeout       time.Duration
-	claudeTimeout time.Duration
+	client  *http.Client
+	url     string
+	timeout time.Duration
 }
 
 // execute отправляет команду и проверяет ответ воркера
 func (w httpWorker) execute(ctx context.Context, command task.Task) (outcome, error) {
-	ctx, cancel := context.WithTimeout(ctx, w.timeoutFor(command.Type))
+	ctx, cancel := context.WithTimeout(ctx, w.timeout)
 	defer cancel()
 	body, err := w.post(ctx, command)
 	if err != nil {
@@ -65,14 +64,6 @@ func (w httpWorker) execute(ctx context.Context, command task.Task) (outcome, er
 		return outcome{}, fmt.Errorf("разбор ответа воркера %s: %w", w.url, err)
 	}
 	return response.toOutcome(command.ID)
-}
-
-// timeoutFor выбирает бюджет запроса по типу команды
-func (w httpWorker) timeoutFor(kind string) time.Duration {
-	if w.claudeTimeout > 0 && task.UsesClaude(kind) {
-		return w.claudeTimeout
-	}
-	return w.timeout
 }
 
 // post отправляет команду воркеру и возвращает тело успешного HTTP-ответа

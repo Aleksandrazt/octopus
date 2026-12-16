@@ -48,6 +48,5 @@ class Service(StrEnum):
     CREDENTIALS = "credentials"
     EXECUTION_WORKER = "execution-worker"
     TASK_MANAGER = "task-manager"
-    NOTIFICATIONS = "notifications"
     ROADMAP = "roadmap"
     PLANNER = "planner"

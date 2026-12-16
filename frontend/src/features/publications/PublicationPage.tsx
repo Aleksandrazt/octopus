@@ -11,7 +11,6 @@ import { cn } from "@/lib/cn";
 import { useAutosave, useLeaveWarning } from "@/lib/autosave";
 import { useStoredFlag } from "@/lib/useStoredFlag";
 
-import { AIPanel } from "./AIPanel";
 import { publicationsApi, type EditableStatus, type Publication } from "./api";
 import {
   publicationKeys,
@@ -30,12 +29,10 @@ import { htmlToPlain } from "./text";
 import { TextEditor } from "./TextEditor";
 import { VersionsTab } from "./VersionsTab";
 
-/** Ключ localStorage: развёрнута ли панель агента; по умолчанию свёрнута, чтобы не мешать тексту */
-const AGENT_PANEL_KEY = "conductor.publications.agentPanelOpen";
 /** Ключ localStorage: развёрнут ли план; по умолчанию открыт, в него подглядывают по ходу */
 const PLAN_PANEL_KEY = "conductor.publications.planPanelOpen";
 
-/** Открытая публикация: редактор, картинки, цитаты, версии и AI-проверка */
+/** Открытая публикация: редактор, картинки, цитаты, версии и план */
 export function PublicationPage() {
   const { publicationId = "" } = useParams();
   const query = usePublication(publicationId);
@@ -67,7 +64,6 @@ function Workspace({ publication }: { readonly publication: Publication }) {
   // Начальный план — тот же массив, что в состоянии: иначе автосохранение сочтёт его изменённым
   const [initialPlan] = useState(() => editablePlan(publication.plan));
   const [plan, setPlan] = useState(initialPlan);
-  const [agentOpen, toggleAgent] = useStoredFlag(AGENT_PANEL_KEY, false);
   const [planOpen, togglePlan] = useStoredFlag(PLAN_PANEL_KEY, true);
 
   const saveTitle = useCallback(
@@ -83,7 +79,7 @@ function Workspace({ publication }: { readonly publication: Publication }) {
   );
   const planSave = useAutosave(plan, initialPlan, savePlan);
 
-  /** Перед вычиткой, версией и публикацией сервер должен знать последний текст */
+  /** Перед версией и публикацией сервер должен знать последний текст */
   const flush = useCallback(async () => {
     await Promise.all([titleSave.flush(), textSave.flush(), planSave.flush()]);
   }, [titleSave, textSave, planSave]);
@@ -93,7 +89,7 @@ function Workspace({ publication }: { readonly publication: Publication }) {
   useLeaveWarning(dirty || failed);
 
   /**
-   * Действие, которое меняет текст на сервере (вычитка, возврат версии): редактор
+   * Действие, которое меняет текст на сервере (возврат версии): редактор
    * закрыт для ввода, пока оно идёт, а потом показывает текст с сервера
    */
   const [textLocked, setTextLocked] = useState(false);
@@ -158,9 +154,7 @@ function Workspace({ publication }: { readonly publication: Publication }) {
         <div
           className={cn(
             "mx-auto grid max-w-[1600px] gap-6 px-4 py-6 md:px-8",
-            agentOpen || planOpen
-              ? "lg:grid-cols-[minmax(0,1fr)_320px]"
-              : "lg:grid-cols-[minmax(0,1fr)_auto]",
+            planOpen ? "lg:grid-cols-[minmax(0,1fr)_320px]" : "lg:grid-cols-[minmax(0,1fr)_auto]",
           )}
         >
           <div className="flex min-w-0 flex-col gap-4">
@@ -205,16 +199,9 @@ function Workspace({ publication }: { readonly publication: Publication }) {
               </Tabs.Content>
             </Tabs.Root>
           </div>
-          {/* План и агент рядом с текстом и не уезжают при прокрутке длинного поста */}
+          {/* План рядом с текстом и не уезжают при прокрутке длинного поста */}
           <div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto">
             <PlanPanel plan={plan} onChange={setPlan} open={planOpen} onToggle={togglePlan} />
-            <AIPanel
-              publicationId={publication.id}
-              flush={flush}
-              changeText={changeText}
-              open={agentOpen}
-              onToggle={toggleAgent}
-            />
           </div>
         </div>
       </div>

@@ -7,9 +7,7 @@ import { http, HttpResponse } from "msw";
 import { apiUrl } from "@/mocks/url";
 import { server } from "@/test/server";
 import {
-  MOCK_PROOFREAD_NOTES,
   mockIllustration,
-  MOCK_READING,
   mockPublication,
   mockVersions,
   publicationItems,
@@ -35,11 +33,6 @@ const published = mockPublication({
 function open(path = "/publications", options?: Parameters<typeof resetPublications>[1]) {
   resetPublications([draft, inWork, published], options);
   return renderApp(path);
-}
-
-/** Панель агента по умолчанию свёрнута: тестам с вычиткой и рецензией её нужно развернуть */
-async function expandAgent(user: { click: (element: Element) => Promise<void> }) {
-  await user.click(await screen.findByRole("button", { name: "Агент" }));
 }
 
 function stored(id: string) {
@@ -147,55 +140,30 @@ describe("публикации: редактор", () => {
     await waitFor(() => expect(stored(inWork.id_)?.text).toBe("<p>Ушла</p>"));
   });
 
-  it("вычитка заменяет текст в редакторе и сохраняет версии", async () => {
-    const { user } = open(`/publications/${draft.id_}`);
-    const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
-    expect(editor).toHaveTextContent("Превет!");
-    await expandAgent(user);
-    const agent = await screen.findByRole("radio", { name: /DeepSeek/ });
-    await waitFor(() => expect(agent).toBeChecked());
-    expect(screen.getByRole("radio", { name: /ChatGPT/ })).toBeDisabled();
+  it("сравнивает сохранённую версию с текущим текстом и возвращает её", async () => {
+    const { user } = open(`/publications/${inWork.id_}`);
+    await user.click(await screen.findByRole("tab", { name: "Версии" }));
+    await user.click(await screen.findByRole("button", { name: "Сохранить версию" }));
+    await waitFor(() => expect(mockVersions()).toHaveLength(1));
 
-    await user.click(screen.getByRole("button", { name: "Отправить на проверку" }));
-    await waitFor(() => expect(editor).toHaveTextContent("Привет! Пересмотрела осенью."));
-    expect(await screen.findByText(MOCK_PROOFREAD_NOTES)).toBeInTheDocument();
-    expect(stored(draft.id_)?.text).toBe("<p>Привет! Пересмотрела <b>осенью</b>.</p>");
-    expect(mockVersions().map((version) => version.source)).toEqual(["proofreading", "author"]);
+    await user.click(screen.getByRole("tab", { name: "Текст" }));
+    const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
+    act(() => editor.focus());
+    await user.paste("Лучшее");
+    await waitFor(() => expect(stored(inWork.id_)?.text).toBe("<p>Лучшее</p>"));
 
     await user.click(screen.getByRole("tab", { name: "Версии" }));
     const list = await screen.findByRole("list", { name: "Версии" });
-    expect(within(list).getAllByRole("button")).toHaveLength(2);
-    await user.click(within(list).getByRole("button", { name: /Авторский текст/ }));
+    expect(within(list).getByRole("button", { name: /Авторский текст/ })).toBeInTheDocument();
     const diff = await screen.findByTestId("version-diff");
-    expect(within(diff).getByText("Превет", { selector: "del" })).toBeInTheDocument();
-    expect(within(diff).getByText("Привет", { selector: "ins" })).toBeInTheDocument();
+    expect(within(diff).getByText("Лучшее", { selector: "ins" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Вернуть эту версию" }));
-    await waitFor(() => expect(stored(draft.id_)?.text).toBe(draft.text));
+    await waitFor(() => expect(stored(inWork.id_)?.text).toBe(inWork.text));
     await user.click(screen.getByRole("tab", { name: "Текст" }));
-    expect(await screen.findByRole("textbox", { name: "Текст публикации" })).toHaveTextContent(
-      "Превет!",
+    expect(await screen.findByRole("textbox", { name: "Текст публикации" })).not.toHaveTextContent(
+      "Лучшее",
     );
-  });
-
-  it("показывает рецензию, не меняя текст", async () => {
-    const { user } = open(`/publications/${draft.id_}`);
-    await expandAgent(user);
-    await waitFor(() => expect(screen.getByRole("radio", { name: /DeepSeek/ })).toBeChecked());
-    await user.click(screen.getByRole("button", { name: "Получить рецензию" }));
-    expect(await screen.findByText(MOCK_READING)).toBeInTheDocument();
-    expect(stored(draft.id_)?.text).toBe(draft.text);
-    expect(mockVersions()).toEqual([]);
-  });
-
-  it("без ключей агенты недоступны", async () => {
-    const { user } = open(`/publications/${draft.id_}`, {
-      providers: { openai: false, deepseek: false },
-    });
-    await expandAgent(user);
-    expect(await screen.findByText(/Ни у одного агента нет ключа/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Отправить на проверку" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Получить рецензию" })).toBeDisabled();
   });
 
   it("отмечает пост выложенным со ссылкой и записью в дневнике", async () => {
@@ -450,54 +418,6 @@ describe("публикации: вкладки и ошибки", () => {
     expect(await screen.findByText("Сохранено")).toBeInTheDocument();
   });
 
-  it("закрывает редактор для ввода, пока агент вычитывает текст", async () => {
-    let release: () => void = () => undefined;
-    const answered = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    server.use(
-      http.post(apiUrl("/publications/:id/reviews"), async () => {
-        await answered;
-        return undefined;
-      }),
-    );
-    const { user } = open(`/publications/${draft.id_}`);
-    const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
-    await expandAgent(user);
-    await waitFor(() => expect(screen.getByRole("radio", { name: /DeepSeek/ })).toBeChecked());
-    await user.click(screen.getByRole("button", { name: "Отправить на проверку" }));
-    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "false"));
-    expect(screen.getByRole("button", { name: "Жирный" })).toBeDisabled();
-    release();
-    await waitFor(() => expect(editor).toHaveTextContent("Привет!"));
-    expect(editor).toHaveAttribute("contenteditable", "true");
-  });
-
-  it("откатывает вычитку и показывает историю ответов", async () => {
-    const { user } = open(`/publications/${draft.id_}`);
-    const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
-    await expandAgent(user);
-    await waitFor(() => expect(screen.getByRole("radio", { name: /DeepSeek/ })).toBeChecked());
-    await user.click(screen.getByRole("button", { name: "Получить рецензию" }));
-    await screen.findByText(MOCK_READING);
-    await user.click(screen.getByRole("button", { name: "Отправить на проверку" }));
-    await waitFor(() => expect(editor).toHaveTextContent("Привет!"));
-
-    // Уведомления живут дольше одного теста, поэтому берём кнопку последнего
-    const undo = await screen.findAllByRole("button", { name: "Откатить" });
-    // Тост sonner ловит указатель через setPointerCapture, которого нет в jsdom
-    const [latest] = undo;
-    if (latest) {
-      fireEvent.click(latest);
-    }
-    await waitFor(() => expect(editor).toHaveTextContent("Превет!"));
-    expect(stored(draft.id_)?.text).toBe(draft.text);
-
-    await user.click(screen.getByText(/История ответов/));
-    await user.click(screen.getByRole("button", { name: /Рецензия · DeepSeek/ }));
-    expect(await screen.findByText(MOCK_READING)).toBeInTheDocument();
-  });
-
   it("сохраняет версию вручную", async () => {
     const { user } = open(`/publications/${draft.id_}`);
     await user.click(await screen.findByRole("tab", { name: "Версии" }));
@@ -543,24 +463,7 @@ describe("публикации: вкладки и ошибки", () => {
   });
 });
 
-describe("публикации: панель агента", () => {
-  it("свёрнута по умолчанию и помнит, что её развернули", async () => {
-    const { user, unmount } = open(`/publications/${draft.id_}`);
-    const toggle = await screen.findByRole("button", { name: "Агент" });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("button", { name: "Отправить на проверку" })).toBeNull();
-
-    await user.click(toggle);
-    expect(screen.getByRole("button", { name: "Агент" })).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("button", { name: "Отправить на проверку" })).toBeInTheDocument();
-    unmount();
-
-    const reopened = open(`/publications/${draft.id_}`);
-    await screen.findByRole("button", { name: "Отправить на проверку" });
-    await reopened.user.click(screen.getByRole("button", { name: "Агент" }));
-    expect(screen.queryByRole("button", { name: "Отправить на проверку" })).toBeNull();
-  });
-
+describe("публикации: длинный текст", () => {
   it("не ограничивает длину текста лимитами Telegram", async () => {
     const long = mockPublication({ title: "Длинный", text: `<p>${"слово ".repeat(1000)}</p>` });
     resetPublications([long]);

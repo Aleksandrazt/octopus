@@ -18,7 +18,7 @@ export interface TrackerShelf {
   readonly creators: string;
 }
 
-export const SHELF_IDS = ["movies", "shows", "games", "books", "playlists"] as const;
+export const SHELF_IDS = ["books", "movies", "shows", "games", "playlists"] as const;
 export type ShelfId = (typeof SHELF_IDS)[number];
 
 /** Реестр вкладок трекера: новая вкладка — новая запись */
@@ -90,7 +90,7 @@ export const SHELVES: Readonly<Record<ShelfId, TrackerShelf>> = {
   },
 };
 
-export const DEFAULT_SHELF: ShelfId = "movies";
+export const DEFAULT_SHELF: ShelfId = "books";
 
 export const KIND_LABELS: Readonly<Record<TitleKind, string>> = {
   movie: "Фильм",

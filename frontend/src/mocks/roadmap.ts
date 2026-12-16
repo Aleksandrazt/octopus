@@ -37,7 +37,7 @@ export function mockRoadmap() {
       ]),
     ]),
     part("Планы развития", [
-      section("Списки дел на день с ChatGPT", [item("Список дел"), item("План вместе с ChatGPT")]),
+      section("Списки дел на день", [item("Список дел"), item("План на день")]),
       section("Только текст", []),
     ]),
   ];

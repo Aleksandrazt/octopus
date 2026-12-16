@@ -61,6 +61,7 @@ class PauseReason(StrEnum):
 
     MANUAL_ACTION = "manual_action"
     MERGE_CONFLICT = "merge_conflict"
+    # Ожидание решения по шагу ручной проверки; имя сохранено ради прежних снимков
     DEVELOPMENT_REVIEW = "development_review"
 
 

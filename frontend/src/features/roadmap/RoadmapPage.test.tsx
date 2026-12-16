@@ -51,7 +51,7 @@ describe("планы проекта", () => {
 
     await user.click(screen.getByRole("button", { name: "Впереди" }));
     expect(router.state.location.search).toBe("?show=planned");
-    expect(sectionTitles()).toEqual(["Списки дел на день с ChatGPT"]);
+    expect(sectionTitles()).toEqual(["Списки дел на день"]);
     expect(screen.queryByRole("region", { name: "Что сделано" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Сделано" }));
@@ -97,7 +97,7 @@ describe("планы проекта", () => {
     expect(isShowFilter(null)).toBe(false);
     const sections = mockRoadmap().parts[1]?.sections ?? [];
     expect(visibleSections(sections as never, "all").map(({ title }) => title)).toEqual([
-      "Списки дел на день с ChatGPT",
+      "Списки дел на день",
     ]);
   });
 });

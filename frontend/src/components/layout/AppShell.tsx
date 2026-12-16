@@ -17,11 +17,16 @@ import { GatewayStatus } from "./GatewayStatus";
 export function AppShell() {
   return (
     <div className="flex h-full flex-col md:flex-row">
-      <aside className="hidden w-60 shrink-0 border-r border-line bg-sidebar md:flex">
+      {/* Панель прокручивается сама: раскрытое состояние сервисов не растягивает страницу */}
+      <aside className="hidden w-60 shrink-0 overflow-y-auto border-r border-line bg-sidebar md:flex">
         <SidebarContent />
       </aside>
       <MobileTopBar />
-      <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
+      {/*
+        relative делает main опорным блоком для абсолютных элементов разделов, например
+        скрытых подписей sr-only: иначе они крепятся к body и дают странице вторую прокрутку
+      */}
+      <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
         <Outlet />
       </main>
     </div>
@@ -42,7 +47,7 @@ function MobileTopBar() {
       </header>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60 md:hidden" />
-        <Dialog.Content className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] border-r border-line bg-sidebar shadow-2xl md:hidden">
+        <Dialog.Content className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] overflow-y-auto border-r border-line bg-sidebar shadow-2xl md:hidden">
           <VisuallyHidden.Root>
             <Dialog.Title>Разделы</Dialog.Title>
             <Dialog.Description>Выбор раздела и состояние связи с Gateway</Dialog.Description>

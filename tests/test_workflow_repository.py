@@ -1,17 +1,15 @@
 """
-Проверки изоляции повреждённых запусков и настроек уведомлений
+Проверки изоляции повреждённых запусков и схемы хранилища Workflow
 """
 
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 
-from services.workflow.development_policy import DevelopmentCategory
 from services.workflow.models import ScenarioRun
-from services.workflow.run_types import RunStatus
-from services.workflow.scenario import ScenarioState
 from services.workflow.scenario_repository import CORRUPT_RUN_ERROR, ScenarioRepository
+from tests.postgres import migrate_service
 
 pytestmark = pytest.mark.anyio
 
@@ -51,16 +49,8 @@ async def test_invalid_run_is_quarantined_without_losing_next_command():
     assert valid.checked_at is not None
 
 
-async def test_notifications_are_opt_in():
+def test_workflow_migrations_match_models():
     """
-    Регистрирует переход только при подключённой очереди уведомлений
+    Миграции Workflow применяются повторно и совпадают с моделями, включая прежние таблицы
     """
-    db = AsyncMock()
-    state = ScenarioState(uuid4(), "drafts", uuid4(), status=RunStatus.SUCCEEDED)
-    await DevelopmentCategory().after_transition(db, state)
-    assert not db.mock_calls
-    repository = AsyncMock()
-    factory = Mock(return_value=repository)
-    await DevelopmentCategory(factory).after_transition(db, state)
-    factory.assert_called_once_with(db)
-    repository.enqueue.assert_awaited_once_with(state.run_id, "succeeded")
+    migrate_service("workflow", "workflow")

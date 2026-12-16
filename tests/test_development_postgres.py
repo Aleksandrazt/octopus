@@ -199,3 +199,50 @@ async def test_repository_rollback_and_tied_keys(migrated_postgres):
             )
     finally:
         await engine.dispose()
+
+
+async def test_project_bitrix_groups_many_to_many(migrated_postgres):
+    """
+    Проект хранит набор проектов Битрикс24, список фильтруется по связи, удаление каскадное
+    """
+    transport = httpx.ASGITransport(app=app)
+    created: list[str] = []
+    async with (
+        httpx.AsyncClient(transport=transport, base_url="http://test") as client,
+        app.router.lifespan_context(app),
+    ):
+        try:
+            for name in ("API repo A", "API repo B"):
+                response = await client.post("/projects", json={"name": name, "local_path": "/w"})
+                created.append(response.json()["id"])
+            first, second = created
+            groups = [{"id": 7, "name": "Сайт"}, {"id": 9, "name": "Бэкенд"}]
+            url = f"/projects/{first}/bitrix-groups"
+            before = (await client.get(f"/projects/{first}")).json()["updated_at"]
+            assert (await client.put(url, json={"groups": groups})).status_code == 200
+            # Связи входят в карточку проекта и меняют время её изменения
+            assert (await client.get(f"/projects/{first}")).json()["updated_at"] > before
+            assert (await client.put(url, json={"groups": groups})).status_code == 200
+            shared = {"groups": [{"id": 7, "name": "Сайт"}]}
+            assert (
+                await client.put(f"/projects/{second}/bitrix-groups", json=shared)
+            ).status_code == 200
+            project = (await client.get(f"/projects/{first}")).json()
+            assert project["bitrix_groups"] == [
+                {"id": 9, "name": "Бэкенд"},
+                {"id": 7, "name": "Сайт"},
+            ]
+            linked = await client.get("/projects", params={"bitrix_group_id": 7, "limit": 100})
+            assert {item["id_"] for item in linked.json()["items"]} >= {first, second}
+            only_first = await client.get("/projects", params={"bitrix_group_id": 9})
+            assert [item["id_"] for item in only_first.json()["items"]] == [first]
+            duplicate = {"groups": [{"id": 7}, {"id": 7}]}
+            assert (await client.put(url, json=duplicate)).status_code == 422
+            missing = await client.put(f"/projects/{uuid4()}/bitrix-groups", json=shared)
+            assert missing.status_code == 404
+            assert (await client.put(url, json={"groups": []})).status_code == 200
+            assert (await client.get(f"/projects/{first}")).json()["bitrix_groups"] == []
+        finally:
+            await client.post("/projects/bulk-delete", json=created)
+        remaining = await client.get("/projects", params={"bitrix_group_id": 7})
+        assert not {item["id_"] for item in remaining.json()["items"]} & set(created)

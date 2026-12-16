@@ -12,16 +12,14 @@ x-python-service: &python-service
 
 x-worker-timeouts: &worker-timeouts
     DEVELOPMENT_LOOKUP_SECONDS: "${DEVELOPMENT_LOOKUP_SECONDS:-3}"
-    GIT_COMMAND_SECONDS: "${GIT_COMMAND_SECONDS:-8}"
+    # Большие репозитории на проброшенном диске Windows читаются заметно дольше
+    GIT_COMMAND_SECONDS: "${GIT_COMMAND_SECONDS:-20}"
     WORKER_RESPONSE_MARGIN_SECONDS: "${WORKER_RESPONSE_MARGIN_SECONDS:-4}"
 
 x-verification-timeouts: &verification-timeouts
     <<: *worker-timeouts
     VERIFICATION_QUEUE_SECONDS: "${VERIFICATION_QUEUE_SECONDS:-15}"
     DECISION_RESPONSE_MARGIN_SECONDS: "${DECISION_RESPONSE_MARGIN_SECONDS:-2}"
-
-x-publication-timeouts: &publication-timeouts
-    AI_REQUEST_SECONDS: "${AI_REQUEST_SECONDS:-120}"
 
 # Подключение сервиса к общей базе. Пароль роли сервиса лежит в его томе secrets-<сервис>:
 # secrets-init кладёт туда только секреты этого сервиса
@@ -41,7 +39,7 @@ services:
     gateway:
         <<: *python-service
         environment:
-            <<: [*verification-timeouts, *publication-timeouts]
+            <<: *verification-timeouts
         build:
             context: .
             dockerfile: ./services/images/python/Dockerfile
@@ -71,6 +69,8 @@ services:
             <<: *database
             DB_USER: development
             DB_PASSWORD_FILE: /run/conductor/secrets/development_db_password
+            # Токен Credentials для записи bitrix.webhook_url
+            CREDENTIALS_TOKEN_FILE: /run/conductor/secrets/development_credentials_token
         volumes:
             - secrets-development:/run/conductor/secrets:ro
         depends_on: *postgres-dependency
@@ -111,10 +111,9 @@ services:
             - path: ./services/publications/.env
               required: false
         environment:
-            <<: [*publication-timeouts, *database]
+            <<: *database
             DB_USER: publications
             DB_PASSWORD_FILE: /run/conductor/secrets/publications_db_password
-            CREDENTIALS_TOKEN_FILE: /run/conductor/secrets/publications_credentials_token
         volumes:
             - publication_files:/var/lib/conductor/files
             - secrets-publications:/run/conductor/secrets:ro
@@ -253,7 +252,22 @@ services:
         <<: *python-service
         environment:
             <<: *worker-timeouts
-            CLAUDE_CODE_TIMEOUT_SECONDS: "${CLAUDE_CODE_TIMEOUT_SECONDS:-0}"
+            # Папки с кодом этого устройства из корневого .env; N-я смонтирована в /code/N
+            GIT_CODE_ROOTS: "${CODE_ROOT_1:-};${CODE_ROOT_2:-};${CODE_ROOT_3:-}"
+            # Запись в репозитории; каждая операция всё равно ждёт подтверждения в интерфейсе
+            GIT_ALLOW_WRITE: "${GIT_ALLOW_WRITE:-1}"
+            # Репозитории с диска хоста читаются как в Git for Windows: CRLF не считается
+            # изменением, а сверка только по времени и размеру не перечитывает каждый файл
+            # через медленный проброс диска. На Linux и macOS задай GIT_HOST_AUTOCRLF=input
+            GIT_CONFIG_COUNT: "4"
+            GIT_CONFIG_KEY_0: core.autocrlf
+            GIT_CONFIG_VALUE_0: "${GIT_HOST_AUTOCRLF:-true}"
+            GIT_CONFIG_KEY_1: core.checkStat
+            GIT_CONFIG_VALUE_1: minimal
+            GIT_CONFIG_KEY_2: core.trustctime
+            GIT_CONFIG_VALUE_2: "false"
+            GIT_CONFIG_KEY_3: core.filemode
+            GIT_CONFIG_VALUE_3: "false"
         build:
             context: .
             dockerfile: ./services/execution_worker/Dockerfile
@@ -261,33 +275,21 @@ services:
             - ./services/execution_worker/.env.example
             - path: ./services/execution_worker/.env
               required: false
+        # Токен Credentials с доступом только к наборам env проектов
+        volumes:
+            - secrets-execution-worker:/run/conductor/secrets:ro
+            # Незаданный слот монтирует пустую заглушку, Worker его пропускает
+            - "${CODE_ROOT_1:-./.code-roots/1}:/code/1"
+            - "${CODE_ROOT_2:-./.code-roots/2}:/code/2"
+            - "${CODE_ROOT_3:-./.code-roots/3}:/code/3"
+        depends_on:
+            secrets-init:
+                condition: service_completed_successfully
 
     # go сервисы
-    notifications:
-        build:
-            context: .
-            dockerfile: ./services/images/go/Dockerfile
-            args:
-                SERVICE: notifications
-                SERVICE_PORT: '8081'
-        env_file:
-            - ./services/notifications/.env.example
-            - path: ./services/notifications/.env
-              required: false
-        healthcheck:
-            test:
-                - CMD-SHELL
-                - "wget -q -O /dev/null http://127.0.0.1:$${PORT}/health || exit 1"
-            interval: 10s
-            timeout: 3s
-            retries: 3
-            start_period: 5s
-        stop_grace_period: 15s
-
     task-manager:
         environment:
             <<: *worker-timeouts
-            CLAUDE_CODE_TIMEOUT_SECONDS: "${CLAUDE_CODE_TIMEOUT_SECONDS:-0}"
         build:
             context: .
             dockerfile: ./services/images/go/Dockerfile
@@ -354,6 +356,7 @@ services:
             - secrets-credentials:/run/conductor/services/credentials
             - secrets-development:/run/conductor/services/development
             - secrets-diary:/run/conductor/services/diary
+            - secrets-execution-worker:/run/conductor/services/execution-worker
             - secrets-planner:/run/conductor/services/planner
             - secrets-publications:/run/conductor/services/publications
             - secrets-tracker:/run/conductor/services/tracker
@@ -435,6 +438,7 @@ volumes:
     secrets-credentials:
     secrets-development:
     secrets-diary:
+    secrets-execution-worker:
     secrets-planner:
     secrets-publications:
     secrets-tracker:

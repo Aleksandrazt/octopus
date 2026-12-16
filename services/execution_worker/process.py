@@ -53,17 +53,6 @@ def stop_process(process: subprocess.Popen[bytes]) -> None:
         os.killpg(process.pid, signal.SIGKILL)
 
 
-def wait_for_process(process: subprocess.Popen[bytes], timeout: float) -> int:
-    """
-    Останавливает процесс при истечении времени и возвращает код завершения
-    """
-    try:
-        return process.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        stop_process(process)
-        raise
-
-
 def capture_stdout(
     command: list[str],
     *,

@@ -26,7 +26,11 @@ from services.common.schemas.schema import CreatedRecord, DeletedRecords
 from services.credentials.access_policy import ServiceAccess
 from services.credentials.cipher import SecretCipher
 from services.credentials.contracts import Secrets
+from services.credentials.db.env_set_repository import EnvSetRepository
 from services.credentials.db.repository import SecretRepository
+from services.credentials.env_set_routes import internal as env_set_internal
+from services.credentials.env_set_routes import router as env_set_router
+from services.credentials.env_set_service import EnvSets, EnvSetService
 from services.credentials.schema.secret import (
     CreateSecret,
     ImportResult,
@@ -61,9 +65,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     engine = DatabaseEngine(database_url())
     # На экземплярах ORM поля Mapped возвращают значения, описанные в контракте Secrets.
     repository_factory = cast(Callable[[AsyncSession], Secrets], SecretRepository)
-    app.state.secret_service = SecretService(
-        engine, repository_factory, cipher, ServiceAccess.from_env()
-    )
+    access = app.state.service_access = ServiceAccess.from_env()
+    app.state.secret_service = SecretService(engine, repository_factory, cipher, access)
+    env_set_factory = cast(Callable[[AsyncSession], EnvSets], EnvSetRepository)
+    app.state.env_set_service = EnvSetService(engine, env_set_factory, cipher)
     try:
         yield
     finally:
@@ -223,5 +228,8 @@ app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
 app.include_router(health_router(Service.CREDENTIALS))
+# Наборы env раньше общего маршрута /credentials/{secret_id}, иначе он перехватит env-sets
+app.include_router(env_set_router)
 app.include_router(router)
 app.include_router(internal)
+app.include_router(env_set_internal)

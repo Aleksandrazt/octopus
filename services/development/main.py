@@ -14,19 +14,20 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.common.constant.enums import Service, Status
+from services.common.constant.secret_keys import BITRIX_WEBHOOK_SECRET
 from services.common.dependencies import state_dependency
 from services.common.errors import IntegrationError, integration_error_response
 from services.common.health import health_router
 from services.common.schemas.response import OperationStatus
+from services.common.secrets import ChainedSecrets, CredentialsSecrets, EnvSecrets
 from services.common.timeouts import INTEGRATION_REQUEST_SECONDS
 from services.development.bitrix_client import BitrixClient
+from services.development.bitrix_routes import groups_router as bitrix_groups_router
 from services.development.bitrix_routes import router as bitrix_router
-from services.development.config import DevelopmentConfig
+from services.development.config import WEBHOOK_VARIABLE, DevelopmentConfig
 from services.development.cursor import InvalidProjectCursor
 from services.development.db.engine import create_development_engine
 from services.development.db.repository import ProjectRepository
-from services.development.development_run import WorkflowClient
-from services.development.run_service import DevelopmentRunService, ProjectNotFoundError
 from services.development.schema.project import (
     CreatedProject,
     CreateProject,
@@ -34,9 +35,9 @@ from services.development.schema.project import (
     ProjectListQuery,
     ProjectPage,
     ReadProject,
+    ReplaceBitrixGroups,
     UpdateProject,
 )
-from services.development.schema.run import DevelopmentRunAccepted, StartDevelopmentRun
 from services.development.service import Projects, ProjectService
 
 PROJECT_NOT_FOUND: Final = "Проект не найден"
@@ -51,31 +52,32 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     engine = create_development_engine()
     # На экземплярах ORM поля Mapped возвращают значения, описанные в контракте Projects.
     repository_factory = cast(Callable[[AsyncSession], Projects], ProjectRepository)
-    project_service = app.state.project_service = ProjectService(engine, repository_factory)
+    app.state.project_service = ProjectService(engine, repository_factory)
     try:
         async with httpx.AsyncClient(
             timeout=INTEGRATION_REQUEST_SECONDS, follow_redirects=False
         ) as client:
-            bitrix = app.state.bitrix_client = BitrixClient(client, config.bitrix_webhook_url)
-            workflow = WorkflowClient(client, config.workflow_url)
-            app.state.development_run_service = DevelopmentRunService(
-                project_service, bitrix, workflow
+            webhook = ChainedSecrets(
+                [
+                    CredentialsSecrets(client, config.credentials_url, config.credentials_token),
+                    EnvSecrets({BITRIX_WEBHOOK_SECRET: WEBHOOK_VARIABLE}),
+                ]
             )
+            app.state.bitrix_client = BitrixClient(client, webhook)
             yield
     finally:
         await engine.dispose()
 
 
 get_project_service = state_dependency("project_service", ProjectService)
-get_development_run_service = state_dependency("development_run_service", DevelopmentRunService)
 
 ProjectServiceDependency = Annotated[ProjectService, Depends(get_project_service)]
-DevelopmentRunDependency = Annotated[DevelopmentRunService, Depends(get_development_run_service)]
 
 app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(IntegrationError, integration_error_response)
 app.include_router(health_router(Service.DEVELOPMENT))
 app.include_router(bitrix_router)
+app.include_router(bitrix_groups_router)
 
 
 def project_not_found() -> HTTPException:
@@ -83,20 +85,6 @@ def project_not_found() -> HTTPException:
     Формирует ответ об отсутствующем проекте
     """
     return HTTPException(HTTPStatus.NOT_FOUND, PROJECT_NOT_FOUND)
-
-
-@app.put("/development/runs/{run_id}", status_code=HTTPStatus.ACCEPTED)
-async def start_development(
-    run_id: UUID, body: StartDevelopmentRun, runs: DevelopmentRunDependency
-) -> DevelopmentRunAccepted:
-    """
-    Запускает преднастроенный сценарий разработки по проекту и задаче
-    """
-    try:
-        await runs.start(run_id, body)
-    except ProjectNotFoundError:
-        raise project_not_found() from None
-    return DevelopmentRunAccepted(run_id=run_id)
 
 
 @app.post("/projects", status_code=HTTPStatus.CREATED)
@@ -115,6 +103,18 @@ async def update(
     Обновить информацию о проекте
     """
     if not await service.update(project_id, record):
+        raise project_not_found()
+    return OperationStatus(status=Status.OK)
+
+
+@app.put("/projects/{project_id}/bitrix-groups")
+async def replace_bitrix_groups(
+    project_id: UUID, body: ReplaceBitrixGroups, service: ProjectServiceDependency
+) -> OperationStatus:
+    """
+    Задать полный набор проектов Битрикс24, которые ведутся в репозитории
+    """
+    if not await service.replace_bitrix_groups(project_id, body.groups):
         raise project_not_found()
     return OperationStatus(status=Status.OK)
 

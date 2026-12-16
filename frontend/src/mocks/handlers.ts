@@ -1,4 +1,5 @@
 import { credentialsHandlers } from "./credentials";
+import { developmentExtraHandlers, developmentHandlers } from "./development";
 import { diaryHandlers } from "./diary";
 import { gatewayHandlers } from "./gateway";
 import { plannerHandlers } from "./planner";
@@ -10,7 +11,10 @@ import { wishlistHandlers } from "./wishlist";
 /** Все обработчики поддельного API: новый раздел добавляет сюда свой массив */
 export const handlers = [
   ...gatewayHandlers,
+  // Раньше записей Credentials: иначе /credentials/:id перехватит /credentials/env-sets
+  ...developmentExtraHandlers,
   ...credentialsHandlers,
+  ...developmentHandlers,
   ...diaryHandlers,
   ...wishlistHandlers,
   ...trackerHandlers,

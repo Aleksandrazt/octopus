@@ -11,6 +11,7 @@ from services.common.db.transactions import Transactions
 from services.development.contracts import ProjectData, Projects
 from services.development.cursor import ProjectCursor
 from services.development.schema.project import (
+    BitrixGroupLink,
     CreateProject,
     ProjectFilter,
     ProjectListQuery,
@@ -77,6 +78,13 @@ class ProjectService[Session]:
         async with self._repository() as repository:
             return await repository.update(project_id, record) is not None
 
+    async def replace_bitrix_groups(self, project_id: UUID, groups: list[BitrixGroupLink]) -> bool:
+        """
+        Заменить связи проекта с проектами Битрикс24 и сообщить, существовал ли он
+        """
+        async with self._repository() as repository:
+            return await repository.replace_bitrix_groups(project_id, groups)
+
     async def delete_many(self, project_ids: list[UUID]) -> int:
         """
         Удалить существующие проекты и вернуть их количество
@@ -92,7 +100,11 @@ class ProjectService[Session]:
         if query.sort_by is not None:
             sort = ProjectSort(field=query.sort_by, direction=query.direction)
         after = ProjectCursor.decode(query.cursor, sort) if query.cursor else None
-        filters = ProjectFilter(name=query.name, default_branch=query.default_branch)
+        filters = ProjectFilter(
+            name=query.name,
+            default_branch=query.default_branch,
+            bitrix_group_id=query.bitrix_group_id,
+        )
         async with self._repository() as repository:
             projects = await repository.project_page(
                 after=after,

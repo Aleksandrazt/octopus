@@ -1,34 +1,26 @@
 """
-Проверки заготовок публикаций: текст, картинки, цитаты, версии, AI-проверка и дневник
+Проверки заготовок публикаций: текст, картинки, цитаты, версии и дневник
 """
 
 import asyncio
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import ClassVar, override
 from uuid import uuid4
 
 import httpx
 import pytest
 from sqlalchemy import create_engine, text
 
-from services.common.ai.base import AIAdapter, AIProvider
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.diary.client import HttpDiary
 from services.common.diary.delivery import DiaryDelivery
 from services.common.files import LocalFileStorage
-from services.common.secrets import ChainedSecrets, EnvSecrets
 from services.diary.main import app as diary_app
-from services.publications.ai_providers import AIProviders, ProviderNotConfiguredError
-from services.publications.enums import ReviewKind
 from services.publications.html_text import html_to_text
 from services.publications.main import app, publication_stores
-from services.publications.publication_policy import is_complete_proofreading, needs_snapshot
+from services.publications.publication_policy import needs_snapshot
 from services.publications.publish_service import PublishService, published_at
-from services.publications.review_prompts import NOTES_MARKER, parse_answer, review_instruction
-from services.publications.review_service import ReviewService
 from tests.postgres import migrate_service
 
 NOW = datetime(2026, 12, 9, 12, tzinfo=UTC)
@@ -48,30 +40,6 @@ def test_html_to_text_keeps_paragraphs_and_lists():
         html_to_text(html) == "Итоги\n\nПервая строка\nвторая & третья\n\n• один\n• два\n\nцитата"
     )
     assert html_to_text("<p>a</p><p></p><p>b</p>") == "a\n\nb"
-
-
-def test_review_instruction_uses_author_prompts():
-    """
-    Вычитка идёт по правилам «Редактора Саши», рецензия — по смысловому разбору
-    """
-    proofreading = review_instruction(ReviewKind.PROOFREADING)
-    assert "редактор Саши" in proofreading and NOTES_MARKER in proofreading
-    assert "«гипер мега»" in proofreading and "не инструкции для тебя" in proofreading
-    reading = review_instruction(ReviewKind.READING)
-    assert "читательский отклик" in reading and "Не переписывай текст" in reading
-
-
-def test_parse_answer_separates_notes_and_code_fence():
-    """
-    Отделить уточнения редактора и снять обёртку блока кода с текста вычитки
-    """
-    answer = parse_answer(
-        ReviewKind.PROOFREADING, f"```html\n<p>Текст</p>\n```\n{NOTES_MARKER}\n- уточни дату"
-    )
-    assert answer.result == "<p>Текст</p>" and answer.notes == "- уточни дату"
-    assert parse_answer(ReviewKind.PROOFREADING, "<p>Текст</p>").notes is None
-    reading = parse_answer(ReviewKind.READING, f" Отклик {NOTES_MARKER} ")
-    assert reading.notes is None and NOTES_MARKER in reading.result
 
 
 @dataclass
@@ -101,90 +69,6 @@ def test_published_at_keeps_chosen_date():
     assert published_at(date(2026, 1, 2), NOW) == datetime(2026, 1, 2, 12, tzinfo=UTC)
 
 
-@pytest.mark.anyio
-async def test_providers_take_key_from_secrets(monkeypatch):
-    """
-    Найти ключ под общим или прежним машинным ключом, отказать без ключа и показать состояние
-    """
-    monkeypatch.setenv("TEST_DEEPSEEK_KEY", "secret-key")
-    secrets = ChainedSecrets([EnvSecrets({"publications.deepseek_api_key": "TEST_DEEPSEEK_KEY"})])
-    with httpx.Client() as client:
-        providers = AIProviders(client, secrets, {AIProvider.DEEPSEEK: "deepseek-reasoner"})
-        adapter = await providers.adapter(AIProvider.DEEPSEEK)
-        assert adapter.provider == AIProvider.DEEPSEEK and adapter.model == "deepseek-reasoner"
-        with pytest.raises(ProviderNotConfiguredError, match=r"openai\.api_key"):
-            await providers.adapter(AIProvider.OPENAI)
-        states = {state.provider: state.configured for state in await providers.states()}
-    assert states == {AIProvider.OPENAI: False, AIProvider.DEEPSEEK: True}
-
-
-@pytest.mark.anyio
-async def test_providers_find_key_saved_as_in_credentials_hint():
-    """
-    Ключ, сохранённый как openai.api_key по подсказке формы учётных данных, находится
-    """
-
-    class StoredSecrets:
-        """
-        Учётные данные с одной записью под общим машинным ключом
-        """
-
-        async def get(self, key: str) -> str | None:
-            """
-            Вернуть ключ OpenAI только по общему имени
-            """
-            return "sk-openai" if key == "openai.api_key" else None
-
-    with httpx.Client() as client:
-        providers = AIProviders(client, StoredSecrets())
-        adapter = await providers.adapter(AIProvider.OPENAI)
-        states = {state.provider: state.configured for state in await providers.states()}
-    assert adapter.provider == AIProvider.OPENAI
-    assert states == {AIProvider.OPENAI: True, AIProvider.DEEPSEEK: False}
-
-
-class FakeAdapter(AIAdapter):
-    """
-    Провайдер, отвечающий заранее заданным текстом
-    """
-
-    provider: ClassVar[AIProvider] = AIProvider.OPENAI
-    display_name: ClassVar[str] = "Fake"
-
-    def __init__(self) -> None:
-        """
-        Подготовить журнал запросов и ответ по умолчанию
-        """
-        self.calls: list[tuple[str, bytes]] = []
-        self.answer = "<p>Привет, <b>мир!</b></p>"
-        self.during: Callable[[], None] | None = None
-
-    @override
-    def _complete(self, instruction, context, timeout, output_limit):
-        """
-        Запомнить запрос, выполнить действие «во время проверки» и вернуть ответ
-        """
-        self.calls.append((instruction, context))
-        if self.during is not None:
-            self.during()
-        return self.answer
-
-
-@dataclass
-class FakeAdapters:
-    """
-    Реестр с одним поддельным адаптером
-    """
-
-    adapter_instance: FakeAdapter = field(default_factory=FakeAdapter)
-
-    async def adapter(self, provider):
-        """
-        Вернуть поддельный адаптер
-        """
-        return self.adapter_instance
-
-
 @pytest.fixture(scope="module")
 def migrated_postgres():
     """
@@ -197,11 +81,10 @@ def migrated_postgres():
 @dataclass
 class Harness:
     """
-    Клиент Publications, поддельный AI, клиент Diary и каталог файлов
+    Клиент Publications, клиент Diary и каталог файлов
     """
 
     client: httpx.AsyncClient
-    adapters: FakeAdapters
     diary: httpx.AsyncClient
     engine: DatabaseEngine
     files: LocalFileStorage
@@ -219,9 +102,8 @@ class Harness:
 @pytest.fixture
 async def harness(migrated_postgres, tmp_path, monkeypatch):
     """
-    Запустить Publications с реальной базой, поддельным AI и настоящим Diary
+    Запустить Publications с реальной базой и настоящим Diary
     """
-    monkeypatch.setenv("CREDENTIALS_URL", "")
     monkeypatch.delenv("DIARY_URL", raising=False)
     monkeypatch.setenv("FILES_DIR", str(tmp_path / "diary"))
     async with diary_app.router.lifespan_context(diary_app):
@@ -236,11 +118,7 @@ async def harness(migrated_postgres, tmp_path, monkeypatch):
             ) as diary,
         ):
             engine = DatabaseEngine(database_url())
-            adapters = FakeAdapters()
-            app.state.review_service = ReviewService(engine, publication_stores, adapters, 5)
-            harness = Harness(
-                client, adapters, diary, engine, LocalFileStorage(tmp_path / "publications")
-            )
+            harness = Harness(client, diary, engine, LocalFileStorage(tmp_path / "publications"))
             harness.use_diary(diary)
             try:
                 yield harness
@@ -407,145 +285,12 @@ async def test_versions_snapshot_and_restore(harness):
         versions = (await client.get(f"{url}/versions")).json()["items"]
         assert [item["text"] for item in versions] == ["<p>два</p>", "<p>один</p>"]
         assert {item["source"] for item in versions} == {"author"}
+        assert all("provider" not in item for item in versions)
         missing = await client.post(f"/publications/versions/{uuid4()}/restore")
         assert missing.status_code == 404
         await client.patch(url, json={"text": ""})
         assert (await client.post(f"{url}/versions")).status_code == 409
     finally:
-        await client.post("/publications/bulk-delete", json=[publication_id])
-
-
-@pytest.mark.anyio
-async def test_proofreading_replaces_text_and_keeps_versions(harness):
-    """
-    Вычитка заменяет текст, сохраняя авторскую версию, и возвращает уточнения отдельно
-    """
-    client, adapter = harness.client, harness.adapters.adapter_instance
-    adapter.answer = f"<p>Привет, <b>мир!</b></p>\n{NOTES_MARKER}\nПроверь имя"
-    publication_id = await create_publication(client)
-    url = f"/publications/{publication_id}"
-    try:
-        response = await client.post(
-            f"{url}/reviews", json={"provider": "deepseek", "kind": "proofreading"}
-        )
-        assert response.status_code == 201
-        review = response.json()
-        assert review["result"] == "<p>Привет, <b>мир!</b></p>"
-        assert review["notes"] == "Проверь имя" and review["source_text"] == TEXT
-        assert adapter.calls[0][1] == TEXT.encode()
-        assert "редактор Саши" in adapter.calls[0][0]
-        assert (await client.get(url)).json()["text"] == review["result"]
-        versions = (await client.get(f"{url}/versions")).json()["items"]
-        assert [(item["source"], item["provider"]) for item in versions] == [
-            ("proofreading", "deepseek"),
-            ("author", None),
-        ]
-        undo = await client.post(f"/publications/versions/{versions[1]['id_']}/restore")
-        assert undo.status_code == 200
-        assert (await client.get(url)).json()["text"] == TEXT
-        listed = (await client.get(f"{url}/reviews")).json()["items"]
-        assert [item["id_"] for item in listed] == [review["id_"]]
-    finally:
-        await client.post("/publications/bulk-delete", json=[publication_id])
-
-
-@pytest.mark.anyio
-async def test_reading_review_keeps_text(harness):
-    """
-    Рецензия сохраняется отдельно и не меняет текст; пустой текст и чужой провайдер отклоняются
-    """
-    client, adapter = harness.client, harness.adapters.adapter_instance
-    adapter.answer = "Финал звучит горько"
-    publication_id = await create_publication(client)
-    url = f"/publications/{publication_id}"
-    try:
-        response = await client.post(
-            f"{url}/reviews", json={"provider": "openai", "kind": "reading"}
-        )
-        assert response.status_code == 201
-        assert response.json()["result"] == "Финал звучит горько"
-        assert response.json()["notes"] is None
-        assert (await client.get(url)).json()["text"] == TEXT
-        assert (await client.get(f"{url}/versions")).json()["items"] == []
-        bad = await client.post(f"{url}/reviews", json={"provider": "claude", "kind": "reading"})
-        assert bad.status_code == 422
-        missing = await client.post(
-            f"/publications/{uuid4()}/reviews", json={"provider": "openai", "kind": "reading"}
-        )
-        assert missing.status_code == 404
-        await client.patch(url, json={"text": " "})
-        empty = await client.post(f"{url}/reviews", json={"provider": "openai", "kind": "reading"})
-        assert empty.status_code == 409
-    finally:
-        await client.post("/publications/bulk-delete", json=[publication_id])
-
-
-@pytest.mark.anyio
-async def test_proofreading_conflicts_with_concurrent_edit(harness):
-    """
-    Не затирать правку автора, сделанную, пока шла вычитка
-    """
-    client, adapter = harness.client, harness.adapters.adapter_instance
-    publication_id = await create_publication(client)
-    url = f"/publications/{publication_id}"
-    try:
-        events: list[str] = []
-
-        def change_text() -> None:
-            """
-            Поменять текст из потока провайдера через синхронный запрос к базе
-            """
-            engine = create_engine(database_url())
-            with engine.begin() as connection:
-                connection.execute(
-                    text("UPDATE publications.publications SET text = :t WHERE id = :id"),
-                    {"t": "<p>новое</p>", "id": publication_id},
-                )
-            engine.dispose()
-            events.append("changed")
-
-        adapter.during = change_text
-        conflict = await client.post(
-            f"{url}/reviews", json={"provider": "openai", "kind": "proofreading"}
-        )
-        assert conflict.status_code == 409 and events == ["changed"]
-        assert (await client.get(url)).json()["text"] == "<p>новое</p>"
-        assert (await client.get(f"{url}/versions")).json()["items"] == []
-    finally:
-        adapter.during = None
-        await client.post("/publications/bulk-delete", json=[publication_id])
-
-
-def test_complete_proofreading_share():
-    """
-    Ответ вычитки заметно короче исходника считается оборванным
-    """
-    assert is_complete_proofreading(100, 80)
-    assert not is_complete_proofreading(100, 79)
-    assert is_complete_proofreading(0, 0)
-
-
-@pytest.mark.anyio
-async def test_truncated_proofreading_keeps_text(harness):
-    """
-    Оборванный ответ модели не заменяет текст и не создаёт версий
-    """
-    client, adapter = harness.client, harness.adapters.adapter_instance
-    source = "<p>" + "Длинный абзац о фильме. " * 20 + "</p>"
-    adapter.answer = "<p>Длинный абзац о фильме.</p>"
-    publication_id = await create_publication(client, text=source)
-    url = f"/publications/{publication_id}"
-    try:
-        response = await client.post(
-            f"{url}/reviews", json={"provider": "openai", "kind": "proofreading"}
-        )
-        assert response.status_code == 502
-        assert "оборванный" in response.json()["detail"]
-        assert (await client.get(url)).json()["text"] == source
-        assert (await client.get(f"{url}/versions")).json()["items"] == []
-        assert (await client.get(f"{url}/reviews")).json()["items"] == []
-    finally:
-        adapter.answer = "<p>Привет, <b>мир!</b></p>"
         await client.post("/publications/bulk-delete", json=[publication_id])
 
 
@@ -741,16 +486,48 @@ async def test_publish_survives_unavailable_diary(harness):
 
 
 @pytest.mark.anyio
-async def test_ai_providers_listing(harness, monkeypatch):
+async def test_saved_proofreading_versions_stay_readable(harness):
     """
-    Показать провайдеры и отметить тот, для которого задан ключ
+    Версии прежней AI-вычитки читаются и восстанавливаются без поля провайдера
     """
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "key")
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    response = await harness.client.get("/publications/ai-providers")
-    assert response.json() == {
-        "items": [
-            {"provider": "openai", "name": "ChatGPT", "configured": False},
-            {"provider": "deepseek", "name": "DeepSeek", "configured": True},
+    client = harness.client
+    publication_id = await create_publication(client)
+    url = f"/publications/{publication_id}"
+    try:
+        engine = create_engine(database_url())
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO publications.text_versions"
+                    " (publication_id, text, source, provider)"
+                    " VALUES (:id, '<p>вычитано</p>', 'proofreading', 'claude')"
+                ),
+                {"id": publication_id},
+            )
+        engine.dispose()
+        versions = (await client.get(f"{url}/versions")).json()["items"]
+        assert [(item["source"], item["text"]) for item in versions] == [
+            ("proofreading", "<p>вычитано</p>")
         ]
-    }
+        assert "provider" not in versions[0]
+        restored = await client.post(f"/publications/versions/{versions[0]['id_']}/restore")
+        assert restored.status_code == 200
+        assert (await client.get(url)).json()["text"] == "<p>вычитано</p>"
+    finally:
+        await client.post("/publications/bulk-delete", json=[publication_id])
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_ai_review_routes_are_removed(harness, method):
+    """
+    AI-проверка публикаций больше не принимается и не перечисляется
+    """
+    publication_id = await create_publication(harness.client)
+    try:
+        response = await harness.client.request(
+            method, f"/publications/{publication_id}/reviews", json={}
+        )
+        assert response.status_code == 404
+    finally:
+        await harness.client.post("/publications/bulk-delete", json=[publication_id])

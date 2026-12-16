@@ -22,3 +22,4 @@ class GitAction(StrEnum):
     STASH_APPLY = "stash_apply"
     STASH_POP = "stash_pop"
     STASH_DROP = "stash_drop"
+    PUSH = "push"

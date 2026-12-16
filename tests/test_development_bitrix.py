@@ -3,20 +3,34 @@
 """
 
 import json
-from types import SimpleNamespace
-from uuid import uuid4
 
 import httpx
 import pytest
 
+from services.common.secrets import ChainedSecrets, CredentialsSecrets, EnvSecrets
 from services.development.bitrix_client import BitrixClient
-from services.development.development_run import WorkflowClient
 from services.development.main import app as development_app
-from services.development.run_service import DevelopmentRunService
 from services.gateway.dependencies import GatewayDependencies
 from services.gateway.main import app as gateway_app
 from services.gateway.service_name import Service
-from services.workflow.scenario_models import Scenario
+
+WEBHOOK = "https://portal.example/rest/19/test-secret/"
+
+
+class StaticWebhook:
+    """
+    Источник секретов с заданным адресом вебхука
+    """
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+    async def get(self, key: str) -> str | None:
+        """
+        Вернуть вебхук по его машинному ключу
+        """
+        return self.url if key == "bitrix.webhook_url" else None
+
 
 pytestmark = pytest.mark.anyio
 
@@ -54,7 +68,7 @@ async def bitrix_gateway(monkeypatch):
         monkeypatch.setattr(
             development_app.state,
             "bitrix_client",
-            BitrixClient(bitrix_http, "https://portal.example/rest/19/test-secret/"),
+            BitrixClient(bitrix_http, StaticWebhook(WEBHOOK)),
             raising=False,
         )
         monkeypatch.setattr(
@@ -104,53 +118,318 @@ async def test_bitrix_validation_and_provider_errors(bitrix_gateway):
     assert "test-secret" not in denied.text
 
 
-async def test_start_development_uses_bitrix_context_and_project_branch(
-    bitrix_gateway, monkeypatch
-):
+# Смещения страниц, на которых поддельный Битрикс24 отвечает превышением лимита запросов
+RATE_LIMITED_STARTS: set[int] = set()
+# Поддельный вебхук без права im
+CHAT_SCOPE_MISSING_FLAG: list[bool] = []
+
+
+@pytest.fixture
+async def board_gateway(monkeypatch):
     """
-    Проверяет регистрацию фиксированного сценария из API Development
+    Подставляет Битрикс24 с двумя страницами задач, проектами и комментариями
     """
-    client, _ = bitrix_gateway
-    project_id, run_id = uuid4(), uuid4()
-    submitted = []
+    requests = []
+    RATE_LIMITED_STARTS.clear()
+    CHAT_SCOPE_MISSING_FLAG.clear()
+    tasks = [
+        {
+            "id": "1",
+            "title": "Отчёт",
+            "priority": "2",
+            "groupId": "7",
+            "group": {"id": "7", "name": "Сайт"},
+            "deadline": "",
+            "tags": {"41": {"id": 41, "title": "P1"}, "42": {"id": 42, "title": "отчёты"}},
+        },
+        {
+            "id": "2",
+            "title": "Логи",
+            "priority": "1",
+            "groupId": "0",
+            "group": {"id": "0", "name": ""},
+        },
+        {
+            "id": "3",
+            "title": "Форма",
+            "priority": "1",
+            "groupId": "7",
+            "group": {"id": "7", "name": "Сайт"},
+            "deadline": "2026-12-20T18:00:00+03:00",
+        },
+    ]
+    comments = [
+        {
+            "ID": "5",
+            "AUTHOR_ID": "3",
+            "AUTHOR_NAME": "Иван",
+            "POST_DATE": "2026-12-10T10:00:00+03:00",
+            "POST_MESSAGE": "Нужен [b]экспорт[/b]",
+        },
+        {
+            "ID": "6",
+            "AUTHOR_ID": "19",
+            "AUTHOR_NAME": None,
+            "POST_DATE": "",
+            "POST_MESSAGE": "Принято",
+        },
+    ]
 
-    class Projects:
-        """
-        Возвращает зарегистрированный тестовый проект
-        """
+    chat = {
+        "messages": [
+            {
+                "id": 92,
+                "author_id": 3,
+                "date": "2026-12-11T09:00:00+03:00",
+                "text": "Смотри макет",
+                "params": {"FILE_ID": [7]},
+            },
+            {"id": 91, "author_id": 0, "date": "2026-12-10T12:00:00+03:00", "text": "Срок изменён"},
+            {"id": 90, "author_id": 19, "date": "2026-12-10T11:00:00+03:00", "text": "Беру"},
+            # Сообщение в неизвестном формате пропускается, остальные показываются
+            {"id": "x", "author_id": 3, "text": "битое"},
+        ],
+        "users": [{"id": 3, "name": "Иван"}, {"id": 19, "name": "Саша"}],
+        # Битрикс24 отдаёт файлы чата списком
+        "files": [{"id": 7, "name": "макет.png"}],
+    }
 
-        async def get(self, identifier):
-            """
-            Сверяет UUID проекта и выдаёт его настроенную ветку
-            """
-            assert identifier == project_id
-            return SimpleNamespace(default_branch="development")
-
-    def register(request):
+    def bitrix(request):
         """
-        Проверяет совместимость определения с контрактом Workflow
+        Отдаёт задачи по две на страницу, проекты владельца, комментарии задачи 12 и чат задачи 14
         """
-        assert request.url.path == f"/runs/{run_id}"
-        submitted.append(Scenario.model_validate_json(request.content))
-        return httpx.Response(202)
+        payload = json.loads(request.content)
+        method = request.url.path.rsplit("/", 1)[-1]
+        requests.append((method, payload))
+        if method == "tasks.task.list":
+            start = payload["start"]
+            if start in RATE_LIMITED_STARTS:
+                return httpx.Response(503, json={"error": "QUERY_LIMIT_EXCEEDED"})
+            page = {"result": {"tasks": tasks[start : start + 2]}}
+            if start + 2 < len(tasks):
+                page["next"] = start + 2
+            return httpx.Response(200, json=page)
+        if method == "task.commentitem.getlist":
+            if payload["TASKID"] != 12:
+                return httpx.Response(400, json={"error": "ERROR_TASK_NOT_FOUND"})
+            return httpx.Response(200, json={"result": comments})
+        if method == "im.dialog.messages.get":
+            if CHAT_SCOPE_MISSING_FLAG:
+                return httpx.Response(401, json={"error": "insufficient_scope"})
+            return httpx.Response(200, json={"result": chat})
+        if method == "tasks.task.get" and payload["taskId"] == 13:
+            return httpx.Response(400, json={"error": "ERROR_TASK_NOT_FOUND"})
+        if method == "tasks.task.get" and payload["taskId"] == 14:
+            task = {"id": "14", "title": "Чат", "chatId": "500"}
+            return httpx.Response(200, json={"result": {"task": task}})
+        if method == "sonet_group.user.groups":
+            groups = [
+                {"GROUP_ID": "9", "GROUP_NAME": "бэкенд", "ROLE": "K"},
+                {"GROUP_ID": "7", "GROUP_NAME": "Сайт"},
+                {"GROUP_ID": "11", "GROUP_NAME": "Заявка", "ROLE": "Z"},
+            ]
+            return httpx.Response(200, json={"result": groups})
+        return httpx.Response(200, json={"result": {"task": {"id": "12", "title": "Отчёт"}}})
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(register)) as upstream:
+    async with (
+        httpx.AsyncClient(transport=httpx.MockTransport(bitrix)) as bitrix_http,
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=development_app)) as development_http,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=gateway_app), base_url="http://gateway"
+        ) as gateway_http,
+    ):
         monkeypatch.setattr(
             development_app.state,
-            "development_run_service",
-            DevelopmentRunService(
-                Projects(),
-                development_app.state.bitrix_client,
-                WorkflowClient(upstream, "http://workflow"),
-            ),
+            "bitrix_client",
+            BitrixClient(bitrix_http, StaticWebhook(WEBHOOK)),
             raising=False,
         )
-        response = await client.put(
-            f"/development/runs/{run_id}",
-            json={"project_id": str(project_id), "bitrix_task_id": 12, "confirmed": True},
+        monkeypatch.setattr(
+            gateway_app.state,
+            "dependencies",
+            GatewayDependencies(development_http, {Service.DEVELOPMENT: "http://development"}),
+            raising=False,
         )
-    assert response.status_code == 202
-    scenario = submitted[0]
-    assert scenario.approval_step == "review"
-    assert scenario.steps[0].input["base_ref"] == "refs/heads/development"
-    assert scenario.steps[0].input["description"] == "Описание задачи"
+        yield gateway_http, requests
+
+
+async def test_bitrix_board_returns_collected_pages_when_rate_limited(board_gateway):
+    """
+    Лимит запросов посреди сборки не роняет доску: собранное приходит с пометкой обрезки
+    """
+    client, _ = board_gateway
+    RATE_LIMITED_STARTS.add(2)
+
+    board = (await client.get("/bitrix/tasks/board")).json()
+
+    assert [task["id"] for task in board["items"]] == [1, 2]
+    assert board["truncated"] is True
+    RATE_LIMITED_STARTS.add(0)
+    assert (await client.get("/bitrix/tasks/board")).status_code == 503
+
+
+async def test_bitrix_board_filters_sorting_and_groups(board_gateway):
+    """
+    Доска передаёт роль, статусы, проект и сортировку и собирает все страницы по проектам
+    """
+    client, requests = board_gateway
+    response = await client.get(
+        "/bitrix/tasks/board",
+        params={"status": [2, 3], "role": "auditor", "sort_by": "priority", "direction": "desc"},
+    )
+    assert response.status_code == 200, response.text
+    board = response.json()
+    assert [task["id"] for task in board["items"]] == [1, 2, 3]
+    assert board["truncated"] is False
+    assert board["groups"] == [
+        {"id": 7, "name": "Сайт", "count": 2},
+        {"id": None, "name": "Без проекта", "count": 1},
+    ]
+    assert board["items"][0]["priority"] == 2 and board["items"][0]["deadline"] is None
+    assert board["items"][0]["tags"] == ["P1", "отчёты"] and board["items"][1]["tags"] == []
+    assert "chat_id" not in board["items"][0]
+    assert board["items"][1]["group"] is None and board["items"][1]["group_id"] is None
+    method, payload = requests[0]
+    assert method == "tasks.task.list"
+    assert payload["filter"] == {"AUDITOR": 19, "STATUS": [2, 3]}
+    assert payload["order"] == {"PRIORITY": "desc", "ID": "asc"}
+    assert {"GROUP_ID", "PRIORITY", "TAGS"} <= set(payload["select"])
+    assert [request[1]["start"] for request in requests] == [0, 2]
+
+
+async def test_bitrix_list_filters_project_and_rejects_bad_status(board_gateway):
+    """
+    Фильтр проекта уходит в Битрикс24, недопустимый статус отклоняется до запроса
+    """
+    client, requests = board_gateway
+    assert (await client.get("/bitrix/tasks", params={"status": 9})).status_code == 422
+    assert not requests
+    page = await client.get("/bitrix/tasks", params={"group_id": 0, "sort_by": "deadline"})
+    assert page.status_code == 200, page.text
+    assert requests[0][1]["filter"] == {"RESPONSIBLE_ID": 19, "GROUP_ID": 0}
+    assert requests[0][1]["order"] == {"DEADLINE": "asc", "ID": "asc"}
+
+
+async def test_bitrix_comments_and_groups(board_gateway):
+    """
+    Комментарии читаются в порядке публикации, проекты — по алфавиту
+    """
+    client, _ = board_gateway
+    comments = await client.get("/bitrix/tasks/12/comments")
+    assert comments.status_code == 200, comments.text
+    assert comments.json()["items"] == [
+        {
+            "id": 5,
+            "author_id": 3,
+            "author_name": "Иван",
+            "created_at": "2026-12-10T10:00:00+03:00",
+            "text": "Нужен [b]экспорт[/b]",
+        },
+        {"id": 6, "author_id": 19, "author_name": "", "created_at": None, "text": "Принято"},
+    ]
+    assert (await client.get("/bitrix/tasks/13/comments")).status_code == 404
+    groups = await client.get("/bitrix/groups")
+    assert groups.json() == {"items": [{"id": 9, "name": "бэкенд"}, {"id": 7, "name": "Сайт"}]}
+
+
+async def test_bitrix_board_hides_tasks_without_deadline(board_gateway):
+    """
+    Флаг has_deadline уходит в Битрикс24 фильтром непустого срока
+    """
+    client, requests = board_gateway
+    response = await client.get("/bitrix/tasks/board", params={"has_deadline": "true"})
+    assert response.status_code == 200, response.text
+    assert requests[0][1]["filter"] == {"RESPONSIBLE_ID": 19, "!DEADLINE": ""}
+
+
+async def test_bitrix_comments_come_from_task_chat(board_gateway):
+    """
+    Комментарии задачи нового формата читаются из её чата без системных сообщений
+    """
+    client, requests = board_gateway
+    comments = await client.get("/bitrix/tasks/14/comments")
+    assert comments.status_code == 200, comments.text
+    assert comments.json()["items"] == [
+        {
+            "id": 90,
+            "author_id": 19,
+            "author_name": "Саша",
+            "created_at": "2026-12-10T11:00:00+03:00",
+            "text": "Беру",
+        },
+        {
+            "id": 92,
+            "author_id": 3,
+            "author_name": "Иван",
+            "created_at": "2026-12-11T09:00:00+03:00",
+            "text": "Смотри макет\n[Файл: макет.png]",
+        },
+    ]
+    chat_call = next(payload for method, payload in requests if method == "im.dialog.messages.get")
+    assert chat_call == {"DIALOG_ID": "chat500", "LIMIT": 50}
+    assert not any(method == "task.commentitem.getlist" for method, _ in requests)
+
+
+async def test_bitrix_chat_comments_explain_missing_scope(board_gateway):
+    """
+    Без права im вебхук получает понятную ошибку с кодом настройки, а не пустой список
+    """
+    client, _ = board_gateway
+    CHAT_SCOPE_MISSING_FLAG.append(True)
+    response = await client.get("/bitrix/tasks/14/comments")
+    assert response.status_code == 503
+    body = response.json()
+    assert body["code"] == "bitrix_scope_missing"
+    assert "im" in body["detail"]
+
+
+@pytest.mark.parametrize("webhook", ["", "https://portal.example/not-a-webhook/"])
+async def test_unconfigured_webhook_reports_code(monkeypatch, webhook):
+    """
+    Без вебхука ответ несёт код причины: интерфейс по нему подсказывает, что настроить
+    """
+    async with (
+        httpx.AsyncClient() as bitrix_http,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=development_app), base_url="http://development"
+        ) as client,
+    ):
+        monkeypatch.setattr(
+            development_app.state,
+            "bitrix_client",
+            BitrixClient(bitrix_http, StaticWebhook(webhook)),
+            raising=False,
+        )
+        response = await client.get("/bitrix/groups")
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Не настроен входящий вебхук Битрикс24",
+        "code": "bitrix_not_configured",
+    }
+
+
+async def test_webhook_comes_from_credentials_before_env(monkeypatch):
+    """
+    Вебхук берётся из записи bitrix.webhook_url, без неё — из BITRIX_WEBHOOK_URL
+    """
+    monkeypatch.setenv("BITRIX_WEBHOOK_URL", "https://env.example/rest/7/env-token/")
+    asked: list[httpx.Request] = []
+
+    def credentials(request: httpx.Request) -> httpx.Response:
+        asked.append(request)
+        if len(asked) == 1:
+            return httpx.Response(200, json={"value": WEBHOOK, "fields": {}})
+        return httpx.Response(404, json={"detail": "нет записи"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(credentials)) as http:
+        source = ChainedSecrets(
+            [
+                CredentialsSecrets(http, "http://credentials", "development-token"),
+                EnvSecrets({"bitrix.webhook_url": "BITRIX_WEBHOOK_URL"}),
+            ]
+        )
+        client = BitrixClient(http, source)
+        assert str(await client.webhook()) == WEBHOOK
+        assert str(await client.webhook()) == "https://env.example/rest/7/env-token/"
+    assert asked[0].url.path == "/internal/secrets/bitrix.webhook_url"
+    assert asked[0].headers["Authorization"] == "Bearer development-token"

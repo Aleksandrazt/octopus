@@ -18,13 +18,3 @@ const StatusSucceeded Status = "succeeded"
 
 // StatusFailed задаёт состояние failed
 const StatusFailed Status = "failed"
-
-// UsesClaude сообщает, что команда требует бюджета Claude Code
-func UsesClaude(kind string) bool {
-	switch kind {
-	case "claude_develop", "claude_review_checks", "claude_development_drafts", "claude_git_diagnose", "claude_git_conflict_proposal", "git_commit_message", "git_pr_description":
-		return true
-	default:
-		return false
-	}
-}

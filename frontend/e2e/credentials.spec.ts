@@ -14,7 +14,7 @@ test.describe("учётные данные", () => {
     await page.getByPlaceholder(/Поиск по названию/).fill("");
     await page.getByRole("button", { name: "API-ключ" }).click();
     await expect(page.getByRole("link", { name: /Wi-Fi дома/ })).toBeHidden();
-    await expect(page.getByRole("link", { name: /OpenAI/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Unsplash/ })).toBeVisible();
   });
 
   test("раскладывает записи по группам и отбирает одну группу", async ({ page }) => {
@@ -23,7 +23,7 @@ test.describe("учётные данные", () => {
     await expect(page.getByRole("list", { name: "Без группы" })).toContainText("Wi-Fi дома");
 
     await page.getByRole("combobox", { name: "Группа" }).selectOption("Разработка");
-    await expect(page.getByRole("link", { name: /OpenAI/ })).toBeHidden();
+    await expect(page.getByRole("link", { name: /Unsplash/ })).toBeHidden();
     await expect(page.getByRole("list", { name: "Записи" }).getByRole("link")).toHaveCount(4);
   });
 

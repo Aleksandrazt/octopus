@@ -10,10 +10,13 @@ from uuid import UUID
 from pydantic import (
     MISSING,
     AfterValidator,
+    AliasChoices,
     AwareDatetime,
     BaseModel,
     ConfigDict,
+    Field,
     StringConstraints,
+    field_validator,
 )
 
 from services.common.constant.enums import SortDirection
@@ -64,13 +67,46 @@ class UpdateProject(BaseModel):
     default_branch: ProjectBranch | MISSING = MISSING
 
 
+MAX_BITRIX_GROUPS = 100
+
+
+class BitrixGroupLink(BaseModel):
+    """
+    Проект Битрикс24, связанный с проектом-репозиторием
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int = Field(gt=0, validation_alias=AliasChoices("id", "group_id"))
+    name: str = Field("", max_length=500, validation_alias=AliasChoices("name", "group_name"))
+
+
+class ReplaceBitrixGroups(BaseModel):
+    """
+    Полный набор проектов Битрикс24, которые ведутся в репозитории
+    """
+
+    groups: list[BitrixGroupLink] = Field(max_length=MAX_BITRIX_GROUPS)
+
+    @field_validator("groups")
+    @classmethod
+    def unique_groups(cls, groups: list[BitrixGroupLink]) -> list[BitrixGroupLink]:
+        """
+        Отклоняет повтор одного проекта Битрикс24 в наборе
+        """
+        if len({group.id for group in groups}) != len(groups):
+            raise ValueError("Проект Битрикс24 указан несколько раз")
+        return groups
+
+
 class ProjectFilter(BaseModel):
     """
-    Фильтры списка проектов по имени и основной ветке
+    Фильтры списка проектов по имени, основной ветке и связанному проекту Битрикс24
     """
 
     name: ProjectName | None = None
     default_branch: ProjectBranch | None = None
+    bitrix_group_id: int | None = Field(None, gt=0)
 
 
 class ProjectSortField(SortField):
@@ -103,6 +139,7 @@ class ReadProject(BaseObject):
     description: str | None = None
     repository: str | None = None
     default_branch: str
+    bitrix_groups: list[BitrixGroupLink] = []
     created_at: datetime
     updated_at: datetime
 

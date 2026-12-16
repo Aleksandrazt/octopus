@@ -239,7 +239,7 @@ function SecretForm({ defaultValues, hasStoredValue, submitLabel, onSubmit }: Se
           {(control) => (
             <Input
               autoFocus
-              placeholder="GitHub, OpenAI, Telegram…"
+              placeholder="GitHub, Битрикс24, Telegram…"
               {...control}
               {...register("name")}
             />
@@ -375,7 +375,7 @@ function SecretForm({ defaultValues, hasStoredValue, submitLabel, onSubmit }: Se
           label="Машинный ключ"
           required={allowed.length > 0}
           error={errors.key?.message}
-          hint="По нему сервис получает значение, например openai.api_key"
+          hint="По нему сервис получает значение, например bitrix.webhook_url"
         >
           {(control) => <Input className="font-mono" {...control} {...register("key")} />}
         </Field>

@@ -1,8 +1,7 @@
-import type { RouteObject } from "react-router";
+import { Navigate, type RouteObject } from "react-router";
 
 import { AppShell } from "@/components/layout/AppShell";
 import { HomePage } from "@/pages/HomePage";
-import { SectionPlaceholder } from "@/pages/SectionPlaceholder";
 
 /** Маршруты приложения; новый раздел — ещё один маршрут с lazy */
 export const routes: RouteObject[] = [
@@ -15,6 +14,33 @@ export const routes: RouteObject[] = [
         // Каждый раздел грузится отдельным чанком, когда пользователь в него заходит
         lazy: async () => ({
           Component: (await import("@/features/credentials/CredentialsPage")).CredentialsPage,
+        }),
+      },
+      { path: "development", element: <Navigate replace to="/development/tasks" /> },
+      {
+        path: "development/tasks/:taskId?",
+        lazy: async () => ({
+          Component: (await import("@/features/development/TasksPage")).TasksPage,
+        }),
+      },
+      // Убранные «Запуски» ведут к задачам: оттуда текст копируется в Claude
+      { path: "development/runs/*", element: <Navigate replace to="/development/tasks" /> },
+      {
+        path: "development/git/:projectId?",
+        lazy: async () => ({
+          Component: (await import("@/features/development/GitPage")).GitPage,
+        }),
+      },
+      {
+        path: "development/env/:projectId?",
+        lazy: async () => ({
+          Component: (await import("@/features/development/EnvPage")).EnvPage,
+        }),
+      },
+      {
+        path: "development/repos",
+        lazy: async () => ({
+          Component: (await import("@/features/development/ReposPage")).ReposPage,
         }),
       },
       {
@@ -81,7 +107,8 @@ export const routes: RouteObject[] = [
           Component: (await import("@/features/roadmap/RoadmapPage")).RoadmapPage,
         }),
       },
-      { path: ":sectionId", element: <SectionPlaceholder /> },
+      // Неизвестный раздел, в том числе убранный «Сценарии», возвращает в меню
+      { path: "*", element: <Navigate to="/" replace /> },
     ],
   },
 ];

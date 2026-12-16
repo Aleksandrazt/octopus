@@ -15,6 +15,8 @@ export class HttpError extends ApiError {
   constructor(
     readonly status: number,
     message: string,
+    /** Код причины из поля code: по нему интерфейс подсказывает, что исправить */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -36,7 +38,10 @@ export class GatewayUnavailableError extends ApiError {
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
-export type Query = Readonly<Record<string, string | number | boolean | undefined>>;
+type QueryValue = string | number | boolean;
+
+/** Параметры адреса; массив повторяет параметр: status=2&status=3 */
+export type Query = Readonly<Record<string, QueryValue | ReadonlyArray<QueryValue> | undefined>>;
 
 export interface RequestOptions {
   readonly query?: Query;
@@ -80,16 +85,19 @@ export class HttpClient {
   ): Promise<T> {
     const response = await this.send(this.url(path, query), { method, signal, ...encode(body) });
     if (!response.ok) {
-      throw new HttpError(response.status, await errorMessage(response));
+      const { message, code } = await errorDetails(response);
+      throw new HttpError(response.status, message, code);
     }
     return schema.parse(await readJson(response));
   }
 
   url(path: string, query: Query = {}): string {
     const url = new URL(`${this.baseUrl}${path}`, globalThis.location?.origin);
-    Object.entries(query)
-      .filter(([, value]) => value !== undefined)
-      .forEach(([key, value]) => url.searchParams.set(key, String(value)));
+    Object.entries(query).forEach(([key, value]) => {
+      if (value === undefined) return;
+      const values: ReadonlyArray<QueryValue> = Array.isArray(value) ? value : [value];
+      values.forEach((item) => url.searchParams.append(key, String(item)));
+    });
     return url.toString();
   }
 
@@ -128,6 +136,7 @@ async function readJson(response: Response): Promise<unknown> {
 
 const detailSchema = z.object({
   detail: z.union([z.string(), z.array(z.object({ msg: z.string() })).nonempty()]),
+  code: z.string().optional(),
 });
 
 /** Тексты для ответов без detail: так отвечает прокси Vite, если Gateway не запущен */
@@ -138,12 +147,13 @@ const STATUS_FALLBACKS: Readonly<Record<number, string>> = {
 };
 
 /** FastAPI отдаёт detail строкой, а ошибки проверки — списком с полем msg */
-async function errorMessage(response: Response): Promise<string> {
+async function errorDetails(response: Response): Promise<{ message: string; code?: string }> {
   const fallback = STATUS_FALLBACKS[response.status] ?? `Ошибка ${response.status}`;
   const parsed = detailSchema.safeParse(await readJson(response).catch(() => undefined));
   if (!parsed.success) {
-    return fallback;
+    return { message: fallback };
   }
-  const { detail } = parsed.data;
-  return typeof detail === "string" ? detail : detail.map((item) => item.msg).join("; ");
+  const { detail, code } = parsed.data;
+  const message = typeof detail === "string" ? detail : detail.map((item) => item.msg).join("; ");
+  return { message, code };
 }
