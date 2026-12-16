@@ -9,6 +9,7 @@ from services.gateway.development import router as development
 from services.gateway.personal import (
     credentials,
     diary,
+    planner,
     publications,
     roadmap,
     tracker,
@@ -21,5 +22,5 @@ router.include_router(development)
 router.include_router(bitrix_router)
 router.include_router(runs_router)
 router.include_router(workflow)
-for personal_router in (wishlist, tracker, diary, credentials, publications, roadmap):
+for personal_router in (wishlist, tracker, diary, credentials, publications, roadmap, planner):
     router.include_router(personal_router)

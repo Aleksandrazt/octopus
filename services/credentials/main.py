@@ -207,7 +207,7 @@ async def value_for_service(
     response: Response,
 ) -> ServiceSecret:
     """
-    Выдать значение и открытые поля по машинному ключу сервису из списка разрешённых
+    Выдать значение, логин и открытые поля по машинному ключу сервису из списка разрешённых
     """
     try:
         secret = await service.value_for_service(key, caller)

@@ -12,12 +12,13 @@ DATABASE_SERVICES: Final = (
     "credentials",
     "development",
     "diary",
+    "planner",
     "publications",
     "tracker",
     "wishlist",
     "workflow",
 )
-CREDENTIALS_CONSUMERS: Final = ("publications",)
+CREDENTIALS_CONSUMERS: Final = ("planner", "publications")
 PASSWORD_BYTES: Final = 24
 MASTER_KEY_BYTES: Final = 32
 FIRST_KEY_ID: Final = "k1"

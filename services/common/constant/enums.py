@@ -50,3 +50,4 @@ class Service(StrEnum):
     TASK_MANAGER = "task-manager"
     NOTIFICATIONS = "notifications"
     ROADMAP = "roadmap"
+    PLANNER = "planner"

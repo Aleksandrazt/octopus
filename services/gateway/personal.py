@@ -1,5 +1,5 @@
 """
-Маршруты Wishlist, Tracker, Diary, Credentials, Publications и Roadmap в Gateway
+Маршруты Wishlist, Tracker, Diary, Credentials, Publications, Roadmap и Planner в Gateway
 
 Внутренний маршрут выдачи секретов сервисам (/internal/secrets) намеренно не открыт.
 """
@@ -7,7 +7,12 @@
 from http import HTTPStatus
 from typing import Final
 
-from services.common.timeouts import GATEWAY_RESPONSE_MARGIN_SECONDS, ai_request_timeout
+from services.common.timeouts import (
+    GATEWAY_RESPONSE_MARGIN_SECONDS,
+    ai_request_timeout,
+    planner_calendar_timeout,
+    planner_suggestions_timeout,
+)
 from services.gateway.passthrough import Route, service_router
 from services.gateway.service_name import Service
 
@@ -29,6 +34,20 @@ def crud_routes(prefix: str) -> list[Route]:
         Route(f"{prefix}/{{record_id}}", GET),
         Route(f"{prefix}/{{record_id}}", PATCH),
     ]
+
+
+def planner_day_budget() -> float:
+    """
+    Бюджет ответа дня: календарь Apple ограничен своим бюджетом, дела из базы быстрые
+    """
+    return planner_calendar_timeout() + GATEWAY_RESPONSE_MARGIN_SECONDS
+
+
+def planner_suggestions_budget() -> float:
+    """
+    Бюджет ответа подсказок: разделы опрашиваются параллельно, каждый в своём бюджете
+    """
+    return planner_suggestions_timeout() + GATEWAY_RESPONSE_MARGIN_SECONDS
 
 
 def ai_budget() -> float:
@@ -132,3 +151,24 @@ publications = service_router(
 )
 
 roadmap = service_router(Service.ROADMAP, "Roadmap", [Route("/roadmap", GET)])
+
+planner = service_router(
+    Service.PLANNER,
+    "Planner",
+    [
+        Route("/planner/days/{day}", GET, timeout=planner_day_budget),
+        Route("/planner/days/{day}/calendar-sync", POST, timeout=planner_day_budget),
+        Route("/planner/suggestions", GET, timeout=planner_suggestions_budget),
+        Route("/planner/items", POST, CREATED),
+        Route("/planner/items/{item_id}", PATCH),
+        Route("/planner/items/{item_id}", DELETE),
+        Route("/planner/routines", GET),
+        Route("/planner/routines", POST, CREATED),
+        Route("/planner/routines/{routine_id}", GET),
+        Route("/planner/routines/{routine_id}", PATCH),
+        Route("/planner/routines/{routine_id}", DELETE),
+        Route("/planner/templates", GET),
+        Route("/planner/templates", POST, CREATED),
+        Route("/planner/templates/{template_id}", DELETE),
+    ],
+)

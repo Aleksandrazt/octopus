@@ -187,6 +187,32 @@ services:
             - secrets-tracker:/run/conductor/secrets:ro
         depends_on: *postgres-dependency
 
+    # Планы на день: свои дела, регулярные дела, события календаря iCloud и подсказки
+    # из трекера и публикаций. Apple ID и пароль приложения берутся из Credentials
+    planner:
+        <<: *python-service
+        build:
+            context: .
+            dockerfile: ./services/images/python/Dockerfile
+            target: migrated
+            args:
+                SERVICE: planner
+        env_file:
+            - ./services/planner/.env.example
+            - path: ./services/planner/.env
+              required: false
+        environment:
+            <<: *database
+            DB_USER: planner
+            DB_PASSWORD_FILE: /run/conductor/secrets/planner_db_password
+            CREDENTIALS_TOKEN_FILE: /run/conductor/secrets/planner_credentials_token
+        volumes:
+            - secrets-planner:/run/conductor/secrets:ro
+        depends_on:
+            <<: *postgres-dependency
+            credentials:
+                condition: service_healthy
+
     # Планы проекта: читает docs/progress.md из репозитория, правка файла видна без пересборки
     roadmap:
         <<: *python-service
@@ -328,6 +354,7 @@ services:
             - secrets-credentials:/run/conductor/services/credentials
             - secrets-development:/run/conductor/services/development
             - secrets-diary:/run/conductor/services/diary
+            - secrets-planner:/run/conductor/services/planner
             - secrets-publications:/run/conductor/services/publications
             - secrets-tracker:/run/conductor/services/tracker
             - secrets-wishlist:/run/conductor/services/wishlist
@@ -408,6 +435,7 @@ volumes:
     secrets-credentials:
     secrets-development:
     secrets-diary:
+    secrets-planner:
     secrets-publications:
     secrets-tracker:
     secrets-wishlist:
