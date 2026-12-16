@@ -4,7 +4,7 @@
 
 import logging
 from collections.abc import Callable, Sequence
-from typing import override
+from typing import Final, override
 from uuid import UUID, uuid4
 
 from services.common.constant.enums import Service
@@ -14,6 +14,7 @@ from services.credentials.access_policy import ServiceAccess
 from services.credentials.cipher import Sealed, SecretCipher
 from services.credentials.contracts import SecretData, Secrets
 from services.credentials.schema.secret import (
+    KIND_VALUE_ERRORS,
     CreateSecret,
     ExportedSecret,
     ImportResult,
@@ -23,6 +24,7 @@ from services.credentials.schema.secret import (
     StoredSecret,
     StoredUpdate,
     UpdateSecret,
+    kind_value_error,
 )
 
 logger = logging.getLogger(__name__)
@@ -38,6 +40,23 @@ class AccessDeniedError(PermissionError):
     """
     Сервису не разрешено читать значение записи
     """
+
+
+class KindValueError(ValueError):
+    """
+    Значение или адрес не соответствуют виду записи после изменения
+    """
+
+    def __init__(self, code: str) -> None:
+        """
+        Сохранить код несоответствия и понятное сообщение
+        """
+        super().__init__(KIND_VALUE_ERRORS[code])
+        self.code = code
+
+
+# Ссылка не хранит секрет, но колонки шифротекста обязательны: шифруем пустую строку
+NO_VALUE: Final = ""
 
 
 def sealed_fields(sealed: Sealed) -> dict[str, str | bytes]:
@@ -89,14 +108,43 @@ class SecretService[Session](
     async def update(self, record_id: UUID, record: UpdateSecret) -> bool:
         """
         Обновить метаданные и перешифровать значение, если оно передано
+
+        При переводе в ссылку прежнее значение стирается, при переводе из ссылки
+        в другой вид новое значение обязательно.
         """
         changes = record.model_dump(exclude_unset=True, exclude={"value"})
-        if "value" in record.model_fields_set:
-            changes |= sealed_fields(self._cipher.seal(record_id, record.value.get_secret_value()))
         async with self._repository() as repository:
+            current = await repository.get(record_id)
+            if current is None:
+                return False
+            value = self._updated_value(current, record)
+            if value is not None:
+                changes |= sealed_fields(self._cipher.seal(record_id, value))
             return (
                 await repository.update(record_id, StoredUpdate.model_validate(changes)) is not None
             )
+
+    @staticmethod
+    def _updated_value(current: SecretData, record: UpdateSecret) -> str | None:
+        """
+        Новое значение для шифрования или None, если сохранённое остаётся
+
+        Raises:
+            KindValueError: значение или адрес не подходят итоговому виду записи
+        """
+        fields_set = record.model_fields_set
+        kind = record.kind if "kind" in fields_set else current.kind
+        url = record.url if "url" in fields_set else current.url
+        value_given = "value" in fields_set
+        # Сохранённое значение засчитывается, только если прежний вид его хранил
+        error = kind_value_error(
+            kind, value_given or (kind.has_value and current.kind.has_value), url
+        )
+        if error:
+            raise KindValueError(error)
+        if value_given:
+            return record.value.get_secret_value()
+        return NO_VALUE if not kind.has_value and current.kind.has_value else None
 
     async def groups(self) -> list[SecretGroup]:
         """
@@ -155,7 +203,8 @@ class SecretService[Session](
         """
         Зашифровать значение записи, привязав его к UUID
         """
-        return sealed_fields(self._cipher.seal(record_id, record.value.get_secret_value()))
+        value = record.value.get_secret_value() if record.value else NO_VALUE
+        return sealed_fields(self._cipher.seal(record_id, value))
 
     def _stored(self, record_id: UUID, record: CreateSecret) -> StoredSecret:
         """
@@ -184,7 +233,7 @@ class SecretService[Session](
         metadata = {
             name: getattr(secret, name) for name in ExportedSecret.model_fields if name != "value"
         }
-        value = self._cipher.open(secret.id_, sealed_of(secret))
+        value = self._cipher.open(secret.id_, sealed_of(secret)) if secret.kind.has_value else None
         return ExportedSecret.model_validate(metadata | {"value": value})
 
     def identify(self, token: str) -> Service | None:
@@ -196,10 +245,13 @@ class SecretService[Session](
     async def value_for_service(self, key: str, service: Service) -> ServiceSecret:
         """
         Выдать значение и открытые поля по машинному ключу разрешённому сервису
+
+        Ссылка значения не хранит, поэтому для сервисов её нет: пустую строку
+        потребитель принял бы за настоящий секрет.
         """
         async with self._repository() as repository:
             secret = await repository.by_key(key)
-        if secret is None:
+        if secret is None or not secret.kind.has_value:
             raise SecretNotFoundError(key)
         if not self._access.allows(service, secret.allowed_services):
             logger.warning("Сервису %s отказано в доступе к ключу %s", service, key)

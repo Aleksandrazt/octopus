@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import create_engine, text
 
 from services.common.constant.enums import Service
@@ -75,6 +76,32 @@ def test_value_hidden_from_repr():
     """
     record = CreateSecret(name="Почта", kind="password", value=SECRET)
     assert SECRET not in repr(record)
+
+
+@pytest.mark.parametrize(
+    ("record", "error"),
+    [
+        ({"kind": "password"}, "value_required"),
+        ({"kind": "link", "url": "https://example.com", "value": "x"}, "value_forbidden"),
+        ({"kind": "link"}, "url_required"),
+        ({"kind": "link", "url": "  "}, "url_required"),
+    ],
+)
+def test_create_checks_value_against_kind(record, error):
+    """
+    Требовать значение у видов с секретом, а у ссылки — адрес без значения
+    """
+    with pytest.raises(ValidationError) as caught:
+        CreateSecret.model_validate({"name": "Запись", **record})
+    assert caught.value.errors()[0]["type"] == error
+
+
+def test_link_is_created_without_value():
+    """
+    Создать ссылку из названия и адреса
+    """
+    link = CreateSecret(name="Документация", kind="link", url="https://example.com")
+    assert link.value is None
 
 
 def test_search_pattern_escapes_wildcards():
@@ -437,3 +464,53 @@ async def test_fields_search_ignores_json_keys_and_names_are_unique(client, clea
     assert response.status_code == 422
     assert "Название доп. поля повторяется: Хост" in response.text
     assert "Value error" not in response.text
+
+
+@pytest.mark.anyio
+async def test_link_lives_without_value(client, cleanup):
+    """
+    Хранить ссылку без значения, стирать значение при переводе в ссылку и требовать
+    его при переводе обратно
+    """
+    group = f"Ссылки {uuid4().hex[:8]}"
+    url = "https://wiki.example.com/start"
+    created = await client.post(
+        "/credentials", json={"name": "Вики", "kind": "link", "url": url, "group": group}
+    )
+    assert created.status_code == 201
+    link_id = created.json()["id"]
+    cleanup.append(link_id)
+    link_url = f"/credentials/{link_id}"
+    secret = (await client.get(link_url)).json()
+    assert secret["kind"] == "link" and secret["url"] == url
+    assert (await client.patch(link_url, json={"value": "x"})).status_code == 422
+    assert (await client.patch(link_url, json={"url": None})).status_code == 422
+    to_password = await client.patch(link_url, json={"kind": "password"})
+    assert to_password.status_code == 422 and "нужно значение" in to_password.text
+    assert (await client.patch(link_url, json={"name": "Вики команды"})).status_code == 200
+
+    password = await client.post(
+        "/credentials",
+        json={"name": "Почта", "kind": "password", "value": SECRET, "url": url, "group": group},
+    )
+    password_id = password.json()["id"]
+    cleanup.append(password_id)
+    password_url = f"/credentials/{password_id}"
+    key = f"link.test-{uuid4().hex[:8]}"
+    shared = {"key": key, "allowed_services": ["publications"]}
+    assert (await client.patch(password_url, json=shared)).status_code == 200
+    internal = f"/internal/secrets/{key}"
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    assert (await client.get(internal, headers=auth)).json()["value"] == SECRET
+    assert (await client.patch(password_url, json={"kind": "link"})).status_code == 200
+    assert (await client.post(f"{password_url}/reveal")).json() == {"value": ""}
+    assert (await client.get(internal, headers=auth)).status_code == 404
+    restored = await client.patch(password_url, json={"kind": "password", "value": "новый"})
+    assert restored.status_code == 200
+    assert (await client.post(f"{password_url}/reveal")).json() == {"value": "новый"}
+
+    exported = (await client.get("/credentials/export")).json()
+    mine = {item["name"]: item for item in exported["items"] if item["group"] == group}
+    assert mine["Вики команды"]["value"] is None and mine["Почта"]["value"] == "новый"
+    again = await client.post("/credentials/import", json=exported | {"items": list(mine.values())})
+    assert again.json() == {"created": 0, "updated": 2}

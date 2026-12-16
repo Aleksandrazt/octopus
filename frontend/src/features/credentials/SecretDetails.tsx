@@ -10,7 +10,7 @@ import { Confirm } from "@/components/ui/Dialog";
 import { copyText } from "@/lib/clipboard";
 import { errorText } from "@/lib/errors";
 
-import type { Secret } from "./api";
+import { kindHasValue, type Secret } from "./api";
 import { useCopySecretValue, useDeleteSecret, useRevealSecret, useSecret } from "./hooks";
 import { KindIcon } from "./KindIcon";
 import { kindView } from "./kinds";
@@ -81,7 +81,7 @@ function SecretCard({ secret }: { readonly secret: Secret }) {
             </IconButton>
           }
           title="Удалить запись?"
-          description={`«${secret.name}» и её значение будут удалены без возможности восстановления.`}
+          description={deleteWarning(secret)}
           confirmLabel="Удалить"
           onConfirm={() => void handleDelete()}
         />
@@ -92,7 +92,9 @@ function SecretCard({ secret }: { readonly secret: Secret }) {
           <span>Поле</span>
           <span>Значение</span>
         </div>
-        <SecretValueRow secretId={secret.id} label={view.valueLabel} />
+        {kindHasValue(secret.kind) ? (
+          <SecretValueRow secretId={secret.id} label={view.valueLabel} />
+        ) : null}
         {secret.fields.map((field, index) => (
           <FieldRow key={`${index}-${field.name}`} label={field.name} copyValue={field.value}>
             <span className="font-mono break-all">{field.value}</span>
@@ -163,6 +165,13 @@ function SecretCard({ secret }: { readonly secret: Secret }) {
       {editing ? <EditSecretDialog open onOpenChange={setEditing} secret={secret} /> : null}
     </div>
   );
+}
+
+/** Предупреждение об удалении; у ссылки нет значения, которое пропадёт вместе с ней */
+function deleteWarning(secret: Secret): string {
+  return kindHasValue(secret.kind)
+    ? `«${secret.name}» и её значение будут удалены без возможности восстановления.`
+    : `Ссылка «${secret.name}» будет удалена без возможности восстановления.`;
 }
 
 /** Строка секрета: значение запрашивается у сервера только по нажатию «Показать» или «Копировать» */

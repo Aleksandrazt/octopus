@@ -700,7 +700,7 @@ curl.exe -F "file=@C:\Photos\snow.jpg" -F "caption=Сад" "http://127.0.0.1:800
 
 | Метод и путь | Результат |
 | --- | --- |
-| `POST /credentials` | `name`, `kind` (`password`, `api_key`, `token`, `webhook`, `server`, `session`, `note`, `custom`), `value`; необязательны `group`, `source`, `username`, `url`, `notes`, `fields`, `key` и `allowed_services` |
+| `POST /credentials` | `name`, `kind` (`password`, `api_key`, `token`, `webhook`, `server`, `session`, `note`, `custom`, `link`), `value`; необязательны `group`, `source`, `username`, `url`, `notes`, `fields`, `key` и `allowed_services`. Ссылка (`link`) хранится без `value`, но с обязательным `url` |
 | `GET /credentials` | Метаданные без значений; `search` по названию, логину, адресу, источнику и доп. полям, `kind`, `group`, `key` |
 | `GET`, `PATCH /credentials/{id}` | Метаданные и изменение; новое `value` перешифровывается |
 | `POST /credentials/{id}/reveal` | Расшифрованное значение для копирования |

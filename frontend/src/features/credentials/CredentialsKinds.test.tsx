@@ -147,4 +147,46 @@ describe("виды записей", () => {
     await user.click(screen.getByRole("button", { name: "Копировать: Строка подключения" }));
     await expect(navigator.clipboard.readText()).resolves.toBe(CONNECTION);
   });
+
+  it("сохраняет ссылку без значения и требует адрес", async () => {
+    const { user, dialog } = await openNewForm();
+
+    await user.type(within(dialog).getByLabelText("Название"), "Вики");
+    await user.selectOptions(within(dialog).getByLabelText("Вид"), "Ссылка");
+    expect(within(dialog).queryByLabelText("Пароль")).toBeNull();
+    expect(within(dialog).queryByRole("group", { name: "Доступ сервисам" })).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    expect(await within(dialog).findByLabelText("Адрес")).toHaveAttribute("aria-invalid", "true");
+
+    await user.type(within(dialog).getByLabelText("Адрес"), "https://wiki.example.com");
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+
+    await screen.findByRole("heading", { name: "Вики" });
+    expect(screen.queryByRole("button", { name: "Показать" })).toBeNull();
+    expect(screen.getByRole("link", { name: "https://wiki.example.com" })).toBeInTheDocument();
+  });
+
+  it("копирует адрес ссылки прямо из списка", async () => {
+    const link = mockSecret({ name: "Вики", kind: "link", url: "https://wiki.example.com" });
+    resetSecrets([link]);
+    const { user } = renderApp("/credentials");
+
+    await screen.findByRole("link", { name: /Вики/ });
+    expect(screen.queryByRole("button", { name: "Копировать значение: Вики" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Копировать адрес: Вики" }));
+    await expect(navigator.clipboard.readText()).resolves.toBe("https://wiki.example.com");
+  });
+
+  it("просит значение при переводе ссылки в другой вид", async () => {
+    const link = mockSecret({ name: "Вики", kind: "link", url: "https://wiki.example.com" });
+    resetSecrets([link]);
+    const { user } = renderApp(`/credentials/${link.id_}`);
+
+    await user.click(await screen.findByRole("button", { name: "Изменить" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.selectOptions(within(dialog).getByLabelText("Вид"), "Логин и пароль");
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+
+    expect(await within(dialog).findByLabelText("Пароль")).toHaveAttribute("aria-invalid", "true");
+  });
 });
