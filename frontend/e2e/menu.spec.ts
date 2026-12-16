@@ -1,12 +1,15 @@
 import { expect, test } from "@playwright/test";
 
+import { SECTION_IDS } from "../src/app/sections";
+
 test.describe("меню входа", () => {
   test("показывает разделы и состояние Gateway", async ({ page }) => {
     await page.goto("/");
 
     await expect(page.getByRole("heading", { name: "С чего начнём?" })).toBeVisible();
     await expect(page.getByText("Gateway подключён")).toBeVisible();
-    await expect(page.getByRole("main").getByRole("link")).toHaveCount(8);
+    // Карточка на каждый раздел из реестра: новый раздел не требует править тест
+    await expect(page.getByRole("main").getByRole("link")).toHaveCount(SECTION_IDS.length);
   });
 
   test("открывает готовый раздел и заглушку неготового", async ({ page }) => {
