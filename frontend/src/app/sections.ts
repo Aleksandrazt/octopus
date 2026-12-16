@@ -1,5 +1,6 @@
 import {
   BookHeart,
+  CalendarCheck,
   Clapperboard,
   FolderGit2,
   KeyRound,
@@ -15,6 +16,7 @@ import type { ServiceName } from "@/api/services";
 export const SECTION_IDS = [
   "projects",
   "workflow",
+  "planner",
   "publications",
   "diary",
   "tracker",
@@ -60,6 +62,17 @@ export const SECTIONS = {
     glow: "shadow-violet-500/30",
     services: ["workflow", "task-manager"],
     ready: false,
+  },
+  planner: {
+    id: "planner",
+    title: "План дня",
+    description:
+      "События календаря Apple, свои и регулярные дела, подсказки из трекера и публикаций",
+    icon: CalendarCheck,
+    tone: "from-orange-300 to-red-500",
+    glow: "shadow-orange-500/30",
+    services: ["planner"],
+    ready: true,
   },
   publications: {
     id: "publications",

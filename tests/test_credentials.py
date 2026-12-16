@@ -194,7 +194,11 @@ async def test_credentials_api(client):
         bad = {"Authorization": "Bearer wrong"}
         assert (await client.get(internal, headers=bad)).status_code == 401
         auth = {"Authorization": f"Bearer {TOKEN}"}
-        assert (await client.get(internal, headers=auth)).json() == {"value": "новое", "fields": {}}
+        assert (await client.get(internal, headers=auth)).json() == {
+            "value": "новое",
+            "username": None,
+            "fields": {},
+        }
         assert (await client.get(f"{internal}-missing", headers=auth)).status_code == 404
 
         assert (await client.patch(url, json={"allowed_services": []})).status_code == 200
@@ -387,6 +391,7 @@ async def test_kinds_with_fields_reach_search_export_and_services(client, cleanu
     served = (await client.get(f"/internal/secrets/{key}", headers=auth)).json()
     assert served == {
         "value": "root-pass",
+        "username": "admin",
         "fields": {"Строка подключения": f"ssh -p 2763 admin@{host}", "Порт": "2763"},
     }
     exported = (await client.get("/credentials/export")).json()["items"]

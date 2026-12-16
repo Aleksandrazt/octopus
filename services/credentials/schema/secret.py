@@ -218,9 +218,13 @@ class RevealedSecret(BaseModel):
 
 class ServiceSecret(RevealedSecret):
     """
-    Значение и открытые поля записи для сервиса-потребителя
+    Значение, логин и открытые поля записи для сервиса-потребителя
+
+    Логин нужен сервисам, которые входят во внешнюю систему по паре «логин и пароль»,
+    например Planner в календарь iCloud.
     """
 
+    username: str | None = None
     fields: dict[str, str]
 
 

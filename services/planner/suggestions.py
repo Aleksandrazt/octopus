@@ -1,0 +1,174 @@
+"""
+Подсказки для конструктора дня из трекера и публикаций через их HTTP API
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, ClassVar, Final
+
+import httpx
+
+from services.common.service_client import ServiceClient
+from services.planner.contracts import SourceUnavailableError, Suggestion, SuggestionGroup
+from services.planner.enums import PlanSource
+
+# Наибольшая страница списков Tracker и Publications
+PAGE_LIMIT: Final = 100
+# Бюджет одного запроса подсказок к соседнему сервису
+SUGGESTIONS_HTTP_TIMEOUT: Final = 10
+NEWEST_FIRST: Final = {"sort_by": "updated_at", "direction": "desc", "limit": PAGE_LIMIT}
+
+
+def listed_items(response: httpx.Response, service: str) -> list[Mapping[str, Any]]:
+    """
+    Позиции страницы списка; непонятный ответ раздела считается его недоступностью
+    """
+    try:
+        items = response.json()["items"]
+    except (ValueError, KeyError, TypeError):
+        raise SourceUnavailableError(f"{service} прислал непонятный ответ") from None
+    if not isinstance(items, list):
+        raise SourceUnavailableError(f"{service} прислал непонятный ответ")
+    return items
+
+
+@dataclass(frozen=True, slots=True)
+class KindWording:
+    """
+    Как назвать дело по виду позиции трекера: группа «сейчас», глагол и единица прогресса
+    """
+
+    group_key: str
+    group_title: str
+    verb: str
+    unit: str | None = None
+
+
+WATCHING: Final = ("watching", "Смотрю")
+KIND_WORDING: Final[Mapping[str, KindWording]] = {
+    "book": KindWording("reading", "Читаю", "Почитать", "стр."),
+    "game": KindWording("playing", "Играю", "Поиграть в"),
+    "movie": KindWording(*WATCHING, "Посмотреть"),
+    "cartoon": KindWording(*WATCHING, "Посмотреть"),
+    "series": KindWording(*WATCHING, "Посмотреть", "серия"),
+    "anime": KindWording(*WATCHING, "Посмотреть", "серия"),
+    "playlist": KindWording(*WATCHING, "Посмотреть", "ролик"),
+}
+DEFAULT_WORDING: Final = KindWording(*WATCHING, "Посмотреть")
+# Порядок групп «сейчас» в подсказках
+CURRENT_GROUPS: Final = ("reading", "watching", "playing")
+WANTED_GROUP: Final = ("wanted", "Хочу")
+
+
+def progress_hint(item: Mapping[str, Any], unit: str | None) -> str | None:
+    """
+    Где остановилась: «стр. 120 из 300», «серия 5»; без единицы или прогресса — ничего
+    """
+    progress = item.get("progress")
+    if unit is None or progress is None:
+        return None
+    total = item.get("progress_total")
+    return f"{unit} {progress}" + (f" из {total}" if total else "")
+
+
+def tracker_suggestion(item: Mapping[str, Any]) -> tuple[KindWording, Suggestion]:
+    """
+    Дело из позиции трекера, например «Почитать «Дюна»», и формулировка её вида
+    """
+    wording = KIND_WORDING.get(item["kind"], DEFAULT_WORDING)
+    suggestion = Suggestion(
+        title=f"{wording.verb} «{item['title']}»",
+        source=PlanSource.TRACKER,
+        source_ref=item["id_"],
+        hint=progress_hint(item, wording.unit),
+    )
+    return wording, suggestion
+
+
+class HttpTracker(ServiceClient):
+    """
+    Предлагает то, что сейчас читаю, смотрю и играю, и то, что хочу
+    """
+
+    name: ClassVar[str] = "tracker"
+    service_name = "Трекер"
+    unavailable_error = SourceUnavailableError
+
+    async def suggestions(self) -> list[SuggestionGroup]:
+        """
+        Группы «Читаю», «Смотрю», «Играю» из позиций в процессе и группа «Хочу»
+        """
+        current = await self._items("in_progress")
+        wanted = await self._items("planned")
+        groups: dict[str, tuple[str, list[Suggestion]]] = {}
+        for item in current:
+            wording, suggestion = tracker_suggestion(item)
+            groups.setdefault(wording.group_key, (wording.group_title, []))[1].append(suggestion)
+        ordered = [SuggestionGroup(key, *groups[key]) for key in CURRENT_GROUPS if key in groups]
+        wanted_items = [tracker_suggestion(item)[1] for item in wanted]
+        return [*ordered, SuggestionGroup(*WANTED_GROUP, wanted_items)]
+
+    async def _items(self, status: str) -> Sequence[Mapping[str, Any]]:
+        """
+        Позиции трекера в статусе, сначала недавно изменённые
+        """
+        response = await self._send(
+            "GET", "/tracker/items", params={"status": status, **NEWEST_FIRST}
+        )
+        return listed_items(response, self.service_name)
+
+
+@dataclass(frozen=True, slots=True)
+class PublicationStage:
+    """
+    Стадия публикации, её группа в подсказках и глагол дела
+    """
+
+    status: str
+    key: str
+    title: str
+    verb: str
+
+
+PUBLICATION_STAGES: Final = (
+    PublicationStage(
+        "in_progress", "publications_in_progress", "Публикации в работе", "Доработать"
+    ),
+    PublicationStage("draft", "publication_drafts", "Заготовки", "Написать"),
+)
+UNTITLED_POST: Final = "пост без названия"
+
+
+class HttpPublications(ServiceClient):
+    """
+    Предлагает публикации в работе и заготовки
+    """
+
+    name: ClassVar[str] = "publications"
+    service_name = "Публикации"
+    unavailable_error = SourceUnavailableError
+
+    async def suggestions(self) -> list[SuggestionGroup]:
+        """
+        Группы «Публикации в работе» и «Заготовки», сначала недавно изменённые
+        """
+        return [await self._stage(stage) for stage in PUBLICATION_STAGES]
+
+    async def _stage(self, stage: PublicationStage) -> SuggestionGroup:
+        """
+        Подсказки одной стадии
+        """
+        response = await self._send(
+            "GET", "/publications", params={"status": stage.status, **NEWEST_FIRST}
+        )
+        items = [
+            Suggestion(
+                title=f"{stage.verb} «{item['title']}»"
+                if item.get("title")
+                else f"{stage.verb} {UNTITLED_POST}",
+                source=PlanSource.PUBLICATION,
+                source_ref=item["id_"],
+            )
+            for item in listed_items(response, self.service_name)
+        ]
+        return SuggestionGroup(stage.key, stage.title, items)

@@ -1,5 +1,5 @@
 """
-Проверки маршрутов Wishlist, Tracker, Diary, Credentials, Publications и Roadmap в Gateway
+Проверки маршрутов Wishlist, Tracker, Diary, Credentials, Publications, Roadmap и Planner в Gateway
 """
 
 import httpx
@@ -91,6 +91,20 @@ def upstream_response(status: int, body: bytes, headers: dict[str, str]) -> http
         ("POST", f"/publications/versions/{RECORD}/restore", "publications.test"),
         ("POST", f"/publications/{RECORD}/reviews", "publications.test"),
         ("GET", "/roadmap", "roadmap.test"),
+        ("GET", "/planner/days/2026-12-16", "planner.test"),
+        ("GET", "/planner/suggestions", "planner.test"),
+        ("POST", "/planner/items", "planner.test"),
+        ("PATCH", f"/planner/items/{RECORD}", "planner.test"),
+        ("DELETE", f"/planner/items/{RECORD}", "planner.test"),
+        ("GET", "/planner/routines", "planner.test"),
+        ("POST", "/planner/routines", "planner.test"),
+        ("GET", f"/planner/routines/{RECORD}", "planner.test"),
+        ("PATCH", f"/planner/routines/{RECORD}", "planner.test"),
+        ("DELETE", f"/planner/routines/{RECORD}", "planner.test"),
+        ("POST", "/planner/days/2026-12-16/calendar-sync", "planner.test"),
+        ("GET", "/planner/templates", "planner.test"),
+        ("POST", "/planner/templates", "planner.test"),
+        ("DELETE", f"/planner/templates/{RECORD}", "planner.test"),
     ],
 )
 async def test_gateway_forwards_personal_routes(gateway_client, method, path, host):  # noqa: F811
@@ -231,3 +245,36 @@ async def test_gateway_uses_ai_budget_for_reviews(gateway_client, monkeypatch): 
         app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
         await gateway_client.post(f"/publications/{RECORD}/reviews", json={})
     assert seen["timeout"] == 42
+
+
+@pytest.mark.parametrize(
+    ("variable", "path", "expected"),
+    [
+        ("PLANNER_CALENDAR_SECONDS", "/planner/days/2026-12-16", 10),
+        ("PLANNER_SUGGESTIONS_SECONDS", "/planner/suggestions", 10),
+    ],
+)
+async def test_gateway_waits_planner_budgets(
+    gateway_client,  # noqa: F811
+    monkeypatch,
+    variable,
+    path,
+    expected,
+):
+    """
+    Ждать день и подсказки дольше обычного таймаута: planner ходит в iCloud и разделы
+    """
+    monkeypatch.setenv(variable, "8")
+    seen = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        """
+        Сохранить таймаут запроса
+        """
+        seen["timeout"] = request.extensions["timeout"]["read"]
+        return httpx.Response(200, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as upstream:
+        app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
+        await gateway_client.get(path)
+    assert seen["timeout"] == expected

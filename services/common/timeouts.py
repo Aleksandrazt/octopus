@@ -57,3 +57,17 @@ def decision_timeout() -> int:
     Добавляет к бюджету проверки запас на запись решения и ответ
     """
     return verification_timeout() + seconds("DECISION_RESPONSE_MARGIN_SECONDS", 2)
+
+
+def planner_calendar_timeout() -> int:
+    """
+    Возвращает бюджет чтения событий дня из календаря Apple
+    """
+    return seconds("PLANNER_CALENDAR_SECONDS", 8)
+
+
+def planner_suggestions_timeout() -> int:
+    """
+    Возвращает бюджет ответа одного раздела-источника подсказок плана дня
+    """
+    return seconds("PLANNER_SUGGESTIONS_SECONDS", 5)

@@ -244,7 +244,7 @@ class SecretService[Session](
 
     async def value_for_service(self, key: str, service: Service) -> ServiceSecret:
         """
-        Выдать значение и открытые поля по машинному ключу разрешённому сервису
+        Выдать значение, логин и открытые поля по машинному ключу разрешённому сервису
 
         Ссылка значения не хранит, поэтому для сервисов её нет: пустую строку
         потребитель принял бы за настоящий секрет.
@@ -259,5 +259,6 @@ class SecretService[Session](
         logger.info("Значение ключа %s выдано сервису %s", key, service)
         return ServiceSecret(
             value=self._cipher.open(secret.id_, sealed_of(secret)),
+            username=secret.username,
             fields={field["name"]: field["value"] for field in secret.fields},
         )

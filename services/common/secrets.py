@@ -44,6 +44,13 @@ class CredentialsSecrets:
         """
         Запросить значение; отсутствие записи означает, что секрет не настроен
         """
+        record = await self.record(key)
+        return record.value if record is not None else None
+
+    async def record(self, key: str) -> "ServiceRecord | None":
+        """
+        Запросить значение вместе с логином и открытыми полями записи
+        """
         if not self.base_url or not self.token:
             return None
         with transport_errors(
@@ -61,7 +68,21 @@ class CredentialsSecrets:
             )
         if response.is_error:
             raise IntegrationError(HTTPStatus.BAD_GATEWAY, "Credentials вернул ошибку")
-        return response.json()["value"]
+        body = response.json()
+        return ServiceRecord(
+            value=body["value"], username=body.get("username"), fields=body.get("fields", {})
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceRecord:
+    """
+    Запись Credentials, выданная сервису: значение, логин и открытые поля
+    """
+
+    value: str = field(repr=False)
+    username: str | None = None
+    fields: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

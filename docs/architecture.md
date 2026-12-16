@@ -64,6 +64,7 @@
 | Wishlist Service | Python/FastAPI | Запланированные покупки |
 | Tracker Service | Python/FastAPI | Фильмы, сериалы, аниме, игры, книги и плейлисты YouTube: статусы, оценки, кадры, цитаты, импорт LiveLib |
 | Roadmap Service | Python/FastAPI | Планы проекта: разбор `docs/progress.md` без собственной базы |
+| Planner Service | Python/FastAPI | Планы на день: свои и регулярные дела, заготовки «Мои», события календаря iCloud по CalDAV (запрашиваются один раз на день и хранятся в базе до ручного синка), подсказки из Tracker и Publications |
 | Credentials Service | Python/FastAPI, AES-256-GCM | Зашифрованное хранение и выдача секретов пользователю и разрешённым сервисам |
 | Execution Worker | Python | Claude Code, локальный Git, тесты, Docker, результаты шагов |
 | Task Manager | Go | Диспетчеризация заданий, конкурентная обработка, ограничение параллелизма и контроль ресурсов |

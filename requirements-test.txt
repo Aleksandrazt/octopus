@@ -11,3 +11,5 @@ alembic==1.20.1
 redis==6.4.0
 python-multipart==0.0.20
 cryptography==51.0.1
+icalendar==7.3.3
+recurring-ical-events==3.10.3
