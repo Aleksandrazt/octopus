@@ -7,6 +7,8 @@ export default defineConfig((env) =>
     test: {
       environment: "jsdom",
       setupFiles: ["./src/test/setup.ts"],
+      // Запас под ожидания findBy и waitFor до пяти секунд из setup.ts
+      testTimeout: 15_000,
       // Сквозные тесты Playwright запускаются отдельно: npm run test:e2e
       include: ["src/**/*.test.{ts,tsx}"],
       // Ответы и даты не зависят от часового пояса машины

@@ -1,6 +1,7 @@
 import {
   BookHeart,
   CalendarCheck,
+  Camera,
   Clapperboard,
   FolderGit2,
   KeyRound,
@@ -19,6 +20,7 @@ export const SECTION_IDS = [
   "planner",
   "publications",
   "diary",
+  "media",
   "tracker",
   "wishlist",
   "credentials",
@@ -92,6 +94,18 @@ export const SECTIONS = {
     tone: "from-rose-400 to-pink-600",
     glow: "shadow-rose-500/30",
     services: ["diary"],
+    ready: true,
+  },
+  media: {
+    id: "media",
+    title: "Фото и видео",
+    description:
+      "Скриншоты с пометками, запись экрана со звуком и фоторедактор с плёночными фильтрами",
+    icon: Camera,
+    tone: "from-zinc-200 to-slate-500",
+    glow: "shadow-slate-400/30",
+    // Всё работает в браузере, сервисы за Gateway не нужны
+    services: [],
     ready: true,
   },
   tracker: {

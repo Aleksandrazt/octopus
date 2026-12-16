@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
 
 import { resetSecrets } from "@/mocks/credentials";
@@ -16,6 +16,10 @@ import { server } from "./server";
 const EMPTY_RECT = { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 };
 Range.prototype.getClientRects ??= () => Object.assign([], { item: () => null }) as DOMRectList;
 Range.prototype.getBoundingClientRect ??= () => ({ ...EMPTY_RECT, toJSON: () => EMPTY_RECT });
+
+// Тесты файлов идут параллельно, и под нагрузкой (замер покрытия, тяжёлые компоненты
+// с холстом) секунды по умолчанию на findBy и waitFor не хватает: ждём до пяти
+configure({ asyncUtilTimeout: 5000 });
 
 // Запрос без обработчика — ошибка теста, а не тихий поход в сеть
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
