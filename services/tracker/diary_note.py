@@ -10,9 +10,6 @@ from typing import Final
 from services.common.diary.delivery import DiaryNote, NoteImage, diary_title
 from services.tracker.enums import TitleKind
 
-# Сколько первых кадров позиции прикрепить к записи дневника
-MAX_DIARY_IMAGES: Final = 3
-
 DONE_VERBS: Final[Mapping[TitleKind, str]] = {
     TitleKind.MOVIE: "Посмотрела фильм",
     TitleKind.SERIES: "Досмотрела сериал",
@@ -89,5 +86,5 @@ def diary_note(item: FinishedItem, today: date) -> DiaryNote:
         entry_date=item.finished_at or today,
         title=note_title(item),
         text=note_text(item),
-        images=item.images[:MAX_DIARY_IMAGES],
+        images=item.images,
     )

@@ -198,12 +198,6 @@ class Illustrations(Protocol):
         """
         ...
 
-    async def count(self, publication_id: UUID) -> int:
-        """
-        Возвращает число иллюстраций публикации
-        """
-        ...
-
     async def ids_for(self, publication_ids: Sequence[UUID]) -> list[UUID]:
         """
         Возвращает иллюстрации публикаций
