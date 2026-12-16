@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { SECTION_IDS } from "../src/app/sections";
+import { SECTION_LIST } from "../src/app/sections";
 
 // Проект offline: интерфейс без моков, прокси ведёт на адрес, где Gateway не запущен
 test.describe("без Gateway", () => {
@@ -8,7 +8,9 @@ test.describe("без Gateway", () => {
     await page.goto("/");
 
     await expect(page.getByText("Gateway недоступен")).toBeVisible();
-    await expect(page.getByText("нет связи")).toHaveCount(SECTION_IDS.length);
+    // Разделы, которые работают целиком в браузере, от Gateway не зависят
+    const dependent = SECTION_LIST.filter((section) => section.services.length > 0);
+    await expect(page.getByText("нет связи")).toHaveCount(dependent.length);
   });
 
   test("объясняет, почему не загрузился список", async ({ page }) => {

@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { SERVICES } from "@/api/services";
-import { SECTION_IDS } from "@/app/sections";
+import { SECTION_LIST } from "@/app/sections";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
 
@@ -22,7 +22,9 @@ describe("меню входа", () => {
     renderApp("/");
 
     expect(await screen.findByText("Gateway недоступен")).toBeInTheDocument();
-    expect(await screen.findAllByText("нет связи")).toHaveLength(SECTION_IDS.length);
+    // Разделы, которые работают целиком в браузере, от Gateway не зависят
+    const dependent = SECTION_LIST.filter((section) => section.services.length > 0);
+    expect(await screen.findAllByText("нет связи")).toHaveLength(dependent.length);
   });
 
   it("помечает только раздел, сервис которого не отвечает", async () => {

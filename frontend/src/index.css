@@ -31,3 +31,19 @@
     @apply bg-accent/40;
   }
 }
+
+/* Бегунок ползунков фоторедактора: белый кружок поверх своей дорожки */
+@layer components {
+  .slider-thumb::-webkit-slider-thumb {
+    @apply size-3.5 appearance-none rounded-full border-2 border-canvas bg-white shadow-md transition-transform;
+  }
+  .slider-thumb:active::-webkit-slider-thumb {
+    @apply scale-125;
+  }
+  .slider-thumb::-moz-range-thumb {
+    @apply size-3.5 rounded-full border-2 border-canvas bg-white shadow-md;
+  }
+  .slider-thumb:focus-visible::-webkit-slider-thumb {
+    @apply ring-2 ring-accent;
+  }
+}

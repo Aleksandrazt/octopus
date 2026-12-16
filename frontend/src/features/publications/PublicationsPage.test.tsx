@@ -111,14 +111,11 @@ describe("публикации: редактор", () => {
     const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
     // Клик мышью ProseMirror обрабатывает по координатам, которых в jsdom нет
     act(() => editor.focus());
-    // Эмуляция клавиатуры в jsdom теряет часть букв, поэтому сверяем с тем, что в редакторе
-    await user.keyboard("Лучшее");
-    await waitFor(() => expect(editor.textContent).not.toBe(""));
-    const typed = editor.textContent ?? "";
-    await waitFor(() => expect(stored(inWork.id_)?.text).toBe(`<p>${typed}</p>`), {
-      timeout: 3000,
-    });
-    expect(screen.getByText(`1 слово · ${typed.length} симв.`)).toBeInTheDocument();
+    // Набор по буквам в jsdom под нагрузкой расходится с состоянием ProseMirror и теряет
+    // или переставляет буквы. Вставка применяется одной транзакцией и всегда одинакова
+    await user.paste("Лучшее");
+    await waitFor(() => expect(stored(inWork.id_)?.text).toBe("<p>Лучшее</p>"));
+    expect(screen.getByText("1 слово · 6 симв.")).toBeInTheDocument();
   });
 
   it("показывает несохранённый текст и сохраняет его повтором", async () => {
@@ -132,13 +129,12 @@ describe("публикации: редактор", () => {
     const { user } = open(`/publications/${inWork.id_}`);
     const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
     act(() => editor.focus());
-    await user.keyboard("Сбой");
-    expect(await screen.findByText("Не сохранено", {}, { timeout: 3000 })).toBeInTheDocument();
-    const typed = editor.textContent ?? "";
-    expect(stored(inWork.id_)?.text).not.toContain(typed);
+    await user.paste("Сбой");
+    expect(await screen.findByText("Не сохранено")).toBeInTheDocument();
+    expect(stored(inWork.id_)?.text).not.toContain("Сбой");
 
     await user.click(screen.getByRole("button", { name: "Сохранить ещё раз" }));
-    await waitFor(() => expect(stored(inWork.id_)?.text).toBe(`<p>${typed}</p>`));
+    await waitFor(() => expect(stored(inWork.id_)?.text).toBe("<p>Сбой</p>"));
     expect(await screen.findByText("Сохранено")).toBeInTheDocument();
   });
 
@@ -146,13 +142,9 @@ describe("публикации: редактор", () => {
     const { user } = open(`/publications/${inWork.id_}`);
     const editor = await screen.findByRole("textbox", { name: "Текст публикации" });
     act(() => editor.focus());
-    await user.keyboard("Ушла");
-    const typed = editor.textContent ?? "";
+    await user.paste("Ушла");
     await user.click(screen.getByRole("link", { name: "К списку публикаций" }));
-    // Под замером покрытия ответ мока на сохранение при уходе приходит дольше секунды
-    await waitFor(() => expect(stored(inWork.id_)?.text).toBe(`<p>${typed}</p>`), {
-      timeout: 3000,
-    });
+    await waitFor(() => expect(stored(inWork.id_)?.text).toBe("<p>Ушла</p>"));
   });
 
   it("вычитка заменяет текст в редакторе и сохраняет версии", async () => {

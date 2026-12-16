@@ -40,6 +40,12 @@ export const routes: RouteObject[] = [
         }),
       },
       {
+        path: "media/:tool?",
+        lazy: async () => ({
+          Component: (await import("@/features/media/MediaPage")).MediaPage,
+        }),
+      },
+      {
         path: "tracker/:shelfId?",
         lazy: async () => ({
           Component: (await import("@/features/tracker/TrackerPage")).TrackerPage,
