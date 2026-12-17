@@ -8,7 +8,7 @@ import tarfile
 from collections.abc import Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import BinaryIO, Final, Self
+from typing import BinaryIO, Final, Protocol, Self
 
 FORMAT_NAME: Final = "conductor-backup"
 FORMAT_VERSION: Final = 1
@@ -108,6 +108,17 @@ def _is_temporary(path: Path) -> bool:
     return path.name.startswith(".") and path.name.endswith(".tmp")
 
 
+class JsonDocument(Protocol):
+    """
+    Опись, которую можно положить в архив
+    """
+
+    def to_json(self) -> bytes:
+        """
+        Опись в виде JSON
+        """
+
+
 class ArchiveWriter:
     """
     Пишет архив копии потоком tar в любой файловый объект
@@ -140,7 +151,7 @@ class ArchiveWriter:
             stats = stats.add(self.add_file(name, path))
         return stats
 
-    def add_manifest(self, manifest: Manifest) -> None:
+    def add_manifest(self, manifest: JsonDocument) -> None:
         """
         Положить опись последней: в ней итоги по уже записанным разделам
         """

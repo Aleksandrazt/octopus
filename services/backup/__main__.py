@@ -6,24 +6,24 @@
 """
 
 import argparse
-import getpass
 import logging
 import os
 import sys
 from collections.abc import Callable
 from typing import Final
 
+from services.backup import passphrase
 from services.backup.archive import ArchiveError, Manifest
 from services.backup.config import BackupConfigError, BackupSettings
 from services.backup.crypto import BackupCryptoError
+from services.backup.passphrase import UsageError
 from services.backup.postgres import DatabaseBackupError, PostgresBackup
 from services.backup.service import BackupMountError, BackupService
 from services.backup.storage import BackupNotFoundError, BackupStorage
-from services.common.config import secret_setting
 from services.db_init.config import ConfigError
 
 PASSPHRASE_VARIABLE: Final = "BACKUP_PASSPHRASE"
-MIN_PASSPHRASE_LENGTH: Final = 12
+PROMPT: Final = "Пароль копии: "
 CONFIRM_ANSWER: Final = "да"
 EXPECTED_ERRORS: Final = (
     ArchiveError,
@@ -38,26 +38,11 @@ EXPECTED_ERRORS: Final = (
 logger = logging.getLogger("services.backup")
 
 
-class UsageError(Exception):
-    """
-    Команда запущена без нужных данных: пароля или подтверждения
-    """
-
-
 def read_passphrase(*, confirm: bool) -> str:
     """
     Пароль копии из BACKUP_PASSPHRASE(_FILE) или, в терминале, с клавиатуры
     """
-    passphrase = secret_setting(PASSPHRASE_VARIABLE)
-    if not passphrase and sys.stdin.isatty():
-        passphrase = getpass.getpass("Пароль копии: ")
-        if confirm and getpass.getpass("Повтори пароль: ") != passphrase:
-            raise UsageError("Пароли не совпадают")
-    if not passphrase:
-        raise UsageError(f"Задай {PASSPHRASE_VARIABLE} в .env или запусти команду в терминале")
-    if confirm and len(passphrase) < MIN_PASSPHRASE_LENGTH:
-        raise UsageError(f"Пароль копии короче {MIN_PASSPHRASE_LENGTH} символов")
-    return passphrase
+    return passphrase.read_passphrase(PASSPHRASE_VARIABLE, confirm=confirm, prompt=PROMPT)
 
 
 def describe(manifest: Manifest) -> None:

@@ -53,3 +53,5 @@ pnpm-debug.log*
 .code-roots/
 
 /backups/
+/exports/
+/dist/

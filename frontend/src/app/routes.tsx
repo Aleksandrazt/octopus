@@ -113,6 +113,12 @@ export const routes: RouteObject[] = [
           Component: (await import("@/features/roadmap/RoadmapPage")).RoadmapPage,
         }),
       },
+      {
+        path: "exporter",
+        lazy: async () => ({
+          Component: (await import("@/features/exporter/ExporterPage")).ExporterPage,
+        }),
+      },
       // Неизвестный раздел, в том числе убранный «Сценарии», возвращает в меню
       { path: "*", element: <Navigate to="/" replace /> },
     ],

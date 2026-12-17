@@ -24,7 +24,7 @@ from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord, DeletedRecords
 from services.credentials.access_policy import ServiceAccess
-from services.credentials.cipher import SecretCipher
+from services.credentials.cipher import ReloadingCipher, SecretCipher
 from services.credentials.contracts import Secrets
 from services.credentials.db.env_set_repository import EnvSetRepository
 from services.credentials.db.repository import SecretRepository
@@ -61,7 +61,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
     Проверить ключи шифрования, собрать сервис и освободить пул соединений
     """
-    cipher = SecretCipher.from_env()
+    cipher = ReloadingCipher(SecretCipher.from_env)
     engine = DatabaseEngine(database_url())
     # На экземплярах ORM поля Mapped возвращают значения, описанные в контракте Secrets.
     repository_factory = cast(Callable[[AsyncSession], Secrets], SecretRepository)

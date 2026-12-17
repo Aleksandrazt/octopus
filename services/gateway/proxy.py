@@ -33,6 +33,8 @@ STREAMED_RESPONSE_HEADERS: Final = (
     "accept-ranges",
     "etag",
     "last-modified",
+    # Имя файла при скачивании архива или установщика
+    "content-disposition",
 )
 
 

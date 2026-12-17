@@ -14,7 +14,7 @@ from services.common.constant.enums import Service
 from services.common.db.config import database_url
 from services.common.db.search import contains_pattern
 from services.credentials.access_policy import ServiceAccess
-from services.credentials.cipher import CipherError, SecretCipher
+from services.credentials.cipher import CipherError, ReloadingCipher, SecretCipher
 from services.credentials.main import app
 from services.credentials.schema.secret import CreateSecret
 from tests.postgres import migrate_service
@@ -41,6 +41,27 @@ def test_cipher_roundtrip_binding_and_rotation():
         rotated.open(uuid4(), sealed)
     with pytest.raises(CipherError, match="не настроен"):
         SecretCipher.from_setting(f"k1:{NEW_KEY}").open(record_id, sealed)
+
+
+def test_reloading_cipher_picks_up_keys_added_after_start():
+    """
+    Значение, зашифрованное ключом, который дописан в файл после запуска, расшифровывается
+
+    Так записи из архива другого стенда читаются сразу после импорта. Испорченный файл
+    ключей не ломает уже загруженные ключи.
+    """
+    record_id = uuid4()
+    sealed = SecretCipher.from_setting(f"k0:{OLD_KEY}").seal(record_id, SECRET)
+    settings = [f"k1:{NEW_KEY}", "испорчено", f"k1:{NEW_KEY},k0:{OLD_KEY}"]
+    cipher = ReloadingCipher(lambda: SecretCipher.from_setting(settings[0]))
+
+    settings.pop(0)
+    with pytest.raises(CipherError, match="не настроен"):
+        cipher.open(record_id, sealed)
+    settings.pop(0)
+
+    assert cipher.open(record_id, sealed) == SECRET
+    assert cipher.seal(record_id, SECRET).key_id == "k1"
 
 
 @pytest.mark.parametrize(

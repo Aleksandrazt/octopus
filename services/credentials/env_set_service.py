@@ -10,7 +10,7 @@ from typing import Protocol
 from uuid import UUID, uuid4
 
 from services.common.db.transactions import Transactions
-from services.credentials.cipher import Sealed, SecretCipher
+from services.credentials.cipher import Cipher, Sealed
 from services.credentials.schema.env_set import (
     CreateEnvSet,
     ReadEnvSet,
@@ -99,7 +99,7 @@ class EnvSetService[Session]:
         self,
         engine: Transactions[Session],
         repository_factory: Callable[[Session], EnvSets],
-        cipher: SecretCipher,
+        cipher: Cipher,
     ) -> None:
         """
         Сохранить движок транзакций, фабрику репозитория и шифр

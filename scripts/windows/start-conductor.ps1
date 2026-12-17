@@ -7,6 +7,9 @@
     выполняет `docker compose up -d --wait` из корня репозитория. Web UI собирается в
     контейнер `web` и открывается на http://127.0.0.1:3000.
 
+    Если в .env задан CONDUCTOR_BLOCKS, поднимаются только ядро и выбранные блоки
+    (каталог блоков — scripts/windows/blocks.json), иначе весь стенд.
+
     Одновременно выполняется только один запуск: второй ждёт окончания первого, а затем
     повторяет `docker compose up`, который для уже поднятого стенда ничего не меняет.
     Ход запуска пишется в .local/logs/start-conductor.log.
@@ -33,6 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'ConductorBlocks.psm1') -Force
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $LogDir = Join-Path $RepoRoot '.local\logs'
@@ -106,6 +110,21 @@ function Wait-DockerEngine {
     Write-Log 'Движок Docker готов'
 }
 
+function Get-SelectedServices {
+    <#
+    .SYNOPSIS
+        Контейнеры выбранных блоков или пустой список, если CONDUCTOR_BLOCKS не задан
+    #>
+    $selection = Get-DotEnvValue -Path (Join-Path $RepoRoot '.env') -Name 'CONDUCTOR_BLOCKS'
+    if (-not $selection) {
+        return @()
+    }
+    $catalog = Get-ConductorBlockCatalog
+    $blocks = Resolve-ConductorBlocks -Catalog $catalog -Names @($selection)
+    Write-Log ('Блоки стенда: {0}' -f ($blocks -join ', '))
+    return Get-ConductorComposeServices -Catalog $catalog -Blocks $blocks
+}
+
 function Invoke-ComposeUp {
     <#
     .SYNOPSIS
@@ -115,6 +134,7 @@ function Invoke-ComposeUp {
     if ($Build) {
         $composeArgs += '--build'
     }
+    $composeArgs += Get-SelectedServices
     $command = 'docker {0} >> "{1}" 2>&1' -f ($composeArgs -join ' '), $LogFile
     Write-Log ('Выполняю: docker {0}' -f ($composeArgs -join ' '))
     Push-Location -LiteralPath $RepoRoot

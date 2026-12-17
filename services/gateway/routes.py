@@ -10,6 +10,7 @@ from services.gateway.development import (
     task_marks_router,
 )
 from services.gateway.development import router as development
+from services.gateway.exporter import exporter
 from services.gateway.personal import (
     credentials,
     diary,
@@ -28,6 +29,7 @@ router.include_router(bitrix_router)
 router.include_router(bitrix_groups_router)
 router.include_router(task_marks_router)
 router.include_router(workflow)
+router.include_router(exporter)
 for personal_router in (
     wishlist,
     tracker,

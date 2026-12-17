@@ -21,33 +21,32 @@ class BackupNotFoundError(Exception):
     """
 
 
-def _order(path: Path) -> tuple[str, int, str]:
-    """
-    Порядок копий: по времени в имени, затем по номеру копии той же секунды
-    """
-    stamp_end = len(PREFIX) + TIMESTAMP_LENGTH
-    return path.name[:stamp_end], len(path.name), path.name
-
-
 @dataclass(frozen=True, slots=True)
 class BackupStorage:
     """
     Копии лежат в одном каталоге; имя содержит время создания, поэтому сортируется по нему
+
+    Приставка и расширение отличают разные виды файлов в одном каталоге, например копии
+    стенда и архивы экспорта.
     """
 
     directory: Path
     keep: int
+    prefix: str = PREFIX
+    suffix: str = SUFFIX
+    empty_message: str = "В {directory} нет копий"
+    missing_message: str = "Копии {name} нет в {directory}"
 
     def new_path(self, now: datetime) -> Path:
         """
         Путь новой копии; при совпадении секунды добавляется номер
         """
-        stem = f"{PREFIX}{now.strftime(TIMESTAMP_FORMAT)}"
-        path = self.directory / f"{stem}{SUFFIX}"
+        stem = f"{self.prefix}{now.strftime(TIMESTAMP_FORMAT)}"
+        path = self.directory / f"{stem}{self.suffix}"
         number = 1
         while path.exists():
             number += 1
-            path = self.directory / f"{stem}-{number}{SUFFIX}"
+            path = self.directory / f"{stem}-{number}{self.suffix}"
         return path
 
     @staticmethod
@@ -64,8 +63,12 @@ class BackupStorage:
         if not self.directory.is_dir():
             return []
         return sorted(
-            (path for path in self.directory.glob(f"{PREFIX}*{SUFFIX}") if path.is_file()),
-            key=_order,
+            (
+                path
+                for path in self.directory.glob(f"{self.prefix}*{self.suffix}")
+                if path.is_file()
+            ),
+            key=self._order,
         )
 
     def prune(self, now: datetime) -> list[Path]:
@@ -79,12 +82,19 @@ class BackupStorage:
         threshold = (now - STALE_PARTIAL_AGE).timestamp()
         stale += [
             path
-            for path in sorted(self.directory.glob(f"{PREFIX}*{SUFFIX}{PARTIAL_SUFFIX}"))
+            for path in sorted(self.directory.glob(f"{self.prefix}*{self.suffix}{PARTIAL_SUFFIX}"))
             if path.stat().st_mtime < threshold
         ]
         for path in stale:
             path.unlink(missing_ok=True)
         return stale
+
+    def _order(self, path: Path) -> tuple[str, int, str]:
+        """
+        Порядок копий: по времени в имени, затем по номеру копии той же секунды
+        """
+        stamp_end = len(self.prefix) + TIMESTAMP_LENGTH
+        return path.name[:stamp_end], len(path.name), path.name
 
     def resolve(self, name: str) -> Path:
         """
@@ -93,9 +103,11 @@ class BackupStorage:
         if name == "latest":
             backups = self.backups()
             if not backups:
-                raise BackupNotFoundError(f"В {self.directory} нет копий")
+                raise BackupNotFoundError(self.empty_message.format(directory=self.directory))
             return backups[-1]
         path = self.directory / Path(name).name
         if not path.is_file():
-            raise BackupNotFoundError(f"Копии {path.name} нет в {self.directory}")
+            raise BackupNotFoundError(
+                self.missing_message.format(name=path.name, directory=self.directory)
+            )
         return path

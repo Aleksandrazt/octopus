@@ -11,7 +11,7 @@ from services.common.constant.enums import Service
 from services.common.crud import CrudService
 from services.common.db.transactions import Transactions
 from services.credentials.access_policy import ServiceAccess
-from services.credentials.cipher import Sealed, SecretCipher
+from services.credentials.cipher import Cipher, Sealed
 from services.credentials.contracts import SecretData, Secrets
 from services.credentials.schema.secret import (
     KIND_VALUE_ERRORS,
@@ -84,7 +84,7 @@ class SecretService[Session](
         self,
         engine: Transactions[Session],
         repository_factory: Callable[[Session], Secrets],
-        cipher: SecretCipher,
+        cipher: Cipher,
         access: ServiceAccess,
     ) -> None:
         """

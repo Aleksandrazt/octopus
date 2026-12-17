@@ -480,6 +480,40 @@ services:
                 condition: service_healthy
         restart: "no"
 
+    # Перенос данных блоков между стендами без дублей, см. docs/export.md
+    exporter:
+        <<: *python-service
+        build:
+            context: .
+            dockerfile: ./services/images/exporter/Dockerfile
+        command: ["serve"]
+        environment:
+            DB_HOST: postgres
+            DB_PORT: "5432"
+            POSTGRES_DB: ${POSTGRES_DB:-conductor}
+            POSTGRES_USER: ${POSTGRES_USER:-conductor_admin}
+            POSTGRES_PASSWORD_FILE: /run/conductor/secrets/postgres_password
+            # EXPORT_PASSPHRASE сюда не передаётся: HTTP API получает пароль в запросе, а
+            # разовым командам его передаёт Invoke-ConductorExporter (docker compose run -e)
+            EXPORT_SERVICE_SECRETS_DIR: /run/conductor/services
+            EXPORT_REPOSITORY_DIR: /repo
+        volumes:
+            - ${EXPORT_DIR:-./exports}:/exports
+            # Запись нужна, чтобы добавить ключи Credentials из архива: в общий том и в
+            # копию Credentials, которую сервис перечитывает сам
+            - secrets:/run/conductor/secrets
+            - secrets-credentials:/run/conductor/services/credentials
+            - diary_files:/var/lib/conductor/volumes/diary
+            - tracker_files:/var/lib/conductor/volumes/tracker
+            - publication_files:/var/lib/conductor/volumes/publications
+            # Код для сборки установщика: только чтение, в установщик идёт git archive HEAD
+            - .:/repo:ro
+        depends_on:
+            secrets-init:
+                condition: service_completed_successfully
+            postgres:
+                condition: service_healthy
+
     postgres:
         image: postgres:18-alpine
         environment:
