@@ -268,6 +268,13 @@ services:
             GIT_CONFIG_VALUE_2: "false"
             GIT_CONFIG_KEY_3: core.filemode
             GIT_CONFIG_VALUE_3: "false"
+            # Ключи SSH хоста из GIT_SSH_DIR (~/.ssh Worker) для fetch, pull и push. Чужой
+            # config хоста не читается, сервер проверяется по known_hosts хоста, новый
+            # запоминается только на время жизни контейнера. Пароль к ключу не запрашивается
+            GIT_SSH_COMMAND: >-
+                ssh -F /dev/null -o BatchMode=yes
+                -o "UserKnownHostsFile=~/.ssh/known_hosts /tmp/known_hosts"
+                -o StrictHostKeyChecking=accept-new
         build:
             context: .
             dockerfile: ./services/execution_worker/Dockerfile
@@ -282,6 +289,8 @@ services:
             - "${CODE_ROOT_1:-./.code-roots/1}:/code/1"
             - "${CODE_ROOT_2:-./.code-roots/2}:/code/2"
             - "${CODE_ROOT_3:-./.code-roots/3}:/code/3"
+            # Каталог ~/.ssh хоста только для чтения; без GIT_SSH_DIR — пустая заглушка
+            - "${GIT_SSH_DIR:-./.code-roots/ssh}:/home/worker/.ssh:ro"
         depends_on:
             secrets-init:
                 condition: service_completed_successfully

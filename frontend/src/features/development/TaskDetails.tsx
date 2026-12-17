@@ -7,22 +7,25 @@ import { Link } from "react-router";
 import { cn } from "@/lib/cn";
 import { InlineNotice, StatePanel } from "@/components/ui/Notice";
 
-import type { Project, TaskComment } from "./api";
+import type { Project, TaskComment, TaskQueue } from "./api";
 import { BbText } from "./BbText";
 import { ClaudeBriefForm } from "./ClaudeBriefForm";
 import { DeadlineBadge } from "./DeadlineBadge";
 import { useTask, useTaskComments } from "./hooks";
 import { PRIORITY_LABELS, STATUS_LABELS } from "./options";
+import { QueuePicker } from "./TaskQueue";
 
 interface TaskDetailsProps {
   readonly taskId: number;
+  /** Своя очередь задачи; хранится только в Conductor */
+  readonly queue: TaskQueue | null;
   readonly projects: ReadonlyArray<Project>;
   /** Параметры адреса списка, чтобы «Назад» вернул те же фильтры */
   readonly search: string;
 }
 
 /** Карточка задачи: сведения, описание, комментарии и выбор того, что передать в Claude */
-export function TaskDetails({ taskId, projects, search }: TaskDetailsProps) {
+export function TaskDetails({ taskId, queue, projects, search }: TaskDetailsProps) {
   const task = useTask(taskId);
   const comments = useTaskComments(taskId);
   const [includeDescription, setIncludeDescription] = useState(true);
@@ -58,6 +61,7 @@ export function TaskDetails({ taskId, projects, search }: TaskDetailsProps) {
       <header className="flex flex-col gap-2">
         <span className="text-xs text-faint tabular-nums">Задача #{data.id}</span>
         <h1 className="text-lg leading-snug font-semibold">{data.title}</h1>
+        <QueuePicker taskId={data.id} queue={queue} />
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr_auto_1fr]">
           <Meta label="Статус">
             {data.status === null ? "—" : (STATUS_LABELS[data.status] ?? data.status)}

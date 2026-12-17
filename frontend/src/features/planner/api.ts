@@ -244,6 +244,13 @@ export class PlannerApi {
     });
   }
 
+  /** Пропущенные поля сохраняют значения; невыполненные повторения пересоздаются */
+  updateRoutine(id: string, changes: Partial<RoutineDraft>): Promise<void> {
+    return this.client.patch(`${BASE_PATH}/routines/${id}`, operationStatusSchema, {
+      body: toPayload(changes),
+    });
+  }
+
   deleteRoutine(id: string): Promise<void> {
     return this.client.delete(`${BASE_PATH}/routines/${id}`, operationStatusSchema);
   }

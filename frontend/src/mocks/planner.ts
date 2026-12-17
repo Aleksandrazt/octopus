@@ -246,6 +246,15 @@ export const plannerHandlers = [
     state.routines.push(routine);
     return HttpResponse.json({ id: routine.id_ }, { status: 201 });
   }),
+  http.patch(url("/routines/:id"), async ({ params, request }) => {
+    const changes = (await request.json()) as Partial<MockRoutine>;
+    const routine = state.routines.find((candidate) => candidate.id_ === params.id);
+    if (!routine) {
+      return HttpResponse.json({ detail: "Регулярное дело не найдено" }, { status: 404 });
+    }
+    Object.assign(routine, changes);
+    return HttpResponse.json(OK);
+  }),
   http.delete(url("/routines/:id"), ({ params }) => {
     state.routines = state.routines.filter((routine) => routine.id_ !== params.id);
     return HttpResponse.json(OK);

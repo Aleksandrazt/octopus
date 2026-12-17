@@ -4,7 +4,11 @@
 
 from fastapi import APIRouter
 
-from services.gateway.development import bitrix_groups_router, bitrix_router
+from services.gateway.development import (
+    bitrix_groups_router,
+    bitrix_router,
+    task_marks_router,
+)
 from services.gateway.development import router as development
 from services.gateway.personal import (
     credentials,
@@ -21,6 +25,7 @@ router = APIRouter()
 router.include_router(development)
 router.include_router(bitrix_router)
 router.include_router(bitrix_groups_router)
+router.include_router(task_marks_router)
 router.include_router(workflow)
 for personal_router in (wishlist, tracker, diary, credentials, publications, roadmap, planner):
     router.include_router(personal_router)

@@ -4,6 +4,9 @@ FROM python:3.13-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git openssh-client \
     && rm -rf /var/lib/apt/lists/*
+# ssh не запускается от uid без записи в /etc/passwd, поэтому пользователь создаётся явно
+RUN groupadd --gid 10001 worker \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin worker
 WORKDIR /app
 COPY services/execution_worker/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

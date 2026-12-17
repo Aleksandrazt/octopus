@@ -120,6 +120,19 @@ export function useCreateRoutine() {
   });
 }
 
+export function useUpdateRoutine() {
+  const invalidate = useInvalidatePlanner();
+  return useMutation({
+    mutationFn: ({ id, changes }: { id: string; changes: Partial<RoutineDraft> }) =>
+      plannerApi.updateRoutine(id, changes),
+    onSuccess: async () => {
+      toast.success("Регулярное дело изменено");
+      await invalidate();
+    },
+    onError: notifyError,
+  });
+}
+
 export function useDeleteRoutine() {
   const invalidate = useInvalidatePlanner();
   return useMutation({

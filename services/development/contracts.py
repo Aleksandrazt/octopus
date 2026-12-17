@@ -8,6 +8,7 @@ from typing import Protocol
 from uuid import UUID
 
 from services.common.schemas.page import PageKey
+from services.development.enums import TaskQueue
 from services.development.schema.project import (
     BitrixGroupLink,
     CreateProject,
@@ -87,5 +88,39 @@ class Projects(Protocol):
     ) -> Sequence[ProjectData]:
         """
         Читает страницу по заданным критериям
+        """
+        ...
+
+
+class TaskMarkData(Protocol):
+    """
+    Отметка очерёдности задачи независимо от способа хранения
+    """
+
+    task_id: int
+    queue: str
+    updated_at: datetime
+
+
+class TaskMarks(Protocol):
+    """
+    Хранение своих отметок очерёдности задач
+    """
+
+    async def all(self) -> Sequence[TaskMarkData]:
+        """
+        Читает все отметки
+        """
+        ...
+
+    async def put(self, task_id: int, queue: TaskQueue) -> None:
+        """
+        Ставит отметку задаче или заменяет прежнюю
+        """
+        ...
+
+    async def remove(self, task_id: int) -> None:
+        """
+        Снимает отметку, если она была
         """
         ...

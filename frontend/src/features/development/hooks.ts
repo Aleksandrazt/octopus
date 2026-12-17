@@ -1,7 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import { type BitrixRef, type BoardFilter, developmentApi, type ProjectDraft } from "./api";
+import {
+  type BitrixRef,
+  type BoardFilter,
+  developmentApi,
+  type ProjectDraft,
+  type TaskMarks,
+  type TaskQueue,
+} from "./api";
 
 export const developmentKeys = {
   all: ["development"] as const,
@@ -10,6 +17,7 @@ export const developmentKeys = {
   comments: (id: number) => [...developmentKeys.all, "comments", id] as const,
   bitrixGroups: () => [...developmentKeys.all, "bitrix-groups"] as const,
   projects: () => [...developmentKeys.all, "projects"] as const,
+  taskMarks: () => [...developmentKeys.all, "task-marks"] as const,
 };
 
 /** Задачи в Битрикс24 меняются не из приложения: перечитываем при возврате в окно */
@@ -110,4 +118,39 @@ export function useDeleteProject() {
 export interface ProjectSave {
   readonly draft: ProjectDraft;
   readonly groups: ReadonlyArray<BitrixRef>;
+}
+
+const NO_MARKS: TaskMarks = new Map();
+
+/** Свои отметки очерёдности задач; пока не загрузились, отметок нет, сбой виден в failed */
+export function useTaskMarks(): { readonly marks: TaskMarks; readonly failed: boolean } {
+  const query = useQuery({
+    queryKey: developmentKeys.taskMarks(),
+    queryFn: ({ signal }) => developmentApi.taskMarks(signal),
+  });
+  return { marks: query.data ?? NO_MARKS, failed: query.isError };
+}
+
+/** Отметка меняется в списке сразу, при ошибке возвращается прежняя */
+export function useSetTaskMark() {
+  const queryClient = useQueryClient();
+  const key = developmentKeys.taskMarks();
+  return useMutation({
+    mutationFn: ({ taskId, queue }: { taskId: number; queue: TaskQueue | null }) =>
+      developmentApi.setTaskMark(taskId, queue),
+    onMutate: async ({ taskId, queue }) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<TaskMarks>(key);
+      const next = new Map(previous);
+      if (queue === null) next.delete(taskId);
+      else next.set(taskId, queue);
+      queryClient.setQueryData<TaskMarks>(key, next);
+      return { previous };
+    },
+    onError: (error, _variables, context) => {
+      queryClient.setQueryData(key, context?.previous);
+      toast.error(error.message);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+  });
 }

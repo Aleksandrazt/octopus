@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import { mockProject, mockTask, resetDevelopment } from "@/mocks/development";
+import { developmentTaskMarks, mockProject, mockTask, resetDevelopment } from "@/mocks/development";
 import { apiUrl } from "@/mocks/url";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
@@ -29,10 +29,31 @@ const allChecked = (boxes: HTMLElement[], checked: boolean) =>
   boxes.every((box) => (box as HTMLInputElement).checked === checked);
 
 describe("задачи Битрикс24", () => {
-  it("по умолчанию показывает задачи в работе, где я исполнитель, по важности", async () => {
+  it("по умолчанию показывает задачи в работе со сроком, где я исполнитель, по важности", async () => {
     const { router } = renderApp("/development");
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/development/tasks"));
+    expect(await taskTitles()).toEqual([
+      "Экспорт отчёта в Excel",
+      "Логи запросов к API",
+      "Поправить вёрстку формы",
+    ]);
+    expect(screen.getByRole("img", { name: "Высокий приоритет" })).toBeInTheDocument();
+    const nav = folders();
+    expect(within(nav).getByRole("button", { name: /Все задачи\s*3/ })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    expect(
+      within(nav).getByRole("button", { name: /Бэкенд.*Репозиторий не связан\s*1/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(nav).getByRole("button", { name: /Сайт.*site-frontend\s*2/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("с задачами без срока показывает и ждущие выполнения", async () => {
+    renderApp("/development/tasks?deadline=any");
     expect(await taskTitles()).toEqual([
       "Экспорт отчёта в Excel",
       "Логи запросов к API",
@@ -41,28 +62,16 @@ describe("задачи Битрикс24", () => {
       "Ревью миграций",
       "Обновить зависимости",
     ]);
-    expect(screen.getByRole("img", { name: "Высокий приоритет" })).toBeInTheDocument();
-    const nav = folders();
-    expect(within(nav).getByRole("button", { name: /Все задачи\s*5/ })).toHaveAttribute(
-      "aria-current",
-      "true",
-    );
-    expect(
-      within(nav).getByRole("button", { name: /Бэкенд.*Репозиторий не связан\s*2/ }),
-    ).toBeInTheDocument();
-    expect(
-      within(nav).getByRole("button", { name: /Сайт.*site-frontend\s*2/ }),
-    ).toBeInTheDocument();
-    expect(within(nav).getByRole("button", { name: /Без проекта\s*1/ })).toBeInTheDocument();
+    expect(within(folders()).getByRole("button", { name: /Без проекта\s*1/ })).toBeInTheDocument();
   });
 
   it("раскладывает по папкам, ищет, сортирует и меняет статус и роль", async () => {
-    const { user, router } = renderApp("/development/tasks");
+    const { user, router } = renderApp("/development/tasks?deadline=any");
     await boardLoaded();
 
     await user.click(within(folders()).getByRole("button", { name: /Сайт/ }));
     expect(await taskTitles()).toEqual(["Экспорт отчёта в Excel", "Поправить вёрстку формы"]);
-    expect(router.state.location.search).toBe("?folder=7");
+    expect(router.state.location.search).toBe("?deadline=any&folder=7");
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Сортировка" }), "deadline");
     expect(await taskTitles()).toEqual(["Экспорт отчёта в Excel", "Поправить вёрстку формы"]);
@@ -176,6 +185,93 @@ describe("задачи Битрикс24", () => {
     );
   });
 
+  it("отмечает свою очередь задачи и поднимает её в списке", async () => {
+    const soon = new Date(Date.now() + 86_400_000).toISOString();
+    resetDevelopment({
+      tasks: [
+        mockTask({ id: 1, title: "Первая", priority: 2, deadline: soon }),
+        mockTask({ id: 2, title: "Вторая", priority: 1, deadline: soon }),
+        mockTask({ id: 3, title: "Третья", priority: 0, deadline: soon }),
+      ],
+      projects: [mockProject({ name: "repo" })],
+      marks: { 1: "paused" },
+    });
+    const { user } = renderApp("/development/tasks/3");
+    expect(await taskTitles()).toEqual(["Вторая", "Третья", "Первая"]);
+    const list = await taskList();
+    expect(within(list).getByText("На паузе")).toBeInTheDocument();
+
+    const queue = within(await screen.findByRole("group", { name: "Моя очередь" }));
+    await user.click(queue.getByRole("button", { name: "Делаю сейчас" }));
+    await waitFor(() => expect(developmentTaskMarks().get(3)).toBe("now"));
+    expect(queue.getByRole("button", { name: "Делаю сейчас" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(await taskTitles()).toEqual(["Третья", "Вторая", "Первая"]);
+
+    // Пока отметка сохраняется, другие кнопки очереди недоступны
+    await waitFor(() => expect(queue.getByRole("button", { name: "Дальше" })).toBeEnabled());
+    await user.click(queue.getByRole("button", { name: "Делаю сейчас" }));
+    await waitFor(() => expect(developmentTaskMarks().has(3)).toBe(false));
+  });
+
+  it("сообщает, что очередь не загрузилась, и показывает задачи без неё", async () => {
+    server.use(
+      http.get(apiUrl("/task-marks"), () =>
+        HttpResponse.json({ detail: "Development недоступен" }, { status: 503 }),
+      ),
+    );
+    resetDevelopment({
+      tasks: [mockTask({ id: 1, title: "Со сроком", deadline: new Date().toISOString() })],
+      projects: [mockProject({ name: "repo" })],
+    });
+    renderApp("/development/tasks");
+    expect(await taskTitles()).toEqual(["Со сроком"]);
+    expect(await screen.findByText(/Моя очередь не загрузилась/)).toBeInTheDocument();
+  });
+
+  it("пропускает незнакомую очередь и сохраняет остальные отметки", async () => {
+    const at = new Date().toISOString();
+    server.use(
+      http.get(apiUrl("/task-marks"), () =>
+        HttpResponse.json({
+          items: [
+            { task_id: 1, queue: "someday", updated_at: at },
+            { task_id: 2, queue: "paused", updated_at: at },
+          ],
+        }),
+      ),
+    );
+    resetDevelopment({
+      tasks: [
+        mockTask({ id: 1, title: "Первая", deadline: at }),
+        mockTask({ id: 2, title: "Вторая", deadline: at }),
+      ],
+      projects: [mockProject({ name: "repo" })],
+    });
+    renderApp("/development/tasks");
+    expect(await taskTitles()).toEqual(["Первая", "Вторая"]);
+    expect(within(await taskList()).getAllByText("На паузе")).toHaveLength(1);
+    expect(screen.queryByText(/Моя очередь не загрузилась/)).not.toBeInTheDocument();
+  });
+
+  it("по умолчанию скрывает задачи без срока, галочка показывает их", async () => {
+    resetDevelopment({
+      tasks: [
+        mockTask({ id: 1, title: "Со сроком", deadline: new Date().toISOString() }),
+        mockTask({ id: 2, title: "Без срока", deadline: null }),
+      ],
+      projects: [mockProject({ name: "repo" })],
+    });
+    const { user } = renderApp("/development/tasks");
+    const hide = await screen.findByRole("checkbox", { name: /Скрыть задачи без срока/ });
+    expect(hide).toBeChecked();
+    expect(await taskTitles()).toEqual(["Со сроком"]);
+    await user.click(hide);
+    await waitFor(async () => expect(await taskTitles()).toEqual(["Со сроком", "Без срока"]));
+  });
+
   it("показывает задачу без срока, проекта и людей", async () => {
     resetDevelopment({
       tasks: [mockTask({ id: 9, title: "Голая задача", creator: null, responsible: null })],
@@ -249,12 +345,12 @@ describe("задачи Битрикс24", () => {
   });
 
   it("выбирает проект из списка на узком экране", async () => {
-    const { user, router } = renderApp("/development/tasks");
+    const { user, router } = renderApp("/development/tasks?deadline=any");
     await boardLoaded();
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Проект" }), "none");
 
     expect(await taskTitles()).toEqual(["Обновить зависимости"]);
-    expect(router.state.location.search).toBe("?folder=none");
+    expect(router.state.location.search).toBe("?deadline=any&folder=none");
   });
 });

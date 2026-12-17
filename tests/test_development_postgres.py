@@ -246,3 +246,41 @@ async def test_project_bitrix_groups_many_to_many(migrated_postgres):
             await client.post("/projects/bulk-delete", json=created)
         remaining = await client.get("/projects", params={"bitrix_group_id": 7})
         assert not {item["id_"] for item in remaining.json()["items"]} & set(created)
+
+
+async def test_task_marks_are_idempotent(migrated_postgres):
+    """
+    Отметка ставится повторно без ошибок, заменяется другой и снимается, даже если её нет
+    """
+    transport = httpx.ASGITransport(app=app)
+    async with (
+        httpx.AsyncClient(transport=transport, base_url="http://test") as client,
+        app.router.lifespan_context(app),
+    ):
+        task_id = 900_000 + uuid4().int % 100_000
+        url = f"/task-marks/{task_id}"
+
+        async def current_mark() -> list[dict[str, object]]:
+            """
+            Прочитать отметку проверяемой задачи из полного списка
+            """
+            items = (await client.get("/task-marks")).json()["items"]
+            return [item for item in items if item["task_id"] == task_id]
+
+        try:
+            assert (await client.put(url, json={"queue": "next"})).status_code == 200
+            first = await current_mark()
+            assert [item["queue"] for item in first] == ["next"]
+            assert (await client.put(url, json={"queue": "next"})).status_code == 200
+            # Повтор той же отметки не меняет время изменения
+            assert await current_mark() == first
+            assert (await client.put(url, json={"queue": "now"})).status_code == 200
+            assert [item["queue"] for item in await current_mark()] == ["now"]
+            assert (await client.put(url, json={"queue": "later"})).status_code == 422
+            for invalid in (0, 2**31):
+                response = await client.put(f"/task-marks/{invalid}", json={"queue": "now"})
+                assert response.status_code == 422
+        finally:
+            assert (await client.delete(url)).status_code == 200
+        assert (await client.delete(url)).status_code == 200
+        assert await current_mark() == []

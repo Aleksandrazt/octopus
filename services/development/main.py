@@ -25,9 +25,11 @@ from services.development.bitrix_client import BitrixClient
 from services.development.bitrix_routes import groups_router as bitrix_groups_router
 from services.development.bitrix_routes import router as bitrix_router
 from services.development.config import WEBHOOK_VARIABLE, DevelopmentConfig
+from services.development.contracts import TaskMarks
 from services.development.cursor import InvalidProjectCursor
 from services.development.db.engine import create_development_engine
 from services.development.db.repository import ProjectRepository
+from services.development.db.task_marks import TaskMarkRepository
 from services.development.schema.project import (
     CreatedProject,
     CreateProject,
@@ -39,6 +41,8 @@ from services.development.schema.project import (
     UpdateProject,
 )
 from services.development.service import Projects, ProjectService
+from services.development.task_mark_routes import router as task_marks_router
+from services.development.task_marks import TaskMarkService
 
 PROJECT_NOT_FOUND: Final = "Проект не найден"
 
@@ -53,6 +57,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # На экземплярах ORM поля Mapped возвращают значения, описанные в контракте Projects.
     repository_factory = cast(Callable[[AsyncSession], Projects], ProjectRepository)
     app.state.project_service = ProjectService(engine, repository_factory)
+    app.state.task_mark_service = TaskMarkService(
+        engine, cast(Callable[[AsyncSession], TaskMarks], TaskMarkRepository)
+    )
     try:
         async with httpx.AsyncClient(
             timeout=INTEGRATION_REQUEST_SECONDS, follow_redirects=False
@@ -78,6 +85,7 @@ app.add_exception_handler(IntegrationError, integration_error_response)
 app.include_router(health_router(Service.DEVELOPMENT))
 app.include_router(bitrix_router)
 app.include_router(bitrix_groups_router)
+app.include_router(task_marks_router)
 
 
 def project_not_found() -> HTTPException:
