@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"octopus/common-go/task"
 	"github.com/redis/go-redis/v9"
+	"octopus/common-go/task"
 )
 
 // TestQueueRepositoryTransitions проверяет атомарную фиксацию и смену владельца в Redis

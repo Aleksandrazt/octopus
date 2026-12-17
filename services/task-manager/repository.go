@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"octopus/common-go/task"
 	"github.com/redis/go-redis/v9"
+	"octopus/common-go/task"
 )
 
 // taskStream содержит команды Workflow
