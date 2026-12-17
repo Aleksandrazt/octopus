@@ -52,7 +52,9 @@ export function RegionSelector({ picture, purpose, onSelect, onCancel }: RegionS
     };
   }, []);
 
-  useEffect(() => {
+  // Клавиши слушаем с той же отрисовки, что показала кадр: иначе Enter или Esc, нажатые
+  // сразу после появления выделения, теряются до запуска обычного эффекта
+  useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();

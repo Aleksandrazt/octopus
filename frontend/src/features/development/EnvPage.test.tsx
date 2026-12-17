@@ -167,6 +167,9 @@ describe("наборы env", () => {
     expect(await screen.findByText("Набор скопирован")).toBeInTheDocument();
 
     await router.navigate(`/development/env/${web.id_}`);
+    // У api тоже есть «Общий»: без ожидания заголовка web поиск может вернуть карточку
+    // старой страницы, которую React убирает следующим обновлением
+    expect(await screen.findByRole("heading", { level: 1, name: "web" })).toBeInTheDocument();
     expect((await card("Общий")).getByText("DB_URL")).toBeInTheDocument();
   });
 
