@@ -4,7 +4,7 @@
 
 - **Экспортер** — сервис `exporter` стенда. Он выгружает данные выбранных блоков в
   зашифрованный архив и добавляет данные из такого архива на другой стенд без дублей.
-- **Установщик** для Windows. Он ставит «Дирижёр» на новый компьютер с выбранными
+- **Установщик** для Windows. Он ставит «Осьминог» на новый компьютер с выбранными
   блоками, запускает стенд и сразу заполняет его данными из архива.
 
 Всё это делается в разделе **«Перенос данных»** Web UI, а при необходимости — командами
@@ -115,12 +115,12 @@ PowerShell (см. ниже).
 ## Команды под Windows
 
 ```powershell
-.\scripts\windows\data-conductor.ps1 -Export
-.\scripts\windows\data-conductor.ps1 -Export -Blocks diary,tracker
-.\scripts\windows\data-conductor.ps1 -List
-.\scripts\windows\data-conductor.ps1 -Inspect latest
-.\scripts\windows\data-conductor.ps1 -Import D:\conductor-export-20261217-030000.cexp -DryRun
-.\scripts\windows\data-conductor.ps1 -Import latest
+.\scripts\windows\data-octopus.ps1 -Export
+.\scripts\windows\data-octopus.ps1 -Export -Blocks diary,tracker
+.\scripts\windows\data-octopus.ps1 -List
+.\scripts\windows\data-octopus.ps1 -Inspect latest
+.\scripts\windows\data-octopus.ps1 -Import D:\octopus-export-20261217-030000.cexp -DryRun
+.\scripts\windows\data-octopus.ps1 -Import latest
 ```
 
 - `-Export` выгружает блоки в новый архив в `EXPORT_DIR` (по умолчанию `.\exports`).
@@ -144,7 +144,7 @@ docker compose run --rm exporter blocks
 Команды запускают разовый контейнер с теми же томами, что и сервис, поэтому ключи
 Credentials тоже подхватываются без перезапуска. Пароль такие команды спрашивают в
 терминале. Чтобы не вводить его, добавь `-e EXPORT_PASSPHRASE` после `run` и задай
-переменную в окне. Обёртка `data-conductor.ps1` делает это сама, в том числе со значением
+переменную в окне. Обёртка `data-octopus.ps1` делает это сама, в том числе со значением
 из `.env`. Постоянно работающему сервису `exporter` пароль не передаётся: Web UI
 отправляет его в каждом задании.
 
@@ -155,11 +155,11 @@ Credentials тоже подхватываются без перезапуска.
 Проще всего собрать установщик в разделе «Перенос данных». То же самое делает команда:
 
 ```powershell
-.\scripts\windows\new-conductor-installer.ps1 -IncludeData
+.\scripts\windows\new-octopus-installer.ps1 -IncludeData
 ```
 
 В `EXPORT_DIR` (по умолчанию `.\exports`) появится zip
-`conductor-installer-<дата>-<коммит>.zip`, а с `-OutputDir` его копия ещё и в указанной
+`octopus-installer-<дата>-<коммит>.zip`, а с `-OutputDir` его копия ещё и в указанной
 папке. Собирает его сервис `exporter` из смонтированного только для чтения репозитория,
 поэтому команда и кнопка дают одно и то же. В установщик входят:
 
@@ -170,7 +170,7 @@ Credentials тоже подхватываются без перезапуска.
   `-AllowDirty`. Кнопка в Web UI не останавливается, а перечисляет такие изменения.
 - `data\*.cexp` — архив данных, если указан `-IncludeData` (свежая выгрузка, блоки можно
   задать в `-Blocks`) или `-DataArchive <файл>` (готовый архив).
-- `install-conductor.ps1`, `ConductorBlocks.psm1`, `blocks.json` той же версии, что и код
+- `install-octopus.ps1`, `OctopusBlocks.psm1`, `blocks.json` той же версии, что и код
   в `app.zip`, и `install.cmd` для запуска двойным щелчком.
 - `checksums.sha256` — SHA-256 всех файлов. Формат совместим с `sha256sum -c`. Суммы
   помогают заметить повреждение при переносе, но от умышленной подмены не защищают: они
@@ -185,14 +185,14 @@ Credentials тоже подхватываются без перезапуска.
    установка не начинается.
 2. Проверяет Docker Desktop. Если его нет, с согласия ставит через `winget` и просит
    перезагрузить компьютер и запустить установщик снова.
-3. Распаковывает код в `%USERPROFILE%\conductor` или в папку из `-InstallDir`. В
-   непустую папку без «Дирижёра» код не распаковывается. Если «Дирижёр» там уже стоит,
+3. Распаковывает код в `%USERPROFILE%\octopus` или в папку из `-InstallDir`. В
+   непустую папку без «Осьминога» код не распаковывается. Если «Осьминог» там уже стоит,
    обновляется только код, а `.env`, данные, копии и архивы остаются. Файлы, которые в
    новой версии удалены из кода, при обновлении остаются на месте и работе не мешают.
 4. Показывает список блоков: номер переключает блок, Enter завершает выбор. Ядро (Gateway,
    Web UI и сервис переноса данных) ставится всегда. Если блоку нужны другие блоки, установщик добавит их сам:
    например, «План дня» без Credentials не работает. Выбор записывается в `.env` в
-   `CONDUCTOR_BLOCKS`. После этого `start-conductor.ps1` и ярлыки поднимают только эти
+   `OCTOPUS_BLOCKS`. После этого `start-octopus.ps1` и ярлыки поднимают только эти
    блоки.
 5. Для блока «Разработка» спрашивает папку с репозиториями (`CODE_ROOT_1`).
 6. Собирает и запускает стенд. Пароли ролей, мастер-ключ и токены сервисов создаёт
@@ -206,14 +206,14 @@ Credentials тоже подхватываются без перезапуска.
 
 ```powershell
 $env:EXPORT_PASSPHRASE = Read-Host 'Пароль архива'
-.\install-conductor.ps1 -Yes -Blocks diary,tracker,planner -CodeRoot D:\Code
+.\install-octopus.ps1 -Yes -Blocks diary,tracker,planner -CodeRoot D:\Code
 ```
 
 Установщик можно запустить и из клона репозитория:
-`.\scripts\windows\install-conductor.ps1`. В этом случае он ставит стенд в сам клон.
+`.\scripts\windows\install-octopus.ps1`. В этом случае он ставит стенд в сам клон.
 
 Набор блоков можно поменять позже. Повторно запусти установщик или поправь
-`CONDUCTOR_BLOCKS` в `.env` и выполни `.\scripts\windows\start-conductor.ps1`. Пустое
+`OCTOPUS_BLOCKS` в `.env` и выполни `.\scripts\windows\start-octopus.ps1`. Пустое
 значение означает все блоки. Каталог блоков и их контейнеров лежит в
 `scripts\windows\blocks.json`.
 
@@ -237,7 +237,7 @@ $env:EXPORT_PASSPHRASE = Read-Host 'Пароль архива'
   порт наружу не публикуется: сервис доступен только из сети стенда через Gateway, а
   Gateway и Web UI слушают только `127.0.0.1`. Через раздел можно скачать или удалить
   только файлы с именами архивов и установщиков в `EXPORT_DIR`. Загруженный файл без
-  заголовка архива «Дирижёра» не сохраняется. Импорт меняет стенд только после
+  заголовка архива «Осьминога» не сохраняется. Импорт меняет стенд только после
   подтверждения, а «Что добавится» всегда откатывается.
 - Репозиторий монтируется в сервис только для чтения. В установщик идёт `git archive
   HEAD`, поэтому `.env` и файлы из `.gitignore` туда не попадают.
@@ -248,7 +248,7 @@ $env:EXPORT_PASSPHRASE = Read-Host 'Пароль архива'
 
 ## Формат архива
 
-Файл `conductor-export-ГГГГММДД-ЧЧММСС.cexp` зашифрован так же, как
+Файл `octopus-export-ГГГГММДД-ЧЧММСС.cexp` зашифрован так же, как
 [файл резервной копии](backup.md#формат-файла). Внутри лежит несжатый tar:
 
 | Путь | Содержимое |
@@ -273,7 +273,7 @@ $env:EXPORT_PASSPHRASE = Read-Host 'Пароль архива'
       "secrets": []
     }
   },
-  "format": "conductor-export",
+  "format": "octopus-export",
   "version": 1
 }
 ```
@@ -298,4 +298,4 @@ $env:EXPORT_PASSPHRASE = Read-Host 'Пароль архива'
 Автотесты лежат в `tests/test_exporter.py` (перенос и слияние) и
 `tests/test_exporter_api.py` (HTTP-сервис, задания, каталог файлов, сборка установщика из
 git-репозитория). Вкладку проверяет `frontend/src/features/exporter/ExporterPage.test.tsx`.
-Тесты слияния в PostgreSQL запускаются с `CONDUCTOR_TEST_POSTGRES=1` и `DB_*`.
+Тесты слияния в PostgreSQL запускаются с `OCTOPUS_TEST_POSTGRES=1` и `DB_*`.

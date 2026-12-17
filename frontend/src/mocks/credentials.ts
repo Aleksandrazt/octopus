@@ -118,7 +118,7 @@ function demoSecrets(): MockSecret[] {
       name: "Docker Hub",
       kind: "password",
       group: "Разработка",
-      username: "conductor-bot",
+      username: "octopus-bot",
       url: "https://hub.docker.com",
       value: "dh-secret",
     }),
@@ -225,7 +225,7 @@ export const credentialsHandlers = [
   http.get(url("/groups"), () => HttpResponse.json(groups())),
   http.get(url("/export"), () =>
     HttpResponse.json({
-      format: "conductor.credentials",
+      format: "octopus.credentials",
       version: 1,
       exported_at: new Date().toISOString(),
       items: [...store.values()].map(

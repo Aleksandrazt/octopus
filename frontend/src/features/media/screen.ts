@@ -8,7 +8,7 @@ export interface ScreenRequest {
   readonly surface: CaptureSurface;
   readonly systemAudio?: boolean;
   readonly frameRate?: number;
-  /** Оставить фокус на «Дирижёре»: после выбора окна браузер иначе переключается на него */
+  /** Оставить фокус на «Осьминоге»: после выбора окна браузер иначе переключается на него */
   readonly keepFocus?: boolean;
 }
 
@@ -65,7 +65,7 @@ function focusOwnTab(controller: unknown): void {
 export async function requestScreen(request: ScreenRequest): Promise<MediaStream> {
   if (!isCaptureSupported()) {
     throw new MediaOutputError(
-      "Браузер не умеет снимать экран: открой «Дирижёр» в Chrome или Edge",
+      "Браузер не умеет снимать экран: открой «Осьминог» в Chrome или Edge",
     );
   }
   const controller = captureController(request.keepFocus);

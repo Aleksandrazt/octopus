@@ -12,7 +12,7 @@ from services.common.config import secret_setting
 
 PASSWORD_FILE_SUFFIX: Final = "_db_password"
 SECRETS_DIR_VARIABLE: Final = "SECRETS_DIR"
-DEFAULT_SECRETS_DIR: Final = "/run/conductor/secrets"
+DEFAULT_SECRETS_DIR: Final = "/run/octopus/secrets"
 ENV_SOURCE: Final = "окружение db-init"
 DEFAULT_HOST: Final = "postgres"
 DEFAULT_PORT: Final = "5432"

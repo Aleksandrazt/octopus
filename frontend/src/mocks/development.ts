@@ -326,7 +326,7 @@ const codeTree: Readonly<
   "F:\\job": [{ name: "crm", remote: "git@git.example:job/crm.git", branch: "main" }],
   "F:\\Code": [
     { name: "clients" },
-    { name: "conductor", remote: "git@github.com:me/conductor.git", branch: "main" },
+    { name: "octopus", remote: "git@github.com:me/octopus.git", branch: "main" },
     { name: "site", remote: "https://git.example/team/site.git", branch: "develop" },
   ],
   "F:\\Code\\clients": [{ name: "shop", branch: "master" }],

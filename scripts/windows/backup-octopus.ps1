@@ -1,12 +1,12 @@
 ﻿<#
 .SYNOPSIS
-    Резервная копия стенда «Дирижёр», восстановление и ежедневная задача в Планировщике
+    Резервная копия стенда «Осьминог», восстановление и ежедневная задача в Планировщике
 
 .DESCRIPTION
     Без ключей создаёт зашифрованную копию: `docker compose run --rm backup create`.
     Копии лежат в BACKUP_DIR (по умолчанию backups в корне репозитория), хранятся
     последние BACKUP_KEEP (14). Пароль копий — BACKUP_PASSPHRASE в корневом .env.
-    Ход работы пишется в .local/logs/backup-conductor.log. Формат и порядок действий
+    Ход работы пишется в .local/logs/backup-octopus.log. Формат и порядок действий
     описаны в docs/backup.md. Docker Desktop должен быть запущен.
 
 .PARAMETER Install
@@ -50,9 +50,9 @@ $ErrorActionPreference = 'Stop'
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $LogDir = Join-Path $RepoRoot '.local\logs'
-$LogFile = Join-Path $LogDir 'backup-conductor.log'
+$LogFile = Join-Path $LogDir 'backup-octopus.log'
 $LogMaxBytes = 2MB
-$TaskName = 'Дирижёр — резервная копия'
+$TaskName = 'Осьминог — резервная копия'
 $PowerShellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $BackupRun = 'run', '--rm', '--build', 'backup'
 
@@ -125,7 +125,7 @@ function Register-BackupTask {
         -AllowStartIfOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 2)
     $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
-        -Principal $principal -Description 'Ежедневная зашифрованная копия стенда «Дирижёр»' -Force | Out-Null
+        -Principal $principal -Description 'Ежедневная зашифрованная копия стенда «Осьминог»' -Force | Out-Null
     Write-Log "Задача «$TaskName» запускается ежедневно в $At"
 }
 

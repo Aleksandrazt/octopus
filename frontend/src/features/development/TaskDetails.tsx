@@ -17,7 +17,7 @@ import { QueuePicker } from "./TaskQueue";
 
 interface TaskDetailsProps {
   readonly taskId: number;
-  /** Своя очередь задачи; хранится только в Conductor */
+  /** Своя очередь задачи; хранится только в Octopus */
   readonly queue: TaskQueue | null;
   readonly projects: ReadonlyArray<Project>;
   /** Параметры адреса списка, чтобы «Назад» вернул те же фильтры */

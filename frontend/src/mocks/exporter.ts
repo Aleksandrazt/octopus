@@ -5,7 +5,7 @@ import { apiUrl } from "./url";
 /** Пароль, который поддельный экспортер считает верным для любого архива */
 export const EXPORTER_PASSPHRASE = "correct horse battery";
 
-const SOURCE_ARCHIVE = "conductor-export-20261201-080000.cexp";
+const SOURCE_ARCHIVE = "octopus-export-20261201-080000.cexp";
 
 interface MockFile {
   name: string;
@@ -95,7 +95,7 @@ function finish(job: MockJob, body: Record<string, unknown>): MockJob {
   const now = new Date().toISOString();
   const completed: MockJob = { ...job, status: "succeeded", started_at: now, finished_at: now };
   if (body.kind === "export") {
-    const name = `conductor-export-20261217-12000${sequence}.cexp`;
+    const name = `octopus-export-20261217-12000${sequence}.cexp`;
     files.unshift({ name, kind: "archive", size: 1_048_576, modified: now });
     return { ...completed, archive: name, manifest: manifest() };
   }
@@ -105,7 +105,7 @@ function finish(job: MockJob, body: Record<string, unknown>): MockJob {
   if (body.kind === "import") {
     return { ...completed, report: report(body.dry_run === true, body.blocks as string[]) };
   }
-  const name = `conductor-installer-20261217-12000${sequence}-a8c9a0d.zip`;
+  const name = `octopus-installer-20261217-12000${sequence}-a8c9a0d.zip`;
   files.unshift({ name, kind: "installer", size: 9_437_184, modified: now });
   const data = (body.archive as string | null) ?? null;
   return { ...completed, installer: { name, commit: "a8c9a0d", changes: [], data } };
@@ -125,7 +125,7 @@ export const exporterHandlers = [
     const name = new URL(request.url).searchParams.get("name") ?? "архив.cexp";
     const size = (await request.arrayBuffer()).byteLength;
     const stored: MockFile = {
-      name: name.startsWith("conductor-export-") ? name : "conductor-export-20261217-110000.cexp",
+      name: name.startsWith("octopus-export-") ? name : "octopus-export-20261217-110000.cexp",
       kind: "archive",
       size,
       modified: new Date().toISOString(),

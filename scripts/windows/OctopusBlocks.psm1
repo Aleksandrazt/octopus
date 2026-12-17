@@ -1,11 +1,11 @@
 ﻿<#
 .SYNOPSIS
-    Блоки «Дирижёра» и настройки .env для скриптов запуска, переноса данных и установки
+    Блоки «Осьминога» и настройки .env для скриптов запуска, переноса данных и установки
 
 .DESCRIPTION
     Каталог блоков лежит в blocks.json рядом с модулем: какие контейнеры Compose входят
     в блок, какие блоки данных экспортера ему соответствуют и без каких блоков он не
-    работает. Выбранные блоки хранятся в .env в переменной CONDUCTOR_BLOCKS через запятую;
+    работает. Выбранные блоки хранятся в .env в переменной OCTOPUS_BLOCKS через запятую;
     пустое значение означает все блоки.
 #>
 
@@ -13,9 +13,9 @@ $ErrorActionPreference = 'Stop'
 
 $script:CatalogPath = Join-Path $PSScriptRoot 'blocks.json'
 $script:ArchiveSuffix = '.cexp'
-$script:BlocksVariable = 'CONDUCTOR_BLOCKS'
+$script:BlocksVariable = 'OCTOPUS_BLOCKS'
 
-function Get-ConductorBlockCatalog {
+function Get-OctopusBlockCatalog {
     <#
     .SYNOPSIS
         Читает каталог блоков из blocks.json
@@ -24,7 +24,7 @@ function Get-ConductorBlockCatalog {
     return $raw | ConvertFrom-Json
 }
 
-function Get-ConductorBlockNames {
+function Get-OctopusBlockNames {
     <#
     .SYNOPSIS
         Имена всех блоков каталога в порядке файла
@@ -33,7 +33,7 @@ function Get-ConductorBlockNames {
     return @($Catalog.blocks.PSObject.Properties | ForEach-Object { $_.Name })
 }
 
-function Resolve-ConductorBlocks {
+function Resolve-OctopusBlocks {
     <#
     .SYNOPSIS
         Проверяет имена блоков и добавляет блоки, без которых выбранные не работают
@@ -46,7 +46,7 @@ function Resolve-ConductorBlocks {
         [Parameter(Mandatory)]$Catalog,
         [string[]]$Names = @()
     )
-    $all = Get-ConductorBlockNames -Catalog $Catalog
+    $all = Get-OctopusBlockNames -Catalog $Catalog
     $requested = @($Names | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     if ($requested.Count -eq 0) {
         return $all
@@ -67,7 +67,7 @@ function Resolve-ConductorBlocks {
     return @($all | Where-Object { $selected.Contains($_) })
 }
 
-function Get-ConductorComposeServices {
+function Get-OctopusComposeServices {
     <#
     .SYNOPSIS
         Контейнеры Compose ядра и выбранных блоков
@@ -80,7 +80,7 @@ function Get-ConductorComposeServices {
     return @($services | Select-Object -Unique)
 }
 
-function Get-ConductorDataBlocks {
+function Get-OctopusDataBlocks {
     <#
     .SYNOPSIS
         Блоки данных экспортера, соответствующие выбранным блокам
@@ -154,23 +154,23 @@ function Set-DotEnvValue {
     [System.IO.File]::WriteAllLines($Path, [string[]]$lines, $utf8)
 }
 
-function Get-ConductorSelectedBlocks {
+function Get-OctopusSelectedBlocks {
     <#
     .SYNOPSIS
-        Блоки стенда из CONDUCTOR_BLOCKS в .env с добавленными зависимостями
+        Блоки стенда из OCTOPUS_BLOCKS в .env с добавленными зависимостями
     #>
     param(
         [Parameter(Mandatory)][string]$RepoRoot,
         [Parameter(Mandatory)]$Catalog
     )
     $value = Get-DotEnvValue -Path (Join-Path $RepoRoot '.env') -Name $script:BlocksVariable
-    return Resolve-ConductorBlocks -Catalog $Catalog -Names @($value)
+    return Resolve-OctopusBlocks -Catalog $Catalog -Names @($value)
 }
 
-function Set-ConductorSelectedBlocks {
+function Set-OctopusSelectedBlocks {
     <#
     .SYNOPSIS
-        Записывает выбранные блоки в CONDUCTOR_BLOCKS в .env
+        Записывает выбранные блоки в OCTOPUS_BLOCKS в .env
     #>
     param(
         [Parameter(Mandatory)][string]$RepoRoot,
@@ -179,7 +179,7 @@ function Set-ConductorSelectedBlocks {
     Set-DotEnvValue -Path (Join-Path $RepoRoot '.env') -Name $script:BlocksVariable -Value ($Blocks -join ',')
 }
 
-function Invoke-ConductorDocker {
+function Invoke-OctopusDocker {
     <#
     .SYNOPSIS
         Запускает docker с аргументами в каталоге стенда и останавливает работу при ошибке
@@ -204,7 +204,7 @@ function Invoke-ConductorDocker {
     }
 }
 
-function Get-ConductorExportDir {
+function Get-OctopusExportDir {
     <#
     .SYNOPSIS
         Каталог архивов и установщиков на хосте: EXPORT_DIR из .env или .\exports
@@ -219,7 +219,7 @@ function Get-ConductorExportDir {
     return (Resolve-Path -LiteralPath $path).Path
 }
 
-function Resolve-ConductorArchiveName {
+function Resolve-OctopusArchiveName {
     <#
     .SYNOPSIS
         Имя архива для контейнера exporter; файл вне EXPORT_DIR сначала копируется туда
@@ -239,7 +239,7 @@ function Resolve-ConductorArchiveName {
     if (-not $source.EndsWith($script:ArchiveSuffix, [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "Архив экспорта должен иметь расширение $($script:ArchiveSuffix)"
     }
-    $exportDir = Get-ConductorExportDir -RepoRoot $RepoRoot
+    $exportDir = Get-OctopusExportDir -RepoRoot $RepoRoot
     $target = Join-Path $exportDir (Split-Path -Leaf $source)
     if ($source -ne $target) {
         if (Test-Path -LiteralPath $target) {
@@ -255,7 +255,7 @@ function Resolve-ConductorArchiveName {
     return (Split-Path -Leaf $target)
 }
 
-function Invoke-ConductorExporter {
+function Invoke-OctopusExporter {
     <#
     .SYNOPSIS
         Разово запускает контейнер exporter с командой и аргументами
@@ -281,14 +281,14 @@ function Invoke-ConductorExporter {
         $run += @('-e', 'EXPORT_PASSPHRASE')
     }
     try {
-        Invoke-ConductorDocker -RepoRoot $RepoRoot -Arguments ($run + @('exporter') + $Arguments)
+        Invoke-OctopusDocker -RepoRoot $RepoRoot -Arguments ($run + @('exporter') + $Arguments)
     }
     finally {
         $env:EXPORT_PASSPHRASE = $previous
     }
 }
 
-Export-ModuleMember -Function Get-ConductorBlockCatalog, Get-ConductorBlockNames, Resolve-ConductorBlocks,
-    Get-ConductorComposeServices, Get-ConductorDataBlocks, Get-DotEnvValue, Set-DotEnvValue,
-    Get-ConductorSelectedBlocks, Set-ConductorSelectedBlocks, Invoke-ConductorDocker,
-    Get-ConductorExportDir, Resolve-ConductorArchiveName, Invoke-ConductorExporter
+Export-ModuleMember -Function Get-OctopusBlockCatalog, Get-OctopusBlockNames, Resolve-OctopusBlocks,
+    Get-OctopusComposeServices, Get-OctopusDataBlocks, Get-DotEnvValue, Set-DotEnvValue,
+    Get-OctopusSelectedBlocks, Set-OctopusSelectedBlocks, Invoke-OctopusDocker,
+    Get-OctopusExportDir, Resolve-OctopusArchiveName, Invoke-OctopusExporter

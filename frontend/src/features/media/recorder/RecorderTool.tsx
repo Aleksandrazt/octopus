@@ -248,7 +248,7 @@ export function RecorderTool() {
           </button>
           {!isCaptureSupported() ? (
             <p role="alert" className="text-sm text-amber-300">
-              Этот браузер не умеет записывать экран: открой «Дирижёр» в Chrome или Edge.
+              Этот браузер не умеет записывать экран: открой «Осьминог» в Chrome или Edge.
             </p>
           ) : (
             <p className="text-center text-xs text-faint">

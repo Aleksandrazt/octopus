@@ -12,9 +12,9 @@ from services.secrets_init.specs import secret_specs, service_files
 from services.secrets_init.store import SecretStore
 
 DIRECTORY_VARIABLE: Final = "SECRETS_DIR"
-DEFAULT_DIRECTORY: Final = "/run/conductor/secrets"
+DEFAULT_DIRECTORY: Final = "/run/octopus/secrets"
 SERVICES_VARIABLE: Final = "SERVICE_SECRETS_DIR"
-DEFAULT_SERVICES_DIRECTORY: Final = "/run/conductor/services"
+DEFAULT_SERVICES_DIRECTORY: Final = "/run/octopus/services"
 
 logger = logging.getLogger("services.secrets_init")
 

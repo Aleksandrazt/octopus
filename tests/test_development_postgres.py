@@ -33,8 +33,8 @@ def migrated_postgres():
     """
     Подготовить отдельную тестовую базу и проверить миграцию Alembic
     """
-    if environ.get("CONDUCTOR_TEST_POSTGRES") != "1":
-        pytest.skip("Для теста PostgreSQL задай CONDUCTOR_TEST_POSTGRES=1 и DB_*")
+    if environ.get("OCTOPUS_TEST_POSTGRES") != "1":
+        pytest.skip("Для теста PostgreSQL задай OCTOPUS_TEST_POSTGRES=1 и DB_*")
     engine = create_engine(database_url())
     try:
         with engine.begin() as connection:

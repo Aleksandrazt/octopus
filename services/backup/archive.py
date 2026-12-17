@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import BinaryIO, Final, Protocol, Self
 
-FORMAT_NAME: Final = "conductor-backup"
+FORMAT_NAME: Final = "octopus-backup"
 FORMAT_VERSION: Final = 1
 MANIFEST_NAME: Final = "manifest.json"
 DATABASE_NAME: Final = "database.dump"
@@ -68,7 +68,7 @@ class Manifest:
         try:
             raw = json.loads(data)
             if raw.get("format") != FORMAT_NAME:
-                raise ArchiveError("Архив не является копией «Дирижёра»")
+                raise ArchiveError("Архив не является копией «Осьминога»")
             if raw.get("version") != FORMAT_VERSION:
                 raise ArchiveError(f"Версия формата копии {raw.get('version')} не поддерживается")
             return cls(

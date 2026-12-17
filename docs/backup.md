@@ -2,14 +2,14 @@
 
 Копию стенда делает одноразовый сервис `backup` из Compose. Вместе со стендом он не
 запускается (профиль `tools`) и работает только по команде. Одна копия — один
-зашифрованный файл `conductor-ГГГГММДД-ЧЧММСС.cbak`, время в имени по UTC.
+зашифрованный файл `octopus-ГГГГММДД-ЧЧММСС.cbak`, время в имени по UTC.
 
 ## Что входит в копию
 
 | Часть | Откуда | Зачем |
 | --- | --- | --- |
 | База PostgreSQL | `pg_dump --format=custom` базы `POSTGRES_DB` | Данные всех сервисов, схемы и права |
-| Том `secrets` | `/run/conductor/secrets` | Пароли ролей, мастер-ключ Credentials, токены сервисов |
+| Том `secrets` | `/run/octopus/secrets` | Пароли ролей, мастер-ключ Credentials, токены сервисов |
 | Файлы разделов | тома `diary_files`, `tracker_files`, `publication_files` | Фото дневника, кадры трекера, картинки публикаций |
 
 Redis в копию не входит: он хранит только очередь фоновых задач, а состояние сценариев
@@ -62,15 +62,15 @@ docker compose run --rm backup verify latest
 ## Ежедневная копия в Windows
 
 ```powershell
-.\scripts\windows\backup-conductor.ps1 -Install -At 03:00
+.\scripts\windows\backup-octopus.ps1 -Install -At 03:00
 ```
 
-Скрипт регистрирует задачу «Дирижёр — резервная копия» в Планировщике Windows для
+Скрипт регистрирует задачу «Осьминог — резервная копия» в Планировщике Windows для
 текущего пользователя. Права администратора не нужны. Если в назначенное время
 компьютер выключен, копия создаётся после включения. В момент запуска должен работать
 Docker Desktop: при автозапуске стенда он запущен. Ход работы пишется в
-`.local/logs/backup-conductor.log`. Задача удаляется командой
-`.\scripts\windows\backup-conductor.ps1 -Uninstall`, а копию вручную создаёт запуск
+`.local/logs/backup-octopus.log`. Задача удаляется командой
+`.\scripts\windows\backup-octopus.ps1 -Uninstall`, а копию вручную создаёт запуск
 скрипта без ключей.
 
 ## Восстановление
@@ -79,7 +79,7 @@ Docker Desktop: при автозапуске стенда он запущен. 
 Всё, что появилось после копии, пропадёт.
 
 ```powershell
-.\scripts\windows\backup-conductor.ps1 -Restore latest
+.\scripts\windows\backup-octopus.ps1 -Restore latest
 ```
 
 Ключ `-Yes` пропускает вопрос о подтверждении. Если восстановление не удалось, стенд
@@ -132,7 +132,7 @@ docker compose up -d --wait
 | salt | 16 | Соль scrypt |
 | nonce prefix | 7 | Случайный префикс nonce |
 | chunk size | 4 | Размер открытого блока, 1048576 |
-| verifier | 16 | Первые 16 байт HMAC-SHA256(ключ проверки, `conductor-backup-passphrase` + salt) |
+| verifier | 16 | Первые 16 байт HMAC-SHA256(ключ проверки, `octopus-backup-passphrase` + salt) |
 
 Из пароля в UTF-8 scrypt выводит 64 байта: первые 32 — ключ AES-256, следующие 32 —
 ключ проверки. По verifier неверный пароль отличается от повреждённого файла.
@@ -158,11 +158,11 @@ docker compose up -d --wait
 ```json
 {
   "created_at": "2026-12-17T03:00:00+00:00",
-  "database": "conductor",
+  "database": "octopus",
   "postgres_version": "18.7",
   "secrets": {"files": 14, "bytes": 812},
   "sections": {"diary": {"files": 120, "bytes": 52428800}},
-  "format": "conductor-backup",
+  "format": "octopus-backup",
   "version": 1
 }
 ```
@@ -175,7 +175,7 @@ docker compose up -d --wait
 ```python
 from services.backup.crypto import DecryptingReader
 
-with open("conductor-20261217-030000.cbak", "rb") as source, open("backup.tar", "wb") as target:
+with open("octopus-20261217-030000.cbak", "rb") as source, open("backup.tar", "wb") as target:
     reader = DecryptingReader(source, "пароль копии")
     while chunk := reader.read(1 << 20):
         target.write(chunk)
@@ -184,7 +184,7 @@ with open("conductor-20261217-030000.cbak", "rb") as source, open("backup.tar", 
 ## Проверка восстановления
 
 17 декабря 2026 года восстановление проверено на отдельном проекте Compose
-(`-p conductor-bakcheck`), не затрагивая рабочий стенд:
+(`-p octopus-bakcheck`), не затрагивая рабочий стенд:
 
 1. Подняты Credentials и Diary, создана запись Credentials и файл в томе дневника.
 2. `backup create`, затем `verify` с неверным паролем: ответ «Пароль не подходит к

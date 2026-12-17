@@ -18,7 +18,7 @@ from typing import BinaryIO, Final, Self
 
 from services.backup.archive import SectionStats, tree_stats
 
-FORMAT_NAME: Final = "conductor-export"
+FORMAT_NAME: Final = "octopus-export"
 FORMAT_VERSION: Final = 1
 MANIFEST_NAME: Final = "manifest.json"
 BLOCKS_DIR: Final = "blocks"
@@ -93,7 +93,7 @@ class ExportManifest:
         try:
             raw = json.loads(data)
             if raw.get("format") != FORMAT_NAME:
-                raise ExportArchiveError("Файл не является архивом экспорта «Дирижёра»")
+                raise ExportArchiveError("Файл не является архивом экспорта «Осьминога»")
             if raw.get("version") != FORMAT_VERSION:
                 raise ExportArchiveError(
                     f"Версия формата архива {raw.get('version')} не поддерживается"

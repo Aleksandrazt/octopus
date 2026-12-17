@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Перенос данных «Дирижёра»: выгрузка блоков в архив и импорт архива без дублей
+    Перенос данных «Осьминога»: выгрузка блоков в архив и импорт архива без дублей
 
 .DESCRIPTION
     Обёртка над разовым запуском контейнера exporter (docs/export.md). То же самое
@@ -49,7 +49,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $PSScriptRoot 'ConductorBlocks.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'OctopusBlocks.psm1') -Force
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 function Get-BlockArguments {
@@ -66,20 +66,20 @@ function Get-BlockArguments {
 
 switch ($PSCmdlet.ParameterSetName) {
     'Export' {
-        Invoke-ConductorExporter -RepoRoot $RepoRoot -Arguments (@('export') + (Get-BlockArguments))
-        Write-Host "Архив лежит в $(Get-ConductorExportDir -RepoRoot $RepoRoot). Пароль архива храни отдельно от файла."
+        Invoke-OctopusExporter -RepoRoot $RepoRoot -Arguments (@('export') + (Get-BlockArguments))
+        Write-Host "Архив лежит в $(Get-OctopusExportDir -RepoRoot $RepoRoot). Пароль архива храни отдельно от файла."
     }
     'Import' {
-        $name = Resolve-ConductorArchiveName -RepoRoot $RepoRoot -Name $Import
+        $name = Resolve-OctopusArchiveName -RepoRoot $RepoRoot -Name $Import
         $arguments = @('import', $name) + (Get-BlockArguments)
         if ($DryRun) { $arguments += '--dry-run' }
         if ($AllowPartial) { $arguments += '--allow-partial' }
-        Invoke-ConductorExporter -RepoRoot $RepoRoot -Arguments $arguments
+        Invoke-OctopusExporter -RepoRoot $RepoRoot -Arguments $arguments
     }
     'Inspect' {
-        Invoke-ConductorExporter -RepoRoot $RepoRoot -Arguments @('inspect', (Resolve-ConductorArchiveName -RepoRoot $RepoRoot -Name $Inspect))
+        Invoke-OctopusExporter -RepoRoot $RepoRoot -Arguments @('inspect', (Resolve-OctopusArchiveName -RepoRoot $RepoRoot -Name $Inspect))
     }
     default {
-        Invoke-ConductorExporter -RepoRoot $RepoRoot -Arguments @('list')
+        Invoke-OctopusExporter -RepoRoot $RepoRoot -Arguments @('list')
     }
 }

@@ -9,7 +9,7 @@ from typing import Final, Self
 
 from services.common.config import optional_url
 
-DEFAULT_FILES_DIR: Final = "/var/lib/conductor/files"
+DEFAULT_FILES_DIR: Final = "/var/lib/octopus/files"
 DEFAULT_MAX_ILLUSTRATION_BYTES: Final = 10 * 1024 * 1024
 
 

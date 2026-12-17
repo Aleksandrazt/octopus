@@ -60,7 +60,7 @@ def offline_env(monkeypatch):
     for name, value in {
         "DB_HOST": "postgres",
         "DB_PORT": "5432",
-        "DB_NAME": "conductor_test",
+        "DB_NAME": "octopus_test",
         "DB_USER": "service",
         "DB_PASSWORD": "test",
     }.items():

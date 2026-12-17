@@ -104,7 +104,7 @@ test.describe("фото и видео", () => {
     await page.getByRole("button", { name: "Остановить" }).click();
 
     await expect(page.getByRole("heading", { name: "Запись готова" })).toBeVisible();
-    await expect(page).toHaveTitle("Дирижёр");
+    await expect(page).toHaveTitle("Осьминог");
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Сохранить" }).click();
     expect((await download).suggestedFilename()).toMatch(/^Запись экрана .+\.(mp4|webm)$/);

@@ -11,9 +11,9 @@ describe("раздел Telegram", () => {
 
     const status = await screen.findByRole("region", { name: "Состояние бота" });
     expect(within(status).getByText("Работает")).toBeVisible();
-    expect(within(status).getByRole("link", { name: "@conductor_bot" })).toHaveAttribute(
+    expect(within(status).getByRole("link", { name: "@octopus_bot" })).toHaveAttribute(
       "href",
-      "https://t.me/conductor_bot",
+      "https://t.me/octopus_bot",
     );
     const journal = screen.getByRole("region", { name: "Журнал" });
     const rows = await within(journal).findAllByRole("listitem");

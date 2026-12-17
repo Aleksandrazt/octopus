@@ -1,18 +1,18 @@
 ﻿<#
 .SYNOPSIS
-    Запускает стенд «Дирижёр»: Docker Desktop, контейнеры и Web UI
+    Запускает стенд «Осьминог»: Docker Desktop, контейнеры и Web UI
 
 .DESCRIPTION
     Скрипт запускает Docker Desktop, если он ещё не работает, ждёт готовности движка и
     выполняет `docker compose up -d --wait` из корня репозитория. Web UI собирается в
     контейнер `web` и открывается на http://127.0.0.1:3000.
 
-    Если в .env задан CONDUCTOR_BLOCKS, поднимаются только ядро и выбранные блоки
+    Если в .env задан OCTOPUS_BLOCKS, поднимаются только ядро и выбранные блоки
     (каталог блоков — scripts/windows/blocks.json), иначе весь стенд.
 
     Одновременно выполняется только один запуск: второй ждёт окончания первого, а затем
     повторяет `docker compose up`, который для уже поднятого стенда ничего не меняет.
-    Ход запуска пишется в .local/logs/start-conductor.log.
+    Ход запуска пишется в .local/logs/start-octopus.log.
 
 .PARAMETER Build
     Пересобрать образы, включая Web UI (`docker compose up --build`).
@@ -36,14 +36,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $PSScriptRoot 'ConductorBlocks.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'OctopusBlocks.psm1') -Force
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $LogDir = Join-Path $RepoRoot '.local\logs'
-$LogFile = Join-Path $LogDir 'start-conductor.log'
+$LogFile = Join-Path $LogDir 'start-octopus.log'
 $LogMaxBytes = 2MB
 $WebUiUrl = 'http://127.0.0.1:3000'
-$MutexName = 'Local\ConductorQuickStart'
+$MutexName = 'Local\OctopusQuickStart'
 $MutexWaitMinutes = 30
 $DockerPollSeconds = 5
 $DockerDesktopExe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
@@ -113,16 +113,16 @@ function Wait-DockerEngine {
 function Get-SelectedServices {
     <#
     .SYNOPSIS
-        Контейнеры выбранных блоков или пустой список, если CONDUCTOR_BLOCKS не задан
+        Контейнеры выбранных блоков или пустой список, если OCTOPUS_BLOCKS не задан
     #>
-    $selection = Get-DotEnvValue -Path (Join-Path $RepoRoot '.env') -Name 'CONDUCTOR_BLOCKS'
+    $selection = Get-DotEnvValue -Path (Join-Path $RepoRoot '.env') -Name 'OCTOPUS_BLOCKS'
     if (-not $selection) {
         return @()
     }
-    $catalog = Get-ConductorBlockCatalog
-    $blocks = Resolve-ConductorBlocks -Catalog $catalog -Names @($selection)
+    $catalog = Get-OctopusBlockCatalog
+    $blocks = Resolve-OctopusBlocks -Catalog $catalog -Names @($selection)
     Write-Log ('Блоки стенда: {0}' -f ($blocks -join ', '))
-    return Get-ConductorComposeServices -Catalog $catalog -Blocks $blocks
+    return Get-OctopusComposeServices -Catalog $catalog -Blocks $blocks
 }
 
 function Invoke-ComposeUp {
@@ -185,7 +185,7 @@ function Show-Failure {
         Add-Type -AssemblyName System.Windows.Forms
         [System.Windows.Forms.MessageBox]::Show(
             "$Message`n`nЖурнал: $LogFile",
-            'Дирижёр: стенд не запустился',
+            'Осьминог: стенд не запустился',
             'OK',
             'Error'
         ) | Out-Null

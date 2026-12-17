@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Self
 
-DEFAULT_FILES_DIR: Final = "/var/lib/conductor/files"
+DEFAULT_FILES_DIR: Final = "/var/lib/octopus/files"
 DEFAULT_MAX_PHOTO_BYTES: Final = 20 * 1024 * 1024
 DEFAULT_MAX_VIDEO_BYTES: Final = 500 * 1024 * 1024
 

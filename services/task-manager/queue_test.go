@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"conductor/common-go/task"
+	"octopus/common-go/task"
 )
 
 // fakeQueue записывает итог тестовой доставки

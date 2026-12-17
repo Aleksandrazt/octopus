@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"conductor/common-go/app"
+	"octopus/common-go/app"
 	"github.com/redis/go-redis/v9"
 )
 

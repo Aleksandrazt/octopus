@@ -38,7 +38,7 @@ from services.exporter.files import FileMergeError, FileMergeResult, merge_tree
 from services.exporter.keyring import KeyringError
 from services.exporter.plan import BlockPlan
 
-STAGING_PREFIX: Final = "conductor-export-"
+STAGING_PREFIX: Final = "octopus-export-"
 
 logger = logging.getLogger("services.exporter")
 

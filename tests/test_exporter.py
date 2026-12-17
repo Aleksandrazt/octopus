@@ -265,7 +265,7 @@ def manifest_bytes(blocks: dict) -> bytes:
         "created_at": "2026-12-17T03:00:00+00:00",
         "postgres_version": "18.7",
         "blocks": blocks,
-        "format": "conductor-export",
+        "format": "octopus-export",
         "version": 1,
     }
     return json.dumps(raw).encode("utf-8")
@@ -412,7 +412,7 @@ def make_service(tmp_path, name, database, blocks):
         export_dir=tmp_path / "exports",
         secrets_dir=root / "secrets",
         volumes_dir=root / "volumes",
-        admin=AdminSettings("db", 5432, "conductor", "admin", "secret"),
+        admin=AdminSettings("db", 5432, "octopus", "admin", "secret"),
         files_owner=None,
     )
     settings.secrets_dir.mkdir(parents=True)
@@ -575,8 +575,8 @@ def postgres():
     """
     Администратор тестовой базы PostgreSQL из DB_* и чистая тестовая схема
     """
-    if environ.get("CONDUCTOR_TEST_POSTGRES") != "1":
-        pytest.skip("Для теста PostgreSQL задай CONDUCTOR_TEST_POSTGRES=1 и DB_*")
+    if environ.get("OCTOPUS_TEST_POSTGRES") != "1":
+        pytest.skip("Для теста PostgreSQL задай OCTOPUS_TEST_POSTGRES=1 и DB_*")
     admin = AdminSettings(
         host=environ["DB_HOST"],
         port=int(environ.get("DB_PORT", "5432")),

@@ -296,7 +296,7 @@ async def test_export_and_import_roundtrip(client, cleanup):
     group = f"Импорт {uuid4().hex[:8]}"
     key = f"import.test-{uuid4().hex[:8]}"
     first = {
-        "format": "conductor.credentials",
+        "format": "octopus.credentials",
         "version": 1,
         "items": [
             {
@@ -325,7 +325,7 @@ async def test_export_and_import_roundtrip(client, cleanup):
     exported = await client.get("/credentials/export")
     assert exported.headers["cache-control"] == "no-store"
     body = exported.json()
-    assert body["format"] == "conductor.credentials" and body["version"] == 1
+    assert body["format"] == "octopus.credentials" and body["version"] == 1
     mine = {item["name"]: item for item in body["items"] if item["group"] == group}
     assert mine["Почта"]["value"] == "старый" and mine["Почта"]["username"] == "me"
     assert mine["API"] | {"value": "k-1"} == mine["API"]
@@ -356,7 +356,7 @@ async def test_import_rejects_bad_files_without_changes(client, cleanup):
     twice = {**item, "key": f"dup.{uuid4().hex[:8]}"}
     repeated = await client.post(
         "/credentials/import",
-        json={"format": "conductor.credentials", "version": 1, "items": [twice, twice]},
+        json={"format": "octopus.credentials", "version": 1, "items": [twice, twice]},
     )
     assert repeated.status_code == 422 and "повторяется" in repeated.text
 
@@ -368,7 +368,7 @@ async def test_import_rejects_bad_files_without_changes(client, cleanup):
     conflict = await client.post(
         "/credentials/import",
         json={
-            "format": "conductor.credentials",
+            "format": "octopus.credentials",
             "version": 1,
             "items": [item, {**item, "name": "B", "key": existing_key.upper()}],
         },

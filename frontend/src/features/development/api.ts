@@ -216,7 +216,7 @@ export class DevelopmentApi {
     return this.client.get("/task-marks", taskMarksSchema, { signal });
   }
 
-  /** Ставит отметку или снимает её при null; отметки хранятся только в Conductor */
+  /** Ставит отметку или снимает её при null; отметки хранятся только в Octopus */
   setTaskMark(taskId: number, queue: TaskQueue | null): Promise<void> {
     const path = `/task-marks/${taskId}`;
     return queue === null

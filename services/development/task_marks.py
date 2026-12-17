@@ -12,7 +12,7 @@ from services.development.enums import TaskQueue
 
 class TaskMarkService[Session]:
     """
-    Отметки «сейчас», «дальше» и «на паузе» живут только в Conductor и в Битрикс24 не уходят
+    Отметки «сейчас», «дальше» и «на паузе» живут только в Octopus и в Битрикс24 не уходят
     """
 
     def __init__(

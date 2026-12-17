@@ -1,17 +1,17 @@
 ﻿<#
 .SYNOPSIS
-    Устанавливает «Дирижёр» на компьютер с Windows и доводит стенд до рабочего состояния
+    Устанавливает «Осьминог» на компьютер с Windows и доводит стенд до рабочего состояния
 
 .DESCRIPTION
-    Запускается из папки установщика (new-conductor-installer.ps1) или из клона
+    Запускается из папки установщика (new-octopus-installer.ps1) или из клона
     репозитория. По шагам:
       1. Сверяет SHA-256 файлов установщика с checksums.sha256, чтобы заметить
          повреждение при переносе.
       2. Проверяет Docker Desktop и, с согласия, ставит его через winget.
-      3. Распаковывает код в папку установки. Если там уже стоит «Дирижёр», обновляет
+      3. Распаковывает код в папку установки. Если там уже стоит «Осьминог», обновляет
          код, а .env, данные, копии и архивы остаются.
       4. Спрашивает, какие блоки ставить (или берёт их из -Blocks), и записывает выбор в
-         .env (CONDUCTOR_BLOCKS). Блоки, без которых выбранные не работают, добавляются сами.
+         .env (OCTOPUS_BLOCKS). Блоки, без которых выбранные не работают, добавляются сами.
       5. Собирает и запускает стенд. Пароли и ключи создаёт secrets-init при первом запуске.
       6. Импортирует данные из архива экспорта без дублей, если он есть.
       7. Создаёт ярлык на рабочем столе и автозапуск.
@@ -19,7 +19,7 @@
     Права администратора нужны только для установки Docker Desktop.
 
 .PARAMETER InstallDir
-    Папка установки. По умолчанию %USERPROFILE%\conductor; при запуске из клона
+    Папка установки. По умолчанию %USERPROFILE%\octopus; при запуске из клона
     репозитория — сам клон.
 
 .PARAMETER Blocks
@@ -60,12 +60,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $PSScriptRoot 'ConductorBlocks.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'OctopusBlocks.psm1') -Force
 
 $ChecksumsFile = Join-Path $PSScriptRoot 'checksums.sha256'
 $AppArchive = Join-Path $PSScriptRoot 'app.zip'
 $RepoCandidate = Join-Path $PSScriptRoot '..\..'
-$DefaultInstallDir = Join-Path $env:USERPROFILE 'conductor'
+$DefaultInstallDir = Join-Path $env:USERPROFILE 'octopus'
 $ComposeFile = 'docker-compose.yaml'
 $DockerDesktopExe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
 $DockerPackageId = 'Docker.DockerDesktop'
@@ -139,7 +139,7 @@ function Test-PackageIntegrity {
             $bad += $relative
         }
     }
-    $required = @('app.zip', 'install-conductor.ps1', 'ConductorBlocks.psm1', 'blocks.json')
+    $required = @('app.zip', 'install-octopus.ps1', 'OctopusBlocks.psm1', 'blocks.json')
     $bad += @($required | Where-Object { $listed -notcontains $_ })
     if ($bad.Count -gt 0) {
         throw "Файлы установщика повреждены при переносе или не перечислены в checksums.sha256: $($bad -join ', '). Скачай установщик заново"
@@ -205,7 +205,7 @@ function Expand-Application {
         Распаковывает код в папку установки, не трогая .env и данные
 
     .DESCRIPTION
-        В непустую папку без «Дирижёра» код не распаковывается, чтобы не смешать его с
+        В непустую папку без «Осьминога» код не распаковывается, чтобы не смешать его с
         чужими файлами. Файлы, удалённые из кода в новой версии, при обновлении
         остаются на месте: они не мешают работе.
     #>
@@ -216,9 +216,9 @@ function Expand-Application {
     $existing = Test-Path -LiteralPath (Join-Path $Target $ComposeFile)
     $occupied = (Test-Path -LiteralPath $Target) -and @(Get-ChildItem -LiteralPath $Target -Force).Count -gt 0
     if ($occupied -and -not $existing) {
-        throw "Папка $Target не пуста и не похожа на установку «Дирижёра». Укажи другую через -InstallDir"
+        throw "Папка $Target не пуста и не похожа на установку «Осьминога». Укажи другую через -InstallDir"
     }
-    if ($existing -and -not (Confirm-Action "В $Target уже установлен «Дирижёр». Обновить код? .env и данные сохранятся")) {
+    if ($existing -and -not (Confirm-Action "В $Target уже установлен «Осьминог». Обновить код? .env и данные сохранятся")) {
         throw 'Установка отменена'
     }
     New-Item -ItemType Directory -Force -Path $Target | Out-Null
@@ -235,7 +235,7 @@ function Read-BlockSelection {
         [Parameter(Mandatory)]$Catalog,
         [string[]]$Current = @()
     )
-    $names = Get-ConductorBlockNames -Catalog $Catalog
+    $names = Get-OctopusBlockNames -Catalog $Catalog
     $chosen = New-Object System.Collections.Generic.HashSet[string]
     @(if ($Current.Count -gt 0) { $Current } else { $names }) | ForEach-Object { [void]$chosen.Add($_) }
     while ($true) {
@@ -283,14 +283,14 @@ function Select-Blocks {
         if ($Yes) {
             throw 'С ключом -Yes укажи блоки в -Blocks'
         }
-        $previous = Get-DotEnvValue -Path (Join-Path $Root '.env') -Name 'CONDUCTOR_BLOCKS'
+        $previous = Get-DotEnvValue -Path (Join-Path $Root '.env') -Name 'OCTOPUS_BLOCKS'
         $current = if ($previous) { @($previous -split ',') } else { @() }
         $requested = Read-BlockSelection -Catalog $Catalog -Current $current
     }
     if ($requested.Count -eq 0) {
         throw 'Не выбран ни один блок'
     }
-    $resolved = Resolve-ConductorBlocks -Catalog $Catalog -Names $requested
+    $resolved = Resolve-OctopusBlocks -Catalog $Catalog -Names $requested
     $added = @($resolved | Where-Object { $requested -notcontains $_ })
     if ($added.Count -gt 0) {
         Write-Host "Добавлены нужные выбранным блокам: $($added -join ', ')"
@@ -315,7 +315,7 @@ function Initialize-Settings {
         Copy-Item -LiteralPath (Join-Path $Root '.env.example') -Destination $envFile
         Write-Host 'Создан .env из .env.example'
     }
-    Set-ConductorSelectedBlocks -RepoRoot $Root -Blocks $Selected
+    Set-OctopusSelectedBlocks -RepoRoot $Root -Blocks $Selected
     if ($Selected -contains 'development' -and -not (Get-DotEnvValue -Path $envFile -Name 'CODE_ROOT_1')) {
         $folder = $CodeRoot
         if (-not $folder -and -not $Yes) {
@@ -366,13 +366,13 @@ function Import-Data {
     if ($Yes -and -not $env:EXPORT_PASSPHRASE) {
         throw 'Для импорта без вопросов задай пароль архива в переменной EXPORT_PASSPHRASE этого окна'
     }
-    $dataBlocks = Get-ConductorDataBlocks -Catalog $Catalog -Blocks $Selected
+    $dataBlocks = Get-OctopusDataBlocks -Catalog $Catalog -Blocks $Selected
     if ($dataBlocks.Count -eq 0) {
         Write-Host 'У выбранных блоков нет данных для импорта'
         return
     }
     Write-Host "Импорт $(Split-Path -Leaf $Archive): $($dataBlocks -join ', '). Введи пароль архива, когда его спросят"
-    & (Join-Path $Root 'scripts\windows\data-conductor.ps1') -Import $Archive -Blocks ($dataBlocks -join ',')
+    & (Join-Path $Root 'scripts\windows\data-octopus.ps1') -Import $Archive -Blocks ($dataBlocks -join ',')
 }
 
 Assert-Environment
@@ -383,15 +383,15 @@ Install-DockerDesktop
 Write-Step 'Код'
 $root = Resolve-InstallDir
 Expand-Application -Target $root
-$catalog = Get-ConductorBlockCatalog
+$catalog = Get-OctopusBlockCatalog
 Write-Step 'Блоки'
 $selected = Select-Blocks -Root $root -Catalog $catalog
 Write-Host "Ставятся: $($selected -join ', ')"
 Initialize-Settings -Root $root -Selected $selected
 Write-Step 'Сборка и запуск стенда'
-& (Join-Path $root 'scripts\windows\start-conductor.ps1') -Build
+& (Join-Path $root 'scripts\windows\start-octopus.ps1') -Build
 if ($LASTEXITCODE -ne 0) {
-    throw 'Стенд не запустился, подробности в .local\logs\start-conductor.log'
+    throw 'Стенд не запустился, подробности в .local\logs\start-octopus.log'
 }
 $archive = Find-DataArchive
 if ($archive) {
@@ -405,5 +405,5 @@ if (-not $NoShortcuts) {
     & (Join-Path $root 'scripts\windows\install-shortcuts.ps1') @shortcutArgs
 }
 Write-Step 'Готово'
-Write-Host "«Дирижёр» установлен в $root. Web UI: http://127.0.0.1:3000"
-Write-Host 'Ежедневная резервная копия: scripts\windows\backup-conductor.ps1 -Install (см. docs\backup.md)'
+Write-Host "«Осьминог» установлен в $root. Web UI: http://127.0.0.1:3000"
+Write-Host 'Ежедневная резервная копия: scripts\windows\backup-octopus.ps1 -Install (см. docs\backup.md)'

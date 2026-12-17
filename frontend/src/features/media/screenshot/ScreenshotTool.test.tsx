@@ -364,7 +364,7 @@ describe("новый снимок", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     stubScreen();
     vi.spyOn(document, "hasFocus").mockReturnValue(false);
-    document.title = "Дирижёр";
+    document.title = "Осьминог";
     renderApp("/media/screenshot");
     fireEvent.click(await screen.findByRole("button", { name: /Весь экран/ }));
     const status = await screen.findByRole("status");
@@ -373,7 +373,7 @@ describe("новый снимок", () => {
     expect(await screen.findByLabelText("Скриншот с пометками")).toBeInTheDocument();
     expect(document.title).toBe("📸 Снимок готов");
     window.dispatchEvent(new Event("focus"));
-    expect(document.title).toBe("Дирижёр");
+    expect(document.title).toBe("Осьминог");
   });
 
   it("отмену выбора экрана не показывает как ошибку, а сбой показывает", async () => {

@@ -19,7 +19,7 @@ function journalDefaults() {
       kind: "ignored",
       text: "Пользователь 2002 в личном чате: проигнорирован",
     },
-    { at: "2026-12-17T11:30:00Z", kind: "connected", text: "Бот подключён как @conductor_bot" },
+    { at: "2026-12-17T11:30:00Z", kind: "connected", text: "Бот подключён как @octopus_bot" },
   ];
 }
 
@@ -47,7 +47,7 @@ export const telegramHandlers = [
   http.get(apiUrl("/telegram/status"), () =>
     HttpResponse.json({
       configured,
-      username: configured ? "conductor_bot" : null,
+      username: configured ? "octopus_bot" : null,
       polled_at: configured ? new Date().toISOString() : null,
       error: configured ? null : "Бот не настроен",
     }),

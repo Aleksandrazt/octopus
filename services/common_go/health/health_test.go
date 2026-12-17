@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"conductor/common-go/health"
+	"octopus/common-go/health"
 )
 
 // TestHandlerGET проверяет успешный ответ на запрос GET

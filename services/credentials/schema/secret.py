@@ -38,7 +38,7 @@ FieldName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 FieldValue = Annotated[str, StringConstraints(max_length=4096)]
 MAX_FIELDS: Final = 50
 
-EXPORT_FORMAT: Final = "conductor.credentials"
+EXPORT_FORMAT: Final = "octopus.credentials"
 EXPORT_VERSION: Final = 1
 MAX_IMPORT_ITEMS: Final = 5000
 
@@ -262,7 +262,7 @@ class SecretsExport(BaseModel):
     Файл экспорта всех записей; его же принимает импорт
     """
 
-    format: Literal["conductor.credentials"] = EXPORT_FORMAT
+    format: Literal["octopus.credentials"] = EXPORT_FORMAT
     version: Literal[1] = EXPORT_VERSION
     exported_at: datetime
     items: list[ExportedSecret]
@@ -276,7 +276,7 @@ class SecretsImport(BaseModel):
     с тем же названием в той же группе. Не найденные создаются.
     """
 
-    format: Literal["conductor.credentials"]
+    format: Literal["octopus.credentials"]
     version: Literal[1]
     items: Annotated[list[CreateSecret], Field(max_length=MAX_IMPORT_ITEMS)]
 

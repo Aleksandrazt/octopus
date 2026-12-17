@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Создаёт ярлык быстрого запуска «Дирижёра» и автозапуск стенда при входе в Windows
+    Создаёт ярлык быстрого запуска «Осьминога» и автозапуск стенда при входе в Windows
 
 .DESCRIPTION
     Ярлык на рабочем столе пересобирает образы, поднимает стенд и открывает Web UI.
@@ -22,7 +22,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$StartScript = Join-Path $PSScriptRoot 'start-conductor.ps1'
+$StartScript = Join-Path $PSScriptRoot 'start-octopus.ps1'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $PowerShellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $WindowNormal = 1
@@ -30,25 +30,25 @@ $WindowMinimized = 7
 
 $Shortcuts = @{
     Desktop   = @{
-        Path        = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Дирижёр.lnk'
+        Path        = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Осьминог.lnk'
         HostArgs    = ''
         Arguments   = '-Build -OpenBrowser'
         WindowStyle = $WindowNormal
-        Description = 'Собрать и запустить стенд «Дирижёр», открыть Web UI'
+        Description = 'Собрать и запустить стенд «Осьминог», открыть Web UI'
     }
     Autostart = @{
-        Path        = Join-Path ([Environment]::GetFolderPath('Startup')) 'Дирижёр (фоновый запуск).lnk'
+        Path        = Join-Path ([Environment]::GetFolderPath('Startup')) 'Осьминог (фоновый запуск).lnk'
         HostArgs    = '-WindowStyle Hidden'
         Arguments   = '-Background'
         WindowStyle = $WindowMinimized
-        Description = 'Фоновый запуск стенда «Дирижёр» при входе в Windows'
+        Description = 'Фоновый запуск стенда «Осьминог» при входе в Windows'
     }
 }
 
-function New-ConductorShortcut {
+function New-OctopusShortcut {
     <#
     .SYNOPSIS
-        Создаёт ярлык, который запускает start-conductor.ps1 с нужными ключами
+        Создаёт ярлык, который запускает start-octopus.ps1 с нужными ключами
     #>
     param([Parameter(Mandatory)][hashtable]$Spec)
     $shell = New-Object -ComObject WScript.Shell
@@ -64,7 +64,7 @@ function New-ConductorShortcut {
     Write-Host "Создан ярлык: $($Spec.Path)"
 }
 
-function Remove-ConductorShortcut {
+function Remove-OctopusShortcut {
     <#
     .SYNOPSIS
         Удаляет ярлык, если он существует
@@ -77,14 +77,14 @@ function Remove-ConductorShortcut {
 }
 
 if ($Uninstall) {
-    $Shortcuts.Values | ForEach-Object { Remove-ConductorShortcut -Spec $_ }
+    $Shortcuts.Values | ForEach-Object { Remove-OctopusShortcut -Spec $_ }
     return
 }
 
-New-ConductorShortcut -Spec $Shortcuts.Desktop
+New-OctopusShortcut -Spec $Shortcuts.Desktop
 if ($NoAutostart) {
-    Remove-ConductorShortcut -Spec $Shortcuts.Autostart
+    Remove-OctopusShortcut -Spec $Shortcuts.Autostart
 }
 else {
-    New-ConductorShortcut -Spec $Shortcuts.Autostart
+    New-OctopusShortcut -Spec $Shortcuts.Autostart
 }

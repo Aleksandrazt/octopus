@@ -322,7 +322,7 @@ async def test_today_shows_plan_with_done_buttons():
         "done": False,
     }
     service, messenger = bot(planner)
-    await service.handle(SETTINGS, message("/today@conductor_bot"))
+    await service.handle(SETTINGS, message("/today@octopus_bot"))
     chat, reply = messenger.sent[0]
     assert chat == OWNER
     assert "Четверг, 17 декабря" in reply.text
@@ -536,7 +536,7 @@ class FakeUpdates:
         self.commands.append(dict(commands))
 
     async def username(self, token):
-        return "conductor_bot"
+        return "octopus_bot"
 
 
 async def test_poller_waits_for_settings_and_survives_failed_event():
@@ -568,7 +568,7 @@ async def test_poller_waits_for_settings_and_survives_failed_event():
     assert await poller.poll_once() == 0
     assert api.offsets == [None, 5]
     assert len(api.commands) == 1 and "today" in api.commands[0]
-    assert poller.state.configured and poller.state.username == "conductor_bot"
+    assert poller.state.configured and poller.state.username == "octopus_bot"
     assert len(messenger.sent) == 1
 
 
@@ -898,7 +898,7 @@ async def test_poller_journals_connection_and_each_new_failure_once():
     for _ in range(3):
         await poller.poll_safely()
     assert [entry.text for entry in reversed(journal.latest(10))] == [
-        "Бот подключён как @conductor_bot",
+        "Бот подключён как @octopus_bot",
         "Telegram недоступен",
         "Связь с Telegram восстановлена",
     ]

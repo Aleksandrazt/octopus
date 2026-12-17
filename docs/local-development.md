@@ -14,7 +14,7 @@
 Перейди в локальную копию проекта, например:
 
 ```powershell
-Set-Location F:\Code\conductor
+Set-Location F:\Code\octopus
 ```
 
 Стенд запускается без ручной подготовки настроек:
@@ -51,12 +51,12 @@ Gateway указаны адреса сервисов внутри сети Compo
 `docker compose down -v` удаляет его вместе с базой. Чтобы сохранить копию ключа:
 
 ```powershell
-docker compose run --rm --no-deps --entrypoint cat credentials /run/conductor/secrets/credentials_keys
+docker compose run --rm --no-deps --entrypoint cat credentials /run/octopus/secrets/credentials_keys
 ```
 
 ### Быстрый запуск под Windows
 
-Скрипт `scripts/windows/start-conductor.ps1` запускает Docker Desktop, если тот
+Скрипт `scripts/windows/start-octopus.ps1` запускает Docker Desktop, если тот
 ещё не работает, ждёт готовности движка до пяти минут и поднимает стенд вместе с
 Web UI. Ярлыки для него создаются один раз:
 
@@ -64,18 +64,18 @@ Web UI. Ярлыки для него создаются один раз:
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\install-shortcuts.ps1
 ```
 
-- Ярлык «Дирижёр» на рабочем столе пересобирает образы, в том числе Web UI,
+- Ярлык «Осьминог» на рабочем столе пересобирает образы, в том числе Web UI,
   поднимает стенд и открывает `http://127.0.0.1:3000`. Окно показывает ход запуска,
   а при ошибке остаётся открытым.
 - Ярлык в папке «Автозагрузка» при входе в Windows скрыто запускает Docker Desktop и
   стенд без пересборки. Недостающие образы Compose соберёт сам. Если стенд не
   поднялся, появится окно с ошибкой.
 
-Если в `.env` задан `CONDUCTOR_BLOCKS`, поднимаются только ядро и перечисленные блоки.
+Если в `.env` задан `OCTOPUS_BLOCKS`, поднимаются только ядро и перечисленные блоки.
 Установщик для другого компьютера и выбор блоков описаны в [export.md](export.md#установщик).
 
 Два запуска одновременно не идут: второй ждёт завершения первого. Ход запуска пишется
-в `.local/logs/start-conductor.log`. После переноса репозитория в другую папку повтори
+в `.local/logs/start-octopus.log`. После переноса репозитория в другую папку повтори
 установку ярлыков. Ключ `-NoAutostart` создаёт только ярлык на рабочем столе, а
 `-Uninstall` удаляет оба ярлыка.
 
@@ -136,7 +136,7 @@ docker compose logs secrets-init db-init
 `services/secrets_init/specs.py` и получает блок `environment` в `docker-compose.yaml`
 по образцу Wishlist: `<<: *database`, `DB_USER` с именем сервиса,
 `DB_PASSWORD_FILE` и том `secrets-<сервис>` только для чтения. Тот же том нужно
-подключить к `secrets-init` в `/run/conductor/services/<сервис>` и объявить в `volumes`.
+подключить к `secrets-init` в `/run/octopus/services/<сервис>` и объявить в `volumes`.
 
 Проверь конфигурацию, собери образы и дождись готовности контейнеров:
 
@@ -485,7 +485,7 @@ Execution Worker сохраняет `.env` проекта в набор (зад�
 `main` и `master` защищены от удаления. Другие защищённые ветки укажи через
 `GIT_PROTECTED_BRANCHES` списком через запятую. Для записи используй один Worker
 на репозиторий и дождись завершения задачи перед изменением репозитория на хосте.
-Worker резервирует UUID операции в `.git/conductor-operations` перед записью.
+Worker резервирует UUID операции в `.git/octopus-operations` перед записью.
 Если ответ потерян, проверь состояние Git перед отправкой новой задачи.
 Для приватного remote передай Worker отдельные учётные данные. Для SSH также
 настрой проверку ключа сервера. Интерактивный ввод пароля в фоновой задаче
@@ -750,7 +750,7 @@ curl.exe -F "file=@C:\Photos\snow.jpg" -F "caption=Сад" "http://127.0.0.1:800
 | `POST /credentials/{id}/reveal` | Расшифрованное значение для копирования |
 | `POST /credentials/bulk-delete` | Удаление |
 | `GET /credentials/groups` | Группы и число записей в каждой |
-| `GET /credentials/export` | Все записи с открытыми значениями в формате `conductor.credentials` |
+| `GET /credentials/export` | Все записи с открытыми значениями в формате `octopus.credentials` |
 | `POST /credentials/import` | Загрузка файла экспорта; ответ `{"created": n, "updated": m}` |
 
 `group` объединяет записи в списке, `source` подписывает, откуда взято значение:
@@ -765,7 +765,7 @@ curl.exe -F "file=@C:\Photos\snow.jpg" -F "caption=Сад" "http://127.0.0.1:800
 `ssh -p 2763 user@host` в поле «Строка подключения» сама заполняет пользователя, хост
 и порт; её можно скопировать прямо из списка.
 
-Файл экспорта содержит открытые значения и `"format": "conductor.credentials"`,
+Файл экспорта содержит открытые значения и `"format": "octopus.credentials"`,
 `"version": 1`. Импорт принимает такой файл целиком в одной транзакции: запись с
 машинным ключом заменяет запись с тем же ключом, запись без ключа — запись без ключа
 с тем же названием в той же группе, остальные создаются. Ошибка в любой записи
@@ -871,7 +871,7 @@ Invoke-RestMethod http://127.0.0.1:8000/roadmap | Select-Object modified_at, cou
 этого не подходит, нужен пароль приложения:
 
 1. Войди на [appleid.apple.com](https://appleid.apple.com), открой «Вход и безопасность» →
-   «Пароли приложений» и создай пароль, например с названием «Дирижёр». Для этого у Apple ID
+   «Пароли приложений» и создай пароль, например с названием «Осьминог». Для этого у Apple ID
    должна быть включена двухфакторная аутентификация.
 2. В разделе «Учётные данные» создай запись вида «Логин и пароль»: логин — Apple ID
    (адрес почты), пароль — пароль приложения вида `abcd-efgh-ijkl-mnop`, машинный ключ
@@ -1100,15 +1100,15 @@ PostgreSQL и Redis имеют отдельные Docker healthcheck и не в�
 | Redis | `redis:8.4-alpine` | `redis:6379` | `redis_data:/data` |
 
 PostgreSQL доступен с хоста по `127.0.0.1:15432`. Для DBeaver используй базу
-`conductor`, пользователя `development` и пароль из тома секретов:
+`octopus`, пользователя `development` и пароль из тома секретов:
 
 ```powershell
-docker compose run --rm --no-deps --entrypoint cat development /run/conductor/secrets/development_db_password
+docker compose run --rm --no-deps --entrypoint cat development /run/octopus/secrets/development_db_password
 ```
 
  Сервисы в Compose подключаются по `postgres:5432`.
 Команды проверки Redis выполняются через `docker compose exec`.
-Development подключается к PostgreSQL при запуске Alembic. `conductor_admin` —
+Development подключается к PostgreSQL при запуске Alembic. `octopus_admin` —
 административная роль, созданная при инициализации PostgreSQL.
 
 ### API проектов Development
@@ -1164,7 +1164,7 @@ Invoke-RestMethod -Method Post -Uri "$base/bulk-delete" -ContentType 'applicatio
 Publications применяют миграции к отдельному PostgreSQL. Для локального запуска этих тестов задай `DB_*` тестовой базы и выполни:
 
 ```powershell
-$env:CONDUCTOR_TEST_POSTGRES = "1"
+$env:OCTOPUS_TEST_POSTGRES = "1"
 python -m pytest tests
 ```
 
@@ -1190,7 +1190,7 @@ Redis сохраняет операции в журнал AOF (`appendonly yes`)
 Открой SQL-консоль (если изменены имя пользователя или БД, подставь свои значения):
 
 ```powershell
-docker compose exec postgres psql -U conductor_admin -d conductor
+docker compose exec postgres psql -U octopus_admin -d octopus
 ```
 
 Выполни в `psql`:
@@ -1218,8 +1218,8 @@ SELECT * FROM infra_smoke.persistence_check;
 
 ```powershell
 docker compose exec redis redis-cli PING
-docker compose exec redis redis-cli XADD conductor:infra-smoke '*' message hello
-docker compose exec redis redis-cli XRANGE conductor:infra-smoke - +
+docker compose exec redis redis-cli XADD octopus:infra-smoke '*' message hello
+docker compose exec redis redis-cli XRANGE octopus:infra-smoke - +
 ```
 
 Ожидаются `PONG`, идентификатор созданного сообщения и сообщение с полем `message=hello`.
@@ -1231,8 +1231,8 @@ docker compose exec redis redis-cli XRANGE conductor:infra-smoke - +
 
 ```powershell
 docker compose up -d --force-recreate --wait postgres redis
-docker compose exec postgres psql -U conductor_admin -d conductor -c 'SELECT * FROM infra_smoke.persistence_check;'
-docker compose exec redis redis-cli XRANGE conductor:infra-smoke - +
+docker compose exec postgres psql -U octopus_admin -d octopus -c 'SELECT * FROM infra_smoke.persistence_check;'
+docker compose exec redis redis-cli XRANGE octopus:infra-smoke - +
 ```
 
 Данные должны сохраниться: именованные volumes существуют независимо от контейнеров.
@@ -1305,7 +1305,7 @@ Start-Process .\htmlcov\index.html
 Тесты вызывают FastAPI через `httpx.ASGITransport`. Для проверок Gateway
 `httpx.MockTransport` подменяет сеть и воспроизводит ответы, сбои и таймауты.
 Тесты миграций, CRUD и курсорной пагинации на реальной базе запускаются с
-`CONDUCTOR_TEST_POSTGRES=1` и настройками `DB_*` тестового PostgreSQL.
+`OCTOPUS_TEST_POSTGRES=1` и настройками `DB_*` тестового PostgreSQL.
 
 ## Go-тесты
 
@@ -1392,7 +1392,7 @@ PostgreSQL и укажи адрес Gateway отдельного тестово�
 
 ```powershell
 # DB_* должны указывать на тестовую базу
-$env:CONDUCTOR_TEST_POSTGRES = '1'
+$env:OCTOPUS_TEST_POSTGRES = '1'
 $env:QUEUE_TEST_GATEWAY_URL = 'http://127.0.0.1:8000'
 .\.venv\Scripts\python.exe -m pytest tests -q
 ```

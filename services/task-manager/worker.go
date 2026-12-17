@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"time"
 
-	"conductor/common-go/task"
+	"octopus/common-go/task"
 )
 
 // executePath задаёт путь исполнения команды на воркере

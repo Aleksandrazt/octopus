@@ -38,8 +38,8 @@ from tests.test_exporter import (  # noqa: F401 — fast_kdf подключае�
 )
 
 INSTALLER_FILES = {
-    "scripts/windows/install-conductor.ps1": "Write-Host 'установка'\n",
-    "scripts/windows/ConductorBlocks.psm1": "function Get-X {}\n",
+    "scripts/windows/install-octopus.ps1": "Write-Host 'установка'\n",
+    "scripts/windows/OctopusBlocks.psm1": "function Get-X {}\n",
     "scripts/windows/blocks.json": '{"core": {}}\n',
 }
 NOW = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
@@ -111,16 +111,16 @@ def test_installer_contains_code_installer_and_checksums(repository, tmp_path):
     built = builder.build(data_archive=None, allow_dirty=False)
 
     files = read_package(built.path)
-    assert built.path.name.startswith("conductor-installer-20261217-120000-")
+    assert built.path.name.startswith("octopus-installer-20261217-120000-")
     assert set(files) == {
         "app.zip",
-        "install-conductor.ps1",
-        "ConductorBlocks.psm1",
+        "install-octopus.ps1",
+        "OctopusBlocks.psm1",
         "blocks.json",
         "install.cmd",
         CHECKSUMS_FILE,
     }
-    assert files["install-conductor.ps1"] == "Write-Host 'установка'\r\n".encode()
+    assert files["install-octopus.ps1"] == "Write-Host 'установка'\r\n".encode()
     assert files["install.cmd"].count(b"\r\n") == 4
     lines = files[CHECKSUMS_FILE].decode("ascii").splitlines()
     sums = dict(reversed(line.split("  ", 1)) for line in lines)
@@ -149,7 +149,7 @@ def test_installer_carries_data_archive(repository, tmp_path):
     """
     Архив данных лежит в папке data и входит в суммы
     """
-    archive = tmp_path / "conductor-export-20261217-110000.cexp"
+    archive = tmp_path / "octopus-export-20261217-110000.cexp"
     archive.write_bytes(MAGIC + b"data")
     builder = InstallerBuilder(GitRepository(repository), tmp_path / "exports", clock_from(NOW))
 
@@ -213,26 +213,26 @@ async def test_upload_keeps_standard_name_and_renames_others(tmp_path):
     Стандартное свободное имя сохраняется, иначе архив получает имя по времени загрузки
     """
     library, _ = make_library(tmp_path)
-    name = "conductor-export-20261201-080000.cexp"
+    name = "octopus-export-20261201-080000.cexp"
 
     kept = await library.save_upload(name, chunks(MAGIC[:3], MAGIC[3:], b"rest"))
     again = await library.save_upload(name, chunks(MAGIC, b"other"))
     renamed = await library.save_upload("с флешки.cexp", chunks(MAGIC))
 
     assert kept.name == name and kept.size == len(MAGIC) + 4
-    assert again.name == "conductor-export-20261217-120000.cexp"
-    assert renamed.name == "conductor-export-20261217-120001.cexp"
+    assert again.name == "octopus-export-20261217-120000.cexp"
+    assert renamed.name == "octopus-export-20261217-120001.cexp"
     assert (library.directory / name).read_bytes() == MAGIC + b"rest"
 
 
 async def test_upload_rejects_foreign_file(tmp_path):
     """
-    Файл без заголовка архива «Дирижёра» не сохраняется
+    Файл без заголовка архива «Осьминога» не сохраняется
     """
     library, _ = make_library(tmp_path)
 
     with pytest.raises(UploadRejectedError):
-        await library.save_upload("conductor-export-20261201-080000.cexp", chunks(b"PK\x03\x04"))
+        await library.save_upload("octopus-export-20261201-080000.cexp", chunks(b"PK\x03\x04"))
 
     assert library.files() == []
     assert not list(library.directory.iterdir())
@@ -240,7 +240,7 @@ async def test_upload_rejects_foreign_file(tmp_path):
 
 @pytest.mark.parametrize(
     "name",
-    ["../secrets/postgres_password", "conductor-export-20261201-080000.cexp.part", "notes.txt"],
+    ["../secrets/postgres_password", "octopus-export-20261201-080000.cexp.part", "notes.txt"],
 )
 def test_library_gives_access_only_to_archives_and_installers(tmp_path, name):
     """
@@ -262,7 +262,7 @@ async def test_concurrent_uploads_with_same_name_do_not_mix(tmp_path):
     Две загрузки с одинаковым именем пишутся в разные временные файлы и не смешиваются
     """
     library, _ = make_library(tmp_path)
-    name = "conductor-export-20261201-080000.cexp"
+    name = "octopus-export-20261201-080000.cexp"
     first_started, release = asyncio.Event(), asyncio.Event()
 
     async def slow():
@@ -301,7 +301,7 @@ def test_stale_temporary_files_are_removed_and_fresh_kept(tmp_path):
     directory = library.directory
     directory.mkdir(parents=True)
     old = (NOW - timedelta(days=2)).timestamp()
-    stale = [directory / ".upload-x.part", directory / "conductor-installer-x.zip.part"]
+    stale = [directory / ".upload-x.part", directory / "octopus-installer-x.zip.part"]
     for path in stale:
         path.write_bytes(b"x")
         os.utime(path, (old, old))
@@ -312,7 +312,7 @@ def test_stale_temporary_files_are_removed_and_fresh_kept(tmp_path):
     fresh = directory / ".upload-fresh.part"
     fresh.write_bytes(b"x")
     os.utime(fresh, (NOW.timestamp(), NOW.timestamp()))
-    archive = directory / "conductor-export-20261101-080000.cexp"
+    archive = directory / "octopus-export-20261101-080000.cexp"
     archive.write_bytes(MAGIC)
     os.utime(archive, (old, old))
 

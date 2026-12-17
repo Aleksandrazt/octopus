@@ -19,8 +19,8 @@ def migrate_service(service: str, schema: str) -> None:
     """
     Создать схему сервиса, дважды применить миграции и сверить их с моделями
     """
-    if environ.get("CONDUCTOR_TEST_POSTGRES") != "1":
-        pytest.skip("Для теста PostgreSQL задай CONDUCTOR_TEST_POSTGRES=1 и DB_*")
+    if environ.get("OCTOPUS_TEST_POSTGRES") != "1":
+        pytest.skip("Для теста PostgreSQL задай OCTOPUS_TEST_POSTGRES=1 и DB_*")
     engine = create_engine(database_url())
     try:
         with engine.begin() as connection:
