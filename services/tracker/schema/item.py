@@ -23,6 +23,7 @@ from pydantic import (
 from services.common.schemas.schema import BaseObject, SortedPagination
 from services.common.schemas.sorting import SortField
 from services.tracker.enums import TitleKind, TrackStatus
+from services.tracker.schema.media import ReadMedia
 
 HTTP_URL = TypeAdapter(AnyHttpUrl)
 MAX_GENRES: Final = 20
@@ -196,7 +197,7 @@ class ReadQuote(BaseObject):
 
 class ReadItem(BaseObject):
     """
-    Позиция трекера с кадрами
+    Позиция трекера с кадрами, файлами и цитатами
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -220,6 +221,7 @@ class ReadItem(BaseObject):
     diary_entry_id: UUID | None
     publication_id: UUID | None
     images: list[ReadImage]
+    media: list[ReadMedia]
     quotes: list[ReadQuote]
     created_at: datetime
     updated_at: datetime
@@ -254,6 +256,7 @@ class ImageSlot(BaseModel):
     size: int
     caption: str | None
     position: int
+    sha256: str | None = None
 
 
 class UpdateImage(BaseModel):

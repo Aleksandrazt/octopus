@@ -18,6 +18,8 @@ interface DialogProps {
   readonly closeOnOutsideClick?: boolean;
   /** Сведения рядом с крестиком, например состояние автосохранения */
   readonly status?: ReactNode;
+  /** Широкое окно почти на весь экран: проигрыватель видео, чтение книги */
+  readonly wide?: boolean;
   readonly children: ReactNode;
 }
 
@@ -37,6 +39,7 @@ export function Dialog({
   description,
   closeOnOutsideClick = false,
   status,
+  wide = false,
   children,
 }: DialogProps) {
   return (
@@ -44,7 +47,7 @@ export function Dialog({
       <RadixDialog.Portal>
         <RadixDialog.Overlay className={OVERLAY} />
         <RadixDialog.Content
-          className={`${CONTENT} w-[min(560px,92vw)]`}
+          className={`${CONTENT} ${wide ? "w-[min(1200px,96vw)]" : "w-[min(560px,92vw)]"}`}
           onInteractOutside={closeOnOutsideClick ? undefined : keepOpen}
         >
           <div className="mb-5 flex items-start justify-between gap-4">

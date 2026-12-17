@@ -1,0 +1,172 @@
+"""
+Чтение дорожек видео и перепаковка через ffprobe и ffmpeg
+"""
+
+import asyncio
+import json
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
+from pathlib import Path
+from typing import Any, Final
+
+from services.tracker.playback import PlaybackPlan
+from services.tracker.schema.media import AudioTrack, ProbedVideo, SubtitleTrack, VideoStream
+
+# Сколько байт сообщения об ошибке ffmpeg сохранять: конец вывода объясняет причину
+ERROR_TAIL_CHARS: Final = 500
+# Перекодирование для браузера: быстрее и с совместимым профилем, качество близко к исходному
+X264_ARGS: Final = ("-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p")
+AAC_ARGS: Final = ("-c:a", "aac", "-b:a", "192k", "-ac", "2")
+
+
+class VideoToolError(RuntimeError):
+    """
+    ffprobe или ffmpeg не смогли обработать файл или не установлены
+    """
+
+
+def _tag(stream: Mapping[str, Any], name: str) -> str | None:
+    """
+    Значение тега потока: язык или название дорожки
+    """
+    value = stream.get("tags", {}).get(name)
+    return str(value) if value else None
+
+
+def _flag(stream: Mapping[str, Any], name: str) -> bool:
+    """
+    Признак потока из disposition: основной, принудительный, обложка
+    """
+    return bool(stream.get("disposition", {}).get(name))
+
+
+def parse_probe(report: Mapping[str, Any]) -> ProbedVideo:
+    """
+    Разобрать JSON ffprobe: видеопоток без обложек, звук и субтитры по порядку
+    """
+    streams: Sequence[Mapping[str, Any]] = report.get("streams", [])
+    by_type = {
+        kind: [stream for stream in streams if stream.get("codec_type") == kind]
+        for kind in ("video", "audio", "subtitle")
+    }
+    video = next((s for s in by_type["video"] if not _flag(s, "attached_pic")), None)
+    duration = report.get("format", {}).get("duration")
+    return ProbedVideo(
+        duration=float(duration) if duration else None,
+        video=VideoStream(index=video["index"], codec=video.get("codec_name")) if video else None,
+        audio=[
+            AudioTrack(
+                index=stream["index"],
+                codec=stream.get("codec_name"),
+                language=_tag(stream, "language"),
+                title=_tag(stream, "title"),
+                channels=stream.get("channels"),
+                default=_flag(stream, "default"),
+            )
+            for stream in by_type["audio"]
+        ],
+        subtitles=[
+            SubtitleTrack(
+                index=stream["index"],
+                codec=stream.get("codec_name"),
+                language=_tag(stream, "language"),
+                title=_tag(stream, "title"),
+                default=_flag(stream, "default"),
+                forced=_flag(stream, "forced"),
+            )
+            for stream in by_type["subtitle"]
+        ],
+    )
+
+
+def remux_args(source: Path, plan: PlaybackPlan) -> list[str]:
+    """
+    Аргументы ffmpeg для MP4 с одной звуковой дорожкой и быстрым стартом просмотра
+
+    Путь результата добавляет вызывающий: ffmpeg пишет во временный файл.
+    """
+    args = ["-nostdin", "-y", "-i", str(source), "-map", f"0:{plan.video}"]
+    if plan.audio is not None:
+        args += ["-map", f"0:{plan.audio}"]
+    args += ["-c:v", "copy"] if plan.copy_video else X264_ARGS
+    if plan.copy_video and plan.hevc:
+        args += ["-tag:v", "hvc1"]
+    if plan.audio is not None:
+        args += ["-c:a", "copy"] if plan.copy_audio else AAC_ARGS
+    return [*args, "-sn", "-dn", "-movflags", "+faststart", "-f", "mp4"]
+
+
+class FfmpegTools:
+    """
+    Запускает ffprobe и ffmpeg; результат пишется во временный файл и подменяет готовый
+    """
+
+    def __init__(self, ffprobe: str = "ffprobe", ffmpeg: str = "ffmpeg") -> None:
+        """
+        Запомнить исполняемые файлы ffprobe и ffmpeg
+        """
+        self._ffprobe = ffprobe
+        self._ffmpeg = ffmpeg
+
+    async def probe(self, source: Path) -> ProbedVideo:
+        """
+        Описать потоки файла по выводу ffprobe в JSON
+        """
+        output = await self._run(
+            self._ffprobe,
+            ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(source)],
+        )
+        try:
+            return parse_probe(json.loads(output))
+        except (ValueError, KeyError, TypeError) as error:
+            raise VideoToolError("ffprobe вернул непонятный ответ") from error
+
+    async def extract_subtitle(self, source: Path, stream: int, target: Path) -> None:
+        """
+        Сохранить дорожку субтитров в WebVTT
+        """
+        args = ["-nostdin", "-y", "-i", str(source), "-map", f"0:{stream}", "-c:s", "webvtt"]
+        await self._produce(target, [*args, "-f", "webvtt"])
+
+    async def remux(self, source: Path, plan: PlaybackPlan, target: Path) -> None:
+        """
+        Собрать MP4 для браузера по плану
+        """
+        await self._produce(target, remux_args(source, plan))
+
+    async def _produce(self, target: Path, args: list[str]) -> None:
+        """
+        Записать результат ffmpeg во временный файл и заменить им готовый
+        """
+        partial = target.with_name(f"{target.name}.part")
+        try:
+            await self._run(self._ffmpeg, ["-v", "error", *args, str(partial)])
+            await asyncio.to_thread(partial.replace, target)
+        finally:
+            await asyncio.to_thread(partial.unlink, missing_ok=True)
+
+    async def _run(self, program: str, args: list[str]) -> bytes:
+        """
+        Запустить процесс и вернуть его вывод; при отмене задачи остановить процесс
+        """
+        try:
+            process = await asyncio.create_subprocess_exec(
+                program,
+                *args,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except OSError as error:
+            raise VideoToolError(f"{program} не установлен") from error
+        try:
+            output, errors = await process.communicate()
+        except asyncio.CancelledError:
+            with suppress(ProcessLookupError):
+                process.kill()
+            await process.wait()
+            raise
+        if process.returncode != 0:
+            message = errors.decode("utf-8", errors="replace").strip()[-ERROR_TAIL_CHARS:]
+            raise VideoToolError(message or f"{program} завершился с кодом {process.returncode}")
+        return output

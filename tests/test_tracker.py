@@ -21,8 +21,13 @@ from services.common.diary.client import HttpDiary
 from services.common.files import LocalFileStorage, UploadRules
 from services.diary.main import app as diary_app
 from services.publications.main import app as publications_app
-from services.tracker.contracts import Images, Items, Quotes
-from services.tracker.db.repository import ImageRepository, ItemRepository, QuoteRepository
+from services.tracker.contracts import Images, Items, MediaStore, Quotes
+from services.tracker.db.repository import (
+    ImageRepository,
+    ItemRepository,
+    MediaRepository,
+    QuoteRepository,
+)
 from services.tracker.diary_note import (
     FinishedItem,
     NoteImage,
@@ -53,6 +58,14 @@ from tests.postgres import migrate_service
 TODAY = date(2026, 12, 15)
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+
+
+def png(seed: str) -> bytes:
+    """
+    Разные PNG для одной позиции: одинаковый файл второй раз не сохраняется
+    """
+    return PNG + seed.encode()
+
 
 SHELF = """
 <h1>Я  прочитала</h1>
@@ -291,6 +304,8 @@ async def client(migrated_postgres, tmp_path, monkeypatch):
     Запустить приложение Tracker без Diary с временным каталогом файлов
     """
     monkeypatch.setenv("FILES_DIR", str(tmp_path))
+    # Фильмы лежат отдельно от кадров: тесты кадров проверяют, что их каталог пуст
+    monkeypatch.setenv("MEDIA_DIR", str(tmp_path.parent / f"{tmp_path.name}-media"))
     monkeypatch.setenv("MAX_IMAGE_BYTES", "1024")
     monkeypatch.delenv("DIARY_URL", raising=False)
     monkeypatch.delenv("PUBLICATIONS_URL", raising=False)
@@ -402,6 +417,8 @@ def tracker_service(engine: DatabaseEngine, files: LocalFileStorage) -> TrackerS
         cast(Callable[[AsyncSession], Images], ImageRepository),
         files,
         UploadRules.images(1024),
+        cast(Callable[[AsyncSession], MediaStore], MediaRepository),
+        files,
         today=lambda: TODAY,
     )
 
@@ -823,7 +840,7 @@ async def test_publication_draft_skips_rejected_image(client, tmp_path):
         for caption in ("Огромный", "Кадр"):
             await client.post(
                 f"/tracker/items/{item_id}/images",
-                files={"file": ("frame.png", PNG, "image/png")},
+                files={"file": ("frame.png", png(caption), "image/png")},
                 data={"caption": caption},
             )
         response = await client.post(f"/tracker/items/{item_id}/publication-draft")
@@ -858,7 +875,7 @@ async def test_publication_draft_transfers_all_images(client, tmp_path):
         for caption in captions:
             await client.post(
                 f"/tracker/items/{item_id}/images",
-                files={"file": ("frame.png", PNG, "image/png")},
+                files={"file": ("frame.png", png(caption), "image/png")},
                 data={"caption": caption},
             )
         response = await client.post(f"/tracker/items/{item_id}/publication-draft")
@@ -958,7 +975,7 @@ async def test_publication_draft_from_item(client, publications_http, tmp_path):
         for caption in ("Обложка", None):
             await client.post(
                 f"/tracker/items/{item_id}/images",
-                files={"file": ("cover.png", PNG, "image/png")},
+                files={"file": ("cover.png", png(str(caption)), "image/png")},
                 data={"caption": caption} if caption else None,
             )
         for text, source in (("Счастье для всех, даром", "Рэдрик"), ("Зона", None)):

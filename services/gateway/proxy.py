@@ -94,12 +94,19 @@ async def forward_request(
 
 
 async def stream_request(
-    request: Request, dependencies: GatewayDependencies, path: str, service: Service
+    request: Request,
+    dependencies: GatewayDependencies,
+    path: str,
+    service: Service,
+    *,
+    timeout: float | None = None,
 ) -> StreamingResponse:
     """
     Передаёт запрос и ответ сервиса потоком, не держа файл в памяти Gateway
 
     Сохраняет заголовки размера и диапазона, поэтому видео можно перематывать.
+    timeout задаёт ожидание ответа после отправки тела, например пока сервис
+    разбирает загруженный фильм.
     """
     upstream_request = dependencies.client.build_request(
         request.method,
@@ -107,6 +114,7 @@ async def stream_request(
         params=tuple(request.query_params.multi_items()),
         content=request.stream(),
         headers=_pick(request.headers, STREAMED_REQUEST_HEADERS),
+        **({"timeout": timeout} if timeout is not None else {}),
     )
     with _transport_errors():
         upstream = await dependencies.client.send(upstream_request, stream=True)

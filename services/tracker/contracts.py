@@ -1,14 +1,17 @@
 """
-Контракты хранения, нужные сценариям Tracker
+Контракты хранения и внешних инструментов, нужные сценариям Tracker
 """
 
 from collections.abc import Collection, Sequence
 from datetime import date, datetime
-from typing import Protocol
+from pathlib import Path
+from typing import Any, Protocol
 from uuid import UUID
 
 from services.common.crud import CrudStore
-from services.tracker.enums import TitleKind, TrackStatus
+from services.tracker.enums import MediaKind, PlaybackState, TitleKind, TrackStatus
+from services.tracker.episodes import EpisodeNumber
+from services.tracker.playback import PlaybackPlan
 from services.tracker.schema.item import (
     CreateItem,
     CreatorStats,
@@ -20,6 +23,7 @@ from services.tracker.schema.item import (
     UpdateItem,
     UpdateQuote,
 )
+from services.tracker.schema.media import MediaSlot, ProbedVideo, UpdateMedia
 
 
 class ImageData(Protocol):
@@ -33,6 +37,33 @@ class ImageData(Protocol):
     size: int
     caption: str | None
     position: int
+    sha256: str | None
+    created_at: datetime
+
+
+class MediaData(Protocol):
+    """
+    Файл позиции независимо от способа хранения
+    """
+
+    id_: UUID
+    item_id: UUID
+    kind: MediaKind
+    content_type: str
+    size: int
+    sha256: str
+    file_name: str
+    title: str | None
+    season: int | None
+    episode: int | None
+    duration: float | None
+    probe: dict[str, Any] | None
+    main_audio: int | None
+    default_subtitle: int | None
+    playback: PlaybackState
+    playback_file: bool
+    playback_error: str | None
+    revision: int
     created_at: datetime
 
 
@@ -75,6 +106,7 @@ class ItemData(Protocol):
     diary_entry_id: UUID | None
     publication_id: UUID | None
     images: Sequence[ImageData]
+    media: Sequence[MediaData]
     quotes: Sequence[QuoteData]
     created_at: datetime
     updated_at: datetime
@@ -84,6 +116,12 @@ class Items(CrudStore[ItemData, CreateItem, UpdateItem, ItemFilter], Protocol):
     """
     Операции хранения позиций
     """
+
+    async def lock(self, item_id: UUID) -> ItemData | None:
+        """
+        Читает позицию и блокирует её до конца транзакции
+        """
+        ...
 
     async def import_many(self, records: Sequence[ImportedItem]) -> int:
         """
@@ -172,6 +210,116 @@ class Images(Protocol):
     async def ids_for_items(self, item_ids: Sequence[UUID]) -> list[UUID]:
         """
         Возвращает изображения позиций
+        """
+        ...
+
+    async def same_in_item(self, item_id: UUID, sha256: str) -> UUID | None:
+        """
+        Возвращает изображение позиции с таким же хешем файла
+        """
+        ...
+
+    async def without_sha256(self) -> list[UUID]:
+        """
+        Возвращает изображения, у которых хеш файла ещё не посчитан
+        """
+        ...
+
+    async def set_sha256(self, record_id: UUID, sha256: str) -> None:
+        """
+        Сохраняет хеш файла изображения
+        """
+        ...
+
+
+class MediaStore(Protocol):
+    """
+    Операции хранения файлов позиций
+    """
+
+    async def create(self, record: MediaSlot) -> MediaData:
+        """
+        Сохраняет метаданные файла
+        """
+        ...
+
+    async def get(self, record_id: UUID) -> MediaData | None:
+        """
+        Читает файл
+        """
+        ...
+
+    async def update(self, record_id: UUID, record: UpdateMedia) -> MediaData | None:
+        """
+        Меняет название, номер или выбор дорожек файла
+        """
+        ...
+
+    async def delete_many(self, record_ids: Sequence[UUID]) -> int:
+        """
+        Удаляет файлы и возвращает их число
+        """
+        ...
+
+    async def for_items(self, item_ids: Sequence[UUID]) -> list[MediaData]:
+        """
+        Возвращает файлы позиций
+        """
+        ...
+
+    async def same_in_item(self, item_id: UUID, sha256: str) -> MediaData | None:
+        """
+        Возвращает файл позиции с таким же хешем
+        """
+        ...
+
+    async def last_episode(self, item_id: UUID, season: int | None) -> EpisodeNumber | None:
+        """
+        Возвращает последнюю по порядку серию позиции или указанного сезона
+        """
+        ...
+
+    async def request_preparation(self, record_id: UUID) -> MediaData | None:
+        """
+        Ставит видео в очередь подготовки к просмотру
+        """
+        ...
+
+    async def next_to_prepare(self) -> MediaData | None:
+        """
+        Возвращает видео, которое дольше всех ждёт подготовки
+        """
+        ...
+
+    async def finish_preparation(
+        self, record_id: UUID, revision: int, playback_file: bool, error: str | None
+    ) -> bool:
+        """
+        Отмечает итог подготовки, если с её начала выбор дорожек не менялся
+        """
+        ...
+
+
+class VideoTools(Protocol):
+    """
+    Чтение дорожек видео и подготовка его к просмотру в браузере
+    """
+
+    async def probe(self, source: Path) -> ProbedVideo:
+        """
+        Описывает видеопоток, звуковые дорожки и субтитры файла
+        """
+        ...
+
+    async def extract_subtitle(self, source: Path, stream: int, target: Path) -> None:
+        """
+        Сохраняет дорожку субтитров в WebVTT
+        """
+        ...
+
+    async def remux(self, source: Path, plan: PlaybackPlan, target: Path) -> None:
+        """
+        Перепаковывает видео в MP4 с выбранной звуковой дорожкой
         """
         ...
 

@@ -1,5 +1,5 @@
 """
-Операции с позициями трекера, их изображениями и цитатами в PostgreSQL
+Операции с позициями трекера, их изображениями, файлами и цитатами в PostgreSQL
 """
 
 from collections.abc import Collection, Sequence
@@ -8,15 +8,16 @@ from typing import Final, override
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.common.db.links import ExternalLinks
 from services.common.db.repository import Repository
 from services.common.db.search import contains_text
-from services.tracker.enums import TitleKind
-from services.tracker.models.item import TrackedImage, TrackedItem, TrackedQuote
+from services.tracker.enums import PlaybackState, TitleKind
+from services.tracker.episodes import EpisodeNumber
+from services.tracker.models.item import TrackedImage, TrackedItem, TrackedMedia, TrackedQuote
 from services.tracker.schema.item import (
     CreateItem,
     CreatorStats,
@@ -28,6 +29,7 @@ from services.tracker.schema.item import (
     UpdateItem,
     UpdateQuote,
 )
+from services.tracker.schema.media import MediaSlot, UpdateMedia
 
 IMPORT_BATCH_SIZE: Final = 1000
 
@@ -50,6 +52,16 @@ class ItemRepository(Repository[TrackedItem, UUID, CreateItem, UpdateItem, ItemF
         self._publications = ExternalLinks(
             session, TrackedItem.id_, TrackedItem.publication_id, TrackedItem.updated_at
         )
+
+    async def lock(self, item_id: UUID) -> TrackedItem | None:
+        """
+        Прочитать позицию и заблокировать её строку до конца транзакции
+
+        Блокировка не даёт двум одновременным загрузкам одного файла в позицию
+        обеим пройти проверку дублей.
+        """
+        statement = select(self.table).where(self.table.id_ == item_id).with_for_update()
+        return await self._session.scalar(statement)
 
     async def import_many(self, records: Sequence[ImportedItem]) -> int:
         """
@@ -176,6 +188,124 @@ class ImageRepository(
             return []
         statement = select(self.table.id_).where(self.table.item_id.in_(item_ids))
         return list(await self._session.scalars(statement))
+
+    async def same_in_item(self, item_id: UUID, sha256: str) -> UUID | None:
+        """
+        Первое изображение позиции с таким же хешем файла
+        """
+        statement = (
+            select(self.table.id_)
+            .where(self.table.item_id == item_id, self.table.sha256 == sha256)
+            .order_by(self.table.position, self.table.id_)
+            .limit(1)
+        )
+        return await self._session.scalar(statement)
+
+    async def without_sha256(self) -> list[UUID]:
+        """
+        Изображения, у которых хеш файла ещё не посчитан
+        """
+        statement = select(self.table.id_).where(self.table.sha256.is_(None))
+        return list(await self._session.scalars(statement))
+
+    async def set_sha256(self, record_id: UUID, sha256: str) -> None:
+        """
+        Сохранить хеш файла изображения
+        """
+        await self._session.execute(
+            update(self.table).where(self.table.id_ == record_id).values(sha256=sha256)
+        )
+
+
+class MediaRepository(Repository[TrackedMedia, UUID, MediaSlot, UpdateMedia, BaseModel]):
+    """
+    Репозиторий файлов позиций и очереди их подготовки к просмотру
+    """
+
+    table = TrackedMedia
+
+    async def for_items(self, item_ids: Sequence[UUID]) -> list[TrackedMedia]:
+        """
+        Файлы позиций: по ним удаляются файлы и производные на диске
+        """
+        if not item_ids:
+            return []
+        statement = select(self.table).where(self.table.item_id.in_(item_ids))
+        return list(await self._session.scalars(statement))
+
+    async def same_in_item(self, item_id: UUID, sha256: str) -> TrackedMedia | None:
+        """
+        Первый файл позиции с таким же хешем
+        """
+        statement = (
+            select(self.table)
+            .where(self.table.item_id == item_id, self.table.sha256 == sha256)
+            .order_by(self.table.created_at, self.table.id_)
+            .limit(1)
+        )
+        return await self._session.scalar(statement)
+
+    async def last_episode(self, item_id: UUID, season: int | None) -> EpisodeNumber | None:
+        """
+        Последняя по порядку пронумерованная серия позиции или указанного сезона
+        """
+        statement = (
+            select(self.table.season, self.table.episode)
+            .where(self.table.item_id == item_id, self.table.episode.is_not(None))
+            .order_by(self.table.season.desc().nulls_last(), self.table.episode.desc())
+            .limit(1)
+        )
+        if season is not None:
+            statement = statement.where(self.table.season == season)
+        row = (await self._session.execute(statement)).first()
+        return EpisodeNumber(season=row.season, episode=row.episode) if row else None
+
+    async def request_preparation(self, record_id: UUID) -> TrackedMedia | None:
+        """
+        Поставить видео в очередь подготовки; новая ревизия отменяет итог текущей
+        """
+        statement = (
+            update(self.table)
+            .where(self.table.id_ == record_id)
+            .values(
+                playback=PlaybackState.PREPARING,
+                playback_error=None,
+                revision=self.table.revision + 1,
+            )
+            .returning(self.table)
+            .execution_options(populate_existing=True)
+        )
+        return (await self._session.scalars(statement)).one_or_none()
+
+    async def next_to_prepare(self) -> TrackedMedia | None:
+        """
+        Видео, которое дольше всех ждёт подготовки
+        """
+        statement = (
+            select(self.table)
+            .where(self.table.playback == PlaybackState.PREPARING)
+            .order_by(self.table.updated_at, self.table.id_)
+            .limit(1)
+        )
+        return await self._session.scalar(statement)
+
+    async def finish_preparation(
+        self, record_id: UUID, revision: int, playback_file: bool, error: str | None
+    ) -> bool:
+        """
+        Записать итог подготовки, если выбор дорожек с её начала не менялся
+        """
+        statement = (
+            update(self.table)
+            .where(self.table.id_ == record_id, self.table.revision == revision)
+            .values(
+                playback=PlaybackState.FAILED if error else PlaybackState.READY,
+                playback_file=playback_file,
+                playback_error=error,
+            )
+            .returning(self.table.id_)
+        )
+        return (await self._session.scalar(statement)) is not None
 
 
 class QuoteRepository(

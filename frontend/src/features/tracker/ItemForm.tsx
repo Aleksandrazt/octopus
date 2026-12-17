@@ -47,6 +47,7 @@ import {
   PROGRESS_LABELS,
   type TrackerShelf,
 } from "./options";
+import { MediaFiles } from "./MediaFiles";
 import { RatingPicker } from "./RatingPicker";
 
 /** Ограничения совпадают с CreateItem в services/tracker/schema/item.py */
@@ -213,6 +214,9 @@ export function CreateItemDialog({ shelf, open, onOpenChange }: DialogProps) {
             />
           }
         />
+        <p className="text-xs text-faint">
+          Фильм, серии или книгу можно прикрепить после добавления — в окне правки позиции.
+        </p>
         <div className="flex justify-end gap-2">
           <Button onClick={() => onOpenChange(false)}>Отмена</Button>
           <Button type="submit" variant="primary" disabled={form.formState.isSubmitting}>
@@ -309,6 +313,7 @@ export function EditItemDialog({
           }
         />
       </form>
+      <MediaFiles item={item} />
       <ItemQuotes item={item} />
     </Dialog>
   );

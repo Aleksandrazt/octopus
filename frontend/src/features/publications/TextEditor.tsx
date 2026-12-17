@@ -31,6 +31,12 @@ interface TextEditorProps {
 /** Пустой документ TipTap отдаёт как один пустой абзац; для сервиса это пустой текст */
 const EMPTY_DOCUMENT = "<p></p>";
 
+/**
+ * Поле от курсора до края видимой области, как в Google Docs: при наборе у нижнего края
+ * текст сам уезжает вверх, и строка с курсором не прилипает к краю
+ */
+const CARET_MARGIN = { top: 96, bottom: 160, left: 0, right: 0 };
+
 function normalized(html: string): string {
   return html === EMPTY_DOCUMENT ? "" : html;
 }
@@ -52,10 +58,16 @@ export function TextEditor({ value, onChange, readOnly = false }: TextEditorProp
         "aria-label": "Текст публикации",
         role: "textbox",
         "aria-multiline": "true",
-        // Поле дотягивается до низа окна и растёт вместе с текстом, как лист в документах
-        class:
-          "prose-post min-h-[calc(100dvh-16rem)] px-6 py-5 text-[15px] leading-relaxed outline-none md:px-10 md:py-8",
+        // Язык нужен для переносов по слогам при выравнивании по ширине
+        lang: "ru",
+        // Поле дотягивается до низа окна и растёт вместе с текстом, как лист в документах;
+        // шрифт, интервал и отступы абзацев — в .prose-post
+        class: "prose-post min-h-[calc(100dvh-16rem)] px-6 py-5 outline-none md:px-12 md:py-10",
       },
+      // ProseMirror прокручивает к курсору при каждом вводе; запас не даёт строке
+      // уйти под край прокручиваемой области страницы
+      scrollThreshold: CARET_MARGIN,
+      scrollMargin: CARET_MARGIN,
     },
     onUpdate: ({ editor: current }) => onChange(normalized(current.getHTML())),
   });

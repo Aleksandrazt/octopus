@@ -5,6 +5,7 @@ import {
   ExternalLink,
   FilePen,
   FilePlus2,
+  MonitorPlay,
   Pencil,
   Play,
   Plus,
@@ -29,6 +30,8 @@ import {
   useUpdateItem,
 } from "./hooks";
 import { EditItemDialog } from "./ItemForm";
+import { startMedia } from "./media";
+import { MediaPlayer } from "./MediaPlayer";
 import {
   formatDate,
   KIND_LABELS,
@@ -48,6 +51,8 @@ interface ItemCardProps {
 export function ItemCard({ item, shelf }: ItemCardProps) {
   const [editing, setEditing] = useState(false);
   const [completing, setCompleting] = useState(false);
+  const [watching, setWatching] = useState<string | null>(null);
+  const firstMedia = startMedia(item);
   const update = useUpdateItem(item.id);
   const remove = useDeleteItem();
   const addToDiary = useAddToDiary();
@@ -135,6 +140,15 @@ export function ItemCard({ item, shelf }: ItemCardProps) {
               <ExternalLink className="size-3.5" />
             </a>
           ) : null}
+          {firstMedia ? (
+            <IconButton
+              label={`${firstMedia.kind === "video" ? "Смотреть" : "Читать"}: ${item.title}`}
+              className="hover:text-emerald-300"
+              onClick={() => setWatching(firstMedia.id)}
+            >
+              <MonitorPlay className="size-4" />
+            </IconButton>
+          ) : null}
           {nextStep ? (
             <IconButton
               label={`${nextStep}: ${item.title}`}
@@ -202,13 +216,16 @@ export function ItemCard({ item, shelf }: ItemCardProps) {
               </IconButton>
             }
             title="Удалить из трекера?"
-            description={`«${item.title}» и кадры удалятся без возможности восстановления. Запись в дневнике останется.`}
+            description={`«${item.title}», кадры и прикреплённые файлы удалятся без возможности восстановления. Запись в дневнике останется.`}
             confirmLabel="Удалить"
             onConfirm={() => remove.mutate(item.id)}
           />
         </div>
       </div>
       {editing ? <EditItemDialog shelf={shelf} item={item} open onOpenChange={setEditing} /> : null}
+      {watching ? (
+        <MediaPlayer item={item} startId={watching} onClose={() => setWatching(null)} />
+      ) : null}
       {completing ? (
         <CompleteDialog item={item} shelf={shelf} onClose={() => setCompleting(false)} />
       ) : null}

@@ -6,12 +6,14 @@ import asyncio
 import hashlib
 from collections.abc import AsyncIterable, Awaitable, Callable, Iterable, Mapping
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import IO, Final, Protocol, Self
 
 __all__ = [
+    "SIGNATURES",
+    "Signature",
     "FileTooLargeError",
     "ImageFiles",
     "ImageType",
@@ -98,7 +100,9 @@ def _is_mp4(head: bytes) -> bool:
     return brand is not None and brand != QUICKTIME_BRAND and brand not in STILL_IMAGE_BRANDS
 
 
-_SIGNATURES: Final[Mapping[str, Callable[[bytes], bool]]] = {
+type Signature = Callable[[bytes], bool]
+
+SIGNATURES: Final[Mapping[str, Signature]] = {
     ImageType.JPEG: lambda head: head.startswith(b"\xff\xd8\xff"),
     ImageType.PNG: lambda head: head.startswith(b"\x89PNG\r\n\x1a\n"),
     ImageType.GIF: lambda head: head[:6] in (b"GIF87a", b"GIF89a"),
@@ -113,10 +117,15 @@ _SIGNATURES: Final[Mapping[str, Callable[[bytes], bool]]] = {
 class UploadRules:
     """
     Допустимые форматы загрузки и предельный размер файла каждого формата
+
+    signatures сопоставляет формат с проверкой начала файла; порядок важен, когда
+    сигнатуры пересекаются. head_bytes — сколько байт начала нужно для проверки.
     """
 
     limits: Mapping[str, int]
     unsupported: str
+    signatures: Mapping[str, Signature] = field(default_factory=lambda: SIGNATURES)
+    head_bytes: int = SIGNATURE_BYTES
 
     @classmethod
     def images(cls, max_bytes: int) -> Self:
@@ -137,7 +146,7 @@ class UploadRules:
         Определить допустимый формат по сигнатуре, не доверяя заявленному типу
         """
         for media_type in self.limits:
-            if _SIGNATURES[media_type](head):
+            if self.signatures[media_type](head):
                 return media_type
         raise UnsupportedImageError(self.unsupported)
 
@@ -305,9 +314,9 @@ class LocalFileStorage:
         with await asyncio.to_thread(path.open, "wb") as file:
             async for chunk in chunks:
                 size += len(chunk)
-                if media_type is None and len(head) < SIGNATURE_BYTES:
-                    head = (head + chunk)[:SIGNATURE_BYTES]
-                    if len(head) == SIGNATURE_BYTES:
+                if media_type is None and len(head) < rules.head_bytes:
+                    head = (head + chunk)[: rules.head_bytes]
+                    if len(head) == rules.head_bytes:
                         media_type = rules.detect(head)
                 if size > (limit := rules.limit(media_type)):
                     raise FileTooLargeError(f"Файл больше {limit} байт")

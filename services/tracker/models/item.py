@@ -1,17 +1,19 @@
 """
-Описание таблиц трекера: позиции, их кадры и цитаты
+Описание таблиц трекера: позиции, их кадры, файлы и цитаты
 """
 
 from datetime import date, datetime
-from typing import Final
+from typing import Any, Final
 from uuid import UUID
 
 from sqlalchemy import (
     ARRAY,
+    BigInteger,
     CheckConstraint,
     Computed,
     Date,
     DateTime,
+    Double,
     ForeignKey,
     Index,
     Integer,
@@ -22,10 +24,11 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from services.common.db.types import pg_enum
-from services.tracker.enums import TitleKind, TrackStatus
+from services.tracker.enums import MediaKind, PlaybackState, TitleKind, TrackStatus
 
 SCHEMA: Final = "tracker"
 TITLE_LENGTH: Final = 200
@@ -36,6 +39,10 @@ RECOMMENDED_BY_LENGTH: Final = 100
 IMPORT_KEY_LENGTH: Final = 100
 QUOTE_LENGTH: Final = 5000
 QUOTE_SOURCE_LENGTH: Final = 300
+FILE_NAME_LENGTH: Final = 255
+MEDIA_TITLE_LENGTH: Final = 200
+CONTENT_TYPE_LENGTH: Final = 50
+SHA256_LENGTH: Final = 64
 # Позиции без даты окончания при сортировке по ней идут первыми по возрастанию
 NO_FINISH_DATE: Final = "0001-01-01"
 
@@ -124,6 +131,17 @@ class TrackedItem(Base):
     quotes: Mapped[list["TrackedQuote"]] = relationship(
         lazy="selectin", order_by="TrackedQuote.position", passive_deletes=True
     )
+    # Без номера — первыми (фильм, трейлер), затем по сезону и серии, затем по загрузке
+    media: Mapped[list["TrackedMedia"]] = relationship(
+        lazy="selectin",
+        order_by=lambda: [
+            TrackedMedia.season.asc().nulls_first(),
+            TrackedMedia.episode.asc().nulls_first(),
+            TrackedMedia.created_at,
+            TrackedMedia.id_,
+        ],
+        passive_deletes=True,
+    )
 
 
 class TrackedImage(Base):
@@ -136,6 +154,7 @@ class TrackedImage(Base):
         CheckConstraint("size > 0", name="ck_images_size_positive"),
         CheckConstraint("position >= 0", name="ck_images_position_not_negative"),
         Index("ix_images_item_id", "item_id"),
+        Index("ix_images_sha256", "sha256"),
         {"schema": SCHEMA},
     )
 
@@ -147,7 +166,63 @@ class TrackedImage(Base):
     size: Mapped[int] = mapped_column(Integer)
     caption: Mapped[str | None] = mapped_column(Text)
     position: Mapped[int] = mapped_column(Integer)
+    # SHA-256 файла: тот же кадр у позиции второй раз не сохраняется; пусто, пока не досчитан
+    sha256: Mapped[str | None] = mapped_column(String(SHA256_LENGTH))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TrackedMedia(Base):
+    """
+    Файл позиции: фильм, серия или книга; содержимое хранится по UUID файла
+
+    У видео сохраняются звуковые дорожки и субтитры, найденные ffprobe, выбранная
+    основная дорожка и субтитры по умолчанию. Сезон и серия подставляются из имени
+    файла и правятся вручную.
+    """
+
+    __tablename__ = "media_files"
+    __table_args__ = (
+        CheckConstraint("size > 0", name="ck_media_files_size_positive"),
+        CheckConstraint(
+            "coalesce(season, 0) >= 0 AND coalesce(episode, 0) >= 0",
+            name="ck_media_files_numbers_not_negative",
+        ),
+        Index("ix_media_files_item_id", "item_id"),
+        Index("ix_media_files_sha256", "sha256"),
+        Index("ix_media_files_playback", "playback"),
+        {"schema": SCHEMA},
+    )
+
+    id_: Mapped[UUID] = mapped_column("id", Uuid, primary_key=True)
+    item_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey(f"{SCHEMA}.items.id", ondelete="CASCADE")
+    )
+    kind: Mapped[MediaKind] = mapped_column(pg_enum(MediaKind, "media_kind", SCHEMA))
+    content_type: Mapped[str] = mapped_column(String(CONTENT_TYPE_LENGTH))
+    size: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(String(SHA256_LENGTH))
+    file_name: Mapped[str] = mapped_column(String(FILE_NAME_LENGTH))
+    title: Mapped[str | None] = mapped_column(String(MEDIA_TITLE_LENGTH))
+    season: Mapped[int | None] = mapped_column(Integer)
+    episode: Mapped[int | None] = mapped_column(Integer)
+    duration: Mapped[float | None] = mapped_column(Double)
+    # Описание дорожек от ffprobe: AudioTrack и SubtitleTrack из schema/media.py
+    probe: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    main_audio: Mapped[int | None] = mapped_column(Integer)
+    default_subtitle: Mapped[int | None] = mapped_column(Integer)
+    playback: Mapped[PlaybackState] = mapped_column(
+        pg_enum(PlaybackState, "playback_state", SCHEMA),
+        server_default=PlaybackState.READY.value,
+    )
+    # Перепакованный MP4 для браузера; без него видео играет из исходного файла
+    playback_file: Mapped[bool] = mapped_column(server_default=text("false"))
+    playback_error: Mapped[str | None] = mapped_column(Text)
+    # Растёт при каждой смене дорожки: подготовка по старому выбору не отметит видео готовым
+    revision: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class TrackedQuote(Base):

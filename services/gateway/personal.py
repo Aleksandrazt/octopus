@@ -20,6 +20,8 @@ POST: Final = ("POST",)
 PATCH: Final = ("PATCH",)
 DELETE: Final = ("DELETE",)
 CREATED: Final = HTTPStatus.CREATED
+# После загрузки фильма Tracker читает его дорожки через ffprobe: ответ приходит не сразу
+TRACKER_MEDIA_UPLOAD_SECONDS: Final = 300.0
 
 
 def crud_routes(prefix: str) -> list[Route]:
@@ -65,6 +67,18 @@ tracker = service_router(
     [
         *crud_routes("/tracker/items"),
         Route("/tracker/items/{item_id}/images", POST, CREATED, stream=True),
+        Route(
+            "/tracker/items/{item_id}/media",
+            POST,
+            CREATED,
+            timeout=lambda: TRACKER_MEDIA_UPLOAD_SECONDS,
+            stream=True,
+        ),
+        Route("/tracker/media/{media_id}", PATCH),
+        Route("/tracker/media/{media_id}", DELETE),
+        Route("/tracker/media/{media_id}/content", GET, stream=True),
+        Route("/tracker/media/{media_id}/stream", GET, stream=True),
+        Route("/tracker/media/{media_id}/subtitles/{stream}", GET, stream=True),
         Route("/tracker/items/{item_id}/diary-entry", POST, CREATED),
         Route("/tracker/items/{item_id}/publication-draft", POST, CREATED),
         Route("/tracker/features", GET),

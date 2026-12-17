@@ -2,8 +2,10 @@
 Сервис трекера фильмов, сериалов, игр и книг
 """
 
-from collections.abc import AsyncGenerator, Callable
-from contextlib import AsyncExitStack, asynccontextmanager
+import asyncio
+import logging
+from collections.abc import AsyncGenerator, Callable, Coroutine
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from http import HTTPStatus
 from typing import Annotated, Final, cast
 from uuid import UUID
@@ -18,6 +20,7 @@ from fastapi import (
     HTTPException,
     Query,
     Request,
+    Response,
     UploadFile,
 )
 from fastapi.responses import FileResponse
@@ -43,10 +46,24 @@ from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord, DeletedRecords
 from services.common.uploads import UPLOAD_CHUNK_BYTES, upload_chunks, upload_error_response
 from services.tracker.config import TrackerConfig
-from services.tracker.contracts import Images, Items, Quotes
-from services.tracker.db.repository import ImageRepository, ItemRepository, QuoteRepository
+from services.tracker.contracts import Images, Items, MediaStore, Quotes
+from services.tracker.db.repository import (
+    ImageRepository,
+    ItemRepository,
+    MediaRepository,
+    QuoteRepository,
+)
 from services.tracker.diary_sync import DiaryWriter, ItemNotCompletedError, QuoteNotFoundError
+from services.tracker.ffmpeg import FfmpegTools
 from services.tracker.livelib import parse_read_shelf
+from services.tracker.media_formats import media_rules
+from services.tracker.media_service import (
+    FileContent,
+    MediaNotFoundError,
+    MediaPreparer,
+    MediaService,
+    UnknownTrackError,
+)
 from services.tracker.publication_sync import PostDrafter
 from services.tracker.publications_client import (
     PUBLICATIONS_HTTP_TIMEOUT,
@@ -71,11 +88,17 @@ from services.tracker.schema.item import (
     UpdateItem,
     UpdateQuote,
 )
+from services.tracker.schema.media import AddedImage, AddedMedia, ReadMedia, UpdateMedia
 from services.tracker.service import ItemNotFoundError, TrackerService
+
+logger = logging.getLogger(__name__)
 
 ITEM_NOT_FOUND: Final = "Позиция трекера не найдена"
 IMAGE_NOT_FOUND: Final = "Изображение не найдено"
 QUOTE_NOT_FOUND: Final = "Цитата не найдена"
+MEDIA_NOT_FOUND: Final = "Файл не найден"
+SUBTITLES_NOT_FOUND: Final = "Субтитры не найдены"
+MAX_FILE_NAME_QUERY: Final = 1000
 NO_BOOKS: Final = "В файле нет книг полки LiveLib"
 DIARY_DISABLED: Final = "Дневник не подключён к трекеру"
 DIARY_UNAVAILABLE: Final = "Дневник сейчас недоступен, попробуй позже"
@@ -84,23 +107,70 @@ PUBLICATIONS_DISABLED: Final = "Публикации не подключены �
 PUBLICATIONS_UNAVAILABLE: Final = "Публикации сейчас недоступны, попробуй позже"
 
 
+async def fill_missing_sha256(service: TrackerService) -> None:
+    """
+    Досчитать хеши кадров, загруженных до проверки дублей, и записать итог в журнал
+    """
+    try:
+        filled = await service.fill_missing_sha256()
+    except Exception:
+        logger.exception("Не удалось досчитать хеши кадров трекера")
+        return
+    if filled:
+        logger.info("Посчитаны хеши кадров трекера: %s", filled)
+
+
+async def stop(tasks: list[asyncio.Task[None]]) -> None:
+    """
+    Остановить фоновые задачи сервиса
+    """
+    for task in tasks:
+        task.cancel()
+    for task in tasks:
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+def background(coroutines: list[Coroutine[None, None, None]]) -> list[asyncio.Task[None]]:
+    """
+    Запустить фоновые задачи сервиса
+    """
+    return [asyncio.create_task(coroutine) for coroutine in coroutines]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
-    Собрать сервис трекера, запись в дневник и освободить ресурсы при остановке
+    Собрать сервисы трекера, подготовку видео, запись в дневник и освободить ресурсы
     """
     config = TrackerConfig.from_env()
     engine = DatabaseEngine(database_url())
     files = LocalFileStorage(config.files_dir)
+    media_files = LocalFileStorage(config.media_dir)
+    tools = FfmpegTools(config.ffprobe, config.ffmpeg)
     # На экземплярах ORM поля Mapped возвращают значения, описанные в контрактах.
     items_factory = cast(Callable[[AsyncSession], Items], ItemRepository)
     quotes_factory = cast(Callable[[AsyncSession], Quotes], QuoteRepository)
+    media_factory = cast(Callable[[AsyncSession], MediaStore], MediaRepository)
     app.state.tracker_service = TrackerService(
         engine,
         items_factory,
         cast(Callable[[AsyncSession], Images], ImageRepository),
         files,
         UploadRules.images(config.max_image_bytes),
+        media_factory,
+        media_files,
+    )
+    preparer = MediaPreparer(engine, media_factory, media_files, tools)
+    app.state.media_preparer = preparer
+    app.state.media_service = MediaService(
+        engine,
+        items_factory,
+        media_factory,
+        media_files,
+        media_rules(config.max_video_bytes, config.max_document_bytes),
+        tools,
+        preparer.wake,
     )
     app.state.quote_service = QuoteService(engine, items_factory, quotes_factory)
     app.state.max_import_bytes = config.max_import_bytes
@@ -119,9 +189,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             )
             publications = HttpPublications(http, config.publications_url)
             app.state.post_drafter = PostDrafter(engine, items_factory, publications, files)
+        # Хеши старых кадров и подготовка видео идут в фоне и не задерживают запуск
+        tasks = background([fill_missing_sha256(app.state.tracker_service), preparer.run()])
         try:
             yield
         finally:
+            await stop(tasks)
             await engine.dispose()
 
 
@@ -142,6 +215,7 @@ def get_post_drafter(request: Request) -> PostDrafter | None:
 get_tracker_service = state_dependency("tracker_service", TrackerService)
 TrackerDependency = Annotated[TrackerService, Depends(get_tracker_service)]
 QuoteDependency = Annotated[QuoteService, Depends(state_dependency("quote_service", QuoteService))]
+MediaDependency = Annotated[MediaService, Depends(state_dependency("media_service", MediaService))]
 DiaryWriterDependency = Annotated[DiaryWriter | None, Depends(get_diary_writer)]
 PostDrafterDependency = Annotated[PostDrafter | None, Depends(get_post_drafter)]
 get_max_import_bytes = state_dependency("max_import_bytes", int)
@@ -149,6 +223,7 @@ MaxImportBytes = Annotated[int, Depends(get_max_import_bytes)]
 
 items = APIRouter(prefix="/tracker/items", tags=["Tracker"])
 images = APIRouter(prefix="/tracker/images", tags=["Tracker"])
+media = APIRouter(prefix="/tracker/media", tags=["Tracker"])
 quotes = APIRouter(prefix="/tracker/quotes", tags=["Tracker"])
 overview = APIRouter(prefix="/tracker", tags=["Tracker"])
 
@@ -334,16 +409,107 @@ async def add_image(
     item_id: UUID,
     file: Annotated[UploadFile, File()],
     service: TrackerDependency,
+    response: Response,
     caption: Annotated[Caption | None, Form()] = None,
-) -> CreatedRecord:
+) -> AddedImage:
     """
     Прикрепить кадр, скриншот или обложку в конец позиции
+
+    Такой же файл, уже прикреплённый к позиции, не сохраняется: ответ 200 с UUID
+    имеющегося кадра и duplicate=true вместо 201.
     """
     try:
-        image_id = await service.add_image(item_id, upload_chunks(file), caption)
+        added = await service.add_image(item_id, upload_chunks(file), caption)
     except ItemNotFoundError:
         raise not_found(ITEM_NOT_FOUND) from None
-    return CreatedRecord(id=image_id)
+    if added.duplicate:
+        response.status_code = HTTPStatus.OK
+    return added
+
+
+@items.post("/{item_id}/media", status_code=HTTPStatus.CREATED)
+async def add_media(
+    item_id: UUID,
+    request: Request,
+    service: MediaDependency,
+    response: Response,
+    name: Annotated[str, Query(min_length=1, max_length=MAX_FILE_NAME_QUERY)],
+) -> AddedMedia:
+    """
+    Прикрепить фильм, серию или книгу; тело запроса — сам файл без multipart
+
+    Файл идёт потоком прямо в хранилище: фильмы весят гигабайты. Ответ описывает
+    звуковые дорожки и субтитры, чтобы сразу выбрать основные. Такой же файл,
+    уже прикреплённый к позиции, не сохраняется: ответ 200 и duplicate=true.
+    """
+    try:
+        added = await service.add(item_id, request.stream(), name)
+    except ItemNotFoundError:
+        raise not_found(ITEM_NOT_FOUND) from None
+    if added.duplicate:
+        response.status_code = HTTPStatus.OK
+    return AddedMedia.model_validate(added.media).model_copy(update={"duplicate": added.duplicate})
+
+
+@media.patch("/{media_id}")
+async def update_media(media_id: UUID, record: UpdateMedia, service: MediaDependency) -> ReadMedia:
+    """
+    Изменить название, сезон и серию, основную звуковую дорожку или субтитры по умолчанию
+    """
+    try:
+        return ReadMedia.model_validate(await service.update(media_id, record))
+    except MediaNotFoundError:
+        raise not_found(MEDIA_NOT_FOUND) from None
+    except UnknownTrackError as error:
+        raise HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from None
+
+
+@media.delete("/{media_id}")
+async def delete_media(media_id: UUID, service: MediaDependency) -> OperationStatus:
+    """
+    Удалить файл позиции вместе с подготовленным видео и субтитрами
+    """
+    if not await service.delete(media_id):
+        raise not_found(MEDIA_NOT_FOUND)
+    return OperationStatus(status=Status.OK)
+
+
+def file_response(content: FileContent | None, detail: str) -> FileResponse:
+    """
+    Отдать файл с поддержкой перемотки (Range) или ответить 404
+    """
+    if content is None:
+        raise not_found(detail)
+    return FileResponse(
+        content.path,
+        media_type=content.content_type,
+        filename=content.file_name,
+        content_disposition_type="inline",
+    )
+
+
+@media.get("/{media_id}/content")
+async def media_content(media_id: UUID, service: MediaDependency) -> FileResponse:
+    """
+    Отдать исходный файл: книгу для чтения или фильм для скачивания
+    """
+    return file_response(await service.content(media_id), MEDIA_NOT_FOUND)
+
+
+@media.get("/{media_id}/stream")
+async def media_stream(media_id: UUID, service: MediaDependency) -> FileResponse:
+    """
+    Отдать видео для встроенного проигрывателя
+    """
+    return file_response(await service.stream(media_id), MEDIA_NOT_FOUND)
+
+
+@media.get("/{media_id}/subtitles/{stream}")
+async def media_subtitles(media_id: UUID, stream: int, service: MediaDependency) -> FileResponse:
+    """
+    Отдать текстовые субтитры дорожки в WebVTT
+    """
+    return file_response(await service.subtitle(media_id, stream), SUBTITLES_NOT_FOUND)
 
 
 @images.get("/{image_id}/content")
@@ -434,5 +600,6 @@ app.add_exception_handler(UploadError, upload_error_response)
 app.include_router(health_router(Service.TRACKER))
 app.include_router(items)
 app.include_router(images)
+app.include_router(media)
 app.include_router(quotes)
 app.include_router(overview)

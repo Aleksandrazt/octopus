@@ -35,3 +35,31 @@ class TrackStatus(StrEnum):
 
 # Статусы, у которых есть дата окончания: завершённое и брошенное
 FINISHED_STATUSES: Final = frozenset({TrackStatus.COMPLETED, TrackStatus.DROPPED})
+
+
+class MediaKind(StrEnum):
+    """
+    Вид файла позиции: видео для просмотра или документ, например книга
+    """
+
+    VIDEO = "video"
+    DOCUMENT = "document"
+
+
+class PlaybackState(StrEnum):
+    """
+    Готовность видео к просмотру в браузере
+
+    Видео в формате, который браузер не играет, или с основной дорожкой не первой
+    по счёту, сначала перепаковывается в MP4 — в это время состояние «готовится».
+    """
+
+    READY = "ready"
+    PREPARING = "preparing"
+    FAILED = "failed"
+
+
+# Виды позиций из серий: номер серии без явной разметки в имени файла назначается по порядку
+EPISODIC_KINDS: Final = frozenset(
+    {TitleKind.SERIES, TitleKind.ANIME, TitleKind.CARTOON, TitleKind.PLAYLIST}
+)
