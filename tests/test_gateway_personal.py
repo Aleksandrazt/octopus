@@ -57,6 +57,11 @@ def upstream_response(status: int, body: bytes, headers: dict[str, str]) -> http
         ("PATCH", f"/tracker/items/{RECORD}", "tracker.test"),
         ("GET", f"/tracker/images/{RECORD}/content", "tracker.test"),
         ("DELETE", f"/tracker/images/{RECORD}", "tracker.test"),
+        ("POST", f"/tracker/items/{RECORD}/media", "tracker.test"),
+        ("PATCH", f"/tracker/media/{RECORD}", "tracker.test"),
+        ("DELETE", f"/tracker/media/{RECORD}", "tracker.test"),
+        ("GET", f"/tracker/media/{RECORD}/stream", "tracker.test"),
+        ("GET", f"/tracker/media/{RECORD}/subtitles/3", "tracker.test"),
         ("POST", f"/tracker/items/{RECORD}/quotes", "tracker.test"),
         ("PATCH", f"/tracker/quotes/{RECORD}", "tracker.test"),
         ("DELETE", f"/tracker/quotes/{RECORD}", "tracker.test"),
@@ -265,3 +270,27 @@ async def test_gateway_waits_planner_budgets(
         app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
         await gateway_client.get(path)
     assert seen["timeout"] == expected
+
+
+async def test_gateway_waits_for_tracker_media_probe(gateway_client):  # noqa: F811
+    """
+    Передать фильм телом запроса и ждать ответа дольше обычного, пока Tracker читает дорожки
+    """
+    seen = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        """
+        Сохранить тело, имя файла и бюджет ожидания ответа
+        """
+        seen["body"] = request.content
+        seen["name"] = request.url.params["name"]
+        seen["timeout"] = request.extensions["timeout"]["read"]
+        return upstream_response(201, b"{}", {"content-type": "application/json"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as upstream:
+        app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
+        response = await gateway_client.post(
+            f"/tracker/items/{RECORD}/media", params={"name": "S01E01.mkv"}, content=b"movie"
+        )
+    assert response.status_code == 201
+    assert seen == {"body": b"movie", "name": "S01E01.mkv", "timeout": 300.0}

@@ -173,6 +173,7 @@ services:
             target: migrated
             args:
                 SERVICE: tracker
+                SYSTEM_PACKAGES: ffmpeg
         env_file:
             - ./services/tracker/.env.example
             - path: ./services/tracker/.env
@@ -183,6 +184,8 @@ services:
             DB_PASSWORD_FILE: /run/conductor/secrets/tracker_db_password
         volumes:
             - tracker_files:/var/lib/conductor/files
+            # Фильмы и книги не входят в резервную копию; TRACKER_MEDIA_DIR — папка на большом диске
+            - ${TRACKER_MEDIA_DIR:-tracker_media}:/var/lib/conductor/media
             - secrets-tracker:/run/conductor/secrets:ro
         depends_on: *postgres-dependency
 
@@ -481,4 +484,5 @@ volumes:
     redis_data:
     diary_files:
     tracker_files:
+    tracker_media:
     publication_files:

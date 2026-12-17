@@ -19,6 +19,96 @@ export interface MockImage {
   content_url: string;
 }
 
+/** Файл позиции в формате ReadMedia из services/tracker/schema/media.py */
+export interface MockMedia {
+  id_: string;
+  kind: "video" | "document";
+  content_type: string;
+  size: number;
+  file_name: string;
+  title: string | null;
+  season: number | null;
+  episode: number | null;
+  duration: number | null;
+  main_audio: number | null;
+  default_subtitle: number | null;
+  playback: "ready" | "preparing" | "failed";
+  playback_error: string | null;
+  created_at: string;
+  audio_tracks: {
+    index: number;
+    codec: string | null;
+    language: string | null;
+    title: string | null;
+    channels: number | null;
+    default: boolean;
+  }[];
+  subtitle_tracks: {
+    index: number;
+    codec: string | null;
+    language: string | null;
+    title: string | null;
+    default: boolean;
+    forced: boolean;
+    text: boolean;
+  }[];
+  content_url: string;
+  stream_url: string;
+  subtitles_url: string;
+}
+
+const MOCK_EPISODE = /s(\d{1,2})e(\d{1,4})/i;
+
+/**
+ * Файл, как его описал бы сервис: у MKV две озвучки и русские субтитры,
+ * номер серии берётся из разметки S01E02
+ */
+export function mockMedia(fileName: string, size = 1024): MockMedia {
+  const id = crypto.randomUUID();
+  const video = !fileName.toLowerCase().endsWith(".pdf");
+  const matroska = fileName.toLowerCase().endsWith(".mkv");
+  const match = MOCK_EPISODE.exec(fileName);
+  const base = `/tracker/media/${id}`;
+  return {
+    id_: id,
+    kind: video ? "video" : "document",
+    content_type: video ? (matroska ? "video/x-matroska" : "video/mp4") : "application/pdf",
+    size,
+    file_name: fileName,
+    title: null,
+    season: match ? Number(match[1]) : null,
+    episode: match ? Number(match[2]) : null,
+    duration: video ? 2700 : null,
+    main_audio: matroska ? 1 : null,
+    default_subtitle: null,
+    playback: "ready",
+    playback_error: null,
+    created_at: new Date(Date.UTC(2026, 0, 1)).toISOString(),
+    audio_tracks: matroska
+      ? [
+          { index: 1, codec: "ac3", language: "rus", title: "Дубляж", channels: 6, default: true },
+          { index: 2, codec: "aac", language: "eng", title: null, channels: 2, default: false },
+        ]
+      : [],
+    subtitle_tracks: matroska
+      ? [
+          {
+            index: 3,
+            codec: "subrip",
+            language: "rus",
+            title: null,
+            default: false,
+            forced: false,
+            text: true,
+          },
+        ]
+      : [],
+    content_url: `${base}/content`,
+    stream_url: `${base}/stream`,
+    subtitles_url: `${base}/subtitles`,
+  };
+}
+
 /** Позиция в формате ReadItem из services/tracker/schema/item.py */
 export interface MockItem {
   id_: string;
@@ -42,6 +132,7 @@ export interface MockItem {
   publication_id: string | null;
   imported: boolean;
   images: MockImage[];
+  media: MockMedia[];
   quotes: MockQuote[];
   created_at: string;
   updated_at: string;
@@ -76,6 +167,7 @@ export function mockItem(fields: Partial<MockItem> & Pick<MockItem, "title" | "k
     publication_id: null,
     imported: false,
     images: [],
+    media: [],
     quotes: [],
     created_at: at,
     updated_at: at,
@@ -306,6 +398,18 @@ function quoteOwner(quoteId: string): MockItem | undefined {
   return trackerItems().find((item) => item.quotes.some((quote) => quote.id_ === quoteId));
 }
 
+function mediaOwner(mediaId: string): MockItem | undefined {
+  return trackerItems().find((item) => item.media.some((media) => media.id_ === mediaId));
+}
+
+/** Порядок сервиса: без номера первыми, затем по сезону и серии */
+function sortMedia(media: MockMedia[]): MockMedia[] {
+  const rank = (value: number | null) => value ?? -1;
+  return [...media].sort(
+    (a, b) => rank(a.season) - rank(b.season) || rank(a.episode) - rank(b.episode),
+  );
+}
+
 function quoteNotFound() {
   return HttpResponse.json({ detail: "Цитата не найдена" }, { status: 404 });
 }
@@ -432,7 +536,45 @@ export const trackerHandlers = [
       position: item.images.length,
     };
     store.set(item.id_, { ...item, images: [...item.images, image] });
-    return HttpResponse.json({ id: image.id_ }, { status: 201 });
+    return HttpResponse.json({ id: image.id_, duplicate: false }, { status: 201 });
+  }),
+  http.post(url("/items/:id/media"), async ({ params, request }) => {
+    const item = store.get(String(params.id));
+    if (!item) {
+      return notFound();
+    }
+    const name = new URL(request.url).searchParams.get("name") ?? "file";
+    const size = (await request.arrayBuffer()).byteLength;
+    const existing = item.media.find((media) => media.file_name === name && media.size === size);
+    if (existing) {
+      return HttpResponse.json({ ...existing, duplicate: true });
+    }
+    const media = mockMedia(name, size);
+    store.set(item.id_, { ...item, media: sortMedia([...item.media, media]) });
+    return HttpResponse.json({ ...media, duplicate: false }, { status: 201 });
+  }),
+  http.patch(url("/media/:id"), async ({ params, request }) => {
+    const owner = mediaOwner(String(params.id));
+    if (!owner) {
+      return HttpResponse.json({ detail: "Файл не найден" }, { status: 404 });
+    }
+    const changes = (await request.json()) as Partial<MockMedia>;
+    const media = owner.media.map((entry) =>
+      entry.id_ === params.id ? { ...entry, ...changes } : entry,
+    );
+    store.set(owner.id_, { ...owner, media: sortMedia(media) });
+    return HttpResponse.json(media.find((entry) => entry.id_ === params.id));
+  }),
+  http.delete(url("/media/:id"), ({ params }) => {
+    const owner = mediaOwner(String(params.id));
+    if (!owner) {
+      return HttpResponse.json({ detail: "Файл не найден" }, { status: 404 });
+    }
+    store.set(owner.id_, {
+      ...owner,
+      media: owner.media.filter((media) => media.id_ !== params.id),
+    });
+    return HttpResponse.json({ status: "ok" });
   }),
   http.post(url("/items/:id/quotes"), async ({ params, request }) => {
     const item = store.get(String(params.id));

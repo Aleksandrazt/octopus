@@ -39,9 +39,11 @@ def forwarder(service: Service, route: Route) -> Callable[[Request, Dependencies
         """
         Передаёт запрос и возвращает фактический статус и тело сервиса
         """
-        if route.stream:
-            return await stream_request(request, dependencies, request.url.path, service)
         timeout = route.timeout() if route.timeout is not None else None
+        if route.stream:
+            return await stream_request(
+                request, dependencies, request.url.path, service, timeout=timeout
+            )
         return await forward_request(
             request, dependencies, request.url.path, service, timeout=timeout
         )

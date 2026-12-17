@@ -1,6 +1,7 @@
 import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef } from "react";
+import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -70,6 +71,33 @@ describe("выбор области", () => {
     expect(onSelect).toHaveBeenCalledTimes(2);
     expect(onSelect).toHaveBeenLastCalledWith(null);
     expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it("слушает Enter с той же отрисовки, что показала кадр", async () => {
+    installCanvasStub();
+    const onSelect = vi.fn();
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    // Без act React вставляет кадр в DOM, а обычные эффекты запускает следующей задачей.
+    // Enter жмём сразу, как только кадр появился: так же быстро, как его находит findBy
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    const pressed = new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (container.querySelector('[role="dialog"]')) {
+          observer.disconnect();
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+          resolve();
+        }
+      });
+      observer.observe(container, { childList: true, subtree: true });
+    });
+    root.render(
+      <RegionSelector picture={fakePicture()} purpose="x" onSelect={onSelect} onCancel={vi.fn()} />,
+    );
+    await pressed;
+    root.unmount();
+    container.remove();
+    expect(onSelect).toHaveBeenCalledWith(null);
   });
 
   it("без размера на экране считает точку началом кадра", () => {
