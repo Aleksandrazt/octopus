@@ -5,6 +5,7 @@ import { gatewayHandlers } from "./gateway";
 import { plannerHandlers } from "./planner";
 import { publicationsHandlers } from "./publications";
 import { roadmapHandlers } from "./roadmap";
+import { telegramHandlers } from "./telegram";
 import { trackerHandlers } from "./tracker";
 import { wishlistHandlers } from "./wishlist";
 
@@ -21,4 +22,5 @@ export const handlers = [
   ...publicationsHandlers,
   ...roadmapHandlers,
   ...plannerHandlers,
+  ...telegramHandlers,
 ];

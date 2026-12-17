@@ -469,7 +469,8 @@ describe("публикации: длинный текст", () => {
     resetPublications([long]);
     renderApp(`/publications/${long.id_}`);
     expect(await screen.findByText("1000 слов · 5999 симв.")).toBeInTheDocument();
-    expect(screen.queryByText(/Telegram/)).toBeNull();
+    // В боковом меню есть раздел «Telegram»: смотрим только на страницу публикации
+    expect(within(screen.getByRole("main")).queryByText(/Telegram/)).toBeNull();
   });
 });
 

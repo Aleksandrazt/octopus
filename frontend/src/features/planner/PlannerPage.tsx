@@ -7,7 +7,10 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { SectionIcon } from "@/components/ui/SectionIcon";
 import { parseIsoDate, shiftDay, toIsoDate, today } from "@/features/diary/dates";
+import { telegramApi } from "@/features/telegram/api";
+import { SendToTelegramButton } from "@/features/telegram/SendToTelegramButton";
 
+import { browserTimeZone } from "./api";
 import { DayConstructor } from "./DayConstructor";
 import { DayTimeline } from "./DayTimeline";
 import { useDayPlan } from "./hooks";
@@ -58,6 +61,7 @@ export function PlannerPage() {
               onChange={(event) => event.target.value && setDay(event.target.value)}
             />
             {day !== today() ? <Button onClick={() => setDay(today())}>Сегодня</Button> : null}
+            <SendToTelegramButton send={() => telegramApi.shareDay(day, browserTimeZone())} />
           </div>
           {/* Колонка minmax(0, 1fr) не даёт длинным строкам раздвинуть страницу шире экрана */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">

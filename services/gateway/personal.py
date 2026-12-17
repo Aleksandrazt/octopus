@@ -1,5 +1,5 @@
 """
-Маршруты Wishlist, Tracker, Diary, Credentials, Publications, Roadmap и Planner в Gateway
+Маршруты Wishlist, Tracker, Diary, Credentials, Publications, Roadmap, Planner и Telegram в Gateway
 
 Внутренние маршруты выдачи секретов и наборов env сервисам (/internal/...) намеренно не открыты.
 """
@@ -22,6 +22,9 @@ DELETE: Final = ("DELETE",)
 CREATED: Final = HTTPStatus.CREATED
 # После загрузки фильма Tracker читает его дорожки через ffprobe: ответ приходит не сразу
 TRACKER_MEDIA_UPLOAD_SECONDS: Final = 300.0
+# Отправка в Telegram: сообщение, а для карточки трекера ещё и загрузка кадров
+TELEGRAM_SEND_SECONDS: Final = 30.0
+TELEGRAM_SHARE_ITEM_SECONDS: Final = 90.0
 
 
 def crud_routes(prefix: str) -> list[Route]:
@@ -176,5 +179,29 @@ planner = service_router(
         Route("/planner/templates", GET),
         Route("/planner/templates", POST, CREATED),
         Route("/planner/templates/{template_id}", DELETE),
+    ],
+)
+
+
+def telegram_day_budget() -> float:
+    """
+    Бюджет отправки дня: сначала собрать день с календарём, затем отправить в Telegram
+    """
+    return planner_day_budget() + TELEGRAM_SEND_SECONDS
+
+
+telegram = service_router(
+    Service.TELEGRAM,
+    "Telegram",
+    [
+        Route("/telegram/status", GET),
+        Route("/telegram/journal", GET),
+        Route("/telegram/messages", POST, timeout=lambda: TELEGRAM_SEND_SECONDS),
+        Route("/telegram/share/day", POST, timeout=telegram_day_budget),
+        Route(
+            "/telegram/share/tracker-items/{item_id}",
+            POST,
+            timeout=lambda: TELEGRAM_SHARE_ITEM_SECONDS,
+        ),
     ],
 )

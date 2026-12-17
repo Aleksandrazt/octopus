@@ -1,5 +1,5 @@
 """
-Проверки маршрутов Wishlist, Tracker, Diary, Credentials, Publications, Roadmap и Planner в Gateway
+Проверки маршрутов личных разделов и бота Telegram в Gateway
 """
 
 import httpx
@@ -108,6 +108,11 @@ def upstream_response(status: int, body: bytes, headers: dict[str, str]) -> http
         ("GET", "/planner/templates", "planner.test"),
         ("POST", "/planner/templates", "planner.test"),
         ("DELETE", f"/planner/templates/{RECORD}", "planner.test"),
+        ("GET", "/telegram/status", "telegram.test"),
+        ("GET", "/telegram/journal", "telegram.test"),
+        ("POST", "/telegram/messages", "telegram.test"),
+        ("POST", "/telegram/share/day", "telegram.test"),
+        ("POST", f"/telegram/share/tracker-items/{RECORD}", "telegram.test"),
     ],
 )
 async def test_gateway_forwards_personal_routes(gateway_client, method, path, host):  # noqa: F811

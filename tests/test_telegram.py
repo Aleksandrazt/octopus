@@ -1,0 +1,924 @@
+"""
+Проверки бота Telegram: доступ, команды, кнопки, опрос и отправка из приложения
+"""
+
+import json
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from datetime import date
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+import httpx
+import pytest
+
+from services.common.errors import IntegrationError
+from services.telegram.access import CredentialsBotSettings, allows, parse_user_ids
+from services.telegram.bot import BotService
+from services.telegram.callbacks import (
+    Action,
+    Callback,
+    CallbackError,
+    pack_day,
+    pack_id,
+    unpack_id,
+)
+from services.telegram.contracts import (
+    BotNotConfiguredError,
+    BotSettings,
+    Button,
+    Chat,
+    Download,
+    Incoming,
+    Reply,
+    SectionUnavailableError,
+)
+from services.telegram.journal import BotJournal, EventKind
+from services.telegram.media import UPLOAD_LIMIT
+from services.telegram.planner_client import HttpPlanner
+from services.telegram.poller import BotPoller
+from services.telegram.service import ShareService
+from services.telegram.telegram_client import TelegramBotApi
+from services.telegram.text import MESSAGE_LIMIT, fit
+from services.telegram.tracker_client import HttpTracker
+from services.telegram.views import item_reply
+
+pytestmark = pytest.mark.anyio
+
+OWNER = 1001
+STRANGER = 2002
+TOKEN = "123:secret-token"
+ZONE = ZoneInfo("Europe/Moscow")
+TODAY = date(2026, 12, 17)
+SETTINGS = BotSettings(TOKEN, frozenset({OWNER}))
+
+
+def message(text: str, user: int = OWNER, chat: int | None = None, private: bool = True):
+    """
+    Входящее сообщение пользователя
+    """
+    return Incoming(1, user, user if chat is None else chat, private, text=text, message_id=5)
+
+
+def press(data: str, user: int = OWNER) -> Incoming:
+    """
+    Нажатие кнопки под сообщением бота
+    """
+    return Incoming(2, user, user, True, callback_id="cb", callback_data=data, message_id=7)
+
+
+@dataclass
+class FakeMessenger:
+    """
+    Запоминает всё, что бот отправил
+    """
+
+    sent: list = field(default_factory=list)
+    edited: list = field(default_factory=list)
+    answers: list = field(default_factory=list)
+    photos: list = field(default_factory=list)
+    files: list = field(default_factory=list)
+
+    async def send(self, token, chat_id, reply):
+        self.sent.append((chat_id, reply))
+
+    async def edit(self, token, chat, reply):
+        self.edited.append((chat, reply))
+
+    async def answer_callback(self, token, callback_id, text):
+        self.answers.append(text)
+
+    async def send_photos(self, token, chat_id, photos):
+        self.photos.append((chat_id, list(photos)))
+
+    async def send_file(self, token, chat_id, upload):
+        self.files.append((chat_id, upload, upload.file.read()))
+
+
+@dataclass
+class FakePlanner:
+    """
+    План дня в памяти
+    """
+
+    items: dict = field(default_factory=dict)
+    added: list = field(default_factory=list)
+
+    async def day(self, day, tz):
+        return {
+            "items": [item for item in self.items.values() if item["day"] == day],
+            "calendar": {
+                "events": [
+                    {
+                        "title": "Встреча <важная>",
+                        "all_day": False,
+                        "start": "2026-12-17T07:00:00+00:00",
+                        "end": "2026-12-17T08:00:00+00:00",
+                        "location": None,
+                    }
+                ],
+                "error": None,
+            },
+        }
+
+    async def set_done(self, item_id, done):
+        if item_id not in self.items:
+            return False
+        self.items[item_id]["done"] = done
+        return True
+
+    async def add_item(self, day, title):
+        self.added.append((day, title))
+        item_id = str(uuid4())
+        self.items[item_id] = {"id_": item_id, "day": day, "title": title, "done": False}
+
+
+@dataclass
+class FakeTracker:
+    """
+    Трекер в памяти
+    """
+
+    items: dict = field(default_factory=dict)
+    files: dict = field(default_factory=dict)
+    streamed: list = field(default_factory=list)
+
+    async def in_progress(self):
+        return list(self.items.values())
+
+    async def item(self, item_id):
+        return self.items.get(item_id)
+
+    async def set_progress(self, item_id, progress):
+        if item_id not in self.items:
+            return False
+        self.items[item_id]["progress"] = progress
+        return True
+
+    async def image(self, image_id):
+        return b"jpeg", "image/jpeg"
+
+    @asynccontextmanager
+    async def media(self, media_id, stream):
+        self.streamed.append((media_id, stream))
+        content = self.files[media_id]
+
+        async def chunks():
+            for start in range(0, len(content), 4):
+                yield content[start : start + 4]
+
+        yield Download("video/mp4" if stream else "application/pdf", chunks())
+
+
+def series(**extra) -> dict:
+    """
+    Сериал в процессе с файлом серии
+    """
+    return {
+        "id_": str(uuid4()),
+        "kind": "series",
+        "title": "Тьма",
+        "status": "in_progress",
+        "progress": 4,
+        "progress_total": 10,
+        "images": [{"id_": str(uuid4()), "caption": "кадр"}],
+        "quotes": [{"text": "Начало — это конец", "source": None}],
+        "media": [],
+        **extra,
+    }
+
+
+def bot(planner=None, tracker=None, journal=None) -> tuple[BotService, FakeMessenger]:
+    """
+    Бот с фальшивыми разделами и фиксированным «сегодня»
+    """
+    messenger = FakeMessenger()
+    service = BotService(
+        messenger, planner, tracker, ZONE, clock=lambda zone: TODAY, journal=journal
+    )
+    return service, messenger
+
+
+@dataclass
+class FakeSecrets:
+    """
+    Значения Credentials по ключу
+    """
+
+    values: dict
+
+    async def get(self, key):
+        return self.values.get(key)
+
+
+@dataclass
+class FixedSettings:
+    """
+    Настройки бота без Credentials
+    """
+
+    settings: BotSettings | None
+
+    async def load(self):
+        return self.settings
+
+
+def test_user_ids_accept_only_positive_numbers():
+    """
+    В список допущенных попадают только числовые id людей
+    """
+    assert parse_user_ids(" 1001, 42\n@someone;-100500 abc ") == frozenset({1001, 42})
+    assert parse_user_ids("") == frozenset()
+
+
+async def test_settings_from_credentials_or_environment():
+    """
+    Записи Credentials важнее окружения; без пользователей бот не настроен
+    """
+    keys = ("telegram.bot_token", "telegram.allowed_users")
+    stored = CredentialsBotSettings(
+        FakeSecrets({keys[0]: f" {TOKEN} ", keys[1]: "1001"}), *keys, env={}
+    )
+    assert await stored.load() == SETTINGS
+    env = {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": "1001"}
+    assert await CredentialsBotSettings(FakeSecrets({}), *keys, env=env).load() == SETTINGS
+    no_users = CredentialsBotSettings(FakeSecrets({keys[0]: TOKEN, keys[1]: "nobody"}), *keys)
+    assert await no_users.load() is None
+    assert "secret-token" not in repr(SETTINGS)
+
+
+async def test_watch_url_from_credentials_only_when_it_is_http():
+    """
+    Адрес просмотра берётся из Credentials; не http(s) — как будто его нет
+    """
+    keys = ("telegram.bot_token", "telegram.allowed_users", "telegram.watch_url")
+    values = {keys[0]: TOKEN, keys[1]: "1001", keys[2]: " http://192.168.1.10:8090/ "}
+    loaded = await CredentialsBotSettings(FakeSecrets(values), *keys, env={}).load()
+    assert loaded is not None and loaded.watch_url == "http://192.168.1.10:8090"
+    values[keys[2]] = "javascript:alert(1)"
+    loaded = await CredentialsBotSettings(FakeSecrets(values), *keys, env={}).load()
+    assert loaded is not None and loaded.watch_url == ""
+
+
+def test_only_owner_in_private_chat_is_allowed():
+    """
+    Чужой пользователь, группа и чужой чат не проходят даже с id владельца
+    """
+    assert allows(SETTINGS, message("/today"))
+    assert not allows(SETTINGS, message("/today", user=STRANGER))
+    assert not allows(SETTINGS, message("/today", chat=-500, private=False))
+    assert not allows(SETTINGS, message("/today", chat=STRANGER))
+    assert not allows(SETTINGS, Incoming(3, None, None, False))
+
+
+def test_callback_fits_telegram_limit_with_two_ids():
+    """
+    Кнопка файла с двумя идентификаторами помещается в 64 байта и читается обратно
+    """
+    item_id, media_id = str(uuid4()), str(uuid4())
+    data = Callback(Action.MEDIA, (pack_id(item_id), pack_id(media_id))).pack()
+    assert len(data.encode()) <= 64
+    parsed = Callback.parse(data)
+    assert [unpack_id(arg) for arg in parsed.args] == [item_id, media_id]
+    with pytest.raises(CallbackError):
+        Callback.parse("zz:1")
+    with pytest.raises(CallbackError):
+        unpack_id("not-an-id")
+
+
+def test_long_text_is_cut_at_line_end():
+    """
+    Длинное сообщение обрезается по строке, не превышая лимит Telegram
+    """
+    text = "\n".join(f"<b>строка {index}</b>" for index in range(1000))
+    cut = fit(text, MESSAGE_LIMIT)
+    assert len(cut) <= MESSAGE_LIMIT and cut.endswith("</b>…")
+
+
+async def test_stranger_gets_no_answer():
+    """
+    Бот молчит в ответ чужому человеку и не трогает разделы
+    """
+    planner = FakePlanner()
+    service, messenger = bot(planner)
+    await service.handle(SETTINGS, message("/add Взломать", user=STRANGER))
+    await service.handle(SETTINGS, press(Callback(Action.DAY, (pack_day(TODAY),)).pack(), STRANGER))
+    assert messenger.sent == messenger.edited == messenger.answers == []
+    assert planner.added == []
+
+
+async def test_today_shows_plan_with_done_buttons():
+    """
+    План дня: события в часовом поясе пользователя, дела и кнопки отметки
+    """
+    planner = FakePlanner()
+    item_id = str(uuid4())
+    planner.items[item_id] = {
+        "id_": item_id,
+        "day": TODAY,
+        "title": "Позвонить <маме>",
+        "start_time": "09:30:00",
+        "end_time": None,
+        "done": False,
+    }
+    service, messenger = bot(planner)
+    await service.handle(SETTINGS, message("/today@conductor_bot"))
+    chat, reply = messenger.sent[0]
+    assert chat == OWNER
+    assert "Четверг, 17 декабря" in reply.text
+    assert "10:00–11:00 Встреча &lt;важная&gt;" in reply.text
+    assert "⬜ 09:30 Позвонить &lt;маме&gt;" in reply.text
+    done_button = reply.buttons[0][0]
+    assert Callback.parse(done_button.data) == Callback(
+        Action.DONE, (pack_id(item_id), "1", pack_day(TODAY))
+    )
+
+    await service.handle(SETTINGS, press(done_button.data))
+    await service.handle(SETTINGS, press(done_button.data))
+    assert planner.items[item_id]["done"] is True
+    assert "✅" in messenger.edited[-1][1].text
+    assert messenger.answers == ["Сделано", "Сделано"]
+
+
+async def test_add_command_puts_item_into_today():
+    """
+    /add добавляет дело на сегодня, пустая команда подсказывает формат
+    """
+    planner = FakePlanner()
+    service, messenger = bot(planner)
+    await service.handle(SETTINGS, message("/add   Купить хлеб "))
+    await service.handle(SETTINGS, message("/add"))
+    assert planner.added == [(TODAY, "Купить хлеб")]
+    assert "Купить хлеб" in messenger.sent[0][1].text
+    assert "/add Купить хлеб" in messenger.sent[1][1].text
+
+
+async def test_sections_without_address_answer_plainly():
+    """
+    Без адреса раздела бот объясняет, что раздел не подключён, а неизвестное — справка
+    """
+    service, messenger = bot()
+    await service.handle(SETTINGS, message("/tracker"))
+    await service.handle(SETTINGS, message("привет"))
+    assert "Трекер не подключён" in messenger.sent[0][1].text
+    assert "/today" in messenger.sent[1][1].text
+
+
+async def test_tracker_card_progress_quotes_and_frames():
+    """
+    Карточка из списка, «+1 серия» записывает значение, цитаты и кадры приходят отдельно
+    """
+    item = series()
+    tracker = FakeTracker({item["id_"]: item})
+    service, messenger = bot(tracker=tracker)
+    await service.handle(SETTINGS, message("/tracker"))
+    listing = messenger.sent[0][1]
+    assert "Смотрю" in listing.text and "серия 4 из 10" in listing.text
+
+    await service.handle(SETTINGS, press(listing.buttons[0][0].data))
+    card = messenger.edited[-1][1]
+    plus_one, quotes, frames = card.buttons[0]
+    assert plus_one.text == "+1 серия"
+
+    await service.handle(SETTINGS, press(plus_one.data))
+    await service.handle(SETTINGS, press(plus_one.data))
+    assert item["progress"] == 5
+
+    await service.handle(SETTINGS, press(quotes.data))
+    assert "«Начало — это конец»" in messenger.sent[-1][1].text
+    await service.handle(SETTINGS, press(frames.data))
+    assert messenger.photos[0][1][0].caption == "кадр"
+
+
+async def test_media_is_sent_as_video_or_refused_when_too_large():
+    """
+    Готовое видео уходит перепакованным MP4, файл больше 50 МБ не скачивается
+    """
+    small_id, big_id = str(uuid4()), str(uuid4())
+    item = series(
+        media=[
+            {
+                "id_": small_id,
+                "kind": "video",
+                "size": 10,
+                "file_name": "s01e05.mkv",
+                "season": 1,
+                "episode": 5,
+                "playback": "ready",
+            },
+            {"id_": big_id, "kind": "video", "size": UPLOAD_LIMIT + 1, "file_name": "big.mkv"},
+        ]
+    )
+    tracker = FakeTracker({item["id_"]: item}, files={small_id: b"0123456789"})
+    service, messenger = bot(tracker=tracker)
+    card_buttons = [row[0] for row in item_reply(item).buttons[1:3]]
+
+    await service.handle(SETTINGS, press(card_buttons[0].data))
+    chat, upload, content = messenger.files[0]
+    assert (chat, content, upload.video) == (OWNER, b"0123456789", True)
+    assert tracker.streamed == [(small_id, True)]
+
+    await service.handle(SETTINGS, press(card_buttons[1].data))
+    assert "больше 50 МБ" in messenger.answers[-1]
+    assert len(messenger.files) == 1
+
+
+async def test_outdated_button_is_answered_not_crashed():
+    """
+    Непонятная кнопка и исчезнувшее дело дают короткий ответ
+    """
+    service, messenger = bot(FakePlanner())
+    await service.handle(SETTINGS, press("zz"))
+    gone = Callback(Action.DONE, (pack_id(uuid4()), "1", pack_day(TODAY))).pack()
+    await service.handle(SETTINGS, press(gone))
+    assert messenger.answers == ["Кнопка устарела, запроси данные заново", "Этого дела больше нет"]
+
+
+def bot_api(handler) -> tuple[TelegramBotApi, httpx.AsyncClient]:
+    """
+    Клиент Bot API поверх фальшивого Telegram
+    """
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return TelegramBotApi(http, "https://telegram.test", poll_seconds=1), http
+
+
+async def test_bot_api_reads_updates_and_sends_buttons():
+    """
+    getUpdates разбирает сообщения и нажатия, sendMessage передаёт HTML и кнопки
+    """
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path.endswith("/getUpdates"):
+            result = [
+                {
+                    "update_id": 10,
+                    "message": {
+                        "message_id": 1,
+                        "from": {"id": OWNER},
+                        "chat": {"id": OWNER, "type": "private"},
+                        "text": "/today",
+                    },
+                },
+                {
+                    "update_id": 11,
+                    "callback_query": {
+                        "id": "q",
+                        "from": {"id": OWNER},
+                        "data": "tl",
+                        "message": {"message_id": 3, "chat": {"id": OWNER, "type": "private"}},
+                    },
+                },
+            ]
+            return httpx.Response(200, json={"ok": True, "result": result})
+        return httpx.Response(200, json={"ok": True, "result": {}})
+
+    api, http = bot_api(handler)
+    async with http:
+        updates = await api.updates(TOKEN, 10)
+        await api.send(TOKEN, OWNER, Reply("<b>x</b>", [[Button("Ок", "tl")]]))
+    assert updates[0].text == "/today" and updates[0].private
+    assert updates[1].callback_data == "tl" and updates[1].message_id == 3
+    assert json.loads(seen[0].content)["offset"] == 10
+    assert seen[0].url.path == f"/bot{TOKEN}/getUpdates"
+    form = dict(httpx.QueryParams(seen[1].content.decode()))
+    assert form["parse_mode"] == "HTML"
+    assert json.loads(form["reply_markup"]) == {
+        "inline_keyboard": [[{"text": "Ок", "callback_data": "tl"}]]
+    }
+
+
+async def test_bot_api_errors_hide_token():
+    """
+    Сбой связи и отказ Telegram не раскрывают токен; повторная правка не ошибка
+    """
+
+    def refused(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/editMessageText"):
+            return httpx.Response(
+                400, json={"ok": False, "description": "Bad Request: message is not modified"}
+            )
+        return httpx.Response(401, json={"ok": False, "description": "Unauthorized"})
+
+    def broken(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"cannot reach {request.url}")
+
+    api, http = bot_api(refused)
+    async with http:
+        await api.edit(TOKEN, Chat(OWNER, 3), Reply("same"))
+        with pytest.raises(IntegrationError) as rejected:
+            await api.updates(TOKEN, None)
+    assert "токен бота" in str(rejected.value) and TOKEN not in str(rejected.value)
+
+    api, http = bot_api(broken)
+    async with http:
+        with pytest.raises(IntegrationError) as unreachable:
+            await api.send(TOKEN, OWNER, Reply("x"))
+    assert TOKEN not in str(unreachable.value)
+
+
+@dataclass
+class FakeUpdates:
+    """
+    Telegram, который отдаёт заготовленные события и запоминает offset
+    """
+
+    batches: list
+    offsets: list = field(default_factory=list)
+    commands: list = field(default_factory=list)
+
+    async def updates(self, token, offset):
+        self.offsets.append(offset)
+        return self.batches.pop(0) if self.batches else []
+
+    async def set_commands(self, token, commands):
+        self.commands.append(dict(commands))
+
+    async def username(self, token):
+        return "conductor_bot"
+
+
+async def test_poller_waits_for_settings_and_survives_failed_event():
+    """
+    Без настроек опрос ждёт; событие, на котором бот упал, подтверждается и не мешает
+    """
+    settings = FixedSettings(None)
+    api = FakeUpdates([[message("/today"), Incoming(4, OWNER, OWNER, True, text="/help")]])
+    service, messenger = bot()  # без плана дня /today даёт понятный ответ
+
+    class Exploding(BotService):
+        async def handle(self, settings, incoming):
+            if incoming.update_id == 1:
+                raise RuntimeError("boom")
+            await super().handle(settings, incoming)
+
+    poller = BotPoller(
+        settings,
+        api,
+        Exploding(messenger, None, None, ZONE, clock=lambda zone: TODAY),
+        retry_seconds=1,
+        idle_seconds=2,
+    )
+    assert await poller.poll_once() == 2
+    assert not poller.state.configured and "не настроен" in poller.state.error
+
+    settings.settings = SETTINGS
+    assert await poller.poll_once() == 0
+    assert await poller.poll_once() == 0
+    assert api.offsets == [None, 5]
+    assert len(api.commands) == 1 and "today" in api.commands[0]
+    assert poller.state.configured and poller.state.username == "conductor_bot"
+    assert len(messenger.sent) == 1
+
+
+async def test_share_sends_to_every_allowed_user_or_explains_setup():
+    """
+    Отправка из приложения уходит каждому допущенному; без настроек — понятная ошибка
+    """
+    messenger = FakeMessenger()
+    item = series()
+    tracker = FakeTracker({item["id_"]: item})
+    two_users = FixedSettings(BotSettings(TOKEN, frozenset({OWNER, 3003})))
+    share = ShareService(two_users, messenger, FakePlanner(), tracker)
+
+    assert await share.send_text("Сборка <готова>") == 2
+    assert messenger.sent[0][1].text == "Сборка &lt;готова&gt;"
+    assert await share.share_day(TODAY, ZONE) == 2
+    assert await share.share_tracker_item(item["id_"]) == 2
+    assert len(messenger.photos) == 2
+    assert all(row[0].text != "⬅️ Что сейчас" for row in messenger.sent[-1][1].buttons)
+    assert await share.share_tracker_item(str(uuid4())) is None
+
+    with pytest.raises(BotNotConfiguredError):
+        await ShareService(FixedSettings(None), messenger, None, None).send_text("x")
+
+
+async def test_api_status_and_validation(monkeypatch):
+    """
+    API отдаёт состояние бота и отклоняет пустой текст и неизвестный часовой пояс
+    """
+    from services.telegram.main import app
+
+    for name in ("PLANNER_URL", "TRACKER_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOWED_USERS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CREDENTIALS_TOKEN", "")
+    monkeypatch.setenv("CREDENTIALS_URL", "")
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        status = await client.get("/telegram/status")
+        empty = await client.post("/telegram/messages", json={"text": "  "})
+        zone = await client.post("/telegram/share/day", json={"day": "2026-12-17", "tz": "Mars"})
+        unconfigured = await client.post("/telegram/messages", json={"text": "привет"})
+        journal = await client.get("/telegram/journal", params={"limit": 5})
+        too_many = await client.get("/telegram/journal", params={"limit": 1000})
+        health = await client.get("/health")
+    assert status.status_code == 200 and status.json()["username"] is None
+    assert empty.status_code == zone.status_code == 422
+    assert unconfigured.status_code == 409
+    assert unconfigured.json()["code"] == "telegram_not_configured"
+    assert health.status_code == 200
+    assert journal.status_code == 200 and isinstance(journal.json(), list)
+    assert too_many.status_code == 422
+
+
+async def test_poller_keeps_running_after_unexpected_failure():
+    """
+    Непонятный ответ Telegram не останавливает опрос: следующий опрос снова идёт
+    """
+
+    @dataclass
+    class BrokenOnce(FakeUpdates):
+        failed: bool = False
+
+        async def updates(self, token, offset):
+            if not self.failed:
+                self.failed = True
+                raise KeyError("update_id")
+            return await super().updates(token, offset)
+
+    api = BrokenOnce([[message("/help")]])
+    service, messenger = bot()
+    poller = BotPoller(FixedSettings(SETTINGS), api, service, retry_seconds=3)
+
+    assert await poller.poll_safely() == 3
+    assert "Непредвиденная ошибка" in poller.state.error
+    assert await poller.poll_safely() == 0
+    assert poller.state.error is None and len(messenger.sent) == 1
+
+
+def section_client(handler, kind):
+    """
+    Клиент раздела поверх фальшивого сервиса
+    """
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return kind(http, "http://section.test/"), http
+
+
+async def test_planner_client_requests_and_missing_item():
+    """
+    План дня: день с часовым поясом, отметка значением, новое дело; нет дела — False
+    """
+    item_id = str(uuid4())
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.method == "PATCH" and item_id not in request.url.path:
+            return httpx.Response(404, json={"detail": "Дело не найдено"})
+        if request.method == "GET":
+            return httpx.Response(200, json={"items": [], "calendar": {}})
+        return httpx.Response(201 if request.method == "POST" else 200, json={"status": "ok"})
+
+    planner, http = section_client(handler, HttpPlanner)
+    async with http:
+        assert await planner.day(TODAY, "Europe/Moscow") == {"items": [], "calendar": {}}
+        assert await planner.set_done(item_id, True) is True
+        assert await planner.set_done(str(uuid4()), False) is False
+        await planner.add_item(TODAY, "Купить хлеб")
+    day, done, _, added = seen
+    assert day.url.path == "/planner/days/2026-12-17"
+    assert day.url.params["tz"] == "Europe/Moscow"
+    assert (done.url.path, json.loads(done.content)) == (
+        f"/planner/items/{item_id}",
+        {"done": True},
+    )
+    assert json.loads(added.content) == {
+        "day": "2026-12-17",
+        "title": "Купить хлеб",
+        "source": "manual",
+    }
+
+
+async def test_planner_client_failure_is_section_error():
+    """
+    Ошибка и недоступность плана дня — ошибка раздела без адреса в тексте
+    """
+
+    def failing(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500)
+
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"cannot reach {request.url}")
+
+    for handler in (failing, unreachable):
+        planner, http = section_client(handler, HttpPlanner)
+        async with http:
+            with pytest.raises(SectionUnavailableError) as error:
+                await planner.day(TODAY, "UTC")
+        assert "section.test" not in str(error.value)
+
+
+async def test_tracker_client_requests_progress_and_images():
+    """
+    Трекер: позиции в процессе, позиция, прогресс числом, кадр; нет позиции — None/False
+    """
+    item_id = str(uuid4())
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        path = request.url.path
+        if path == "/tracker/items":
+            return httpx.Response(200, json={"items": [{"id_": item_id}], "next_cursor": None})
+        if path.startswith("/tracker/images/"):
+            return httpx.Response(200, content=b"png", headers={"content-type": "image/png"})
+        if item_id not in path:
+            return httpx.Response(404, json={"detail": "Позиция не найдена"})
+        return httpx.Response(200, json={"id_": item_id} if request.method == "GET" else {})
+
+    tracker, http = section_client(handler, HttpTracker)
+    async with http:
+        assert await tracker.in_progress() == [{"id_": item_id}]
+        assert await tracker.item(item_id) == {"id_": item_id}
+        assert await tracker.item(str(uuid4())) is None
+        assert await tracker.set_progress(item_id, 5) is True
+        assert await tracker.set_progress(str(uuid4()), 5) is False
+        assert await tracker.image("frame") == (b"png", "image/png")
+    listing, _, _, progress, _, _ = seen
+    assert listing.url.params["status"] == "in_progress"
+    assert listing.url.params["sort_by"] == "updated_at"
+    assert json.loads(progress.content) == {"progress": 5}
+
+
+async def test_tracker_client_rejects_strange_listing():
+    """
+    Список без items — недоступный раздел, а не падение бота
+    """
+    tracker, http = section_client(lambda request: httpx.Response(200, json={}), HttpTracker)
+    async with http:
+        with pytest.raises(SectionUnavailableError):
+            await tracker.in_progress()
+
+
+async def test_tracker_client_streams_media_or_reports_failure():
+    """
+    Файл читается потоком с типом без параметров; отказ трекера и обрыв — ошибка раздела
+    """
+    media_id = str(uuid4())
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == f"/tracker/media/{media_id}/stream":
+            return httpx.Response(
+                200, content=b"0123456789", headers={"content-type": "video/mp4; codecs=avc1"}
+            )
+        if request.url.path.endswith("/content"):
+            return httpx.Response(404, json={"detail": "Файл не найден"})
+        raise httpx.ReadError("connection lost")
+
+    tracker, http = section_client(handler, HttpTracker)
+    async with http:
+        async with tracker.media(media_id, stream=True) as download:
+            content = b"".join([chunk async for chunk in download.chunks])
+        assert (download.content_type, content) == ("video/mp4", b"0123456789")
+        with pytest.raises(SectionUnavailableError, match="статус 404"):
+            async with tracker.media(media_id, stream=False):
+                pass
+    broken, http = section_client(
+        lambda request: (_ for _ in ()).throw(httpx.ReadError("lost")), HttpTracker
+    )
+    async with http:
+        with pytest.raises(SectionUnavailableError, match="недоступен"):
+            async with broken.media(media_id, stream=True):
+                pass
+
+
+async def test_start_greets_with_commands_and_menu_buttons_work():
+    """
+    /start присылает список команд и меню под полем ввода; кнопка меню — та же команда
+    """
+    planner = FakePlanner()
+    service, messenger = bot(planner)
+    await service.handle(SETTINGS, message("/start"))
+    greeting = messenger.sent[0][1]
+    assert "Привет" in greeting.text and "/today" in greeting.text and "/add" in greeting.text
+    assert [list(row) for row in greeting.menu] == [
+        ["📅 Сегодня", "📆 Завтра"],
+        ["🎬 Трекер", "❓ Помощь"],
+    ]
+    assert greeting.buttons == ()
+
+    await service.handle(SETTINGS, message("📆 Завтра"))
+    assert "Пятница, 18 декабря" in messenger.sent[1][1].text
+    await service.handle(SETTINGS, message("❓ Помощь"))
+    assert messenger.sent[2][1].menu
+
+
+async def test_day_and_tracker_link_to_each_other():
+    """
+    Под днём есть переход в трекер, под списком трекера — к плану на сегодня
+    """
+    item = series()
+    service, messenger = bot(FakePlanner(), FakeTracker({item["id_"]: item}))
+    await service.handle(SETTINGS, message("/today"))
+    to_tracker = messenger.sent[0][1].buttons[-1][0]
+    assert Callback.parse(to_tracker.data).action == Action.TRACKER
+
+    await service.handle(SETTINGS, press(to_tracker.data))
+    to_plan = messenger.edited[-1][1].buttons[-1][0]
+    assert Callback.parse(to_plan.data) == Callback(Action.DAY, (pack_day(TODAY),))
+    await service.handle(SETTINGS, press(to_plan.data))
+    assert "Четверг, 17 декабря" in messenger.edited[-1][1].text
+
+
+async def test_menu_keyboard_in_bot_api_format():
+    """
+    Меню уходит постоянной клавиатурой под полем ввода
+    """
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"ok": True, "result": {}})
+
+    api, http = bot_api(handler)
+    async with http:
+        await api.send(TOKEN, OWNER, Reply("меню", menu=(("📅 Сегодня",),)))
+    markup = json.loads(dict(httpx.QueryParams(seen[0].content.decode()))["reply_markup"])
+    assert markup == {
+        "keyboard": [[{"text": "📅 Сегодня"}]],
+        "resize_keyboard": True,
+        "is_persistent": True,
+    }
+
+
+async def test_journal_records_bot_work_without_strangers_text():
+    """
+    Журнал: команды, кнопки, ошибки разделов и чужие — без текста чужого сообщения
+    """
+    journal = BotJournal(size=10)
+    service, messenger = bot(FakePlanner(), journal=journal)
+    await service.handle(SETTINGS, message("/today"))
+    await service.handle(SETTINGS, message("/tracker"))
+    await service.handle(SETTINGS, message("мой пароль 123", user=STRANGER))
+    await service.handle(SETTINGS, press("zz"))
+    await service.handle(SETTINGS, press(Callback(Action.DAY, (pack_day(TODAY),)).pack()))
+
+    entries = [(entry.kind, entry.text) for entry in reversed(journal.latest(10))]
+    assert entries == [
+        (EventKind.COMMAND, "Команда /today"),
+        (EventKind.ERROR, "Команда /tracker: Трекер не подключён к боту"),
+        (EventKind.IGNORED, f"Пользователь {STRANGER} в личном чате: проигнорирован"),
+        (EventKind.ERROR, "Кнопка «устаревшая»: Кнопка устарела, запроси данные заново"),
+        (EventKind.BUTTON, "Кнопка «день»"),
+    ]
+    assert all("пароль" not in text for _, text in entries)
+
+
+def test_journal_keeps_latest_entries_newest_first():
+    """
+    Старые события вытесняются, свежие идут первыми
+    """
+    journal = BotJournal(size=2)
+    for index in range(3):
+        journal.record(EventKind.COMMAND, str(index))
+    assert [entry.text for entry in journal.latest(5)] == ["2", "1"]
+
+
+async def test_poller_journals_connection_and_each_new_failure_once():
+    """
+    Подключение и восстановление пишутся в журнал, повтор того же сбоя — нет
+    """
+
+    @dataclass
+    class Flaky(FakeUpdates):
+        failures: int = 2
+
+        async def updates(self, token, offset):
+            if self.failures:
+                self.failures -= 1
+                raise IntegrationError(503, "Telegram недоступен")
+            return await super().updates(token, offset)
+
+    journal = BotJournal()
+    service, _ = bot()
+    poller = BotPoller(FixedSettings(SETTINGS), Flaky([]), service, journal=journal)
+    for _ in range(3):
+        await poller.poll_safely()
+    assert [entry.text for entry in reversed(journal.latest(10))] == [
+        "Бот подключён как @conductor_bot",
+        "Telegram недоступен",
+        "Связь с Telegram восстановлена",
+    ]
+
+
+async def test_share_is_journaled_with_failures():
+    """
+    Отправка из приложения и её сбой видны в журнале
+    """
+
+    class Refusing(FakeMessenger):
+        async def send(self, token, chat_id, reply):
+            raise IntegrationError(502, "Telegram отказал")
+
+    journal = BotJournal()
+    settings = FixedSettings(SETTINGS)
+    await ShareService(settings, FakeMessenger(), None, None, journal).send_text("Сборка готова")
+    with pytest.raises(IntegrationError):
+        await ShareService(settings, Refusing(), None, None, journal).send_text("ещё")
+    assert [(entry.kind, entry.text) for entry in reversed(journal.latest(5))] == [
+        (EventKind.SHARED, "Из приложения: Сообщение: Сборка готова"),
+        (EventKind.ERROR, "Из приложения не ушло: Сообщение: ещё. Telegram отказал"),
+    ]

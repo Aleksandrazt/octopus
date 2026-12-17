@@ -18,6 +18,8 @@ import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
 import { QuoteList } from "@/components/ui/QuoteList";
 import { SaveState } from "@/components/ui/SaveState";
 import { useAutosave, useLeaveWarning } from "@/lib/autosave";
+import { telegramApi } from "@/features/telegram/api";
+import { SendToTelegramButton } from "@/features/telegram/SendToTelegramButton";
 import { imagesOnly } from "@/lib/files";
 import { errorText } from "@/lib/errors";
 
@@ -313,6 +315,9 @@ export function EditItemDialog({
           }
         />
       </form>
+      <div className="mt-4 flex justify-end">
+        <SendToTelegramButton send={() => telegramApi.shareTrackerItem(item.id)} />
+      </div>
       <MediaFiles item={item} />
       <ItemQuotes item={item} />
     </Dialog>
