@@ -159,7 +159,24 @@ publications = service_router(
     ],
 )
 
-roadmap = service_router(Service.ROADMAP, "Roadmap", [Route("/roadmap", GET)])
+roadmap = service_router(
+    Service.ROADMAP,
+    "Roadmap",
+    [
+        Route("/roadmap", GET),
+        Route("/roadmap/import", POST),
+        Route("/roadmap/export", GET),
+        *(
+            route
+            for collection in ("parts", "sections", "items")
+            for route in (
+                Route(f"/roadmap/{collection}", POST, CREATED),
+                Route(f"/roadmap/{collection}/{{record_id}}", PATCH),
+                Route(f"/roadmap/{collection}/{{record_id}}", DELETE),
+            )
+        ),
+    ],
+)
 
 planner = service_router(
     Service.PLANNER,

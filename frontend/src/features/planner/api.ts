@@ -5,7 +5,14 @@ import { gateway } from "@/api/gateway";
 import type { HttpClient } from "@/api/http";
 
 /** Совпадают с PlanSource и Frequency в services/planner/enums.py */
-export const PLAN_SOURCES = ["manual", "tracker", "publication", "routine", "diary"] as const;
+export const PLAN_SOURCES = [
+  "manual",
+  "tracker",
+  "publication",
+  "routine",
+  "diary",
+  "roadmap",
+] as const;
 export type PlanSource = (typeof PLAN_SOURCES)[number];
 
 export const FREQUENCIES = ["daily", "weekly", "monthly"] as const;

@@ -12,7 +12,7 @@ export interface MockPlanItem {
   end_time: string | null;
   done: boolean;
   position: number;
-  source: "manual" | "tracker" | "publication" | "routine" | "diary";
+  source: "manual" | "tracker" | "publication" | "routine" | "diary" | "roadmap";
   source_ref: string | null;
   routine_id: string | null;
   created_at: string;
@@ -130,6 +130,18 @@ const SUGGESTIONS = {
       title: "Публикации в работе",
       items: [
         { title: "Доработать «Итоги года»", hint: null, source: "publication", source_ref: "p1" },
+      ],
+    },
+    {
+      key: "roadmap_in_progress",
+      title: "Планы в работе",
+      items: [
+        {
+          title: "Связать планы проекта с планом дня",
+          hint: "Планы развития · высокий приоритет",
+          source: "roadmap",
+          source_ref: "r1",
+        },
       ],
     },
   ],

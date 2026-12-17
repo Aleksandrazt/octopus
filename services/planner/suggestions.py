@@ -1,5 +1,5 @@
 """
-Подсказки для конструктора дня из трекера и публикаций через их HTTP API
+Подсказки для конструктора дня из трекера, публикаций и планов проекта через их HTTP API
 """
 
 from collections.abc import Mapping, Sequence
@@ -11,6 +11,7 @@ import httpx
 from services.common.service_client import ServiceClient
 from services.planner.contracts import SourceUnavailableError, Suggestion, SuggestionGroup
 from services.planner.enums import PlanSource
+from services.planner.schema.plan import TITLE_LENGTH
 
 # Наибольшая страница списков Tracker и Publications
 PAGE_LIMIT: Final = 100
@@ -172,3 +173,89 @@ class HttpPublications(ServiceClient):
             for item in listed_items(response, self.service_name)
         ]
         return SuggestionGroup(stage.key, stage.title, items)
+
+
+@dataclass(frozen=True, slots=True)
+class RoadmapEntry:
+    """
+    Несделанный пункт планов проекта с разделом, в котором он лежит
+    """
+
+    item: Mapping[str, Any]
+    section: str
+
+
+# Группы подсказок из планов: что уже в работе и что взять следующим
+ROADMAP_IN_PROGRESS: Final = ("roadmap_in_progress", "Планы в работе")
+ROADMAP_NEXT: Final = ("roadmap_next", "Следующее по планам")
+# Порядок «Следующего»: сначала важные, пункты без приоритета в конце
+PRIORITY_RANK: Final[Mapping[str | None, int]] = {"high": 0, "medium": 1, "low": 2, None: 3}
+PRIORITY_HINTS: Final[Mapping[str, str]] = {
+    "high": "высокий приоритет",
+    "medium": "средний приоритет",
+    "low": "низкий приоритет",
+}
+ELLIPSIS: Final = "…"
+
+
+def plan_title(text: str) -> str:
+    """
+    Название дела из текста пункта: без обратных кавычек кода и не длиннее поля дела
+    """
+    title = " ".join(text.replace("`", "").split())
+    if len(title) <= TITLE_LENGTH:
+        return title
+    return title[: TITLE_LENGTH - len(ELLIPSIS)].rstrip() + ELLIPSIS
+
+
+def roadmap_suggestion(entry: RoadmapEntry) -> Suggestion:
+    """
+    Дело из пункта планов; в подсказке раздел и приоритет пункта
+    """
+    priority = PRIORITY_HINTS.get(entry.item.get("priority") or "")
+    return Suggestion(
+        title=plan_title(entry.item["text"]),
+        source=PlanSource.ROADMAP,
+        source_ref=entry.item["id_"],
+        hint=" · ".join(part for part in (entry.section, priority) if part),
+    )
+
+
+def roadmap_entries(response: httpx.Response, service: str) -> list[RoadmapEntry]:
+    """
+    Пункты планов в порядке документа; непонятный ответ считается недоступностью раздела
+    """
+    try:
+        return [
+            RoadmapEntry(item, section["title"])
+            for part in response.json()["parts"]
+            for section in part["sections"]
+            for item in section["items"]
+        ]
+    except (ValueError, KeyError, TypeError):
+        raise SourceUnavailableError(f"{service} прислал непонятный ответ") from None
+
+
+class HttpRoadmap(ServiceClient):
+    """
+    Предлагает пункты планов проекта: те, что в работе, и следующие по важности
+    """
+
+    name: ClassVar[str] = "roadmap"
+    service_name = "Раздел «Планы»"
+    unavailable_error = SourceUnavailableError
+
+    async def suggestions(self) -> list[SuggestionGroup]:
+        """
+        Группа «Планы в работе» и группа «Следующее по планам», сначала важные
+        """
+        entries = roadmap_entries(await self._send("GET", "/roadmap"), self.service_name)
+        current = [entry for entry in entries if entry.item.get("status") == "in_progress"]
+        planned = sorted(
+            (entry for entry in entries if entry.item.get("status") == "planned"),
+            key=lambda entry: PRIORITY_RANK.get(entry.item.get("priority"), len(PRIORITY_RANK)),
+        )
+        return [
+            SuggestionGroup(*ROADMAP_IN_PROGRESS, [roadmap_suggestion(e) for e in current]),
+            SuggestionGroup(*ROADMAP_NEXT, [roadmap_suggestion(e) for e in planned[:PAGE_LIMIT]]),
+        ]

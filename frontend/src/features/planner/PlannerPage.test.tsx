@@ -320,6 +320,30 @@ describe("план дня", () => {
     );
   });
 
+  it("берёт в день пункт планов проекта со ссылкой на раздел «Планы»", async () => {
+    const { user } = open();
+    const roadmap = await screen.findByRole("region", { name: "Планы в работе" });
+    expect(within(roadmap).getByText("Планы развития · высокий приоритет")).toBeVisible();
+
+    await user.click(
+      within(roadmap).getByRole("button", {
+        name: "Сразу добавить: Связать планы проекта с планом дня",
+      }),
+    );
+    await waitFor(() =>
+      expect(plannerItems().find((item) => item.source === "roadmap")).toMatchObject({
+        title: "Связать планы проекта с планом дня",
+        source_ref: "r1",
+      }),
+    );
+    const untimed = await within(section("Без времени")).findAllByRole("listitem");
+    const added = untimed.find((row) => row.textContent?.includes("Связать планы проекта"));
+    expect(added && within(added).getByRole("link", { name: "Планы" })).toHaveAttribute(
+      "href",
+      "/roadmap",
+    );
+  });
+
   it("ищет по подсказкам и показывает выбранный блок", async () => {
     const { user, unmount } = open();
     await screen.findByRole("region", { name: "Читаю" });
@@ -336,7 +360,7 @@ describe("план дня", () => {
     expect(screen.getByRole("region", { name: "Читаю" })).toBeVisible();
 
     const blocks = screen.getByRole("group", { name: "Блоки подсказок" });
-    expect(within(blocks).getByRole("button", { name: "Все 3" })).toHaveAttribute(
+    expect(within(blocks).getByRole("button", { name: "Все 4" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );

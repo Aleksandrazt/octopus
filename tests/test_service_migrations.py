@@ -43,6 +43,12 @@ MIGRATIONS = [
         "planner.items",
         ["DROP TYPE planner.plan_source", "DROP TYPE planner.routine_frequency"],
     ),
+    (
+        "roadmap",
+        "0001_create_roadmap",
+        "roadmap.items",
+        ["DROP TYPE roadmap.item_priority", "DROP TYPE roadmap.item_status"],
+    ),
 ]
 
 

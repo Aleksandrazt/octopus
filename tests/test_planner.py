@@ -32,13 +32,14 @@ from services.planner.enums import Frequency
 from services.planner.recurrence import occurs_on
 from services.planner.schema.day import DayQuery
 from services.planner.schema.plan import (
+    TITLE_LENGTH,
     CreatePlanItem,
     CreateRoutine,
     UpdatePlanItem,
     UpdateRoutine,
 )
 from services.planner.service import ERROR_CALENDAR_SLOW, CalendarDays, SuggestionService
-from services.planner.suggestions import HttpPublications, HttpTracker
+from services.planner.suggestions import HttpPublications, HttpRoadmap, HttpTracker
 from tests.postgres import migrate_service
 
 MOSCOW = ZoneInfo("Europe/Moscow")
@@ -645,6 +646,93 @@ async def test_suggestions_treat_unexpected_answer_as_unavailable():
     assert [failure.error for failure in result.failures] == ["Трекер прислал непонятный ответ"]
 
 
+def roadmap_item(id_: str, text: str, status: str, priority: str | None = None) -> dict:
+    """
+    Пункт планов проекта в ответе GET /roadmap
+    """
+    return {"id_": id_, "text": text, "status": status, "priority": priority, "done": False}
+
+
+ROADMAP_ANSWER = {
+    "modified_at": None,
+    "stages": [],
+    "parts": [
+        {
+            "id_": "part",
+            "title": "Планы развития",
+            "sections": [
+                {
+                    "id_": "ideas",
+                    "title": "Идеи",
+                    "items": [
+                        roadmap_item("r1", "Без приоритета", "planned"),
+                        roadmap_item("r2", "Сделанное", "done", "high"),
+                        roadmap_item("r3", "Низкий", "planned", "low"),
+                        roadmap_item("r4", "Отменённое", "cancelled", "high"),
+                    ],
+                },
+                {
+                    "id_": "bot",
+                    "title": "Бот",
+                    "items": [
+                        roadmap_item("r5", "Важное с `кодом`", "planned", "high"),
+                        roadmap_item("r6", "В работе", "in_progress"),
+                        roadmap_item("r7", "Длинный " + "текст " * 60, "planned", "medium"),
+                    ],
+                },
+            ],
+        }
+    ],
+}
+
+
+@pytest.mark.anyio
+async def test_suggestions_from_roadmap():
+    """
+    Предложить пункты планов в работе и несделанные по важности; сделанные и отменённые
+    не предлагаются, код без обратных кавычек, длинный текст укорочен до поля дела
+    """
+    seen: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        """
+        Ответить деревом планов
+        """
+        seen.append(request.url.path)
+        return httpx.Response(200, json=ROADMAP_ANSWER)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
+        result = await SuggestionService(
+            [HttpRoadmap(http, "http://roadmap.test")], BUDGET
+        ).collect()
+    groups = {group.key: group for group in result.groups}
+    assert seen == ["/roadmap"]
+    assert list(groups) == ["roadmap_in_progress", "roadmap_next"]
+    assert [item.source_ref for item in groups["roadmap_in_progress"].items] == ["r6"]
+    assert [item.source_ref for item in groups["roadmap_next"].items] == ["r5", "r7", "r3", "r1"]
+    important, long, low, plain = groups["roadmap_next"].items
+    assert important.title == "Важное с кодом"
+    assert important.hint == "Бот · высокий приоритет" and important.source == "roadmap"
+    assert len(long.title) == TITLE_LENGTH and long.title.endswith("…")
+    assert (low.hint, plain.hint) == ("Идеи · низкий приоритет", "Идеи")
+
+
+@pytest.mark.anyio
+async def test_roadmap_suggestions_treat_unexpected_answer_as_unavailable():
+    """
+    Ответ без дерева планов считается недоступностью раздела «Планы»
+    """
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"oops": 1}))
+    async with httpx.AsyncClient(transport=transport) as http:
+        result = await SuggestionService(
+            [HttpRoadmap(http, "http://roadmap.test")], BUDGET
+        ).collect()
+    assert result.groups == []
+    assert [(f.source, f.error) for f in result.failures] == [
+        ("roadmap", "Раздел «Планы» прислал непонятный ответ")
+    ]
+
+
 @pytest.mark.anyio
 async def test_suggestions_keep_working_without_a_source():
     """
@@ -677,7 +765,13 @@ async def client(migrated_postgres, monkeypatch):
     """
     from services.planner.main import app
 
-    for name in ("APPLE_ID", "APPLE_APP_PASSWORD", "TRACKER_URL", "PUBLICATIONS_URL"):
+    for name in (
+        "APPLE_ID",
+        "APPLE_APP_PASSWORD",
+        "TRACKER_URL",
+        "PUBLICATIONS_URL",
+        "ROADMAP_URL",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("CREDENTIALS_TOKEN", "")
     async with (
@@ -792,6 +886,12 @@ async def test_planner_api_diary_reminder_once_per_day(client):
         "source": "diary",
         "source_ref": ref,
     }
+    # Пункт планов проекта берётся в день как обычная подсказка
+    from_roadmap = await client.post(
+        "/planner/items", json={**reminder, "title": "Пункт планов", "source": "roadmap"}
+    )
+    assert from_roadmap.status_code == 201, from_roadmap.text
+    await client.delete(f"/planner/items/{from_roadmap.json()['id']}")
     first = await client.post("/planner/items", json=reminder)
     assert first.status_code == 201, first.text
     again = await client.post("/planner/items", json=reminder)

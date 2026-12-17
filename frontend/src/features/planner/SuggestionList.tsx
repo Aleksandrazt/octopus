@@ -114,7 +114,8 @@ export function SuggestionList({ onPick, onQuickAdd }: SuggestionListProps) {
       ) : null}
       {suggestions.isSuccess && groups.length === 0 ? (
         <p className="text-sm text-faint">
-          Подсказок пока нет: они появятся из текущего в трекере и публикаций в работе.
+          Подсказок пока нет: они появятся из текущего в трекере, публикаций в работе и несделанных
+          пунктов планов.
         </p>
       ) : null}
       {groups.length > 0 ? (
@@ -164,14 +165,15 @@ export function SuggestionList({ onPick, onQuickAdd }: SuggestionListProps) {
             {group.items.map((entry) => (
               <li
                 key={entry.key}
-                className="group flex items-center gap-1 rounded-md hover:bg-raised"
+                className="group flex items-start gap-1 rounded-md hover:bg-raised"
               >
                 <button
                   type="button"
                   onClick={() => onPick(entry.prefill)}
                   className="flex min-w-0 flex-1 flex-col items-start px-2 py-1 text-left"
                 >
-                  <span className="w-full truncate text-sm">{entry.title}</span>
+                  {/* Пункты планов бывают длинными: текст переносится, а не обрезается */}
+                  <span className="w-full text-sm break-words">{entry.title}</span>
                   {entry.hint ? <span className="text-xs text-faint">{entry.hint}</span> : null}
                 </button>
                 {entry.templateId === undefined ? null : (
