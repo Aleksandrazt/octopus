@@ -16,8 +16,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Final
 
-import uvicorn
-
 from services.backup.passphrase import UsageError, read_passphrase
 from services.backup.storage import BackupStorage
 from services.exporter.archive import ExportManifest
@@ -245,6 +243,9 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     args = parse_args(sys.argv[1:] if argv is None else argv)
     if args.command == "serve":
+        # Веб-сервер нужен только этой команде: выгрузка, импорт и тесты обходятся без него
+        import uvicorn
+
         uvicorn.run("services.exporter.main:app", host=SERVE_HOST, port=SERVE_PORT)
         return 0
     try:

@@ -5,8 +5,10 @@
 
 import asyncio
 import hashlib
+import importlib
 import os
 import subprocess
+import sys
 import threading
 import zipfile
 from datetime import UTC, datetime, timedelta
@@ -318,6 +320,18 @@ def test_stale_temporary_files_are_removed_and_fresh_kept(tmp_path):
 
     assert set(removed) == {*stale, work}
     assert fresh.exists() and archive.exists() and not work.exists()
+
+
+def test_cli_imports_without_web_server(monkeypatch):
+    """
+    Команды экспорта и импорта не тянут uvicorn: он нужен только команде serve
+    """
+    monkeypatch.setitem(sys.modules, "uvicorn", None)
+    monkeypatch.delitem(sys.modules, "services.exporter.__main__", raising=False)
+
+    cli = importlib.import_module("services.exporter.__main__")
+
+    assert callable(cli.main)
 
 
 # --- задания
