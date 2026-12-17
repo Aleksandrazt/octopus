@@ -386,6 +386,30 @@ services:
                 condition: service_healthy
         restart: "no"
 
+    backup:
+        build:
+            context: .
+            dockerfile: ./services/images/backup/Dockerfile
+        profiles: ["tools"]
+        environment:
+            DB_HOST: postgres
+            DB_PORT: "5432"
+            POSTGRES_DB: ${POSTGRES_DB:-conductor}
+            POSTGRES_USER: ${POSTGRES_USER:-conductor_admin}
+            POSTGRES_PASSWORD_FILE: /run/conductor/secrets/postgres_password
+            BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:-}
+            BACKUP_KEEP: ${BACKUP_KEEP:-14}
+        volumes:
+            - ${BACKUP_DIR:-./backups}:/backups
+            - secrets:/run/conductor/secrets
+            - diary_files:/var/lib/conductor/volumes/diary
+            - tracker_files:/var/lib/conductor/volumes/tracker
+            - publication_files:/var/lib/conductor/volumes/publications
+        depends_on:
+            postgres:
+                condition: service_healthy
+        restart: "no"
+
     postgres:
         image: postgres:18-alpine
         environment:
