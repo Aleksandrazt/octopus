@@ -7,7 +7,14 @@ import { Select } from "@/components/ui/Field";
 import { StatePanel } from "@/components/ui/Notice";
 import { cn } from "@/lib/cn";
 
-import { type BitrixTask, type Project, TASK_ROLES, type TaskBoard } from "./api";
+import {
+  type BitrixTask,
+  type Project,
+  TASK_ROLES,
+  type TaskBoard,
+  type TaskMarks,
+  type TaskQueue,
+} from "./api";
 import { selectedTags, type TaskFilters, toggleTag } from "./filters";
 import {
   HIGH_PRIORITY,
@@ -19,6 +26,7 @@ import {
   TASK_SORT_IDS,
 } from "./options";
 import { DeadlineBadge } from "./DeadlineBadge";
+import { QueueBadge } from "./TaskQueue";
 import {
   ALL_FOLDERS,
   filterTasks,
@@ -32,6 +40,10 @@ interface TaskListProps {
   readonly className?: string;
   readonly board: UseQueryResult<TaskBoard>;
   readonly projects: ReadonlyArray<Project>;
+  /** Своя очередь: отмеченные «сейчас» и «дальше» идут первыми, на паузе — последними */
+  readonly marks: TaskMarks;
+  /** Отметки не загрузились: задачи идут в обычном порядке */
+  readonly marksFailed: boolean;
   readonly filters: TaskFilters;
   readonly onChange: (changes: Partial<TaskFilters>) => void;
   readonly selectedId: number | null;
@@ -46,6 +58,8 @@ export function TaskList({
   className,
   board,
   projects,
+  marks,
+  marksFailed,
   filters,
   onChange,
   selectedId,
@@ -54,7 +68,11 @@ export function TaskList({
 }: TaskListProps) {
   const picked = selectedTags(filters);
   const tasks = board.data
-    ? sortTasks(filterTasks(board.data.items, filters.folder, filters.search, picked), filters.sort)
+    ? sortTasks(
+        filterTasks(board.data.items, filters.folder, filters.search, picked),
+        filters.sort,
+        marks,
+      )
     : [];
   // Теги видны только внутри проекта: у разных проектов они свои
   const tags =
@@ -176,6 +194,11 @@ export function TaskList({
           </div>
         ) : null}
       </div>
+      {marksFailed ? (
+        <p className="border-b border-line bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+          Моя очередь не загрузилась — задачи показаны без отметок.
+        </p>
+      ) : null}
       {board.data?.truncated ? (
         <p className="border-b border-line bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
           Задач больше 500 — показаны первые. Сузь выборку статусом или ролью.
@@ -207,6 +230,7 @@ export function TaskList({
             <li key={task.id}>
               <TaskRow
                 task={task}
+                queue={marks.get(task.id) ?? null}
                 active={task.id === selectedId}
                 search={search}
                 now={now}
@@ -224,6 +248,7 @@ export function TaskList({
 
 interface TaskRowProps {
   readonly task: BitrixTask;
+  readonly queue: TaskQueue | null;
   readonly active: boolean;
   readonly search: string;
   readonly now: Date;
@@ -232,7 +257,16 @@ interface TaskRowProps {
   readonly linked: boolean;
 }
 
-function TaskRow({ task, active, search, now, showStatus, showGroup, linked }: TaskRowProps) {
+function TaskRow({
+  task,
+  queue,
+  active,
+  search,
+  now,
+  showStatus,
+  showGroup,
+  linked,
+}: TaskRowProps) {
   const high = (task.priority ?? 0) >= HIGH_PRIORITY;
   return (
     <NavLink
@@ -241,6 +275,7 @@ function TaskRow({ task, active, search, now, showStatus, showGroup, linked }: T
       className={cn(
         "flex flex-col gap-1 border-b border-line/60 px-3 py-2.5 transition-colors",
         active ? "bg-raised" : "hover:bg-raised/50",
+        queue === "paused" && !active && "opacity-60",
       )}
     >
       <span className="flex items-start gap-2">
@@ -253,6 +288,7 @@ function TaskRow({ task, active, search, now, showStatus, showGroup, linked }: T
       </span>
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-faint">
         <span className="tabular-nums">#{task.id}</span>
+        {queue ? <QueueBadge queue={queue} /> : null}
         <DeadlineBadge deadline={task.deadline} now={now} />
         {showStatus && task.status !== null ? (
           <span>{STATUS_LABELS[task.status] ?? `Статус ${task.status}`}</span>

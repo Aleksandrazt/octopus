@@ -16,6 +16,7 @@ from services.gateway.service_name import Service
 router = APIRouter(prefix="/projects", tags=["Development"])
 bitrix_router = APIRouter(prefix="/bitrix/tasks", tags=["Bitrix24"])
 bitrix_groups_router = APIRouter(prefix="/bitrix/groups", tags=["Bitrix24"])
+task_marks_router = APIRouter(prefix="/task-marks", tags=["Task marks"])
 BITRIX_RESPONSE_TIMEOUT: Final = INTEGRATION_REQUEST_SECONDS + GATEWAY_RESPONSE_MARGIN_SECONDS
 # Доска собирает до 10 страниц Битрикс24 подряд
 BITRIX_BOARD_RESPONSE_TIMEOUT: Final = (
@@ -132,4 +133,25 @@ async def project(project_id: UUID, request: Request, dependencies: Dependencies
     """
     return await forward_request(
         request, dependencies, f"/projects/{project_id}", Service.DEVELOPMENT
+    )
+
+
+@task_marks_router.get("")
+async def task_marks(request: Request, dependencies: Dependencies) -> Response:
+    """
+    Передаёт запрос своих отметок очерёдности задач в Development
+    """
+    return await forward_request(request, dependencies, "/task-marks", Service.DEVELOPMENT)
+
+
+@task_marks_router.put("/{task_id}")
+@task_marks_router.delete("/{task_id}")
+async def task_mark(
+    task_id: Annotated[int, Path(gt=0)], request: Request, dependencies: Dependencies
+) -> Response:
+    """
+    Ставит или снимает отметку очерёдности задачи
+    """
+    return await forward_request(
+        request, dependencies, f"/task-marks/{task_id}", Service.DEVELOPMENT
     )

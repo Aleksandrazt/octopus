@@ -71,6 +71,15 @@ describe("Git репозитория", () => {
     expect(await screen.findByText("Обновления получены")).toBeInTheDocument();
   });
 
+  it("даёт подтянуть изменения, пока отставание не проверено через Fetch", async () => {
+    const { user } = setup(mockRepo({ behind: 0 }));
+    const sync = await region("Синхронизация");
+    const pull = sync.getByRole("button", { name: "Pull" });
+    expect(pull).toBeEnabled();
+    await user.click(pull);
+    expect(await screen.findByText("Ветка обновлена")).toBeInTheDocument();
+  });
+
   it("при изменениях не даёт переключать ветку и убирает всё в stash", async () => {
     const { user } = setup(
       mockRepo({ files: [{ status: ".M", path: "src/app.ts", conflict: false }] }),

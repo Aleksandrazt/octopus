@@ -129,6 +129,9 @@ async def test_gateway_dependency_responses(gateway_client, failure, error):
         ("GET", "/projects/00000000-0000-0000-0000-000000000001", None, 404),
         ("PATCH", "/projects/00000000-0000-0000-0000-000000000001", {"name": None}, 422),
         ("POST", "/projects/bulk-delete", ["00000000-0000-0000-0000-000000000001"], 200),
+        ("GET", "/task-marks", None, 200),
+        ("PUT", "/task-marks/1412", {"queue": "now"}, 200),
+        ("DELETE", "/task-marks/1412", None, 200),
     ],
 )
 async def test_gateway_forwards_project_routes(gateway_client, method, path, body, status):

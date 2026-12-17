@@ -19,7 +19,7 @@ export interface TaskFilters {
   readonly sort: TaskSort;
   readonly folder: string;
   readonly search: string;
-  /** "set" — только задачи со сроком */
+  /** "set" — только задачи со сроком (по умолчанию), "any" — все */
   readonly deadline: DeadlineFilter;
   /** Выбранные теги проекта через TAG_SEPARATOR; задача подходит, если есть любой из них */
   readonly tags: string;
@@ -47,7 +47,8 @@ const DEFAULTS: TaskFilters = {
   sort: DEFAULT_SORT,
   folder: ALL_FOLDERS,
   search: "",
-  deadline: "any",
+  // Задачи без срока обычно не горят, поэтому по умолчанию скрыты
+  deadline: "set",
   tags: "",
 };
 

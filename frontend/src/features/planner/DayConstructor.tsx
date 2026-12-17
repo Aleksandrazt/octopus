@@ -2,33 +2,26 @@ import { BookmarkPlus, Plus, Repeat, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { Button, IconButton } from "@/components/ui/Button";
-import { Field, Input, Select } from "@/components/ui/Field";
-import { cn } from "@/lib/cn";
-
-import { FREQUENCIES, type Frequency, type NewItem } from "./api";
+import type { NewItem } from "./api";
 import { useCreateItem, useCreateRoutine, useCreateTemplate } from "./hooks";
 import { ItemFields } from "./ItemFields";
 import { EMPTY_VALUES, fromDraft, toDraft, validateItem, type ItemErrors } from "./itemForm";
-import { FREQUENCY_LABELS, isoWeekday, SOURCE_LABELS, WEEKDAYS } from "./schedule";
+import { isoWeekday, SOURCE_LABELS } from "./schedule";
+import { ScheduleFields } from "./ScheduleFields";
+import { toSchedule, weeklySchedule, type ScheduleValues } from "./scheduleForm";
 import { SuggestionList, type Prefill } from "./SuggestionList";
-
-/** Совпадает с MAX_EVERY в services/planner/schema/plan.py */
-const EVERY_MAX = 365;
 
 interface Picked {
   readonly source: NewItem["source"];
   readonly sourceRef: string;
 }
 
-interface Repeat {
+interface Repeat extends ScheduleValues {
   readonly enabled: boolean;
-  readonly frequency: Frequency;
-  readonly every: string;
-  readonly weekdays: ReadonlyArray<number>;
 }
 
 function initialRepeat(day: string): Repeat {
-  return { enabled: false, frequency: "weekly", every: "1", weekdays: [isoWeekday(day)] };
+  return { enabled: false, ...weeklySchedule(isoWeekday(day)) };
 }
 
 /**
@@ -74,15 +67,9 @@ export function DayConstructor({ day }: { readonly day: string }) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const found = validateItem(values);
-    const every = Number(repeat.every);
-    const repeatInvalid =
-      repeat.enabled &&
-      (!Number.isInteger(every) ||
-        every < 1 ||
-        every > EVERY_MAX ||
-        (repeat.frequency === "weekly" && repeat.weekdays.length === 0));
+    const schedule = toSchedule(repeat);
     setErrors(found);
-    if (Object.keys(found).length > 0 || repeatInvalid) {
+    if (Object.keys(found).length > 0 || (repeat.enabled && schedule === null)) {
       return;
     }
     const draft = toDraft(values);
@@ -95,17 +82,8 @@ export function DayConstructor({ day }: { readonly day: string }) {
       setRepeat(snapshot.repeat);
     };
     reset();
-    if (repeat.enabled) {
-      createRoutine.mutate(
-        {
-          ...draft,
-          frequency: repeat.frequency,
-          every,
-          weekdays: repeat.frequency === "weekly" ? repeat.weekdays : [],
-          startDate: day,
-        },
-        { onError: restore },
-      );
+    if (repeat.enabled && schedule !== null) {
+      createRoutine.mutate({ ...draft, ...schedule, startDate: day }, { onError: restore });
       return;
     }
     createItem.mutate(
@@ -146,7 +124,21 @@ export function DayConstructor({ day }: { readonly day: string }) {
           errors={errors}
           onChange={(changes) => setValues((current) => ({ ...current, ...changes }))}
         />
-        <RepeatFields repeat={repeat} onChange={setRepeat} />
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={repeat.enabled}
+            onChange={(event) => setRepeat({ ...repeat, enabled: event.target.checked })}
+            className="size-4 accent-accent"
+          />
+          Повторять, пока не удалю
+        </label>
+        {repeat.enabled ? (
+          <ScheduleFields
+            values={repeat}
+            onChange={(schedule) => setRepeat({ ...repeat, ...schedule })}
+          />
+        ) : null}
         <div className="flex justify-end gap-2">
           <Button onClick={reset} disabled={pending}>
             Очистить
@@ -166,90 +158,5 @@ export function DayConstructor({ day }: { readonly day: string }) {
       </form>
       <SuggestionList onPick={pick} onQuickAdd={quickAdd} />
     </section>
-  );
-}
-
-interface RepeatFieldsProps {
-  readonly repeat: Repeat;
-  readonly onChange: (repeat: Repeat) => void;
-}
-
-/** Отметка «Повторять» и расписание: каждые N дней, недель по выбранным дням или месяцев */
-function RepeatFields({ repeat, onChange }: RepeatFieldsProps) {
-  const update = (changes: Partial<Repeat>) => onChange({ ...repeat, ...changes });
-  const toggleDay = (value: number) =>
-    update({
-      weekdays: repeat.weekdays.includes(value)
-        ? repeat.weekdays.filter((day) => day !== value)
-        : [...repeat.weekdays, value],
-    });
-  const noDays = repeat.frequency === "weekly" && repeat.weekdays.length === 0;
-
-  return (
-    <div className="flex flex-col gap-3">
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={repeat.enabled}
-          onChange={(event) => update({ enabled: event.target.checked })}
-          className="size-4 accent-accent"
-        />
-        Повторять, пока не удалю
-      </label>
-      {repeat.enabled ? (
-        <div className="flex flex-col gap-3 rounded-lg border border-line p-3">
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Каждые" hint="1 — каждый день, неделю или месяц">
-              {(control) => (
-                <Input
-                  {...control}
-                  type="number"
-                  min={1}
-                  max={EVERY_MAX}
-                  value={repeat.every}
-                  onChange={(event) => update({ every: event.target.value })}
-                />
-              )}
-            </Field>
-            <Field label="Единица">
-              {(control) => (
-                <Select
-                  {...control}
-                  value={repeat.frequency}
-                  onChange={(event) => update({ frequency: event.target.value as Frequency })}
-                >
-                  {FREQUENCIES.map((frequency) => (
-                    <option key={frequency} value={frequency}>
-                      {FREQUENCY_LABELS[frequency]}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
-          </div>
-          {repeat.frequency === "weekly" ? (
-            <div role="group" aria-label="Дни недели" className="flex flex-wrap gap-1">
-              {WEEKDAYS.map(({ value, short }) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={repeat.weekdays.includes(value)}
-                  onClick={() => toggleDay(value)}
-                  className={cn(
-                    "h-7 w-9 rounded-md border text-xs transition-colors",
-                    repeat.weekdays.includes(value)
-                      ? "border-accent bg-accent/20 text-ink"
-                      : "border-line text-muted hover:bg-raised",
-                  )}
-                >
-                  {short}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {noDays ? <p className="text-xs text-red-300">Выберите дни недели</p> : null}
-        </div>
-      ) : null}
-    </div>
   );
 }

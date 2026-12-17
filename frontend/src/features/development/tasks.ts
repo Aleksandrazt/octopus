@@ -1,7 +1,7 @@
 import { differenceInCalendarDays, format, isSameYear } from "date-fns";
 import { ru } from "date-fns/locale/ru";
 
-import type { BitrixTask, Project } from "./api";
+import type { BitrixTask, Project, TaskMarks, TaskQueue } from "./api";
 import type { TaskSort } from "./options";
 
 /** Папка «все задачи» и папка задач без проекта Битрикс24 */
@@ -60,9 +60,24 @@ const COMPARATORS = {
   changed: [byChanged],
 } as const satisfies Record<TaskSort, ReadonlyArray<(a: BitrixTask, b: BitrixTask) => number>>;
 
-/** Новый массив задач в выбранном порядке */
-export function sortTasks(tasks: ReadonlyArray<BitrixTask>, sort: TaskSort): BitrixTask[] {
-  const comparators = COMPARATORS[sort];
+/** Место в своей очереди: сначала «сейчас» и «дальше», отложенные в конце */
+const QUEUE_RANKS: Readonly<Record<TaskQueue, number>> = { now: 0, next: 1, paused: 3 };
+const UNMARKED_RANK = 2;
+
+/** Новый массив задач: сначала по своей очереди, затем в выбранном порядке */
+export function sortTasks(
+  tasks: ReadonlyArray<BitrixTask>,
+  sort: TaskSort,
+  marks: TaskMarks = new Map(),
+): BitrixTask[] {
+  const rank = (task: BitrixTask) => {
+    const queue = marks.get(task.id);
+    return queue ? QUEUE_RANKS[queue] : UNMARKED_RANK;
+  };
+  const comparators = [
+    (left: BitrixTask, right: BitrixTask) => rank(left) - rank(right),
+    ...COMPARATORS[sort],
+  ];
   return [...tasks].sort((left, right) => {
     for (const compare of comparators) {
       const result = compare(left, right);

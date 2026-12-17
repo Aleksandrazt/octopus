@@ -9,7 +9,7 @@ import { BitrixSetupHint } from "./BitrixSetupHint";
 import { DevelopmentLayout } from "./DevelopmentLayout";
 import { useTaskFilters } from "./filters";
 import { FolderList } from "./FolderList";
-import { useProjects, useTaskBoard } from "./hooks";
+import { useProjects, useTaskBoard, useTaskMarks } from "./hooks";
 import { STATUS_PRESETS } from "./options";
 import { BITRIX_SETUP_TITLE, BitrixSetupIcon, isBitrixNotConfigured } from "./problems";
 import { TaskDetails } from "./TaskDetails";
@@ -25,6 +25,7 @@ export function TasksPage() {
     withDeadline: filters.deadline === "set",
   });
   const projects = useProjects().data ?? [];
+  const { marks, failed: marksFailed } = useTaskMarks();
   const selectedId = taskId ? Number(taskId) : null;
   const refresh = (
     <IconButton
@@ -78,6 +79,8 @@ export function TasksPage() {
         className={selectedId ? "hidden md:flex" : "flex"}
         board={board}
         projects={projects}
+        marks={marks}
+        marksFailed={marksFailed}
         filters={filters}
         onChange={update}
         selectedId={selectedId}
@@ -86,7 +89,13 @@ export function TasksPage() {
       />
       <div className={cn("min-w-0 flex-1 overflow-y-auto", !selectedId && "hidden md:block")}>
         {selectedId ? (
-          <TaskDetails key={selectedId} taskId={selectedId} projects={projects} search={search} />
+          <TaskDetails
+            key={selectedId}
+            taskId={selectedId}
+            queue={marks.get(selectedId) ?? null}
+            projects={projects}
+            search={search}
+          />
         ) : (
           <EmptyState />
         )}

@@ -542,6 +542,47 @@ describe("план дня", () => {
     expect(await within(dialog).findByText("Регулярных дел пока нет.")).toBeVisible();
     expect(plannerRoutines()).toEqual([]);
   });
+
+  it("меняет название, время и расписание регулярного дела", async () => {
+    const weekly = mockRoutine({
+      title: "Генуборка",
+      frequency: "weekly",
+      weekdays: [1],
+      start_time: "10:00:00",
+      end_time: "12:00:00",
+    });
+    const { user } = open(undefined, [weekly]);
+
+    await user.click(await screen.findByRole("button", { name: "Регулярные дела" }));
+    const dialog = await screen.findByRole("dialog", { name: "Регулярные дела" });
+    await user.click(await within(dialog).findByRole("button", { name: "Изменить: Генуборка" }));
+    const form = within(dialog).getByRole("form", { name: "Правка: Генуборка" });
+    const title = within(form).getByLabelText(/Что сделать/);
+    expect(title).toHaveValue("Генуборка");
+
+    await user.clear(title);
+    await user.type(title, "Уборка");
+    await user.clear(within(form).getByLabelText("Конец"));
+    await user.click(within(form).getByRole("button", { name: "Пн" }));
+    await user.click(within(form).getByRole("button", { name: "Сохранить" }));
+    expect(within(form).getByText("Выберите дни недели")).toBeVisible();
+    expect(plannerRoutines()[0]?.title).toBe("Генуборка");
+
+    await user.click(within(form).getByRole("button", { name: "Ср" }));
+    await user.click(within(form).getByRole("button", { name: "Сб" }));
+    await user.click(within(form).getByRole("button", { name: "Сохранить" }));
+
+    expect(await within(dialog).findByText("По ср, сб · 10:00")).toBeVisible();
+    expect(plannerRoutines()[0]).toMatchObject({
+      title: "Уборка",
+      start_time: "10:00",
+      end_time: null,
+      frequency: "weekly",
+      every: 1,
+      weekdays: [3, 6],
+      start_date: weekly.start_date,
+    });
+  });
 });
 
 function cleaningItem() {

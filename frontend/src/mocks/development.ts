@@ -153,12 +153,24 @@ const bitrixGroups = [SITE, BACKEND, { id: 12, name: "Мобильное при�
 let tasks = demoTasks();
 let comments = demoComments();
 let projects = demoProjects();
+/** Свои отметки очерёдности по номеру задачи в формате ReadTaskMark */
+let taskMarks = new Map<number, string>();
 
-/** Возвращает демо-данные раздела; тесты передают свои задачи и репозитории */
-export function resetDevelopment(options: { tasks?: MockTask[]; projects?: MockProject[] } = {}) {
+/** Возвращает демо-данные раздела; тесты передают свои задачи, репозитории и отметки */
+export function resetDevelopment(
+  options: { tasks?: MockTask[]; projects?: MockProject[]; marks?: Record<number, string> } = {},
+) {
   tasks = options.tasks ?? demoTasks();
   comments = demoComments();
   projects = options.projects ?? demoProjects();
+  taskMarks = new Map(
+    Object.entries(options.marks ?? {}).map(([id, queue]) => [Number(id), queue]),
+  );
+}
+
+/** Отметки очерёдности для проверок в тестах */
+export function developmentTaskMarks(): ReadonlyMap<number, string> {
+  return taskMarks;
 }
 
 function groupSummary(items: MockTask[]) {
@@ -239,6 +251,24 @@ export const developmentHandlers = [
     const before = projects.length;
     projects = projects.filter((project) => !ids.includes(project.id_));
     return HttpResponse.json({ deleted: before - projects.length });
+  }),
+  http.get(apiUrl("/task-marks"), () =>
+    HttpResponse.json({
+      items: [...taskMarks].map(([task_id, queue]) => ({
+        task_id,
+        queue,
+        updated_at: new Date().toISOString(),
+      })),
+    }),
+  ),
+  http.put(apiUrl("/task-marks/:id"), async ({ params, request }) => {
+    const { queue } = (await request.json()) as { queue: string };
+    taskMarks.set(Number(params.id), queue);
+    return HttpResponse.json({ status: "ok" });
+  }),
+  http.delete(apiUrl("/task-marks/:id"), ({ params }) => {
+    taskMarks.delete(Number(params.id));
+    return HttpResponse.json({ status: "ok" });
   }),
 ];
 

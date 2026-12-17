@@ -138,6 +138,29 @@ export interface ProjectDraft {
 /** Проектов у одного человека немного: читаем список одной страницей с запасом */
 const PROJECTS_LIMIT = 100;
 
+/** Своя очередь задачи, совпадает с TaskQueue в services/development */
+export const TASK_QUEUES = ["now", "next", "paused"] as const;
+export type TaskQueue = (typeof TASK_QUEUES)[number];
+
+function isTaskQueue(value: string): value is TaskQueue {
+  return (TASK_QUEUES as ReadonlyArray<string>).includes(value);
+}
+
+/** Незнакомая очередь из более нового бэкенда пропускается, остальные отметки остаются */
+const taskMarksSchema = z
+  .object({ items: z.array(z.object({ task_id: z.number().int(), queue: z.string() })) })
+  .transform(
+    ({ items }) =>
+      new Map(
+        items.flatMap(({ task_id, queue }) =>
+          isTaskQueue(queue) ? [[task_id, queue] as const] : [],
+        ),
+      ),
+  );
+
+/** Очередь задачи по её номеру; задачи без отметки в словаре нет */
+export type TaskMarks = ReadonlyMap<number, TaskQueue>;
+
 /** Клиент маршрутов Битрикс24, и проектов в Gateway */
 export class DevelopmentApi {
   constructor(private readonly client: HttpClient) {}
@@ -187,6 +210,18 @@ export class DevelopmentApi {
   setBitrixGroups(id: string, groups: ReadonlyArray<BitrixRef>): Promise<void> {
     const body = { groups };
     return this.client.put(`/projects/${id}/bitrix-groups`, operationStatusSchema, { body });
+  }
+
+  taskMarks(signal?: AbortSignal): Promise<TaskMarks> {
+    return this.client.get("/task-marks", taskMarksSchema, { signal });
+  }
+
+  /** Ставит отметку или снимает её при null; отметки хранятся только в Conductor */
+  setTaskMark(taskId: number, queue: TaskQueue | null): Promise<void> {
+    const path = `/task-marks/${taskId}`;
+    return queue === null
+      ? this.client.delete(path, operationStatusSchema)
+      : this.client.put(path, operationStatusSchema, { body: { queue } });
   }
 }
 

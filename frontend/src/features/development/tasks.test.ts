@@ -56,6 +56,15 @@ describe("сортировка задач", () => {
   it("недавно изменённые сверху", () => {
     expect(sortTasks(tasks, "changed").map((t) => t.id)).toEqual([3, 2, 1, 4, 5]);
   });
+
+  it("своя очередь важнее сортировки: сейчас, дальше, остальные, на паузе", () => {
+    const marks = new Map([
+      [3, "paused"],
+      [4, "now"],
+      [5, "next"],
+    ] as const);
+    expect(sortTasks(tasks, "priority", marks).map((t) => t.id)).toEqual([4, 5, 2, 1, 3]);
+  });
 });
 
 describe("фильтр задач", () => {
@@ -126,13 +135,13 @@ describe("фильтры в адресе", () => {
       sort: "priority",
       folder: ALL_FOLDERS,
       search: "",
-      deadline: "any",
+      deadline: "set",
       tags: "",
     });
     expect(
       readFilters(
         new URLSearchParams(
-          "status=all&role=auditor&sort=deadline&folder=7&q=лог&deadline=set&tags=P1,ui",
+          "status=all&role=auditor&sort=deadline&folder=7&q=лог&deadline=any&tags=P1,ui",
         ),
       ),
     ).toEqual({
@@ -141,10 +150,10 @@ describe("фильтры в адресе", () => {
       sort: "deadline",
       folder: "7",
       search: "лог",
-      deadline: "set",
+      deadline: "any",
       tags: "P1,ui",
     });
-    expect(readFilters(new URLSearchParams("deadline=maybe")).deadline).toBe("any");
+    expect(readFilters(new URLSearchParams("deadline=maybe")).deadline).toBe("set");
   });
 });
 

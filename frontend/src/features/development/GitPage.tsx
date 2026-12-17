@@ -116,6 +116,17 @@ function Card({
   );
 }
 
+/**
+ * Почему Pull недоступен. Отставание не проверяется: git pull сам получает обновления,
+ * а счётчик без свежего Fetch устаревает
+ */
+function pullHint(status: GitStatus): string | undefined {
+  if (!status.upstream) {
+    return "Для ветки не настроен upstream: сначала отправь её";
+  }
+  return status.dirty ? "Сначала сохрани или убери изменения в stash" : undefined;
+}
+
 /** Текущая ветка и обмен с remote: fetch, pull только fast-forward, push без перезаписи */
 function SyncCard({
   projectId,
@@ -163,8 +174,8 @@ function SyncCard({
         </Button>
         <Button
           onClick={() => branch && pull.mutate(branch)}
-          disabled={busy || !branch || !status.upstream || status.dirty || !status.behind}
-          title={status.dirty ? "Сначала сохрани или убери изменения в stash" : undefined}
+          disabled={busy || !branch || !status.upstream || status.dirty}
+          title={pullHint(status)}
         >
           <ArrowDown className="size-4" /> Pull
         </Button>

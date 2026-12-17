@@ -18,6 +18,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from services.development.enums import TaskQueue
+
 
 class Base(DeclarativeBase):
     """
@@ -75,3 +77,25 @@ class ProjectBitrixGroup(Base):
     )
     group_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     group_name: Mapped[str] = mapped_column(Text, server_default="")
+
+
+TASK_QUEUES_SQL = "queue IN ({})".format(", ".join(f"'{queue}'" for queue in TaskQueue))
+
+
+class TaskMark(Base):
+    """
+    Своя отметка очерёдности задачи Битрикс24: хранится только в Conductor
+    """
+
+    __tablename__ = "task_marks"
+    __table_args__ = (
+        CheckConstraint("task_id > 0", name="ck_task_marks_task_id_positive"),
+        CheckConstraint(TASK_QUEUES_SQL, name="ck_task_marks_queue"),
+        {"schema": "development"},
+    )
+
+    task_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    queue: Mapped[str] = mapped_column(String(16))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
