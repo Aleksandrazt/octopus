@@ -71,7 +71,7 @@ const groupsSchema = z.array(z.object({ name: z.string(), count: z.number().int(
 export type SecretGroup = z.output<typeof groupsSchema>[number];
 
 /** Формат файла экспорта и импорта, совпадает с SecretsExport в services/credentials */
-export const EXPORT_FORMAT = "conductor.credentials";
+export const EXPORT_FORMAT = "octopus.credentials";
 const EXPORT_VERSION = 1;
 
 const exportedSecretSchema = z.object({

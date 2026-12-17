@@ -36,7 +36,7 @@ interface QueuePickerProps {
 
 /**
  * Своя очередь задачи: повторное нажатие на выбранную снимает отметку.
- * Отметка хранится только в Conductor и в Битрикс24 не отправляется
+ * Отметка хранится только в Octopus и в Битрикс24 не отправляется
  */
 export function QueuePicker({ taskId, queue }: QueuePickerProps) {
   const setMark = useSetTaskMark();
@@ -44,7 +44,7 @@ export function QueuePicker({ taskId, queue }: QueuePickerProps) {
     <div
       role="group"
       aria-label="Моя очередь"
-      title="Видно только в Conductor, в Битрикс24 не уходит"
+      title="Видно только в Octopus, в Битрикс24 не уходит"
       className="flex flex-wrap gap-1.5"
     >
       {TASK_QUEUES.map((value) => {

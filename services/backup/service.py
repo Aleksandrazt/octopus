@@ -30,7 +30,7 @@ from services.db_init.config import ServiceAccount, load_accounts
 
 ADMIN_PASSWORD_FILE: Final = "postgres_password"
 SECRET_FILE_MODE: Final = 0o644
-STAGING_PREFIX: Final = "conductor-backup-"
+STAGING_PREFIX: Final = "octopus-backup-"
 INCOMING_DIR: Final = ".restore-incoming"
 
 logger = logging.getLogger("services.backup")

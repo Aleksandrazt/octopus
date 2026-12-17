@@ -55,21 +55,21 @@ jobs:
             postgres:
                 image: postgres:18-alpine
                 env:
-                    POSTGRES_DB: conductor_test
+                    POSTGRES_DB: octopus_test
                     POSTGRES_USER: development
                     POSTGRES_PASSWORD: development_test
                 ports:
                     - 5432:5432
                 options: >-
-                    --health-cmd "pg_isready -U development -d conductor_test"
+                    --health-cmd "pg_isready -U development -d octopus_test"
                     --health-interval 5s
                     --health-timeout 3s
                     --health-retries 10
         env:
-            CONDUCTOR_TEST_POSTGRES: "1"
+            OCTOPUS_TEST_POSTGRES: "1"
             DB_HOST: 127.0.0.1
             DB_PORT: "5432"
-            DB_NAME: conductor_test
+            DB_NAME: octopus_test
             DB_USER: development
             DB_PASSWORD: development_test
 
@@ -102,7 +102,7 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 15
         env:
-            COMPOSE_PROJECT_NAME: conductor-workflow-ci
+            COMPOSE_PROJECT_NAME: octopus-workflow-ci
             COMPOSE_FILE: docker-compose.yaml:tests/compose.workflow-git.yaml
             QUEUE_TEST_GATEWAY_URL: http://127.0.0.1:8000
         steps:
@@ -120,7 +120,7 @@ jobs:
                   while IFS= read -r -d '' example; do
                       cp "$example" "${example%.example}"
                   done < <(git ls-files -z -- '*.env.example')
-                  fixture="$RUNNER_TEMP/conductor-git-fixture"
+                  fixture="$RUNNER_TEMP/octopus-git-fixture"
                   git init -b test-target "$fixture"
                   git -C "$fixture" config user.name WorkflowTest
                   git -C "$fixture" config user.email workflow-test@example.invalid

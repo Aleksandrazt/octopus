@@ -17,10 +17,8 @@ from typing import Final
 from services.backup.crypto import MAGIC
 from services.backup.storage import BackupStorage
 
-ARCHIVE_NAME: Final = re.compile(r"^conductor-export-\d{8}-\d{6}(?:-\d+)?\.cexp$")
-INSTALLER_NAME: Final = re.compile(
-    r"^conductor-installer-\d{8}-\d{6}-[0-9a-f]{4,40}(?:-\d+)?\.zip$"
-)
+ARCHIVE_NAME: Final = re.compile(r"^octopus-export-\d{8}-\d{6}(?:-\d+)?\.cexp$")
+INSTALLER_NAME: Final = re.compile(r"^octopus-installer-\d{8}-\d{6}-[0-9a-f]{4,40}(?:-\d+)?\.zip$")
 
 
 # Брошенные временные файлы загрузки и сборки установщика старше суток удаляются при запуске
@@ -29,7 +27,7 @@ UPLOAD_PREFIX: Final = ".upload-"
 PARTIAL_SUFFIX: Final = ".part"
 STALE_PATTERNS: Final = (
     f"{UPLOAD_PREFIX}*{PARTIAL_SUFFIX}",
-    f"conductor-*{PARTIAL_SUFFIX}",
+    f"octopus-*{PARTIAL_SUFFIX}",
     ".installer-*",
 )
 
@@ -58,7 +56,7 @@ class StoredFileNotFoundError(Exception):
 
 class UploadRejectedError(Exception):
     """
-    Загруженный файл не является архивом экспорта «Дирижёра»
+    Загруженный файл не является архивом экспорта «Осьминога»
     """
 
 
@@ -134,7 +132,7 @@ class ExportLibrary:
 
     async def save_upload(self, filename: str, chunks: AsyncIterator[bytes]) -> StoredFile:
         """
-        Сохранить загруженный архив, проверив по заголовку, что это архив «Дирижёра»
+        Сохранить загруженный архив, проверив по заголовку, что это архив «Осьминога»
 
         Имя архива сохраняется, если оно стандартное и свободно; иначе архив получает
         новое имя по времени загрузки. Файл пишется во временный .part со своим именем,
@@ -195,7 +193,7 @@ async def _receive(target: Path, chunks: AsyncIterator[bytes]) -> None:
             # Запись на диск в потоке: загрузка в гигабайты не останавливает ответы сервиса
             await asyncio.to_thread(output.write, chunk)
     if head != MAGIC:
-        raise UploadRejectedError("Файл не является архивом экспорта «Дирижёра»")
+        raise UploadRejectedError("Файл не является архивом экспорта «Осьминога»")
 
 
 def _describe(path: Path) -> StoredFile | None:

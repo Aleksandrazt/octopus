@@ -102,7 +102,7 @@ function Logo({ onClick }: { readonly onClick?: () => void }) {
       <span className="inline-flex size-6 items-center justify-center rounded-md bg-linear-to-br from-orange-400 to-rose-500">
         <Music4 className="size-3.5 text-white" />
       </span>
-      Дирижёр
+      Осьминог
     </NavLink>
   );
 }

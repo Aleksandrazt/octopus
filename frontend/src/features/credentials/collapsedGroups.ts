@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 
 /** Ключ localStorage со свёрнутыми группами списка учётных данных */
-export const COLLAPSED_GROUPS_KEY = "conductor.credentials.collapsedGroups";
+export const COLLAPSED_GROUPS_KEY = "octopus.credentials.collapsedGroups";
 
 function readCollapsed(): ReadonlySet<string> {
   try {

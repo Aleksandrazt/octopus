@@ -25,7 +25,7 @@ export function directoryPicker(): ShowDirectoryPicker | undefined {
     : undefined;
 }
 
-const DB_NAME = "conductor-media";
+const DB_NAME = "octopus-media";
 const STORE = "handles";
 const FOLDER_KEY = "save-folder";
 

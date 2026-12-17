@@ -15,7 +15,7 @@ DEFAULT_BACKUP_DIR: Final = "/backups"
 KEEP_VARIABLE: Final = "BACKUP_KEEP"
 DEFAULT_KEEP: Final = 14
 VOLUMES_DIR_VARIABLE: Final = "BACKUP_VOLUMES_DIR"
-DEFAULT_VOLUMES_DIR: Final = "/var/lib/conductor/volumes"
+DEFAULT_VOLUMES_DIR: Final = "/var/lib/octopus/volumes"
 FILE_SECTIONS: Final = ("diary", "tracker", "publications")
 FILES_OWNER: Final = 10001
 

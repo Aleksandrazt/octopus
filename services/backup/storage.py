@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Final
 
-PREFIX: Final = "conductor-"
+PREFIX: Final = "octopus-"
 SUFFIX: Final = ".cbak"
 PARTIAL_SUFFIX: Final = ".part"
 TIMESTAMP_FORMAT: Final = "%Y%m%d-%H%M%S"

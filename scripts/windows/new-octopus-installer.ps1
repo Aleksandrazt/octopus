@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Собирает установщик «Дирижёра» для переноса на другой компьютер с Windows
+    Собирает установщик «Осьминога» для переноса на другой компьютер с Windows
 
 .DESCRIPTION
     Установщик собирает контейнер exporter, как и кнопка в разделе «Перенос данных»
@@ -9,8 +9,8 @@
       app.zip                 закоммиченный код (git archive HEAD), без .env, секретов,
                               копий и всего, что указано в .gitignore
       data\*.cexp             необязательно: зашифрованный архив данных экспортера
-      install-conductor.ps1,
-      ConductorBlocks.psm1,
+      install-octopus.ps1,
+      OctopusBlocks.psm1,
       blocks.json             установщик и каталог блоков той же версии, что и код
       install.cmd             запуск установщика двойным щелчком
       checksums.sha256        SHA-256 всех файлов; установщик сверяет их перед установкой
@@ -43,11 +43,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $PSScriptRoot 'ConductorBlocks.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'OctopusBlocks.psm1') -Force
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$DataScript = Join-Path $PSScriptRoot 'data-conductor.ps1'
-$InstallerPattern = 'conductor-installer-*.zip'
+$DataScript = Join-Path $PSScriptRoot 'data-octopus.ps1'
+$InstallerPattern = 'octopus-installer-*.zip'
 
 function Get-DataArchiveName {
     <#
@@ -55,7 +55,7 @@ function Get-DataArchiveName {
         Архив данных для установщика: новая выгрузка или готовый файл; без данных — пусто
     #>
     if ($DataArchive) {
-        return Resolve-ConductorArchiveName -RepoRoot $RepoRoot -Name $DataArchive
+        return Resolve-OctopusArchiveName -RepoRoot $RepoRoot -Name $DataArchive
     }
     if (-not $IncludeData) {
         return $null
@@ -71,7 +71,7 @@ function Get-NewestInstaller {
     .SYNOPSIS
         Самый новый установщик в EXPORT_DIR
     #>
-    $dir = Get-ConductorExportDir -RepoRoot $RepoRoot
+    $dir = Get-OctopusExportDir -RepoRoot $RepoRoot
     $newest = Get-ChildItem -LiteralPath $dir -Filter $InstallerPattern -File |
         Sort-Object LastWriteTime | Select-Object -Last 1
     if (-not $newest) {
@@ -84,7 +84,7 @@ $arguments = @('installer')
 $data = Get-DataArchiveName
 if ($data) { $arguments += @('--archive', $data) }
 if ($AllowDirty) { $arguments += '--allow-dirty' }
-Invoke-ConductorExporter -RepoRoot $RepoRoot -Arguments $arguments -NoDeps
+Invoke-OctopusExporter -RepoRoot $RepoRoot -Arguments $arguments -NoDeps
 
 $package = Get-NewestInstaller
 if ($OutputDir) {

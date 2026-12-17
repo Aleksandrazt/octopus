@@ -22,7 +22,7 @@ export async function readSecretsFile(file: Blob): Promise<SecretsFile> {
   }
   const parsed = secretsFileSchema.safeParse(data);
   if (!parsed.success) {
-    throw new ImportFileError("Это не файл экспорта учётных данных Conductor", {
+    throw new ImportFileError("Это не файл экспорта учётных данных Octopus", {
       cause: parsed.error,
     });
   }

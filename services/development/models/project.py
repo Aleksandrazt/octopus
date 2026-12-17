@@ -84,7 +84,7 @@ TASK_QUEUES_SQL = "queue IN ({})".format(", ".join(f"'{queue}'" for queue in Tas
 
 class TaskMark(Base):
     """
-    Своя отметка очерёдности задачи Битрикс24: хранится только в Conductor
+    Своя отметка очерёдности задачи Битрикс24: хранится только в Octopus
     """
 
     __tablename__ = "task_marks"

@@ -190,7 +190,7 @@ describe("экспорт и импорт", () => {
   it("загружает записи из файла и обновляет список", async () => {
     const { user } = openList();
     const file = {
-      format: "conductor.credentials",
+      format: "octopus.credentials",
       version: 1,
       items: [
         {

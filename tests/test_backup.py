@@ -101,7 +101,7 @@ class FakeDatabase:
     База стенда в памяти: дамп — заданные байты, замена запоминает аргументы
     """
 
-    database = "conductor"
+    database = "octopus"
 
     def __init__(self, *, fail_dump: bool = False) -> None:
         """
@@ -149,7 +149,7 @@ def make_stand(root: Path) -> BackupSettings:
     (volumes / "diary" / "2026" / "12").mkdir(parents=True)
     (volumes / "diary" / "2026" / "12" / "photo.jpg").write_bytes(b"\xff\xd8 photo")
     (volumes / "tracker" / "frame.png").write_bytes(b"\x89PNG frame")
-    admin = AdminSettings("postgres", 5432, "conductor", "conductor_admin", "admin-old")
+    admin = AdminSettings("postgres", 5432, "octopus", "octopus_admin", "admin-old")
     return BackupSettings(root / "backups", 3, secrets, volumes, admin)
 
 
@@ -173,7 +173,7 @@ def test_create_writes_encrypted_backup_with_manifest(tmp_path):
 
     created = service.create(PASSPHRASE)
 
-    assert created.path.name == "conductor-20261217-030000.cbak"
+    assert created.path.name == "octopus-20261217-030000.cbak"
     raw = created.path.read_bytes()
     assert b"photo" not in raw and b"old-key" not in raw
     assert created.manifest.secrets.files == 3
@@ -200,7 +200,7 @@ def test_restore_replaces_database_secrets_and_files(tmp_path):
 
     manifest = service.restore(name, PASSPHRASE)
 
-    assert manifest.database == "conductor"
+    assert manifest.database == "octopus"
     assert database.replaced == [(DUMP_BYTES, {"diary": "diary-old"}, "admin-old")]
     assert (diary / "2026" / "12" / "photo.jpg").read_bytes() == b"\xff\xd8 photo"
     assert not (diary / "new.jpg").exists()
@@ -269,8 +269,8 @@ def test_stale_partial_files_are_removed(tmp_path):
     settings = make_stand(tmp_path)
     service, _ = make_service(settings, FakeDatabase())
     settings.backup_dir.mkdir()
-    stale = settings.backup_dir / "conductor-20261210-030000.cbak.part"
-    fresh = settings.backup_dir / "conductor-20261217-025900.cbak.part"
+    stale = settings.backup_dir / "octopus-20261210-030000.cbak.part"
+    fresh = settings.backup_dir / "octopus-20261217-025900.cbak.part"
     for path in (stale, fresh):
         path.write_bytes(b"partial")
     day_ago = datetime(2026, 12, 16, 2, 0, tzinfo=UTC).timestamp()
@@ -334,10 +334,10 @@ def test_backup_name_outside_directory_is_not_resolved(tmp_path):
     Имя копии не выводит за каталог копий
     """
     storage = BackupStorage(tmp_path / "backups", 3)
-    (tmp_path / "conductor-x.cbak").write_bytes(b"")
+    (tmp_path / "octopus-x.cbak").write_bytes(b"")
 
     with pytest.raises(BackupNotFoundError):
-        storage.resolve("../conductor-x.cbak")
+        storage.resolve("../octopus-x.cbak")
 
 
 def test_same_second_backups_keep_order(tmp_path):
@@ -373,10 +373,10 @@ def manifest_bytes(diary_files: int) -> bytes:
     """
     return json.dumps(
         {
-            "format": "conductor-backup",
+            "format": "octopus-backup",
             "version": 1,
             "created_at": "2026-12-17T03:00:00+00:00",
-            "database": "conductor",
+            "database": "octopus",
             "postgres_version": "18.1",
             "secrets": {"files": 0, "bytes": 0},
             "sections": {"diary": {"files": diary_files, "bytes": 4 * diary_files}},

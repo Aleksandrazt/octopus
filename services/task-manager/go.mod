@@ -3,7 +3,7 @@ module task-manager
 go 1.25.1
 
 require (
-	conductor/common-go v0.0.0
+	octopus/common-go v0.0.0
 	github.com/redis/go-redis/v9 v9.17.2
 )
 
@@ -12,4 +12,4 @@ require (
 	github.com/dgryski/go-rendezvous v0.0.0-20200823014737-9f7001d12a5f // indirect
 )
 
-replace conductor/common-go => ../common_go
+replace octopus/common-go => ../common_go

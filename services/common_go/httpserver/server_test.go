@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"conductor/common-go/httpserver"
+	"octopus/common-go/httpserver"
 )
 
 // loopback ограничивает тестовые серверы локальным интерфейсом, чтобы не запрашивать доступ брандмауэра

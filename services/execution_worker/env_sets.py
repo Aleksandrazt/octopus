@@ -43,7 +43,7 @@ URL_VARIABLE: Final = "CREDENTIALS_URL"
 DEFAULT_URL: Final = "http://credentials:8000"
 TOKEN_VARIABLE: Final = "CREDENTIALS_TOKEN"
 # Файл кладёт secrets-init в том secrets-execution-worker
-DEFAULT_TOKEN_FILE: Final = "/run/conductor/secrets/execution-worker_credentials_token"
+DEFAULT_TOKEN_FILE: Final = "/run/octopus/secrets/execution-worker_credentials_token"
 INTERNAL_PATH: Final = "/internal/env-sets"
 TARGET_MAX: Final = 256
 NAME_MAX: Final = 200

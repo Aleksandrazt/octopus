@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"conductor/common-go/scheduling"
-	"conductor/common-go/task"
+	"octopus/common-go/scheduling"
+	"octopus/common-go/task"
 )
 
 // maxAttempts ограничивает число доставок до терминальной ошибки

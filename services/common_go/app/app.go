@@ -9,8 +9,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"conductor/common-go/health"
-	"conductor/common-go/httpserver"
+	"octopus/common-go/health"
+	"octopus/common-go/httpserver"
 )
 
 // Routes регистрирует дополнительные маршруты сервиса

@@ -20,7 +20,7 @@ from services.db_init.config import (
 )
 from services.db_init.provisioner import DatabaseProvisioner, Outcome
 
-DATABASE = "conductor"
+DATABASE = "octopus"
 ADMIN_ENV = {"POSTGRES_DB": DATABASE, "POSTGRES_USER": "admin", "POSTGRES_PASSWORD": "secret"}
 
 
@@ -110,8 +110,8 @@ def admin() -> AdminSettings:
     """
     Подключение с правом создавать роли из DB_* тестового окружения
     """
-    if environ.get("CONDUCTOR_TEST_POSTGRES") != "1":
-        pytest.skip("Для теста PostgreSQL задай CONDUCTOR_TEST_POSTGRES=1 и DB_*")
+    if environ.get("OCTOPUS_TEST_POSTGRES") != "1":
+        pytest.skip("Для теста PostgreSQL задай OCTOPUS_TEST_POSTGRES=1 и DB_*")
     return AdminSettings(
         host=environ["DB_HOST"],
         port=int(environ.get("DB_PORT", "5432")),

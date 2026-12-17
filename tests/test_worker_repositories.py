@@ -51,7 +51,7 @@ def development_returning(local_path: str):
 @pytest.mark.parametrize(
     ("local_path", "host_root", "relative"),
     [
-        (r"F:\Code\conductor", r"F:\Code", "conductor"),
+        (r"F:\Code\octopus", r"F:\Code", "octopus"),
         ("f:/code/Shop/api", "F:\\Code\\", "Shop/api"),
         ("/home/me/code/app", "/home/me/code", "app"),
     ],

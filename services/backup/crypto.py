@@ -24,7 +24,7 @@ NONCE_PREFIX_BYTES: Final = 7
 TAG_BYTES: Final = 16
 KEY_BYTES: Final = 32
 VERIFIER_BYTES: Final = 16
-VERIFIER_LABEL: Final = b"conductor-backup-passphrase"
+VERIFIER_LABEL: Final = b"octopus-backup-passphrase"
 DEFAULT_CHUNK_BYTES: Final = 1024 * 1024
 DEFAULT_LOG_N: Final = 17
 DEFAULT_R: Final = 8
@@ -100,10 +100,12 @@ class _Header:
         Разобрать заголовок и проверить его поля
         """
         if len(data) != HEADER.size:
-            raise BackupCryptoError("Файл слишком короткий для копии «Дирижёра»")
+            raise BackupCryptoError("Файл слишком короткий для копии «Осьминога»")
         magic, log_n, r, p, salt, prefix, chunk_bytes, verifier = HEADER.unpack(data)
         if magic != MAGIC:
-            raise BackupCryptoError("Файл не является копией «Дирижёра» или его версия не известна")
+            raise BackupCryptoError(
+                "Файл не является копией «Осьминога» или его версия не известна"
+            )
         kdf = KdfParams(log_n=log_n, r=r, p=p)
         kdf.check_limits()
         if not 0 < chunk_bytes <= MAX_CHUNK_BYTES:

@@ -30,7 +30,7 @@ import { TextEditor } from "./TextEditor";
 import { VersionsTab } from "./VersionsTab";
 
 /** Ключ localStorage: развёрнут ли план; по умолчанию открыт, в него подглядывают по ходу */
-const PLAN_PANEL_KEY = "conductor.publications.planPanelOpen";
+const PLAN_PANEL_KEY = "octopus.publications.planPanelOpen";
 
 /** Открытая публикация: редактор, картинки, цитаты, версии и план */
 export function PublicationPage() {

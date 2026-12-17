@@ -125,7 +125,7 @@ class SaveFolder {
     }
     try {
       const handle = await picker({
-        id: "conductor-media",
+        id: "octopus-media",
         mode: "readwrite",
         startIn: "pictures",
       });

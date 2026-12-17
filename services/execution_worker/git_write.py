@@ -49,7 +49,7 @@ def reserve_task(git_directory: Path, task_id: UUID) -> None:
     """
     Резервирует UUID в общем каталоге Git перед первым исполнением
     """
-    receipts = git_directory / "conductor-operations"
+    receipts = git_directory / "octopus-operations"
     try:
         receipts.mkdir(exist_ok=True)
         (receipts / str(task_id)).touch(exist_ok=False)

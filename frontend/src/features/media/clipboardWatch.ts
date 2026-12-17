@@ -30,7 +30,7 @@ export async function imageSignature(blob: Blob): Promise<string> {
 
 /**
  * Подхватывать новый снимок из буфера, когда пользователь возвращается во вкладку:
- * Win+Shift+S в любом приложении, щелчок по «Дирижёру» — и снимок уже в редакторе.
+ * Win+Shift+S в любом приложении, щелчок по «Осьминогу» — и снимок уже в редакторе.
  * Снимок, который лежал в буфере до включения, не открывается
  */
 export function useClipboardWatch(enabled: boolean, onImage: (image: Blob) => void) {

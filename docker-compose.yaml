@@ -1,3 +1,6 @@
+# Имя проекта Compose и его томов не зависит от имени папки, в которой лежит стенд
+name: octopus
+
 x-python-service: &python-service
     healthcheck:
         test:
@@ -26,7 +29,7 @@ x-verification-timeouts: &verification-timeouts
 x-database: &database
     DB_HOST: postgres
     DB_PORT: "5432"
-    DB_NAME: ${POSTGRES_DB:-conductor}
+    DB_NAME: ${POSTGRES_DB:-octopus}
 
 x-postgres-dependency: &postgres-dependency
     postgres:
@@ -68,11 +71,11 @@ services:
         environment:
             <<: *database
             DB_USER: development
-            DB_PASSWORD_FILE: /run/conductor/secrets/development_db_password
+            DB_PASSWORD_FILE: /run/octopus/secrets/development_db_password
             # Токен Credentials для записи bitrix.webhook_url
-            CREDENTIALS_TOKEN_FILE: /run/conductor/secrets/development_credentials_token
+            CREDENTIALS_TOKEN_FILE: /run/octopus/secrets/development_credentials_token
         volumes:
-            - secrets-development:/run/conductor/secrets:ro
+            - secrets-development:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
 
     workflow:
@@ -80,9 +83,9 @@ services:
         environment:
             <<: [*verification-timeouts, *database]
             DB_USER: workflow
-            DB_PASSWORD_FILE: /run/conductor/secrets/workflow_db_password
+            DB_PASSWORD_FILE: /run/octopus/secrets/workflow_db_password
         volumes:
-            - secrets-workflow:/run/conductor/secrets:ro
+            - secrets-workflow:/run/octopus/secrets:ro
         build:
             context: .
             dockerfile: ./services/images/python/Dockerfile
@@ -113,10 +116,10 @@ services:
         environment:
             <<: *database
             DB_USER: publications
-            DB_PASSWORD_FILE: /run/conductor/secrets/publications_db_password
+            DB_PASSWORD_FILE: /run/octopus/secrets/publications_db_password
         volumes:
-            - publication_files:/var/lib/conductor/files
-            - secrets-publications:/run/conductor/secrets:ro
+            - publication_files:/var/lib/octopus/files
+            - secrets-publications:/run/octopus/secrets:ro
         depends_on:
             <<: *postgres-dependency
             credentials:
@@ -137,10 +140,10 @@ services:
         environment:
             <<: *database
             DB_USER: diary
-            DB_PASSWORD_FILE: /run/conductor/secrets/diary_db_password
+            DB_PASSWORD_FILE: /run/octopus/secrets/diary_db_password
         volumes:
-            - diary_files:/var/lib/conductor/files
-            - secrets-diary:/run/conductor/secrets:ro
+            - diary_files:/var/lib/octopus/files
+            - secrets-diary:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
 
     wishlist:
@@ -158,9 +161,9 @@ services:
         environment:
             <<: *database
             DB_USER: wishlist
-            DB_PASSWORD_FILE: /run/conductor/secrets/wishlist_db_password
+            DB_PASSWORD_FILE: /run/octopus/secrets/wishlist_db_password
         volumes:
-            - secrets-wishlist:/run/conductor/secrets:ro
+            - secrets-wishlist:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
 
     # Трекер фильмов, сериалов, игр и книг. Кнопка «Добавить в дневник» пишет в Diary
@@ -181,12 +184,12 @@ services:
         environment:
             <<: *database
             DB_USER: tracker
-            DB_PASSWORD_FILE: /run/conductor/secrets/tracker_db_password
+            DB_PASSWORD_FILE: /run/octopus/secrets/tracker_db_password
         volumes:
-            - tracker_files:/var/lib/conductor/files
+            - tracker_files:/var/lib/octopus/files
             # Фильмы и книги не входят в резервную копию; TRACKER_MEDIA_DIR — папка на большом диске
-            - ${TRACKER_MEDIA_DIR:-tracker_media}:/var/lib/conductor/media
-            - secrets-tracker:/run/conductor/secrets:ro
+            - ${TRACKER_MEDIA_DIR:-tracker_media}:/var/lib/octopus/media
+            - secrets-tracker:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
 
     # Планы на день: свои дела, регулярные дела, события календаря iCloud и подсказки
@@ -206,10 +209,10 @@ services:
         environment:
             <<: *database
             DB_USER: planner
-            DB_PASSWORD_FILE: /run/conductor/secrets/planner_db_password
-            CREDENTIALS_TOKEN_FILE: /run/conductor/secrets/planner_credentials_token
+            DB_PASSWORD_FILE: /run/octopus/secrets/planner_db_password
+            CREDENTIALS_TOKEN_FILE: /run/octopus/secrets/planner_credentials_token
         volumes:
-            - secrets-planner:/run/conductor/secrets:ro
+            - secrets-planner:/run/octopus/secrets:ro
         depends_on:
             <<: *postgres-dependency
             credentials:
@@ -230,10 +233,10 @@ services:
             - path: ./services/telegram/.env
               required: false
         environment:
-            CREDENTIALS_TOKEN_FILE: /run/conductor/secrets/telegram_credentials_token
-            WATCH_LINK_KEY_FILE: /run/conductor/secrets/watch_link_key
+            CREDENTIALS_TOKEN_FILE: /run/octopus/secrets/telegram_credentials_token
+            WATCH_LINK_KEY_FILE: /run/octopus/secrets/watch_link_key
         volumes:
-            - secrets-telegram:/run/conductor/secrets:ro
+            - secrets-telegram:/run/octopus/secrets:ro
         depends_on:
             secrets-init:
                 condition: service_completed_successfully
@@ -262,11 +265,11 @@ services:
         ports:
             - "${WATCH_BIND:-0.0.0.0}:${WATCH_PORT:-8090}:8000"
         environment:
-            WATCH_LINK_KEY_FILE: /run/conductor/secrets/watch_link_key
+            WATCH_LINK_KEY_FILE: /run/octopus/secrets/watch_link_key
             TRACKER_URL: http://tracker:8000
             TELEGRAM_TIMEZONE: "${TELEGRAM_TIMEZONE:-Europe/Moscow}"
         volumes:
-            - secrets-telegram-watch:/run/conductor/secrets:ro
+            - secrets-telegram-watch:/run/octopus/secrets:ro
         depends_on:
             secrets-init:
                 condition: service_completed_successfully
@@ -287,11 +290,11 @@ services:
         environment:
             <<: *database
             DB_USER: roadmap
-            DB_PASSWORD_FILE: /run/conductor/secrets/roadmap_db_password
+            DB_PASSWORD_FILE: /run/octopus/secrets/roadmap_db_password
             ROADMAP_FILE: /app/docs/progress.md
         volumes:
             - ./docs:/app/docs:ro
-            - secrets-roadmap:/run/conductor/secrets:ro
+            - secrets-roadmap:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
 
     credentials:
@@ -309,11 +312,11 @@ services:
         environment:
             <<: *database
             DB_USER: credentials
-            DB_PASSWORD_FILE: /run/conductor/secrets/credentials_db_password
-            CREDENTIALS_KEYS_FILE: /run/conductor/secrets/credentials_keys
-            SERVICE_TOKENS_FILE: /run/conductor/secrets/credentials_service_tokens
+            DB_PASSWORD_FILE: /run/octopus/secrets/credentials_db_password
+            CREDENTIALS_KEYS_FILE: /run/octopus/secrets/credentials_keys
+            SERVICE_TOKENS_FILE: /run/octopus/secrets/credentials_service_tokens
         volumes:
-            - secrets-credentials:/run/conductor/secrets:ro
+            - secrets-credentials:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
 
     execution-worker:
@@ -352,7 +355,7 @@ services:
               required: false
         # Токен Credentials с доступом только к наборам env проектов
         volumes:
-            - secrets-execution-worker:/run/conductor/secrets:ro
+            - secrets-execution-worker:/run/octopus/secrets:ro
             # Незаданный слот монтирует пустую заглушку, Worker его пропускает
             - "${CODE_ROOT_1:-./.code-roots/1}:/code/1"
             - "${CODE_ROOT_2:-./.code-roots/2}:/code/2"
@@ -429,19 +432,19 @@ services:
         user: "0:0"
         network_mode: none
         volumes:
-            - secrets:/run/conductor/secrets
-            - secrets-credentials:/run/conductor/services/credentials
-            - secrets-development:/run/conductor/services/development
-            - secrets-diary:/run/conductor/services/diary
-            - secrets-execution-worker:/run/conductor/services/execution-worker
-            - secrets-planner:/run/conductor/services/planner
-            - secrets-publications:/run/conductor/services/publications
-            - secrets-roadmap:/run/conductor/services/roadmap
-            - secrets-telegram:/run/conductor/services/telegram
-            - secrets-telegram-watch:/run/conductor/services/telegram-watch
-            - secrets-tracker:/run/conductor/services/tracker
-            - secrets-wishlist:/run/conductor/services/wishlist
-            - secrets-workflow:/run/conductor/services/workflow
+            - secrets:/run/octopus/secrets
+            - secrets-credentials:/run/octopus/services/credentials
+            - secrets-development:/run/octopus/services/development
+            - secrets-diary:/run/octopus/services/diary
+            - secrets-execution-worker:/run/octopus/services/execution-worker
+            - secrets-planner:/run/octopus/services/planner
+            - secrets-publications:/run/octopus/services/publications
+            - secrets-roadmap:/run/octopus/services/roadmap
+            - secrets-telegram:/run/octopus/services/telegram
+            - secrets-telegram-watch:/run/octopus/services/telegram-watch
+            - secrets-tracker:/run/octopus/services/tracker
+            - secrets-wishlist:/run/octopus/services/wishlist
+            - secrets-workflow:/run/octopus/services/workflow
         restart: "no"
 
     # Одноразовый запуск: создаёт недостающие роли и схемы сервисов по паролям из тома secrets
@@ -456,11 +459,11 @@ services:
         environment:
             DB_HOST: postgres
             DB_PORT: "5432"
-            POSTGRES_DB: ${POSTGRES_DB:-conductor}
-            POSTGRES_USER: ${POSTGRES_USER:-conductor_admin}
-            POSTGRES_PASSWORD_FILE: /run/conductor/secrets/postgres_password
+            POSTGRES_DB: ${POSTGRES_DB:-octopus}
+            POSTGRES_USER: ${POSTGRES_USER:-octopus_admin}
+            POSTGRES_PASSWORD_FILE: /run/octopus/secrets/postgres_password
         volumes:
-            - secrets:/run/conductor/secrets:ro
+            - secrets:/run/octopus/secrets:ro
         depends_on:
             postgres:
                 condition: service_healthy
@@ -474,17 +477,17 @@ services:
         environment:
             DB_HOST: postgres
             DB_PORT: "5432"
-            POSTGRES_DB: ${POSTGRES_DB:-conductor}
-            POSTGRES_USER: ${POSTGRES_USER:-conductor_admin}
-            POSTGRES_PASSWORD_FILE: /run/conductor/secrets/postgres_password
+            POSTGRES_DB: ${POSTGRES_DB:-octopus}
+            POSTGRES_USER: ${POSTGRES_USER:-octopus_admin}
+            POSTGRES_PASSWORD_FILE: /run/octopus/secrets/postgres_password
             BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:-}
             BACKUP_KEEP: ${BACKUP_KEEP:-14}
         volumes:
             - ${BACKUP_DIR:-./backups}:/backups
-            - secrets:/run/conductor/secrets
-            - diary_files:/var/lib/conductor/volumes/diary
-            - tracker_files:/var/lib/conductor/volumes/tracker
-            - publication_files:/var/lib/conductor/volumes/publications
+            - secrets:/run/octopus/secrets
+            - diary_files:/var/lib/octopus/volumes/diary
+            - tracker_files:/var/lib/octopus/volumes/tracker
+            - publication_files:/var/lib/octopus/volumes/publications
         depends_on:
             postgres:
                 condition: service_healthy
@@ -500,22 +503,22 @@ services:
         environment:
             DB_HOST: postgres
             DB_PORT: "5432"
-            POSTGRES_DB: ${POSTGRES_DB:-conductor}
-            POSTGRES_USER: ${POSTGRES_USER:-conductor_admin}
-            POSTGRES_PASSWORD_FILE: /run/conductor/secrets/postgres_password
+            POSTGRES_DB: ${POSTGRES_DB:-octopus}
+            POSTGRES_USER: ${POSTGRES_USER:-octopus_admin}
+            POSTGRES_PASSWORD_FILE: /run/octopus/secrets/postgres_password
             # EXPORT_PASSPHRASE сюда не передаётся: HTTP API получает пароль в запросе, а
-            # разовым командам его передаёт Invoke-ConductorExporter (docker compose run -e)
-            EXPORT_SERVICE_SECRETS_DIR: /run/conductor/services
+            # разовым командам его передаёт Invoke-OctopusExporter (docker compose run -e)
+            EXPORT_SERVICE_SECRETS_DIR: /run/octopus/services
             EXPORT_REPOSITORY_DIR: /repo
         volumes:
             - ${EXPORT_DIR:-./exports}:/exports
             # Запись нужна, чтобы добавить ключи Credentials из архива: в общий том и в
             # копию Credentials, которую сервис перечитывает сам
-            - secrets:/run/conductor/secrets
-            - secrets-credentials:/run/conductor/services/credentials
-            - diary_files:/var/lib/conductor/volumes/diary
-            - tracker_files:/var/lib/conductor/volumes/tracker
-            - publication_files:/var/lib/conductor/volumes/publications
+            - secrets:/run/octopus/secrets
+            - secrets-credentials:/run/octopus/services/credentials
+            - diary_files:/var/lib/octopus/volumes/diary
+            - tracker_files:/var/lib/octopus/volumes/tracker
+            - publication_files:/var/lib/octopus/volumes/publications
             # Код для сборки установщика: только чтение, в установщик идёт git archive HEAD
             - .:/repo:ro
         depends_on:
@@ -527,14 +530,14 @@ services:
     postgres:
         image: postgres:18-alpine
         environment:
-            POSTGRES_DB: ${POSTGRES_DB:-conductor}
-            POSTGRES_USER: ${POSTGRES_USER:-conductor_admin}
-            POSTGRES_PASSWORD_FILE: /run/conductor/secrets/postgres_password
+            POSTGRES_DB: ${POSTGRES_DB:-octopus}
+            POSTGRES_USER: ${POSTGRES_USER:-octopus_admin}
+            POSTGRES_PASSWORD_FILE: /run/octopus/secrets/postgres_password
         ports:
             - "127.0.0.1:15432:5432"
         volumes:
             - postgres_data:/var/lib/postgresql
-            - secrets:/run/conductor/secrets:ro
+            - secrets:/run/octopus/secrets:ro
         depends_on:
             secrets-init:
                 condition: service_completed_successfully

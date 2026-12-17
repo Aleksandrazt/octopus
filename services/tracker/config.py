@@ -9,11 +9,11 @@ from typing import Final, Self
 
 from services.common.config import optional_url
 
-DEFAULT_FILES_DIR: Final = "/var/lib/conductor/files"
+DEFAULT_FILES_DIR: Final = "/var/lib/octopus/files"
 DEFAULT_MAX_IMAGE_BYTES: Final = 20 * 1024 * 1024
 DEFAULT_MAX_IMPORT_BYTES: Final = 20 * 1024 * 1024
 # Фильмы и сериалы лежат отдельно от кадров: этот каталог не попадает в резервную копию
-DEFAULT_MEDIA_DIR: Final = "/var/lib/conductor/media"
+DEFAULT_MEDIA_DIR: Final = "/var/lib/octopus/media"
 DEFAULT_MAX_VIDEO_BYTES: Final = 100 * 1024**3
 DEFAULT_MAX_DOCUMENT_BYTES: Final = 1024**3
 

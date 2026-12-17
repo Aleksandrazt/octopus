@@ -122,7 +122,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     """
     Разобрать команду и её аргументы
     """
-    parser = argparse.ArgumentParser(prog="backup", description="Резервные копии «Дирижёра»")
+    parser = argparse.ArgumentParser(prog="backup", description="Резервные копии «Осьминога»")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("create", help="создать копию и удалить старые")
     commands.add_parser("list", help="перечислить копии")

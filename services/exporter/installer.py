@@ -1,12 +1,12 @@
 """
-Сборка установщика для переноса «Дирижёра» на другой компьютер с Windows
+Сборка установщика для переноса «Осьминога» на другой компьютер с Windows
 
 Установщик — один zip, внутри:
     app.zip                 закоммиченный код (git archive HEAD), без .env, секретов,
                             копий и всего, что указано в .gitignore
     data/<архив>.cexp       необязательно: зашифрованный архив данных экспортера
-    install-conductor.ps1,
-    ConductorBlocks.psm1,
+    install-octopus.ps1,
+    OctopusBlocks.psm1,
     blocks.json             установщик и каталог блоков той же версии, что и код
     install.cmd             запуск установщика двойным щелчком
     checksums.sha256        SHA-256 всех файлов в формате sha256sum
@@ -22,7 +22,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Final, Protocol
 
-INSTALLER_PREFIX: Final = "conductor-installer-"
+INSTALLER_PREFIX: Final = "octopus-installer-"
 INSTALLER_SUFFIX: Final = ".zip"
 TIMESTAMP_FORMAT: Final = "%Y%m%d-%H%M%S"
 APP_ARCHIVE: Final = "app.zip"
@@ -31,14 +31,14 @@ CHECKSUMS_FILE: Final = "checksums.sha256"
 LAUNCHER_FILE: Final = "install.cmd"
 # Файлы установщика берутся из app.zip, поэтому всегда совпадают по версии с кодом
 INSTALLER_SOURCES: Final = (
-    "scripts/windows/install-conductor.ps1",
-    "scripts/windows/ConductorBlocks.psm1",
+    "scripts/windows/install-octopus.ps1",
+    "scripts/windows/OctopusBlocks.psm1",
     "scripts/windows/blocks.json",
 )
 LAUNCHER: Final = (
     "@echo off\r\n"
     "chcp 65001 >nul\r\n"
-    'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-conductor.ps1" %*\r\n'
+    'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-octopus.ps1" %*\r\n'
     "pause\r\n"
 )
 HASH_CHUNK: Final = 2**20

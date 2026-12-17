@@ -7,7 +7,7 @@ import { apiUrl } from "@/mocks/url";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
 
-const ARCHIVE = "conductor-export-20261201-080000.cexp";
+const ARCHIVE = "octopus-export-20261201-080000.cexp";
 
 describe("раздел «Перенос данных»", () => {
   it("создаёт архив выбранных блоков и показывает его в списке", async () => {
@@ -30,7 +30,7 @@ describe("раздел «Перенос данных»", () => {
     expect(within(jobs).getByRole("table", { name: "Опись архива" })).toBeVisible();
     expect(exporterRequests).toEqual([{ kind: "export", blocks: ["credentials", "diary"] }]);
     const files = screen.getByRole("list", { name: "Файлы" });
-    expect(await within(files).findByText("conductor-export-20261217-120001.cexp")).toBeVisible();
+    expect(await within(files).findByText("octopus-export-20261217-120001.cexp")).toBeVisible();
     expect(within(card).getByLabelText("Пароль архива")).toHaveValue("");
   });
 
@@ -102,16 +102,16 @@ describe("раздел «Перенос данных»", () => {
     await user.click(within(card).getByRole("button", { name: "Собрать установщик" }));
 
     const jobs = await screen.findByRole("region", { name: "Задания" });
-    expect(await within(jobs).findByText(/данные conductor-export-20261201/)).toBeVisible();
+    expect(await within(jobs).findByText(/данные octopus-export-20261201/)).toBeVisible();
     expect(exporterRequests).toEqual([{ kind: "installer", archive: ARCHIVE }]);
     const files = screen.getByRole("list", { name: "Файлы" });
     expect(
       await within(files).findByRole("link", {
-        name: "Скачать conductor-installer-20261217-120001-a8c9a0d.zip",
+        name: "Скачать octopus-installer-20261217-120001-a8c9a0d.zip",
       }),
     ).toHaveAttribute(
       "href",
-      expect.stringMatching(/\/exporter\/files\/conductor-installer-20261217-120001-a8c9a0d\.zip$/),
+      expect.stringMatching(/\/exporter\/files\/octopus-installer-20261217-120001-a8c9a0d\.zip$/),
     );
   });
 
@@ -122,7 +122,7 @@ describe("раздел «Перенос данных»", () => {
     await within(files).findByText(ARCHIVE);
     const archive = new File([new Uint8Array([67, 78, 68])], "с флешки.cexp");
     await user.upload(screen.getByLabelText("Файл архива"), archive);
-    expect(await within(files).findByText("conductor-export-20261217-110000.cexp")).toBeVisible();
+    expect(await within(files).findByText("octopus-export-20261217-110000.cexp")).toBeVisible();
 
     await user.click(within(files).getByRole("button", { name: `Удалить ${ARCHIVE}` }));
     const confirm = await screen.findByRole("alertdialog", { name: "Удалить файл?" });

@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"conductor/common-go/app"
 	"github.com/redis/go-redis/v9"
+	"octopus/common-go/app"
 )
 
 // serviceName задаёт имя сервиса в логах и проверке состояния

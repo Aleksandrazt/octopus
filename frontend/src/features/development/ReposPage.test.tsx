@@ -185,11 +185,11 @@ describe("репозитории", () => {
     expect(await dialog.findByText("В этой папке нет Git-репозитория")).toBeInTheDocument();
 
     await user.clear(path);
-    await user.type(path, "F:\\Code\\conductor");
+    await user.type(path, "F:\\Code\\octopus");
     await user.tab();
     await waitFor(() =>
       expect(dialog.getByRole("textbox", { name: /Удалённый репозиторий/u })).toHaveValue(
-        "git@github.com:me/conductor.git",
+        "git@github.com:me/octopus.git",
       ),
     );
   });

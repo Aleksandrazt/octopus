@@ -34,7 +34,7 @@ const dateTimeFormat = new Intl.DateTimeFormat("ru-RU", {
 
 /**
  * Раздел «Перенос данных»: архивы данных блоков, импорт без дублей и установщик
- * для переноса «Дирижёра» на другой компьютер
+ * для переноса «Осьминога» на другой компьютер
  */
 export function ExporterPage() {
   const jobs = useJobs();
@@ -366,7 +366,7 @@ function FileRow({ file, busy, onImport, onDelete }: FileRowProps) {
   );
 }
 
-/** Сборка установщика для переноса «Дирижёра» на другой компьютер с Windows */
+/** Сборка установщика для переноса «Осьминога» на другой компьютер с Windows */
 function InstallerCard({ busy }: { readonly busy: boolean }) {
   const source = useInstallerSource();
   const files = useFiles();

@@ -10,7 +10,7 @@ describe("файл экспорта", () => {
   });
 
   it("читает файл экспорта", async () => {
-    const file = { format: "conductor.credentials", version: 1, items: [] };
+    const file = { format: "octopus.credentials", version: 1, items: [] };
 
     await expect(readSecretsFile(blob(JSON.stringify(file)))).resolves.toEqual(file);
   });
@@ -23,7 +23,7 @@ describe("файл экспорта", () => {
 
   it("отклоняет чужой формат", async () => {
     await expect(readSecretsFile(blob('{"items": []}'))).rejects.toThrow(
-      "Это не файл экспорта учётных данных Conductor",
+      "Это не файл экспорта учётных данных Octopus",
     );
   });
 });

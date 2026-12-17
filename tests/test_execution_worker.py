@@ -235,7 +235,7 @@ def test_write_in_linked_worktree(repository, tmp_path):
         task_id=task_id,
     )
     assert state["result"]["state"]["branch"] == "linked"
-    assert (repository / ".git" / "conductor-operations" / str(task_id)).is_file()
+    assert (repository / ".git" / "octopus-operations" / str(task_id)).is_file()
 
 
 def test_unexpected_failure_is_terminal(tmp_path, caplog):

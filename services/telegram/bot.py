@@ -63,7 +63,7 @@ MENU_COMMANDS: Final[Mapping[str, str]] = {
 MENU_ROWS: Final = (("📅 Сегодня", "📆 Завтра"), ("🎬 Трекер", "❓ Помощь"))
 HELP_TEXT: Final = "\n".join(
     [
-        bold("Дирижёр"),
+        bold("Осьминог"),
         "",
         "Кнопки под полем ввода открывают план дня и трекер. Команды:",
         *(f"/{name} — {html(text)}" for name, text in COMMANDS.items()),
@@ -72,7 +72,7 @@ HELP_TEXT: Final = "\n".join(
         "кадры и файлы. Из приложения сюда можно прислать план дня и карточку трекера.",
     ]
 )
-GREETING: Final = f"👋 Привет! Я бот «Дирижёра».\n\n{HELP_TEXT}"
+GREETING: Final = f"👋 Привет! Я бот «Осьминога».\n\n{HELP_TEXT}"
 # Как кнопки называются в журнале
 BUTTON_LABELS: Final[Mapping[Action, str]] = {
     Action.DAY: "день",
