@@ -1,27 +1,91 @@
 """
 Разбор документа планов в формате Markdown
 
-Документ устроен так: заголовок первого уровня — название, строка «Обновлено: …»,
-части второго уровня, разделы третьего уровня с пунктами «- [x]» и «- [ ]».
-Продолжение пункта идёт на следующих строках с отступом. Таблица в части
-«Карта этапов» даёт этапы.
+Документ устроен так: заголовок первого уровня — название, части второго уровня,
+разделы третьего уровня с пунктами «- [x]» и «- [ ]». Продолжение пункта идёт на
+следующих строках с отступом. Таблица в части «Карта этапов» даёт этапы. В начале
+текста пункта могут стоять метки состояния и приоритета в квадратных скобках,
+например «- [ ] [в работе] [высокий приоритет] Текст»; их пишет выгрузка планов.
 """
 
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Final
 
-from services.roadmap.schema import PlanItem, PlanPart, PlanSection, Roadmap, Stage
+from services.roadmap.enums import ItemPriority, ItemStatus
 
 STAGES_PART: Final = "Карта этапов"
-UPDATED_PREFIX: Final = "Обновлено:"
-# Пункт без заголовка третьего уровня попадает в раздел с названием части
+STAGES_HEADER: Final = ("Этап", "Статус", "Результат")
 CHECKBOX: Final = re.compile(r"^- \[(?P<mark>[ xX])\] (?P<text>.*)$")
 LINK: Final = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 TABLE_SEPARATOR: Final = re.compile(r"^\|[\s:|-]+\|$")
+LEADING_TAG: Final = re.compile(r"^\[(?P<tag>[^\]]+)\]\s*")
 CONTINUATION_INDENT: Final = "  "
+# Метки, которыми выгрузка отмечает состояние и приоритет пункта
+STATUS_TAGS: Final[dict[ItemStatus, str]] = {
+    ItemStatus.IN_PROGRESS: "в работе",
+    ItemStatus.CANCELLED: "отменено",
+}
+PRIORITY_TAGS: Final[dict[ItemPriority, str]] = {
+    ItemPriority.HIGH: "высокий приоритет",
+    ItemPriority.MEDIUM: "средний приоритет",
+    ItemPriority.LOW: "низкий приоритет",
+}
+_STATUS_BY_TAG: Final = {tag: status for status, tag in STATUS_TAGS.items()}
+_PRIORITY_BY_TAG: Final = {tag: priority for priority, tag in PRIORITY_TAGS.items()}
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedItem:
+    """
+    Пункт документа
+    """
+
+    text: str
+    status: ItemStatus
+    priority: ItemPriority | None = None
+
+
+@dataclass(slots=True)
+class ParsedSection:
+    """
+    Раздел документа; пункты части без заголовка третьего уровня идут в раздел с её именем
+    """
+
+    title: str
+    items: list[ParsedItem] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class ParsedPart:
+    """
+    Часть документа второго уровня
+    """
+
+    title: str
+    sections: list[ParsedSection] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedStage:
+    """
+    Строка карты этапов
+    """
+
+    title: str
+    status: str
+    result: str
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedRoadmap:
+    """
+    Части с пунктами и карта этапов документа
+    """
+
+    parts: list[ParsedPart]
+    stages: list[ParsedStage]
 
 
 def plain(text: str) -> str:
@@ -38,55 +102,22 @@ def table_cells(line: str) -> list[str]:
     return [plain(cell) for cell in line.strip().strip("|").split("|")]
 
 
-@dataclass
-class _Section:
+def parse_item(text: str, checked: bool) -> ParsedItem:
     """
-    Раздел в процессе разбора
+    Выделить из текста пункта метки состояния и приоритета; неизвестные метки остаются в тексте
     """
-
-    title: str
-    items: list[list[str]] = field(default_factory=list)
-    marks: list[bool] = field(default_factory=list)
-
-    def build(self) -> PlanSection:
-        """
-        Собрать модель раздела, склеив строки продолжения пунктов
-        """
-        return PlanSection(
-            title=self.title,
-            items=[
-                PlanItem(text=plain(" ".join(lines)), done=done)
-                for lines, done in zip(self.items, self.marks, strict=True)
-            ],
-        )
-
-
-@dataclass
-class _Part:
-    """
-    Часть в процессе разбора
-    """
-
-    title: str
-    sections: list[_Section] = field(default_factory=list)
-
-    def current(self) -> _Section:
-        """
-        Раздел, куда идут пункты; без заголовка третьего уровня — раздел с именем части
-        """
-        if not self.sections:
-            self.sections.append(_Section(self.title))
-        return self.sections[-1]
-
-    def build(self) -> PlanPart:
-        """
-        Собрать модель части без пустых разделов-заглушек
-        """
-        sections = [section.build() for section in self.sections]
-        return PlanPart(
-            title=self.title,
-            sections=[s for s in sections if s.items or s.title != self.title],
-        )
+    status = ItemStatus.DONE if checked else ItemStatus.PLANNED
+    priority = None
+    while match := LEADING_TAG.match(text):
+        tag = match["tag"].strip().lower()
+        if tag in _STATUS_BY_TAG:
+            status = _STATUS_BY_TAG[tag]
+        elif tag in _PRIORITY_BY_TAG:
+            priority = _PRIORITY_BY_TAG[tag]
+        else:
+            break
+        text = text[match.end() :]
+    return ParsedItem(text=plain(text), status=status, priority=priority)
 
 
 def _lines(text: str) -> Iterator[str]:
@@ -102,41 +133,72 @@ def _lines(text: str) -> Iterator[str]:
             yield line.rstrip()
 
 
-def parse_roadmap(text: str, modified_at: datetime) -> Roadmap:
+@dataclass
+class _Builder:
+    """
+    Состояние разбора: части, этапы и пункт, к которому идут строки продолжения
+    """
+
+    parts: list[ParsedPart] = field(default_factory=list)
+    stages: list[ParsedStage] = field(default_factory=list)
+    lines: list[str] | None = None
+    checked: bool = False
+
+    def section(self) -> ParsedSection:
+        """
+        Раздел, куда идут пункты; без заголовка третьего уровня — раздел с именем части
+        """
+        part = self.parts[-1]
+        if not part.sections:
+            part.sections.append(ParsedSection(part.title))
+        return part.sections[-1]
+
+    def finish_item(self) -> None:
+        """
+        Склеить строки накопленного пункта и добавить его в текущий раздел
+        """
+        if self.lines is not None:
+            self.section().items.append(parse_item(" ".join(self.lines), self.checked))
+            self.lines = None
+
+    def stage(self, line: str) -> None:
+        """
+        Добавить строку таблицы этапов, пропустив заголовок и разделитель
+        """
+        cells = table_cells(line)
+        if not TABLE_SEPARATOR.match(line) and len(cells) >= 3 and cells[0] != STAGES_HEADER[0]:
+            self.stages.append(ParsedStage(title=cells[0], status=cells[1], result=cells[2]))
+
+    def build(self) -> ParsedRoadmap:
+        """
+        Собрать результат без пустых разделов и частей
+        """
+        self.finish_item()
+        parts = []
+        for part in self.parts:
+            part.sections = [s for s in part.sections if s.items or s.title != part.title]
+            if part.sections:
+                parts.append(part)
+        return ParsedRoadmap(parts=parts, stages=self.stages)
+
+
+def parse_roadmap(text: str) -> ParsedRoadmap:
     """
     Разобрать документ планов
     """
-    title, updated = "", None
-    parts: list[_Part] = []
-    stages: list[Stage] = []
-    in_item = False
+    builder = _Builder()
     for line in _lines(text):
-        if line.startswith("# "):
-            title = plain(line[2:])
-        elif line.startswith(UPDATED_PREFIX) and updated is None:
-            updated = line.removeprefix(UPDATED_PREFIX).strip().rstrip(".")
-        elif line.startswith("## "):
-            parts.append(_Part(plain(line[3:])))
-        elif line.startswith("### ") and parts:
-            parts[-1].sections.append(_Section(plain(line[4:])))
-        elif parts and parts[-1].title == STAGES_PART and line.startswith("|"):
-            cells = table_cells(line)
-            if not TABLE_SEPARATOR.match(line) and len(cells) >= 3 and cells[0] != "Этап":
-                stages.append(Stage(title=cells[0], status=cells[1], result=cells[2]))
-        elif parts and (match := CHECKBOX.match(line)):
-            section = parts[-1].current()
-            section.items.append([match["text"]])
-            section.marks.append(match["mark"] != " ")
-            in_item = True
+        if builder.lines is not None and line.startswith(CONTINUATION_INDENT) and line.strip():
+            builder.lines.append(line.strip())
             continue
-        elif in_item and line.startswith(CONTINUATION_INDENT) and line.strip():
-            parts[-1].current().items[-1].append(line.strip())
-            continue
-        in_item = False
-    return Roadmap(
-        title=title,
-        updated=updated,
-        modified_at=modified_at,
-        stages=stages,
-        parts=[built for part in parts if (built := part.build()).sections],
-    )
+        builder.finish_item()
+        if line.startswith("## "):
+            builder.parts.append(ParsedPart(plain(line[3:])))
+        elif line.startswith("### ") and builder.parts:
+            builder.parts[-1].sections.append(ParsedSection(plain(line[4:])))
+        elif builder.parts and builder.parts[-1].title == STAGES_PART and line.startswith("|"):
+            builder.stage(line)
+        elif builder.parts and (match := CHECKBOX.match(line)):
+            builder.lines = [match["text"]]
+            builder.checked = match["mark"] != " "
+    return builder.build()

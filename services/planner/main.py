@@ -61,7 +61,12 @@ from services.planner.schema.plan import (
     UpdateRoutine,
 )
 from services.planner.service import CalendarDays, PlannerService, SuggestionService
-from services.planner.suggestions import SUGGESTIONS_HTTP_TIMEOUT, HttpPublications, HttpTracker
+from services.planner.suggestions import (
+    SUGGESTIONS_HTTP_TIMEOUT,
+    HttpPublications,
+    HttpRoadmap,
+    HttpTracker,
+)
 
 ITEM_NOT_FOUND: Final = "Дело не найдено"
 ROUTINE_NOT_FOUND: Final = "Регулярное дело не найдено"
@@ -86,7 +91,11 @@ def suggestion_sources(http: httpx.AsyncClient, config: PlannerConfig) -> list[S
     """
     Источники подсказок, адреса которых настроены
     """
-    clients = ((HttpTracker, config.tracker_url), (HttpPublications, config.publications_url))
+    clients = (
+        (HttpTracker, config.tracker_url),
+        (HttpPublications, config.publications_url),
+        (HttpRoadmap, config.roadmap_url),
+    )
     return [client(http, url) for client, url in clients if url]
 
 

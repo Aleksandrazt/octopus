@@ -14,6 +14,7 @@ DATABASE_SERVICES: Final = (
     "diary",
     "planner",
     "publications",
+    "roadmap",
     "tracker",
     "wishlist",
     "workflow",

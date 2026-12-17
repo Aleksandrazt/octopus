@@ -190,7 +190,7 @@ services:
         depends_on: *postgres-dependency
 
     # Планы на день: свои дела, регулярные дела, события календаря iCloud и подсказки
-    # из трекера и публикаций. Apple ID и пароль приложения берутся из Credentials
+    # из трекера, публикаций и планов проекта. Apple ID и пароль приложения берутся из Credentials
     planner:
         <<: *python-service
         build:
@@ -271,19 +271,28 @@ services:
             secrets-init:
                 condition: service_completed_successfully
 
-    # Планы проекта: читает docs/progress.md из репозитория, правка файла видна без пересборки
+    # Планы проекта в PostgreSQL; docs/progress.md подключён только для переноса планов в базу
     roadmap:
         <<: *python-service
         build:
             context: .
             dockerfile: ./services/images/python/Dockerfile
-            target: api
+            target: migrated
             args:
                 SERVICE: roadmap
+        env_file:
+            - ./services/roadmap/.env.example
+            - path: ./services/roadmap/.env
+              required: false
         environment:
+            <<: *database
+            DB_USER: roadmap
+            DB_PASSWORD_FILE: /run/conductor/secrets/roadmap_db_password
             ROADMAP_FILE: /app/docs/progress.md
         volumes:
             - ./docs:/app/docs:ro
+            - secrets-roadmap:/run/conductor/secrets:ro
+        depends_on: *postgres-dependency
 
     credentials:
         <<: *python-service
@@ -427,6 +436,7 @@ services:
             - secrets-execution-worker:/run/conductor/services/execution-worker
             - secrets-planner:/run/conductor/services/planner
             - secrets-publications:/run/conductor/services/publications
+            - secrets-roadmap:/run/conductor/services/roadmap
             - secrets-telegram:/run/conductor/services/telegram
             - secrets-telegram-watch:/run/conductor/services/telegram-watch
             - secrets-tracker:/run/conductor/services/tracker
@@ -569,6 +579,7 @@ volumes:
     secrets-execution-worker:
     secrets-planner:
     secrets-publications:
+    secrets-roadmap:
     secrets-telegram:
     secrets-telegram-watch:
     secrets-tracker:

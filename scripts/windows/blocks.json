@@ -47,9 +47,9 @@
             "requires": []
         },
         "roadmap": {
-            "title": "Планы проекта по docs/progress.md",
+            "title": "Планы проекта: части, разделы и пункты с приоритетами",
             "services": ["roadmap"],
-            "data": [],
+            "data": ["roadmap"],
             "requires": []
         },
         "telegram": {

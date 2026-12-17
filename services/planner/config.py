@@ -18,7 +18,7 @@ class PlannerConfig:
     """
     Подключение к Credentials, адрес CalDAV, ключ записи iCloud и адреса источников подсказок
 
-    Без адреса Tracker или Publications подсказок из этого раздела нет.
+    Без адреса Tracker, Publications или Roadmap подсказок из этого раздела нет.
     """
 
     credentials_url: str
@@ -27,6 +27,7 @@ class PlannerConfig:
     account_key: str
     tracker_url: str
     publications_url: str
+    roadmap_url: str
 
     @classmethod
     def from_env(cls) -> Self:
@@ -40,4 +41,5 @@ class PlannerConfig:
             account_key=os.getenv("APPLE_CREDENTIALS_KEY") or DEFAULT_ACCOUNT_KEY,
             tracker_url=optional_url("TRACKER_URL"),
             publications_url=optional_url("PUBLICATIONS_URL"),
+            roadmap_url=optional_url("ROADMAP_URL"),
         )

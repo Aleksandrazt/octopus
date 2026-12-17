@@ -34,7 +34,11 @@ Every = Annotated[int, Field(ge=1, le=MAX_EVERY)]
 # Через API дело создают вручную, из подсказки или напоминанием дневника; повторения
 # регулярных дел создаёт сервис
 ChosenSource = Literal[
-    PlanSource.MANUAL, PlanSource.TRACKER, PlanSource.PUBLICATION, PlanSource.DIARY
+    PlanSource.MANUAL,
+    PlanSource.TRACKER,
+    PlanSource.PUBLICATION,
+    PlanSource.DIARY,
+    PlanSource.ROADMAP,
 ]
 
 

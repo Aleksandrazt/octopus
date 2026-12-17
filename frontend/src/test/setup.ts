@@ -9,6 +9,7 @@ import { resetDiary } from "@/mocks/diary";
 import { resetExporter } from "@/mocks/exporter";
 import { resetPlanner } from "@/mocks/planner";
 import { resetPublications } from "@/mocks/publications";
+import { resetRoadmap } from "@/mocks/roadmap";
 import { resetTelegram } from "@/mocks/telegram";
 import { resetTracker } from "@/mocks/tracker";
 import { resetWishes } from "@/mocks/wishlist";
@@ -38,6 +39,7 @@ afterEach(() => {
   resetTracker([]);
   resetPublications([]);
   resetPlanner([]);
+  resetRoadmap();
   resetTelegram();
   resetExporter();
   localStorage.clear();

@@ -30,6 +30,7 @@ import { SOURCE_LABELS, timeRange } from "./schedule";
 const SOURCE_LINKS: Partial<Record<PlanSource, (ref: string, day: string) => string>> = {
   tracker: () => "/tracker",
   publication: (ref) => `/publications/${ref}`,
+  roadmap: () => "/roadmap",
   // Напоминание дневника открывает черновик записи нужного типа в день дела
   diary: (ref, day) => `/diary/day/${day}?template=${ref}`,
 };

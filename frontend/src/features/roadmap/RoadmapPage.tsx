@@ -1,20 +1,38 @@
-import { Check, Circle } from "lucide-react";
-import type { ReactNode } from "react";
+import { Copy, Download, FileDown, FileUp } from "lucide-react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
+import { toast } from "sonner";
 
 import { SECTIONS } from "@/app/sections";
+import { Button } from "@/components/ui/Button";
+import { Dialog } from "@/components/ui/Dialog";
+import { Input, Select, Textarea } from "@/components/ui/Field";
 import { SectionIcon } from "@/components/ui/SectionIcon";
+import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
+import { downloadText } from "@/lib/download";
 
-import type { Counts, PlanSection, Roadmap } from "./api";
-import { useRoadmap } from "./hooks";
+import type { Roadmap } from "./api";
+import { AddForm } from "./controls";
+import { useCreatePart, useExportMarkdown, useImportDocument, useRoadmap } from "./hooks";
+import { PartBlock, ProgressBar } from "./PartBlock";
 import {
-  isShowFilter,
-  PROGRESS_VIEWS,
-  SHOW_FILTERS,
-  visibleSections,
-  type ShowFilter,
+  DEFAULT_FILTERS,
+  filterParams,
+  isFiltering,
+  partAnchor,
+  PRIORITY_FILTERS,
+  readFilters,
+  SORTS,
+  STATUS_FILTERS,
+  visibleParts,
+  type PriorityFilter,
+  type RoadmapFilters,
+  type SortKey,
+  type StatusFilter,
 } from "./progress";
+
+const EXPORT_FILE = "progress-plans.md";
 
 const modifiedFormat = new Intl.DateTimeFormat("ru-RU", {
   day: "numeric",
@@ -23,23 +41,26 @@ const modifiedFormat = new Intl.DateTimeFormat("ru-RU", {
   minute: "2-digit",
 });
 
-/** Планы проекта: общий прогресс, этапы и разделы документа с пунктами */
+/** Планы проекта: прогресс, этапы и правка частей, разделов и пунктов с отбором */
 export function RoadmapPage() {
   const { data: roadmap, isPending, isError, error } = useRoadmap();
   const [params, setParams] = useSearchParams();
-  const showParam = params.get("show");
-  const show: ShowFilter = isShowFilter(showParam) ? showParam : "all";
+  const filters = readFilters(params);
+  const onFilters = (next: RoadmapFilters) => setParams(filterParams(next), { replace: true });
 
   return (
     <div className="flex h-full flex-col">
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
         <SectionIcon section={SECTIONS.roadmap} />
         <span className="text-sm font-medium">{SECTIONS.roadmap.title}</span>
-        {roadmap ? (
-          <span className="ml-auto truncate text-xs text-faint">
-            Файл изменён {modifiedFormat.format(roadmap.modifiedAt)}
-          </span>
-        ) : null}
+        <div className="ml-auto flex min-w-0 items-center gap-3">
+          {roadmap?.modifiedAt ? (
+            <span className="truncate text-xs text-faint">
+              Изменено {modifiedFormat.format(roadmap.modifiedAt)}
+            </span>
+          ) : null}
+          {roadmap?.parts.length ? <ExportButton /> : null}
+        </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-6 md:px-8">
@@ -49,12 +70,9 @@ export function RoadmapPage() {
               Не удалось загрузить планы: {error.message}
             </p>
           ) : null}
-          {roadmap ? (
-            <RoadmapView
-              roadmap={roadmap}
-              show={show}
-              onShow={(next) => setParams(next === "all" ? {} : { show: next }, { replace: true })}
-            />
+          {roadmap && roadmap.parts.length === 0 ? <EmptyRoadmap /> : null}
+          {roadmap && roadmap.parts.length > 0 ? (
+            <RoadmapView roadmap={roadmap} filters={filters} onFilters={onFilters} />
           ) : null}
         </div>
       </div>
@@ -64,64 +82,146 @@ export function RoadmapPage() {
 
 function RoadmapView({
   roadmap,
-  show,
-  onShow,
+  filters,
+  onFilters,
 }: {
   readonly roadmap: Roadmap;
-  readonly show: ShowFilter;
-  readonly onShow: (show: ShowFilter) => void;
+  readonly filters: RoadmapFilters;
+  readonly onFilters: (filters: RoadmapFilters) => void;
 }) {
-  const parts = roadmap.parts
-    .map((part) => ({ ...part, visible: visibleSections(part.sections, show) }))
-    .filter((part) => part.visible.length);
+  const createPart = useCreatePart();
+  const filtering = isFiltering(filters);
+  const parts = visibleParts(roadmap.parts, filters);
+
+  /** Новая часть пуста и под отбор не попадёт: отбор сбрасывается, и страница листается к ней */
+  async function addPart(title: string) {
+    const id = await createPart.mutateAsync({ title });
+    if (filtering) onFilters(DEFAULT_FILTERS);
+    // В jsdom тестов прокрутки нет, поэтому вызов необязательный
+    requestAnimationFrame(() =>
+      document.getElementById(partAnchor(id))?.scrollIntoView?.({ block: "start" }),
+    );
+  }
 
   return (
     <>
       <section aria-label="Общий прогресс" className="flex flex-col gap-2">
-        <h1 className="text-2xl font-bold tracking-tight">{roadmap.title}</h1>
-        {roadmap.updated ? (
-          <p className="text-sm text-muted">Обновлено: {roadmap.updated}</p>
-        ) : null}
-        <ProgressBar counts={roadmap.counts} className="mt-2 h-2.5" />
+        <ProgressBar counts={roadmap.counts} className="h-2.5" />
         <p className="text-sm text-muted">
           Сделано <b className="text-ink">{roadmap.counts.done}</b> из {roadmap.counts.total}{" "}
           пунктов · {roadmap.counts.percent}%
         </p>
       </section>
       {roadmap.stages.length ? <Stages stages={roadmap.stages} /> : null}
-      <nav aria-label="Показать" className="flex flex-wrap gap-1">
-        {(Object.keys(SHOW_FILTERS) as ShowFilter[]).map((key) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={show === key}
-            onClick={() => onShow(key)}
-            className={cn(
-              "inline-flex h-7 items-center rounded-full border border-line px-3 text-sm text-muted hover:text-ink",
-              show === key && "border-lime-400/70 bg-lime-500/15 text-ink",
-            )}
-          >
-            {SHOW_FILTERS[key].label}
-          </button>
-        ))}
-      </nav>
+      <Toolbar filters={filters} onFilters={onFilters} />
+      <AddForm
+        label="Новая часть"
+        placeholder="Новая часть плана, например «Идеи»"
+        onAdd={addPart}
+      />
       {parts.length === 0 ? (
-        <p className="py-8 text-center text-muted">Таких разделов нет</p>
+        <p className="py-8 text-center text-muted">Под отбор ничего не подходит</p>
       ) : null}
-      {parts.map((part) => (
-        <section key={part.title} aria-label={part.title} className="flex flex-col gap-3">
-          <h2 className="flex items-baseline gap-2 text-lg font-semibold">
-            {part.title}
-            <span className="text-sm font-normal text-faint">
-              {part.counts.done} из {part.counts.total}
-            </span>
-          </h2>
-          {part.visible.map((section) => (
-            <SectionCard key={section.title} section={section} />
-          ))}
-        </section>
+      {parts.map((visible) => (
+        <PartBlock
+          key={visible.part.id_}
+          visible={visible}
+          index={roadmap.parts.indexOf(visible.part)}
+          parts={roadmap.parts}
+          filtering={filtering}
+          movable={filters.sort === "order" && !filtering}
+        />
       ))}
     </>
+  );
+}
+
+function Toolbar({
+  filters,
+  onFilters,
+}: {
+  readonly filters: RoadmapFilters;
+  readonly onFilters: (filters: RoadmapFilters) => void;
+}) {
+  const set = (changes: Partial<RoadmapFilters>) => onFilters({ ...filters, ...changes });
+  return (
+    <div role="search" aria-label="Отбор пунктов" className="flex flex-col gap-3">
+      <nav aria-label="Состояние" className="flex flex-wrap gap-1">
+        {(Object.keys(STATUS_FILTERS) as StatusFilter[]).map((key) => (
+          <Chip key={key} active={filters.status === key} onClick={() => set({ status: key })}>
+            {STATUS_FILTERS[key].label}
+          </Chip>
+        ))}
+        <Chip
+          active={filters.hideDone}
+          onClick={() => set({ hideDone: !filters.hideDone })}
+          className="ml-auto"
+        >
+          Скрыть сделанное
+        </Chip>
+      </nav>
+      <div className="flex flex-wrap gap-2">
+        <Input
+          type="search"
+          aria-label="Поиск по пунктам"
+          placeholder="Поиск по пунктам"
+          value={filters.query}
+          onChange={(event) => set({ query: event.target.value })}
+          className="min-w-48 flex-1"
+        />
+        <Select
+          aria-label="Отбор по приоритету"
+          value={filters.priority}
+          onChange={(event) => set({ priority: event.target.value as PriorityFilter })}
+          className="w-auto"
+        >
+          {(Object.keys(PRIORITY_FILTERS) as PriorityFilter[]).map((key) => (
+            <option key={key} value={key}>
+              {PRIORITY_FILTERS[key].label}
+            </option>
+          ))}
+        </Select>
+        <Select
+          aria-label="Порядок пунктов"
+          value={filters.sort}
+          onChange={(event) => set({ sort: event.target.value as SortKey })}
+          className="w-auto"
+        >
+          {(Object.keys(SORTS) as SortKey[]).map((key) => (
+            <option key={key} value={key}>
+              {SORTS[key].label}
+            </option>
+          ))}
+        </Select>
+      </div>
+    </div>
+  );
+}
+
+function Chip({
+  active,
+  onClick,
+  className,
+  children,
+}: {
+  readonly active: boolean;
+  readonly onClick: () => void;
+  readonly className?: string;
+  readonly children: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        "inline-flex h-7 items-center rounded-full border border-line px-3 text-sm text-muted hover:text-ink",
+        active && "border-lime-400/70 bg-lime-500/15 text-ink",
+        className,
+      )}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -142,79 +242,88 @@ function Stages({ stages }: { readonly stages: Roadmap["stages"] }) {
   );
 }
 
-/** Раздел с пунктами; полностью сделанные свёрнуты, чтобы на виду было оставшееся */
-function SectionCard({ section }: { readonly section: PlanSection }) {
-  const view = PROGRESS_VIEWS[section.progress];
+/** Пустые планы: перенести их из docs/progress.md или начать с первой части */
+function EmptyRoadmap() {
+  const importDocument = useImportDocument();
+  const createPart = useCreatePart();
   return (
-    <details
-      open={section.progress !== "done"}
-      className="group rounded-xl border border-line bg-panel"
+    <section
+      aria-label="Планов пока нет"
+      className="flex flex-col gap-4 rounded-xl border border-line bg-panel p-6"
     >
-      <summary className="flex cursor-pointer list-none items-center gap-3 p-4">
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium">{section.title}</span>
-          <ProgressBar counts={section.counts} tone={view.bar} className="mt-2 h-1.5" />
-        </span>
-        <span className="shrink-0 text-xs text-faint tabular-nums">
-          {section.counts.done}/{section.counts.total}
-        </span>
-        <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs", view.badge)}>
-          {view.label}
-        </span>
-      </summary>
-      <ul aria-label={section.title} className="flex flex-col gap-1.5 px-4 pb-4">
-        {section.items.map((item, index) => (
-          <li
-            key={index}
-            aria-label={`${item.done ? "Сделано" : "Не сделано"}: ${item.text}`}
-            className="flex gap-2 text-sm"
-          >
-            {item.done ? (
-              <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-emerald-400" />
-            ) : (
-              <Circle aria-hidden className="mt-0.5 size-4 shrink-0 text-faint" />
-            )}
-            <span className={cn(item.done && "text-muted")}>
-              <InlineCode text={item.text} />
-            </span>
-          </li>
-        ))}
-      </ul>
-    </details>
+      <h1 className="text-lg font-semibold">Планов пока нет</h1>
+      <p className="text-sm text-muted">
+        Перенеси пункты из <code>docs/progress.md</code>: части, разделы, флажки и карта этапов
+        попадут в базу, а дальше планы правятся здесь. Или начни с пустой части.
+      </p>
+      <div>
+        <Button
+          variant="primary"
+          disabled={importDocument.isPending}
+          onClick={() => importDocument.mutate()}
+        >
+          <FileUp className="size-4" />
+          Перенести из docs/progress.md
+        </Button>
+      </div>
+      <AddForm
+        label="Новая часть"
+        placeholder="Название части"
+        onAdd={(title) => createPart.mutateAsync({ title })}
+      />
+    </section>
   );
 }
 
-/** Код в обратных кавычках из документа показывается моноширинным шрифтом */
-function InlineCode({ text }: { readonly text: string }): ReactNode {
-  return text.split("`").map((piece, index) =>
-    index % 2 ? (
-      <code key={index} className="rounded bg-raised px-1 font-mono text-[0.85em]">
-        {piece}
-      </code>
-    ) : (
-      piece
-    ),
-  );
-}
+/** Выгрузка планов в Markdown, чтобы обновить docs/progress.md в репозитории */
+function ExportButton() {
+  const [markdown, setMarkdown] = useState<string | null>(null);
+  const exportMarkdown = useExportMarkdown();
 
-function ProgressBar({
-  counts,
-  tone = "bg-lime-400",
-  className,
-}: {
-  readonly counts: Counts;
-  readonly tone?: string;
-  readonly className?: string;
-}) {
+  async function copy(text: string) {
+    try {
+      await copyText(text);
+      toast.success("Скопировано");
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  }
+
   return (
-    <span
-      role="progressbar"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={counts.percent}
-      className={cn("block overflow-hidden rounded-full bg-raised", className)}
-    >
-      <span className={cn("block h-full", tone)} style={{ width: `${counts.percent}%` }} />
-    </span>
+    <>
+      <Button
+        variant="ghost"
+        className="shrink-0"
+        disabled={exportMarkdown.isPending}
+        onClick={() => exportMarkdown.mutate(undefined, { onSuccess: setMarkdown })}
+      >
+        <FileDown className="size-4" />В Markdown
+      </Button>
+      <Dialog
+        open={markdown !== null}
+        onOpenChange={(open) => (open ? undefined : setMarkdown(null))}
+        title="Планы в Markdown"
+        description="Замени этим текстом части с пунктами в docs/progress.md и закоммить."
+        closeOnOutsideClick
+        wide
+      >
+        <Textarea
+          readOnly
+          aria-label="Планы в Markdown"
+          value={markdown ?? ""}
+          className="h-[60vh] font-mono text-xs"
+        />
+        <div className="mt-4 flex justify-end gap-2">
+          <Button onClick={() => copy(markdown ?? "")}>
+            <Copy className="size-4" />
+            Скопировать
+          </Button>
+          <Button variant="primary" onClick={() => downloadText(EXPORT_FILE, markdown ?? "")}>
+            <Download className="size-4" />
+            Скачать {EXPORT_FILE}
+          </Button>
+        </div>
+      </Dialog>
+    </>
   );
 }
