@@ -118,17 +118,7 @@ export function mediaTitle(media: TrackedMedia): string {
   return joinParts([episodeLabel(media), media.title ?? media.fileName]);
 }
 
-const SIZE_UNITS = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
-
-export function formatSize(bytes: number): string {
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < SIZE_UNITS.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value.toFixed(value >= 10 || unit === 0 ? 0 : 1)} ${SIZE_UNITS[unit]}`;
-}
+export { formatSize } from "@/lib/size";
 
 /** Ролик короче минуты показываем в секундах, иначе выходит «0 мин» */
 const SECONDS_IN_MINUTE = 60;

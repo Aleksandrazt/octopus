@@ -1,0 +1,62 @@
+{
+    "core": {
+        "title": "Ядро: Gateway, Web UI и перенос данных",
+        "services": ["gateway", "web", "exporter"]
+    },
+    "blocks": {
+        "credentials": {
+            "title": "Учётные данные: зашифрованное хранилище паролей и токенов",
+            "services": ["credentials"],
+            "data": ["credentials"],
+            "requires": []
+        },
+        "development": {
+            "title": "Разработка: проекты, задачи Битрикс24, Git и сценарии",
+            "services": ["development", "workflow", "execution-worker", "task-manager"],
+            "data": ["development", "workflow"],
+            "requires": ["credentials"]
+        },
+        "diary": {
+            "title": "Дневник с фото, видео и прогрессом",
+            "services": ["diary"],
+            "data": ["diary"],
+            "requires": []
+        },
+        "tracker": {
+            "title": "Трекер фильмов, игр и книг",
+            "services": ["tracker"],
+            "data": ["tracker"],
+            "requires": []
+        },
+        "publications": {
+            "title": "Публикации: заготовки постов",
+            "services": ["publications"],
+            "data": ["publications"],
+            "requires": ["credentials"]
+        },
+        "planner": {
+            "title": "План дня и календарь",
+            "services": ["planner"],
+            "data": ["planner"],
+            "requires": ["credentials"]
+        },
+        "wishlist": {
+            "title": "Список покупок",
+            "services": ["wishlist"],
+            "data": ["wishlist"],
+            "requires": []
+        },
+        "roadmap": {
+            "title": "Планы проекта по docs/progress.md",
+            "services": ["roadmap"],
+            "data": [],
+            "requires": []
+        },
+        "telegram": {
+            "title": "Бот Telegram и просмотр файлов трекера по ссылке",
+            "services": ["telegram", "telegram-watch"],
+            "data": [],
+            "requires": ["credentials", "planner", "tracker"]
+        }
+    }
+}

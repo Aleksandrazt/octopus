@@ -1,0 +1,61 @@
+import type { BlockStatus, JobStatus } from "./api";
+
+/** Названия блоков данных как в меню разделов; блок новой сборки показывается по имени */
+const BLOCK_TITLES: Readonly<Record<string, string>> = {
+  credentials: "Учётные данные",
+  development: "Разработка",
+  workflow: "Сценарии разработки",
+  diary: "Дневник",
+  tracker: "Трекер",
+  publications: "Публикации",
+  planner: "План дня",
+  wishlist: "Покупки",
+};
+
+export function blockTitle(name: string): string {
+  return BLOCK_TITLES[name] ?? name;
+}
+
+interface StatusView {
+  readonly label: string;
+  readonly tone: string;
+}
+
+export const JOB_STATUS_VIEWS: Record<JobStatus, StatusView> = {
+  queued: { label: "В очереди", tone: "text-sky-300" },
+  running: { label: "Идёт", tone: "text-sky-300" },
+  succeeded: { label: "Готово", tone: "text-emerald-300" },
+  failed: { label: "Ошибка", tone: "text-red-300" },
+};
+
+export const BLOCK_STATUS_VIEWS: Record<BlockStatus, StatusView> = {
+  imported: { label: "перенесён", tone: "text-emerald-300" },
+  skipped: { label: "пропущен", tone: "text-amber-300" },
+  failed: { label: "ошибка", tone: "text-red-300" },
+};
+
+/** Статусы блоков при проверке «Что добавится»: ничего ещё не перенесено */
+export const DRY_RUN_STATUS_VIEWS: Record<BlockStatus, StatusView> = {
+  imported: { label: "можно перенести", tone: "text-sky-300" },
+  skipped: { label: "будет пропущен", tone: "text-amber-300" },
+  failed: { label: "не перенесётся", tone: "text-red-300" },
+};
+
+/** Коды git status в словах, чтобы список изменений читался без git */
+const CHANGE_KINDS: Readonly<Record<string, string>> = {
+  M: "изменён",
+  A: "добавлен",
+  D: "удалён",
+  R: "переименован",
+  C: "скопирован",
+  "?": "новый",
+};
+
+/** Строка git status --porcelain («XY путь») как «вид — путь» */
+export function describeChange(change: string): { readonly kind: string; readonly path: string } {
+  const code = change.slice(0, 2).trim().charAt(0);
+  return { kind: CHANGE_KINDS[code] ?? "изменён", path: change.slice(3) };
+}
+
+/** Минимальная длина пароля нового архива; совпадает с MIN_PASSPHRASE_LENGTH сервиса */
+export const MIN_PASSPHRASE_LENGTH = 12;

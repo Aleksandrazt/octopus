@@ -2,10 +2,12 @@
 Шифрование значений мастер-ключами AES-256-GCM
 """
 
+import logging
 import os
 from base64 import urlsafe_b64decode
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Final, Self
+from typing import Final, Protocol, Self
 from uuid import UUID
 
 from cryptography.exceptions import InvalidTag
@@ -15,6 +17,8 @@ from services.common.config import secret_setting
 
 KEY_BYTES: Final = 32
 NONCE_BYTES: Final = 12
+
+logger = logging.getLogger(__name__)
 
 
 class CipherError(Exception):
@@ -99,3 +103,58 @@ class SecretCipher:
         except InvalidTag as exc:
             raise CipherError("Значение повреждено или зашифровано другим ключом") from exc
         return plain.decode("utf-8")
+
+
+class Cipher(Protocol):
+    """
+    Что сервисам Credentials нужно от шифра записей
+    """
+
+    def seal(self, record_id: UUID, value: str, domain: bytes = b"") -> Sealed:
+        """
+        Зашифровать значение записи активным ключом
+        """
+
+    def open(self, record_id: UUID, sealed: Sealed, domain: bytes = b"") -> str:
+        """
+        Расшифровать значение записи
+        """
+
+
+class ReloadingCipher:
+    """
+    Шифр, который перечитывает ключи, встретив значение с незнакомым id ключа
+
+    Импорт архива дописывает ключи другого стенда в файл ключей. Так записи из
+    архива расшифровываются сразу, без перезапуска сервиса.
+    """
+
+    def __init__(self, load: Callable[[], SecretCipher]) -> None:
+        """
+        Загрузить ключи; ошибка настройки при запуске останавливает сервис
+        """
+        self._load = load
+        self._cipher = load()
+
+    def seal(self, record_id: UUID, value: str, domain: bytes = b"") -> Sealed:
+        """
+        Зашифровать значение активным ключом
+        """
+        return self._cipher.seal(record_id, value, domain)
+
+    def open(self, record_id: UUID, sealed: Sealed, domain: bytes = b"") -> str:
+        """
+        Расшифровать значение, при незнакомом ключе сначала перечитав ключи
+        """
+        if sealed.key_id not in self._cipher.keys:
+            self._reload()
+        return self._cipher.open(record_id, sealed, domain)
+
+    def _reload(self) -> None:
+        """
+        Перечитать ключи; испорченный файл не ломает уже загруженные
+        """
+        try:
+            self._cipher = self._load()
+        except (OSError, ValueError) as error:
+            logger.warning("Ключи Credentials не перечитаны: %s", error)

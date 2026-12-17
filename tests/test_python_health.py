@@ -78,5 +78,10 @@ def development_settings(monkeypatch, tmp_path):
         "FILES_DIR": str(tmp_path),
         "MEDIA_DIR": str(tmp_path / "media"),
         "CREDENTIALS_KEYS": f"k1:{urlsafe_b64encode(bytes(32)).decode()}",
+        # Экспортер подключается к базе от администратора и держит архивы в своём каталоге
+        "POSTGRES_DB": "conductor_test",
+        "POSTGRES_USER": "admin",
+        "POSTGRES_PASSWORD": "test",
+        "EXPORT_DIR": str(tmp_path / "exports"),
     }.items():
         monkeypatch.setenv(name, value)

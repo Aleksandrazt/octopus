@@ -12,6 +12,7 @@ export const SERVICES = [
   "roadmap",
   "planner",
   "telegram",
+  "exporter",
 ] as const;
 
 export type ServiceName = (typeof SERVICES)[number];

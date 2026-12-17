@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   BookHeart,
   CalendarCheck,
   Camera,
@@ -25,6 +26,7 @@ export const SECTION_IDS = [
   "credentials",
   "telegram",
   "roadmap",
+  "exporter",
 ] as const;
 
 export type SectionId = (typeof SECTION_IDS)[number];
@@ -136,6 +138,15 @@ export const SECTIONS = {
     tone: "from-lime-300 to-green-600",
     glow: "shadow-lime-500/30",
     services: ["roadmap"],
+  },
+  exporter: {
+    id: "exporter",
+    title: "Перенос данных",
+    description: "Архивы данных, импорт без дублей и установщик для переноса на другой компьютер",
+    icon: ArrowLeftRight,
+    tone: "from-violet-300 to-fuchsia-600",
+    glow: "shadow-violet-500/30",
+    services: ["exporter"],
   },
 } as const satisfies Record<SectionId, Section>;
 

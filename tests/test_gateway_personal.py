@@ -113,6 +113,15 @@ def upstream_response(status: int, body: bytes, headers: dict[str, str]) -> http
         ("POST", "/telegram/messages", "telegram.test"),
         ("POST", "/telegram/share/day", "telegram.test"),
         ("POST", f"/telegram/share/tracker-items/{RECORD}", "telegram.test"),
+        ("GET", "/exporter/blocks", "exporter.test"),
+        ("GET", "/exporter/files", "exporter.test"),
+        ("POST", "/exporter/files", "exporter.test"),
+        ("GET", "/exporter/files/conductor-export-20261217-120000.cexp", "exporter.test"),
+        ("DELETE", "/exporter/files/conductor-export-20261217-120000.cexp", "exporter.test"),
+        ("GET", "/exporter/installer", "exporter.test"),
+        ("GET", "/exporter/jobs", "exporter.test"),
+        ("POST", "/exporter/jobs", "exporter.test"),
+        ("GET", f"/exporter/jobs/{RECORD}", "exporter.test"),
     ],
 )
 async def test_gateway_forwards_personal_routes(gateway_client, method, path, host):  # noqa: F811

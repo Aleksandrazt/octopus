@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll } from "vitest";
 import { resetSecrets } from "@/mocks/credentials";
 import { resetDevelopment, resetDevelopmentWorkspace } from "@/mocks/development";
 import { resetDiary } from "@/mocks/diary";
+import { resetExporter } from "@/mocks/exporter";
 import { resetPlanner } from "@/mocks/planner";
 import { resetPublications } from "@/mocks/publications";
 import { resetTelegram } from "@/mocks/telegram";
@@ -38,6 +39,7 @@ afterEach(() => {
   resetPublications([]);
   resetPlanner([]);
   resetTelegram();
+  resetExporter();
   localStorage.clear();
 });
 
