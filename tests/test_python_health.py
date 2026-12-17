@@ -67,7 +67,7 @@ async def test_health_routing(
 @pytest.fixture
 def development_settings(monkeypatch, tmp_path):
     """
-    Передать настройки для старта без соединения с базой и с временным каталогом файлов
+    Передать настройки для старта без соединения с базой и с временными каталогами файлов
     """
     for name, value in {
         "DB_HOST": "127.0.0.1",
@@ -76,6 +76,7 @@ def development_settings(monkeypatch, tmp_path):
         "DB_USER": "development",
         "DB_PASSWORD": "test",
         "FILES_DIR": str(tmp_path),
+        "MEDIA_DIR": str(tmp_path / "media"),
         "CREDENTIALS_KEYS": f"k1:{urlsafe_b64encode(bytes(32)).decode()}",
     }.items():
         monkeypatch.setenv(name, value)
