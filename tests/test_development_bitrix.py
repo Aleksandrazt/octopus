@@ -291,7 +291,7 @@ async def test_bitrix_board_filters_sorting_and_groups(board_gateway):
     assert board["items"][1]["group"] is None and board["items"][1]["group_id"] is None
     method, payload = requests[0]
     assert method == "tasks.task.list"
-    assert payload["filter"] == {"AUDITOR": 19, "STATUS": [2, 3]}
+    assert payload["filter"] == {"AUDITOR": 19, "REAL_STATUS": [2, 3]}
     assert payload["order"] == {"PRIORITY": "desc", "ID": "asc"}
     assert {"GROUP_ID", "PRIORITY", "TAGS"} <= set(payload["select"])
     assert [request[1]["start"] for request in requests] == [0, 2]

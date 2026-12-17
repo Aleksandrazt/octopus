@@ -394,7 +394,7 @@ def _task_filter(query: TaskQuery, owner_id: int) -> dict[str, object]:
     """
     filters: dict[str, object] = {ROLE_FILTERS[query.role]: owner_id}
     if query.status:
-        filters["STATUS"] = list(query.status)
+        filters["REAL_STATUS"] = list(query.status)
     if query.group_id is not None:
         filters["GROUP_ID"] = query.group_id
     if query.has_deadline:

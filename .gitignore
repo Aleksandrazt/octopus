@@ -51,3 +51,5 @@ pnpm-debug.log*
 *.local
 # Заглушки незаданных папок с кодом для Worker
 .code-roots/
+
+/backups/
