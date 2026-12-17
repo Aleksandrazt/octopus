@@ -8,6 +8,7 @@ import {
   ListChecks,
   type LucideIcon,
   Megaphone,
+  Send,
   ShoppingBag,
 } from "lucide-react";
 
@@ -22,6 +23,7 @@ export const SECTION_IDS = [
   "tracker",
   "wishlist",
   "credentials",
+  "telegram",
   "roadmap",
 ] as const;
 
@@ -115,6 +117,16 @@ export const SECTIONS = {
     tone: "from-cyan-300 to-sky-600",
     glow: "shadow-cyan-500/30",
     services: ["credentials"],
+  },
+  telegram: {
+    id: "telegram",
+    title: "Telegram",
+    description:
+      "Бот для плана дня и трекера с телефона: состояние, журнал работы и пробное сообщение",
+    icon: Send,
+    tone: "from-sky-300 to-cyan-600",
+    glow: "shadow-sky-400/30",
+    services: ["telegram"],
   },
   roadmap: {
     id: "roadmap",

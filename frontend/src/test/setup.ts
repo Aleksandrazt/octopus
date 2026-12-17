@@ -8,6 +8,7 @@ import { resetDevelopment, resetDevelopmentWorkspace } from "@/mocks/development
 import { resetDiary } from "@/mocks/diary";
 import { resetPlanner } from "@/mocks/planner";
 import { resetPublications } from "@/mocks/publications";
+import { resetTelegram } from "@/mocks/telegram";
 import { resetTracker } from "@/mocks/tracker";
 import { resetWishes } from "@/mocks/wishlist";
 
@@ -36,6 +37,7 @@ afterEach(() => {
   resetTracker([]);
   resetPublications([]);
   resetPlanner([]);
+  resetTelegram();
   localStorage.clear();
 });
 

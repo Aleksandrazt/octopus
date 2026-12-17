@@ -215,6 +215,62 @@ services:
             credentials:
                 condition: service_healthy
 
+    # Бот Telegram: отвечает только пользователям из Credentials, получает события длинным
+    # опросом без открытого порта и шлёт в чат план дня и карточки трекера
+    telegram:
+        <<: *python-service
+        build:
+            context: .
+            dockerfile: ./services/images/python/Dockerfile
+            target: api
+            args:
+                SERVICE: telegram
+        env_file:
+            - ./services/telegram/.env.example
+            - path: ./services/telegram/.env
+              required: false
+        environment:
+            CREDENTIALS_TOKEN_FILE: /run/conductor/secrets/telegram_credentials_token
+            WATCH_LINK_KEY_FILE: /run/conductor/secrets/watch_link_key
+        volumes:
+            - secrets-telegram:/run/conductor/secrets:ro
+        depends_on:
+            secrets-init:
+                condition: service_completed_successfully
+            credentials:
+                condition: service_healthy
+
+    # Просмотр больших файлов трекера с телефона по подписанной ссылке из бота.
+    # Единственный сервис, открытый в домашнюю сеть: без действующей ссылки отвечает 404.
+    # WATCH_BIND=127.0.0.1 закрывает его снова
+    telegram-watch:
+        <<: *python-service
+        build:
+            context: .
+            dockerfile: ./services/images/python/Dockerfile
+            target: api
+            args:
+                SERVICE: telegram
+        command:
+            - uvicorn
+            - services.telegram.watch:app_from_env
+            - --factory
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8000"
+        ports:
+            - "${WATCH_BIND:-0.0.0.0}:${WATCH_PORT:-8090}:8000"
+        environment:
+            WATCH_LINK_KEY_FILE: /run/conductor/secrets/watch_link_key
+            TRACKER_URL: http://tracker:8000
+            TELEGRAM_TIMEZONE: "${TELEGRAM_TIMEZONE:-Europe/Moscow}"
+        volumes:
+            - secrets-telegram-watch:/run/conductor/secrets:ro
+        depends_on:
+            secrets-init:
+                condition: service_completed_successfully
+
     # Планы проекта: читает docs/progress.md из репозитория, правка файла видна без пересборки
     roadmap:
         <<: *python-service
@@ -371,6 +427,8 @@ services:
             - secrets-execution-worker:/run/conductor/services/execution-worker
             - secrets-planner:/run/conductor/services/planner
             - secrets-publications:/run/conductor/services/publications
+            - secrets-telegram:/run/conductor/services/telegram
+            - secrets-telegram-watch:/run/conductor/services/telegram-watch
             - secrets-tracker:/run/conductor/services/tracker
             - secrets-wishlist:/run/conductor/services/wishlist
             - secrets-workflow:/run/conductor/services/workflow
@@ -477,6 +535,8 @@ volumes:
     secrets-execution-worker:
     secrets-planner:
     secrets-publications:
+    secrets-telegram:
+    secrets-telegram-watch:
     secrets-tracker:
     secrets-wishlist:
     secrets-workflow:

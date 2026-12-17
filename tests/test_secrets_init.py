@@ -103,6 +103,8 @@ def test_each_service_gets_only_its_secrets(tmp_path, monkeypatch):
         "credentials_service_tokens",
     }
     assert files("diary") == {"diary_db_password"}
+    assert files("telegram") == {"telegram_credentials_token", "watch_link_key"}
+    assert files("telegram-watch") == {"watch_link_key"}
     assert not any(
         (services / service / "postgres_password").exists() for service in service_files()
     )

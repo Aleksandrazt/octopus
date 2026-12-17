@@ -102,6 +102,12 @@ export const routes: RouteObject[] = [
         }),
       },
       {
+        path: "telegram",
+        lazy: async () => ({
+          Component: (await import("@/features/telegram/TelegramPage")).TelegramPage,
+        }),
+      },
+      {
         path: "roadmap",
         lazy: async () => ({
           Component: (await import("@/features/roadmap/RoadmapPage")).RoadmapPage,

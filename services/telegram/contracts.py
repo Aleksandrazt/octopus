@@ -1,0 +1,305 @@
+"""
+Ошибки, значения и контракты, нужные боту Telegram
+"""
+
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass, field
+from datetime import date
+from http import HTTPStatus
+from typing import IO, Any, Final, Protocol
+
+from services.common.errors import IntegrationError
+from services.telegram.journal import EventKind
+from services.telegram.watch_links import WatchLink
+
+NOT_CONFIGURED_CODE: Final = "telegram_not_configured"
+
+
+class TelegramError(IntegrationError):
+    """
+    Ошибка Bot API: Telegram недоступен или отказал в запросе
+    """
+
+
+class BotNotConfiguredError(IntegrationError):
+    """
+    В Credentials нет токена бота или списка допущенных пользователей
+    """
+
+    def __init__(self, message: str) -> None:
+        """
+        Ошибка настройки, которую пользователь исправляет сам
+        """
+        super().__init__(HTTPStatus.CONFLICT, message, NOT_CONFIGURED_CODE)
+
+
+class SectionUnavailableError(IntegrationError):
+    """
+    Раздел приложения (план дня, трекер) не ответил боту
+    """
+
+    def __init__(self, message: str) -> None:
+        """
+        Сбой соседнего сервиса
+        """
+        super().__init__(HTTPStatus.BAD_GATEWAY, message)
+
+
+class FileTooLargeError(IntegrationError):
+    """
+    Файл больше, чем Telegram разрешает отправить боту
+    """
+
+    def __init__(self, message: str) -> None:
+        """
+        Отказ по размеру файла
+        """
+        super().__init__(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, message)
+
+
+@dataclass(frozen=True, slots=True)
+class BotSettings:
+    """
+    Токен бота и пользователи Telegram, которым бот отвечает
+    """
+
+    token: str = field(repr=False)
+    allowed_users: frozenset[int]
+    # Адрес сервиса просмотра, как его открывает телефон; пусто — большие файлы не отдаются
+    watch_url: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Button:
+    """
+    Кнопка под сообщением: текст и данные, которые Telegram вернёт при нажатии
+    """
+
+    text: str
+    data: str
+
+
+@dataclass(frozen=True, slots=True)
+class Reply:
+    """
+    Сообщение бота: текст в разметке HTML и ряды кнопок под ним
+
+    menu — постоянные кнопки под полем ввода вместо кнопок под сообщением: Telegram
+    принимает у сообщения только один вид клавиатуры.
+    """
+
+    text: str
+    buttons: Sequence[Sequence[Button]] = ()
+    menu: Sequence[Sequence[str]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Photo:
+    """
+    Картинка для отправки: содержимое, тип и подпись
+    """
+
+    content: bytes = field(repr=False)
+    content_type: str
+    caption: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Upload:
+    """
+    Файл для отправки документом или видео; содержимое уже лежит во временном файле
+    """
+
+    file: IO[bytes] = field(repr=False)
+    file_name: str
+    content_type: str
+    video: bool = False
+    caption: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Chat:
+    """
+    Куда отвечать: личный чат пользователя и, для нажатия кнопки, сообщение с ней
+    """
+
+    chat_id: int
+    message_id: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Incoming:
+    """
+    Входящее событие от пользователя: текст сообщения или данные нажатой кнопки
+    """
+
+    update_id: int
+    user_id: int | None
+    chat_id: int | None
+    private: bool
+    text: str | None = None
+    callback_id: str | None = None
+    callback_data: str | None = None
+    message_id: int | None = None
+
+    @property
+    def chat(self) -> Chat:
+        """
+        Чат и сообщение, к которому относится событие
+        """
+        return Chat(self.chat_id or 0, self.message_id)
+
+
+class Journal(Protocol):
+    """
+    Куда бот записывает, что с ним происходило
+    """
+
+    def record(self, kind: EventKind, text: str) -> None:
+        """
+        Записать событие без секретов
+        """
+        ...
+
+
+class BotSettingsSource(Protocol):
+    """
+    Откуда берутся токен и допущенные пользователи
+    """
+
+    async def load(self) -> BotSettings | None:
+        """
+        Настройки бота или None, если бот не настроен
+        """
+        ...
+
+
+class Messenger(Protocol):
+    """
+    Отправка сообщений, картинок и файлов в чат Telegram
+    """
+
+    async def send(self, token: str, chat_id: int, reply: Reply) -> None:
+        """
+        Отправить сообщение с кнопками
+        """
+        ...
+
+    async def edit(self, token: str, chat: Chat, reply: Reply) -> None:
+        """
+        Заменить текст и кнопки сообщения
+        """
+        ...
+
+    async def answer_callback(self, token: str, callback_id: str, text: str | None) -> None:
+        """
+        Подтвердить нажатие кнопки, при необходимости коротким всплывающим текстом
+        """
+        ...
+
+    async def send_photos(self, token: str, chat_id: int, photos: Sequence[Photo]) -> None:
+        """
+        Отправить одну картинку или альбом
+        """
+        ...
+
+    async def send_file(self, token: str, chat_id: int, upload: Upload) -> None:
+        """
+        Отправить файл документом или видео
+        """
+        ...
+
+
+class Updates(Protocol):
+    """
+    Получение входящих событий длинным опросом
+    """
+
+    async def updates(self, token: str, offset: int | None) -> list[Incoming]:
+        """
+        События после offset; ждёт новых до таймаута опроса
+        """
+        ...
+
+
+class Planner(Protocol):
+    """
+    План дня глазами бота
+    """
+
+    async def day(self, day: date, tz: str) -> Mapping[str, Any]:
+        """
+        Собранный день: дела и события календаря
+        """
+        ...
+
+    async def set_done(self, item_id: str, done: bool) -> bool:
+        """
+        Отметить дело сделанным или вернуть; False, если дела нет
+        """
+        ...
+
+    async def add_item(self, day: date, title: str) -> None:
+        """
+        Добавить своё дело на день
+        """
+        ...
+
+
+class Tracker(Protocol):
+    """
+    Трекер глазами бота
+    """
+
+    async def in_progress(self) -> list[Mapping[str, Any]]:
+        """
+        Что сейчас читаю, смотрю и играю
+        """
+        ...
+
+    async def item(self, item_id: str) -> Mapping[str, Any] | None:
+        """
+        Позиция с кадрами, файлами и цитатами или None, если её нет
+        """
+        ...
+
+    async def set_progress(self, item_id: str, progress: int) -> bool:
+        """
+        Записать, на какой серии или странице остановилась; False, если позиции нет
+        """
+        ...
+
+    async def image(self, image_id: str) -> tuple[bytes, str]:
+        """
+        Содержимое кадра и его тип
+        """
+        ...
+
+    def media(self, media_id: str, stream: bool) -> AbstractAsyncContextManager["Download"]:
+        """
+        Поток содержимого файла позиции: перепакованное видео или исходный файл
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Download:
+    """
+    Открытый поток файла: тип содержимого и куски байтов
+    """
+
+    content_type: str
+    chunks: AsyncIterator[bytes] = field(repr=False)
+
+
+class WatchLinkIssuer(Protocol):
+    """
+    Выдача подписанных ссылок на просмотр файлов, которые не пролезают в Telegram
+    """
+
+    def issue(self, base_url: str, media_id: str, title: str, video: bool) -> WatchLink:
+        """
+        Ссылка на страницу просмотра со сроком действия
+        """
+        ...

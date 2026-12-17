@@ -20,13 +20,16 @@ DATABASE_SERVICES: Final = (
 )
 # Execution Worker получает из Credentials только наборы env проектов,
 # см. access_policy
-CREDENTIALS_CONSUMERS: Final = ("development", "execution-worker", "planner")
+CREDENTIALS_CONSUMERS: Final = ("development", "execution-worker", "planner", "telegram")
 PASSWORD_BYTES: Final = 24
 MASTER_KEY_BYTES: Final = 32
 FIRST_KEY_ID: Final = "k1"
 DB_PASSWORD_SUFFIX: Final = "_db_password"
 SERVICE_TOKENS_FILE: Final = "credentials_service_tokens"
 CREDENTIALS_KEYS_FILE: Final = "credentials_keys"
+# Ключ подписи ссылок на просмотр: бот подписывает, сервис просмотра проверяет
+WATCH_LINK_KEY_FILE: Final = "watch_link_key"
+WATCH_LINK_SERVICES: Final = ("telegram", "telegram-watch")
 CREDENTIALS_SERVICE: Final = "credentials"
 
 
@@ -87,6 +90,7 @@ def secret_specs() -> list[SecretSpec]:
             SecretSpec(consumer_token_file(service), consumer_token_variable(service))
             for service in CREDENTIALS_CONSUMERS
         ),
+        SecretSpec(WATCH_LINK_KEY_FILE, "WATCH_LINK_KEY"),
     ]
 
 
@@ -101,4 +105,6 @@ def service_files() -> dict[str, tuple[str, ...]]:
     files[CREDENTIALS_SERVICE] += (CREDENTIALS_KEYS_FILE, SERVICE_TOKENS_FILE)
     for service in CREDENTIALS_CONSUMERS:
         files[service] = (*files.get(service, ()), consumer_token_file(service))
+    for service in WATCH_LINK_SERVICES:
+        files[service] = (*files.get(service, ()), WATCH_LINK_KEY_FILE)
     return files

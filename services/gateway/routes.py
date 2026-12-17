@@ -16,6 +16,7 @@ from services.gateway.personal import (
     planner,
     publications,
     roadmap,
+    telegram,
     tracker,
     wishlist,
 )
@@ -27,5 +28,14 @@ router.include_router(bitrix_router)
 router.include_router(bitrix_groups_router)
 router.include_router(task_marks_router)
 router.include_router(workflow)
-for personal_router in (wishlist, tracker, diary, credentials, publications, roadmap, planner):
+for personal_router in (
+    wishlist,
+    tracker,
+    diary,
+    credentials,
+    publications,
+    roadmap,
+    planner,
+    telegram,
+):
     router.include_router(personal_router)
