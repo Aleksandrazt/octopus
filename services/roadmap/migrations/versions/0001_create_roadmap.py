@@ -2,11 +2,12 @@
 Создать таблицы частей, разделов, пунктов плана и карты этапов
 """
 
+from enum import StrEnum
+
 import sqlalchemy as sa
 from alembic import op
 
 from services.common.db.types import pg_enum
-from services.roadmap.enums import ItemPriority, ItemStatus
 
 revision = "0001_create_roadmap"
 down_revision = None
@@ -14,6 +15,29 @@ branch_labels = None
 depends_on = None
 
 SCHEMA = "roadmap"
+
+
+class ItemStatus(StrEnum):
+    """
+    Состояние пункта плана на момент этой миграции
+    """
+
+    PLANNED = "planned"
+    IN_PROGRESS = "in_progress"
+    DONE = "done"
+    CANCELLED = "cancelled"
+
+
+class ItemPriority(StrEnum):
+    """
+    Приоритет пункта на момент этой миграции
+    """
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
 STATUS = pg_enum(ItemStatus, "item_status", SCHEMA)
 PRIORITY = pg_enum(ItemPriority, "item_priority", SCHEMA)
 

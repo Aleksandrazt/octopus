@@ -3,8 +3,8 @@ import { ru } from "date-fns/locale/ru";
 
 import { toIsoDate } from "@/features/diary/dates";
 
-import type { CalendarEvent, DayPlan, PlanItem } from "./api";
-import { clock, timeRange } from "./schedule";
+import type { CalendarEvent, DayPlan, PlanItem, PlanSource } from "./api";
+import { clock, SOURCE_LABELS, timeRange } from "./schedule";
 
 const DAY_START = "00:00";
 
@@ -49,4 +49,36 @@ export function timedEntries(plan: DayPlan): Entry[] {
     .filter((item) => item.startTime !== null)
     .map((item) => ({ kind: "item", at: item.startTime as string, item }));
   return [...events, ...items].sort((left, right) => left.at.localeCompare(right.at));
+}
+
+/** Порядок групп дел без времени: сначала своё и регулярное, дальше по разделам */
+const GROUP_ORDER: ReadonlyArray<PlanSource> = [
+  "manual",
+  "routine",
+  "tracker",
+  "publication",
+  "roadmap",
+  "notes",
+  "recipe",
+  "diary",
+];
+
+export interface ItemGroup {
+  readonly key: PlanSource;
+  readonly title: string;
+  readonly items: ReadonlyArray<PlanItem>;
+}
+
+/** Группа дела: повторение регулярного дела — «Регулярное», остальное — по источнику */
+function groupOf(item: PlanItem): PlanSource {
+  return item.routineId ? "routine" : item.source;
+}
+
+/** Дела по группам источника в постоянном порядке; внутри группы порядок дня сохраняется */
+export function groupItems(items: ReadonlyArray<PlanItem>): ItemGroup[] {
+  return GROUP_ORDER.map((key) => ({
+    key,
+    title: SOURCE_LABELS[key],
+    items: items.filter((item) => groupOf(item) === key),
+  })).filter((group) => group.items.length > 0);
 }

@@ -38,6 +38,7 @@ class Destination(StrEnum):
     DIARY = "dr"
     DAY = "dy"
     ROADMAP = "rm"
+    BUG = "bg"
     ARTWORK = "ar"
     POST = "ps"
 
@@ -71,6 +72,8 @@ FIRST_WORDS: Final[Mapping[str, Destination]] = {
     "план": Destination.ROADMAP,
     "планы": Destination.ROADMAP,
     "развитие": Destination.ROADMAP,
+    "баг": Destination.BUG,
+    "баги": Destination.BUG,
     "картина": Destination.ARTWORK,
     "картину": Destination.ARTWORK,
     "музей": Destination.ARTWORK,

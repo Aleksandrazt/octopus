@@ -18,6 +18,7 @@ from services.telegram.callbacks import (
     pack_id,
     unpack_day,
     unpack_id,
+    unpack_place,
 )
 from services.telegram.capture import Destination
 from services.telegram.capture_views import saved_reply
@@ -43,6 +44,8 @@ from services.telegram.section_views import CANCEL_BUTTON, prompt_reply
 from services.telegram.text import bold, html, short
 
 SECTION_OFF: Final = "Этот раздел не подключён к боту"
+# Разделы, где запись кладут в место, выбранное кнопкой: сервис планов или багов
+PLACE_DESTINATIONS: Final = frozenset({Destination.ROADMAP, Destination.BUG})
 ITEM_GONE: Final = "Позиции больше нет в трекере"
 CANCELLED: Final = "Отменено"
 OPEN_CARD: Final = "Открыть карточку"
@@ -144,8 +147,8 @@ class InputFlow:
             self._inputs.expect(chat_id, Pending(Target.NOTE))
             return prompt_reply("Заметка: пришли текст следующим сообщением.")
         key, handler = self.handler(target)
-        if key is Destination.ROADMAP and not args:
-            raise CallbackError("Для пункта плана нужен раздел")
+        if key in PLACE_DESTINATIONS and not args:
+            raise CallbackError("Для пункта плана нужен сервис")
         place = self._place(key, args)
         media = self._media_sections.get(key) is not None
         expect = Expect.TEXT_OR_PHOTO if media else Expect.TEXT
@@ -161,8 +164,8 @@ class InputFlow:
         Испорченная кнопка отвечает «устарела» при нажатии, а не молчит на следующем
         сообщении.
         """
-        if key is Destination.ROADMAP:
-            return unpack_id(args[0])
+        if key in PLACE_DESTINATIONS:
+            return unpack_place(args[0])
         if key is Destination.DAY and args:
             return pack_day(unpack_day(args[0]))
         return None

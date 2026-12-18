@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from pydantic import JsonValue
 
 from services.common.health import health_router
+from services.common.monitoring import install_monitoring
 from services.common.queue_contract import WorkerTask
 from services.common.schemas.task import Task, TaskFailure, TaskSuccess
 from services.execution_worker.code_folders import code_folders, repository_info
@@ -79,6 +80,7 @@ def create_app(config: WorkerConfig, resolver: ProjectResolver) -> FastAPI:
             logger.exception("Сбой обработчика %s для задачи %s", task.type, task.id)
             return TaskFailure(error=f"Внутренняя ошибка обработчика {task.type}, UUID {task.id}")
 
+    install_monitoring(app, "execution-worker")
     app.include_router(health_router("execution-worker"))
     return app
 

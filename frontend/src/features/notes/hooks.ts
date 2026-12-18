@@ -128,6 +128,23 @@ export function useDeleteNote() {
   });
 }
 
+/** Перенос записи в папку или во «Входящие» (folderId = null) по id, без открытия записи */
+export function useMoveNote() {
+  const queryClient = useQueryClient();
+  const invalidate = useInvalidateNotes();
+  return useMutation({
+    mutationFn: ({ id, folderId }: { id: string; folderId: string | null }) =>
+      notesApi.update(id, { folderId }),
+    onSuccess: async (_, { id }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: noteKeys.note(id) }),
+        invalidate(),
+      ]);
+    },
+    onError: notifyError,
+  });
+}
+
 /** Заготовка поста из записи; повторный вызов возвращает ту же заготовку */
 export function useDraftPost(id: string) {
   const refresh = useRefreshNote(id);

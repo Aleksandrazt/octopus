@@ -2,245 +2,150 @@ import { http, HttpResponse } from "msw";
 
 import { apiUrl } from "./url";
 
-type Status = "planned" | "in_progress" | "done" | "cancelled";
-type Priority = "high" | "medium" | "low" | null;
+type Kind = "plan" | "bug";
 
-interface MockItem {
+interface MockTask {
   id_: string;
+  kind: Kind;
+  area: string;
   text: string;
-  status: Status;
-  priority: Priority;
+  done: boolean;
+  images: string[];
 }
 
-interface MockSection {
-  id_: string;
-  title: string;
-  items: MockItem[];
-}
-
-interface MockPart {
-  id_: string;
-  title: string;
-  sections: MockSection[];
-}
-
-const MODIFIED_AT = "2026-12-15T10:30:00Z";
-const STAGES = [
-  { title: "1. Минимальная инфраструктура", status: "Реализовано", result: "Gateway и CI" },
-  { title: "6. Новые личные модули", status: "Запланировано", result: "Дела и книги" },
+/** Совпадает с Area и AREA_TITLES в services/roadmap/enums.py */
+const AREAS = [
+  { area: "general", title: "Общее" },
+  { area: "center", title: "Командный центр" },
+  { area: "development", title: "Разработка" },
+  { area: "planner", title: "План дня" },
+  { area: "notes", title: "Заметки" },
+  { area: "publications", title: "Публикации" },
+  { area: "diary", title: "Дневник" },
+  { area: "museum", title: "Личный музей" },
+  { area: "care", title: "Здоровье и уход" },
+  { area: "media", title: "Фото и видео" },
+  { area: "tracker", title: "Трекер" },
+  { area: "wishlist", title: "Покупки" },
+  { area: "credentials", title: "Учётные данные" },
+  { area: "telegram", title: "Telegram" },
+  { area: "exporter", title: "Перенос данных" },
 ];
+const MODIFIED_AT = "2026-12-18T10:30:00Z";
+/** Заглушка скриншота в режиме mock */
+const SCREENSHOT_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#334"/><rect x="20" y="20" width="180" height="16" rx="4" fill="#99a"/><rect x="20" y="50" width="280" height="110" rx="6" fill="#556"/></svg>`;
 
-const item = (text: string, status: Status = "planned", priority: Priority = null): MockItem => ({
+const task = (area: string, text: string, done = false, kind: Kind = "plan"): MockTask => ({
   id_: crypto.randomUUID(),
+  kind,
+  area,
   text,
-  status,
-  priority,
+  done,
+  images: [],
 });
 
-const section = (title: string, items: MockItem[]): MockSection => ({
-  id_: crypto.randomUUID(),
-  title,
-  items,
-});
-
-/** Планы как после переноса docs/progress.md */
-function demoParts(): MockPart[] {
+function demoTasks(): MockTask[] {
   return [
-    {
-      id_: crypto.randomUUID(),
-      title: "Что сделано",
-      sections: [
-        section("Web UI: дневник", [item("Календарь месяца", "done"), item("Видео", "done")]),
-        section("Web UI: покупки", [
-          item("Сортировка по цене внутри валюты", "done"),
-          item("Экспорт в `CSV`", "in_progress", "high"),
-          item("Импорт из Excel", "cancelled"),
-        ]),
-      ],
-    },
-    {
-      id_: crypto.randomUUID(),
-      title: "Планы развития",
-      sections: [
-        section("Списки дел на день", [
-          item("Список дел", "planned", "low"),
-          item("План на день", "planned", "high"),
-        ]),
-      ],
-    },
+    task("notes", "Перенос между папками перетаскиванием"),
+    task("notes", "Поиск по тегам", true),
+    task("notes", "Экспорт в `Markdown`"),
+    task("wishlist", "Сортировка по цене", true),
+    task("credentials", "Не сохраняется группа при создании", false, "bug"),
   ];
 }
 
-const state: { parts: MockPart[]; stages: typeof STAGES } = { parts: [], stages: [] };
+const state: { tasks: MockTask[] } = { tasks: [] };
 
-/** Планы для тестов; пустой список — состояние до переноса из документа */
-export function resetRoadmap(parts: MockPart[] | null = demoParts()): void {
-  state.parts = parts ?? [];
-  state.stages = parts ? STAGES : [];
+/** Записи для тестов; пустой список — центр без записей */
+export function resetRoadmap(tasks: MockTask[] = demoTasks()): void {
+  state.tasks = tasks;
 }
 
 resetRoadmap();
 
-/** Счётчики и состояние как в services/roadmap/schema.py: отменённые не учитываются */
-function counts(done: number, total: number) {
-  return { done, total, percent: total ? Math.floor((done * 100) / total) : 0 };
-}
-
-function serializeSection({ id_, title, items }: MockSection) {
-  const active = items.filter(({ status }) => status !== "cancelled");
-  const done = active.filter(({ status }) => status === "done").length;
-  const started = done > 0 || items.some(({ status }) => status === "in_progress");
-  const progress = !items.length
-    ? "notes"
-    : done === active.length
-      ? "done"
-      : started
-        ? "in_progress"
-        : "planned";
-  return {
-    id_,
-    title,
-    items: items.map((entry) => ({ ...entry, done: entry.status === "done" })),
-    counts: counts(done, active.length),
-    progress,
-  };
-}
-
-function sum(list: ReadonlyArray<{ counts: { done: number; total: number } }>) {
-  return counts(
-    list.reduce((total, { counts: c }) => total + c.done, 0),
-    list.reduce((total, { counts: c }) => total + c.total, 0),
-  );
-}
+const areaIndex = (area: string) => AREAS.findIndex((item) => item.area === area);
 
 export function mockRoadmap() {
-  const parts = state.parts.map(({ id_, title, sections }) => {
-    const serialized = sections.map(serializeSection);
-    return { id_, title, sections: serialized, counts: sum(serialized) };
-  });
-  return {
-    modified_at: parts.length ? MODIFIED_AT : null,
-    stages: state.stages,
-    parts,
-    counts: sum(parts),
-  };
+  const tasks = [...state.tasks].sort((a, b) => areaIndex(a.area) - areaIndex(b.area));
+  return { modified_at: tasks.length ? MODIFIED_AT : null, areas: AREAS, tasks };
 }
 
-const allSections = () => state.parts.flatMap((part) => part.sections);
-const allItems = () => allSections().flatMap((entry) => entry.items);
-
-/** Переставить запись внутри массива или вставить на position */
-function place<T>(list: T[], entry: T, position: number | undefined): void {
-  const index = list.indexOf(entry);
-  if (index >= 0) list.splice(index, 1);
-  list.splice(Math.min(position ?? list.length, list.length), 0, entry);
+/** Поставить запись на position среди записей того же вида и сервиса, как сервис */
+function place(entry: MockTask, position: number | undefined): void {
+  state.tasks = state.tasks.filter((item) => item !== entry);
+  const siblings = state.tasks.filter(
+    (item) => item.kind === entry.kind && item.area === entry.area,
+  );
+  const before = siblings[Math.min(position ?? siblings.length, siblings.length)];
+  const last = siblings.at(-1);
+  const at = before
+    ? state.tasks.indexOf(before)
+    : last
+      ? state.tasks.indexOf(last) + 1
+      : state.tasks.length;
+  state.tasks.splice(at, 0, entry);
 }
 
 const OK = { status: "ok" };
-const notFound = (detail: string) => HttpResponse.json({ detail }, { status: 404 });
+const notFound = () => HttpResponse.json({ detail: "Запись не найдена" }, { status: 404 });
 const url = (path: string) => apiUrl(`/roadmap${path}`);
 
 interface Body {
-  title?: string;
+  kind?: Kind;
+  area?: string;
   text?: string;
-  status?: Status;
-  priority?: Priority;
-  part_id?: string;
-  section_id?: string;
+  done?: boolean;
   position?: number;
 }
 
 export const roadmapHandlers = [
   http.get(url(""), () => HttpResponse.json(mockRoadmap())),
-  http.post(url("/import"), () => {
-    if (state.parts.length) {
-      return HttpResponse.json({ imported: false, parts: 0, sections: 0, items: 0 });
-    }
-    resetRoadmap();
-    return HttpResponse.json({
-      imported: true,
-      parts: state.parts.length,
-      sections: allSections().length,
-      items: allItems().length,
-    });
-  }),
   http.get(url("/export"), () =>
     HttpResponse.json({
-      markdown: state.parts
-        .map(
-          (part) => `## ${part.title}\n\n${part.sections.map((s) => `### ${s.title}`).join("\n")}`,
-        )
-        .join("\n\n"),
+      markdown: state.tasks.map((item) => `- [${item.done ? "x" : " "}] ${item.text}`).join("\n"),
     }),
   ),
-  http.post(url("/parts"), async ({ request }) => {
-    const { title = "" } = (await request.json()) as Body;
-    const part = { id_: crypto.randomUUID(), title, sections: [] };
-    state.parts.push(part);
-    return HttpResponse.json({ id: part.id_ }, { status: 201 });
-  }),
-  http.patch(url("/parts/:id"), async ({ params, request }) => {
-    const part = state.parts.find(({ id_ }) => id_ === params.id);
-    if (!part) return notFound("Часть не найдена");
+  http.post(url("/tasks"), async ({ request }) => {
     const body = (await request.json()) as Body;
-    part.title = body.title ?? part.title;
-    if (body.position !== undefined) place(state.parts, part, body.position);
-    return HttpResponse.json(OK);
-  }),
-  http.delete(url("/parts/:id"), ({ params }) => {
-    state.parts = state.parts.filter(({ id_ }) => id_ !== params.id);
-    return HttpResponse.json(OK);
-  }),
-  http.post(url("/sections"), async ({ request }) => {
-    const { part_id, title = "" } = (await request.json()) as Body;
-    const part = state.parts.find(({ id_ }) => id_ === part_id);
-    if (!part) return HttpResponse.json({ detail: "Часть не найдена" }, { status: 422 });
-    const created = section(title, []);
-    part.sections.push(created);
+    if (areaIndex(body.area ?? "") < 0) {
+      return HttpResponse.json({ detail: "Неизвестный сервис" }, { status: 422 });
+    }
+    const created = task(body.area ?? "general", body.text ?? "", false, body.kind ?? "plan");
+    place(created, body.position);
     return HttpResponse.json({ id: created.id_ }, { status: 201 });
   }),
-  http.patch(url("/sections/:id"), async ({ params, request }) => {
-    const owner = state.parts.find((part) => part.sections.some(({ id_ }) => id_ === params.id));
-    const current = owner?.sections.find(({ id_ }) => id_ === params.id);
-    if (!owner || !current) return notFound("Раздел не найден");
-    const body = (await request.json()) as Body;
-    current.title = body.title ?? current.title;
-    const target = state.parts.find(({ id_ }) => id_ === body.part_id) ?? owner;
-    if (target !== owner) owner.sections.splice(owner.sections.indexOf(current), 1);
-    if (target !== owner || body.position !== undefined) {
-      place(target.sections, current, body.position);
-    }
+  http.patch(url("/tasks/:id"), async ({ params, request }) => {
+    const entry = state.tasks.find(({ id_ }) => id_ === params.id);
+    if (!entry) return notFound();
+    const { position, ...fields } = (await request.json()) as Body;
+    const moved = fields.area !== undefined && fields.area !== entry.area;
+    Object.assign(entry, fields);
+    if (position !== undefined || moved) place(entry, position);
     return HttpResponse.json(OK);
   }),
-  http.delete(url("/sections/:id"), ({ params }) => {
-    for (const part of state.parts) {
-      part.sections = part.sections.filter(({ id_ }) => id_ !== params.id);
-    }
+  http.post(url("/tasks/:id/images"), ({ params }) => {
+    const entry = state.tasks.find(({ id_ }) => id_ === params.id);
+    if (!entry) return notFound();
+    const id = crypto.randomUUID();
+    entry.images = [...entry.images, id];
+    return HttpResponse.json({ id }, { status: 201 });
+  }),
+  http.get(
+    url("/images/:id/content"),
+    () =>
+      new HttpResponse(SCREENSHOT_SVG, {
+        headers: { "Content-Type": "image/svg+xml" },
+      }),
+  ),
+  http.delete(url("/images/:id"), ({ params }) => {
+    const entry = state.tasks.find(({ images }) => images.includes(String(params.id)));
+    if (!entry) return notFound();
+    entry.images = entry.images.filter((id) => id !== params.id);
     return HttpResponse.json(OK);
   }),
-  http.post(url("/items"), async ({ request }) => {
-    const body = (await request.json()) as Body;
-    const target = allSections().find(({ id_ }) => id_ === body.section_id);
-    if (!target) return HttpResponse.json({ detail: "Раздел не найден" }, { status: 422 });
-    const created = item(body.text ?? "", body.status, body.priority ?? null);
-    target.items.push(created);
-    return HttpResponse.json({ id: created.id_ }, { status: 201 });
-  }),
-  http.patch(url("/items/:id"), async ({ params, request }) => {
-    const owner = allSections().find((entry) => entry.items.some(({ id_ }) => id_ === params.id));
-    const current = owner?.items.find(({ id_ }) => id_ === params.id);
-    if (!owner || !current) return notFound("Пункт не найден");
-    const { section_id, position, ...changes } = (await request.json()) as Body;
-    Object.assign(current, changes);
-    const target = allSections().find(({ id_ }) => id_ === section_id) ?? owner;
-    if (target !== owner) owner.items.splice(owner.items.indexOf(current), 1);
-    if (target !== owner || position !== undefined) place(target.items, current, position);
-    return HttpResponse.json(OK);
-  }),
-  http.delete(url("/items/:id"), ({ params }) => {
-    for (const entry of allSections()) {
-      entry.items = entry.items.filter(({ id_ }) => id_ !== params.id);
-    }
-    return HttpResponse.json(OK);
+  http.delete(url("/tasks/:id"), ({ params }) => {
+    const before = state.tasks.length;
+    state.tasks = state.tasks.filter(({ id_ }) => id_ !== params.id);
+    return state.tasks.length < before ? HttpResponse.json(OK) : notFound();
   }),
 ];

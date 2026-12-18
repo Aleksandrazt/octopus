@@ -1,5 +1,5 @@
 """
-Сервис планов проекта: части, разделы и пункты с состоянием и приоритетом
+Сервис командного центра: планы и баги по сервисам «Осьминога»
 """
 
 from collections.abc import AsyncGenerator
@@ -8,51 +8,42 @@ from http import HTTPStatus
 from typing import Annotated, Final
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError
+from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 
 from services.common.constant.enums import Service, Status
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
-from services.common.db.errors import integrity_error_response
 from services.common.dependencies import state_dependency
+from services.common.files import LocalFileStorage, UploadError
 from services.common.health import health_router
+from services.common.monitoring import install_monitoring
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord
-from services.roadmap.config import roadmap_file
+from services.common.uploads import upload_chunks, upload_error_response
+from services.roadmap.config import RoadmapConfig
 from services.roadmap.db.repository import roadmap_stores
-from services.roadmap.schema import (
-    CreateItem,
-    CreatePart,
-    CreateSection,
-    ImportResult,
-    Roadmap,
-    RoadmapExport,
-    UpdateItem,
-    UpdatePart,
-    UpdateSection,
-)
-from services.roadmap.service import (
-    DocumentInvalid,
-    ParentNotFound,
-    RoadmapService,
-    RoadmapUnavailable,
-)
+from services.roadmap.limits import MAX_IMAGES_PER_TASK
+from services.roadmap.schema import CreateTask, Roadmap, RoadmapExport, UpdateTask
+from services.roadmap.service import RoadmapService, TaskNotFoundError, TooManyImagesError
 
-PART_NOT_FOUND: Final = "Часть не найдена"
-SECTION_NOT_FOUND: Final = "Раздел не найден"
-ITEM_NOT_FOUND: Final = "Пункт не найден"
+TASK_NOT_FOUND: Final = "Запись не найдена"
+IMAGE_NOT_FOUND: Final = "Скриншот не найден"
+TOO_MANY_IMAGES: Final = f"У записи уже {MAX_IMAGES_PER_TASK} скриншотов"
 OK: Final = OperationStatus(status=Status.OK)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
-    Собрать сервис планов и освободить пул соединений при остановке
+    Собрать сервис и освободить пул соединений при остановке
     """
+    config = RoadmapConfig.from_env()
     engine = DatabaseEngine(database_url())
-    app.state.roadmap_service = RoadmapService(engine, roadmap_stores, roadmap_file())
+    files = LocalFileStorage(config.files_dir)
+    app.state.roadmap_service = RoadmapService(
+        engine, roadmap_stores, files, config.max_image_bytes
+    )
     try:
         yield
     finally:
@@ -65,135 +56,106 @@ RoadmapServiceDependency = Annotated[RoadmapService, Depends(get_roadmap_service
 router = APIRouter(prefix="/roadmap", tags=["Roadmap"])
 
 
-def found(exists: bool, message: str) -> OperationStatus:
+def found(exists: bool) -> OperationStatus:
     """
     Ответ об успешной операции или 404, если записи нет
     """
     if not exists:
-        raise HTTPException(HTTPStatus.NOT_FOUND, message)
+        raise HTTPException(HTTPStatus.NOT_FOUND, TASK_NOT_FOUND)
     return OK
 
 
 @router.get("")
 async def read_roadmap(service: RoadmapServiceDependency) -> Roadmap:
     """
-    Получить все планы по порядку
+    Получить сервисы и все планы и баги по порядку
     """
     return await service.read()
-
-
-@router.post("/import")
-async def import_document(service: RoadmapServiceDependency) -> ImportResult:
-    """
-    Перенести планы из docs/progress.md, если в базе их ещё нет
-    """
-    return await service.import_document()
 
 
 @router.get("/export")
 async def export(service: RoadmapServiceDependency) -> RoadmapExport:
     """
-    Выгрузить планы в Markdown для docs/progress.md
+    Выгрузить планы и баги в Markdown
     """
     return RoadmapExport(markdown=await service.export())
 
 
-@router.post("/parts", status_code=HTTPStatus.CREATED)
-async def create_part(record: CreatePart, service: RoadmapServiceDependency) -> CreatedRecord:
+@router.post("/tasks", status_code=HTTPStatus.CREATED)
+async def create_task(record: CreateTask, service: RoadmapServiceDependency) -> CreatedRecord:
     """
-    Добавить часть
+    Добавить пункт плана или баг
     """
-    return CreatedRecord(id=await service.create_part(record))
+    return CreatedRecord(id=await service.create(record))
 
 
-@router.patch("/parts/{part_id}")
-async def update_part(
-    part_id: UUID, record: UpdatePart, service: RoadmapServiceDependency
+@router.patch("/tasks/{task_id}")
+async def update_task(
+    task_id: UUID, record: UpdateTask, service: RoadmapServiceDependency
 ) -> OperationStatus:
     """
-    Переименовать или переставить часть
+    Изменить текст, отметку «сделано», сервис или место записи
     """
-    return found(await service.update_part(part_id, record), PART_NOT_FOUND)
+    return found(await service.update(task_id, record))
 
 
-@router.delete("/parts/{part_id}")
-async def delete_part(part_id: UUID, service: RoadmapServiceDependency) -> OperationStatus:
+@router.delete("/tasks/{task_id}")
+async def delete_task(task_id: UUID, service: RoadmapServiceDependency) -> OperationStatus:
     """
-    Удалить часть с разделами и пунктами
+    Удалить запись
     """
-    return found(await service.delete_part(part_id), PART_NOT_FOUND)
+    return found(await service.delete(task_id))
 
 
-@router.post("/sections", status_code=HTTPStatus.CREATED)
-async def create_section(record: CreateSection, service: RoadmapServiceDependency) -> CreatedRecord:
+@router.post("/tasks/{task_id}/images", status_code=HTTPStatus.CREATED)
+async def add_image(
+    task_id: UUID, file: Annotated[UploadFile, File()], service: RoadmapServiceDependency
+) -> CreatedRecord:
     """
-    Добавить раздел в часть
+    Прикрепить скриншот к записи; он встаёт последним
     """
-    return CreatedRecord(id=await service.create_section(record))
+    return CreatedRecord(id=await service.add_image(task_id, upload_chunks(file)))
 
 
-@router.patch("/sections/{section_id}")
-async def update_section(
-    section_id: UUID, record: UpdateSection, service: RoadmapServiceDependency
-) -> OperationStatus:
+@router.get("/images/{image_id}/content")
+async def image_content(image_id: UUID, service: RoadmapServiceDependency) -> FileResponse:
     """
-    Переименовать, переставить или перенести раздел
+    Отдать файл скриншота
     """
-    return found(await service.update_section(section_id, record), SECTION_NOT_FOUND)
+    content = await service.image_content(image_id)
+    if content is None:
+        raise HTTPException(HTTPStatus.NOT_FOUND, IMAGE_NOT_FOUND)
+    return FileResponse(content.path, media_type=content.content_type)
 
 
-@router.delete("/sections/{section_id}")
-async def delete_section(section_id: UUID, service: RoadmapServiceDependency) -> OperationStatus:
+@router.delete("/images/{image_id}")
+async def delete_image(image_id: UUID, service: RoadmapServiceDependency) -> OperationStatus:
     """
-    Удалить раздел с пунктами
+    Удалить скриншот
     """
-    return found(await service.delete_section(section_id), SECTION_NOT_FOUND)
+    if not await service.delete_image(image_id):
+        raise HTTPException(HTTPStatus.NOT_FOUND, IMAGE_NOT_FOUND)
+    return OK
 
 
-@router.post("/items", status_code=HTTPStatus.CREATED)
-async def create_item(record: CreateItem, service: RoadmapServiceDependency) -> CreatedRecord:
+async def task_not_found_response(request: Request, exc: Exception) -> JSONResponse:
     """
-    Добавить пункт в раздел
+    404: скриншот прикрепляют к записи, которой нет
     """
-    return CreatedRecord(id=await service.create_item(record))
+    return JSONResponse(status_code=HTTPStatus.NOT_FOUND, content={"detail": TASK_NOT_FOUND})
 
 
-@router.patch("/items/{item_id}")
-async def update_item(
-    item_id: UUID, record: UpdateItem, service: RoadmapServiceDependency
-) -> OperationStatus:
+async def too_many_images_response(request: Request, exc: Exception) -> JSONResponse:
     """
-    Изменить текст, состояние, приоритет или место пункта
+    409: у записи уже предельное число скриншотов
     """
-    return found(await service.update_item(item_id, record), ITEM_NOT_FOUND)
-
-
-@router.delete("/items/{item_id}")
-async def delete_item(item_id: UUID, service: RoadmapServiceDependency) -> OperationStatus:
-    """
-    Удалить пункт
-    """
-    return found(await service.delete_item(item_id), ITEM_NOT_FOUND)
-
-
-async def unprocessable_response(request: Request, exc: Exception) -> JSONResponse:
-    """
-    Запрос ссылается на несуществующую часть или раздел, либо документ не переносится
-    """
-    return JSONResponse(status_code=HTTPStatus.UNPROCESSABLE_ENTITY, content={"detail": str(exc)})
-
-
-async def document_unavailable_response(request: Request, exc: Exception) -> JSONResponse:
-    """
-    Документ для переноса не читается
-    """
-    return JSONResponse(status_code=HTTPStatus.SERVICE_UNAVAILABLE, content={"detail": str(exc)})
+    return JSONResponse(status_code=HTTPStatus.CONFLICT, content={"detail": TOO_MANY_IMAGES})
 
 
 app = FastAPI(lifespan=lifespan)
-app.add_exception_handler(IntegrityError, integrity_error_response)
-app.add_exception_handler(ParentNotFound, unprocessable_response)
-app.add_exception_handler(DocumentInvalid, unprocessable_response)
-app.add_exception_handler(RoadmapUnavailable, document_unavailable_response)
+app.add_exception_handler(UploadError, upload_error_response)
+app.add_exception_handler(TaskNotFoundError, task_not_found_response)
+app.add_exception_handler(TooManyImagesError, too_many_images_response)
+install_monitoring(app, Service.ROADMAP)
 app.include_router(health_router(Service.ROADMAP))
 app.include_router(router)

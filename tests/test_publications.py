@@ -205,6 +205,33 @@ async def test_plan_is_kept_apart_from_text(harness):
 
 
 @pytest.mark.anyio
+async def test_posts_and_fiction_are_listed_apart(harness):
+    """
+    Разделять посты для канала и художественные тексты в списке и менять вид
+    """
+    client = harness.client
+    post = (await client.post("/publications", json={})).json()["id"]
+    fiction = (await client.post("/publications", json={"kind": "fiction"})).json()["id"]
+
+    async def listed(kind: str) -> set[str]:
+        page = await client.get("/publications", params={"kind": kind, "limit": 100})
+        return {item["id_"] for item in page.json()["items"]}
+
+    try:
+        assert (await client.get(f"/publications/{post}")).json()["kind"] == "post"
+        assert post in await listed("post") and fiction not in await listed("post")
+        assert fiction in await listed("fiction") and post not in await listed("fiction")
+        moved = await client.patch(f"/publications/{fiction}", json={"kind": "post"})
+        assert moved.status_code == 200
+        assert fiction in await listed("post")
+        bad = await client.patch(f"/publications/{post}", json={"kind": "poem"})
+        assert bad.status_code == 422
+        assert (await client.patch(f"/publications/{post}", json={"kind": None})).status_code == 422
+    finally:
+        await client.post("/publications/bulk-delete", json=[post, fiction])
+
+
+@pytest.mark.anyio
 async def test_illustrations_and_quotes(harness, tmp_path):
     """
     Добавить картинки с подписью, не дублировать источник, принять больше альбома; править цитаты

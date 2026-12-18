@@ -12,6 +12,8 @@ from uuid import UUID
 SEPARATOR: Final = ":"
 DAY_FORMAT: Final = "%Y%m%d"
 CALLBACK_LIMIT: Final = 64
+# Метка места-ключа в кнопке, например сервиса планов, в отличие от сжатого UUID
+KEY_MARK: Final = "~"
 
 
 class Action(StrEnum):
@@ -75,6 +77,25 @@ def unpack_id(value: str) -> str:
         return str(UUID(bytes=urlsafe_b64decode(value + "==")))
     except ValueError as error:
         raise CallbackError("Неверный идентификатор") from error
+
+
+def pack_place(value: str) -> str:
+    """
+    Место внутри раздела для кнопки: UUID сжимается, короткий ключ сервиса идёт с меткой
+    """
+    try:
+        return pack_id(value)
+    except ValueError:
+        return f"{KEY_MARK}{value}"
+
+
+def unpack_place(value: str) -> str:
+    """
+    Место из кнопки: ключ сервиса или UUID
+    """
+    if value.startswith(KEY_MARK) and len(value) > len(KEY_MARK):
+        return value[len(KEY_MARK) :]
+    return unpack_id(value)
 
 
 def pack_day(day: date) -> str:

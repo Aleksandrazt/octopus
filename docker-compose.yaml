@@ -355,9 +355,8 @@ services:
             <<: *database
             DB_USER: roadmap
             DB_PASSWORD_FILE: /run/octopus/secrets/roadmap_db_password
-            ROADMAP_FILE: /app/docs/progress.md
         volumes:
-            - ./docs:/app/docs:ro
+            - roadmap_files:/var/lib/octopus/files
             - secrets-roadmap:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
 
@@ -556,6 +555,7 @@ services:
             - tracker_files:/var/lib/octopus/volumes/tracker
             - publication_files:/var/lib/octopus/volumes/publications
             - museum_files:/var/lib/octopus/volumes/museum
+            - roadmap_files:/var/lib/octopus/volumes/roadmap
         depends_on:
             postgres:
                 condition: service_healthy
@@ -588,6 +588,7 @@ services:
             - tracker_files:/var/lib/octopus/volumes/tracker
             - publication_files:/var/lib/octopus/volumes/publications
             - museum_files:/var/lib/octopus/volumes/museum
+            - roadmap_files:/var/lib/octopus/volumes/roadmap
             # Код для сборки установщика: только чтение, в установщик идёт git archive HEAD
             - .:/repo:ro
         depends_on:
@@ -667,3 +668,4 @@ volumes:
     tracker_media:
     publication_files:
     museum_files:
+    roadmap_files:

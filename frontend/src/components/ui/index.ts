@@ -27,3 +27,5 @@ export {
   type ButtonVariant,
   type Tone,
 } from "./styles";
+export { ProgressBar } from "./ProgressBar";
+export { ConfirmButton } from "./ConfirmButton";

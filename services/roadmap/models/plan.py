@@ -1,5 +1,5 @@
 """
-Описание таблиц планов проекта: части, разделы, пункты и карта этапов
+Описание таблицы командного центра: планы и баги по сервисам
 """
 
 from datetime import datetime
@@ -7,6 +7,7 @@ from typing import Final
 from uuid import UUID
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -14,15 +15,12 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
-    UniqueConstraint,
     Uuid,
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from services.common.db.types import pg_enum
-from services.roadmap.enums import ItemPriority, ItemStatus
-from services.roadmap.limits import STAGE_FIELD_LENGTH, TITLE_LENGTH
+from services.roadmap.limits import AREA_LENGTH, CONTENT_TYPE_LENGTH, KIND_LENGTH
 
 SCHEMA: Final = "roadmap"
 
@@ -33,98 +31,50 @@ class Base(DeclarativeBase):
     """
 
 
-class Timestamps:
+class Task(Base):
     """
-    Время создания и последнего изменения записи
+    Пункт плана или баг сервиса; чем меньше position, тем выше и важнее запись
     """
 
+    __tablename__ = "tasks"
+    __table_args__ = (
+        CheckConstraint("length(trim(text)) > 0", name="ck_tasks_text_not_blank"),
+        Index("ix_tasks_kind_area_position", "kind", "area", "position"),
+        {"schema": SCHEMA},
+    )
+
+    id_: Mapped[UUID] = mapped_column(
+        "id", Uuid, primary_key=True, server_default=func.gen_random_uuid()
+    )
+    kind: Mapped[str] = mapped_column(String(KIND_LENGTH))
+    area: Mapped[str] = mapped_column(String(AREA_LENGTH))
+    text: Mapped[str] = mapped_column(Text)
+    done: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    position: Mapped[int] = mapped_column(Integer, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
 
-class Part(Timestamps, Base):
+class TaskImage(Base):
     """
-    Часть плана второго уровня, например «Что сделано» или «Планы развития»
+    Скриншот записи, например бага; файл хранится по UUID изображения
     """
 
-    __tablename__ = "parts"
+    __tablename__ = "task_images"
     __table_args__ = (
-        CheckConstraint("length(trim(title)) > 0", name="ck_parts_title_not_blank"),
-        UniqueConstraint("title", name="uq_parts_title"),
+        CheckConstraint("size > 0", name="ck_task_images_size_positive"),
+        CheckConstraint("position >= 0", name="ck_task_images_position_not_negative"),
+        Index("ix_task_images_task_id", "task_id", "position"),
         {"schema": SCHEMA},
     )
 
-    id_: Mapped[UUID] = mapped_column(
-        "id", Uuid, primary_key=True, server_default=func.gen_random_uuid()
+    id_: Mapped[UUID] = mapped_column("id", Uuid, primary_key=True)
+    task_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey(f"{SCHEMA}.tasks.id", ondelete="CASCADE")
     )
-    title: Mapped[str] = mapped_column(String(TITLE_LENGTH))
-    position: Mapped[int] = mapped_column(Integer, server_default="0")
-
-
-class Section(Timestamps, Base):
-    """
-    Раздел части с пунктами
-    """
-
-    __tablename__ = "sections"
-    __table_args__ = (
-        CheckConstraint("length(trim(title)) > 0", name="ck_sections_title_not_blank"),
-        UniqueConstraint("part_id", "title", name="uq_sections_part_title"),
-        {"schema": SCHEMA},
-    )
-
-    id_: Mapped[UUID] = mapped_column(
-        "id", Uuid, primary_key=True, server_default=func.gen_random_uuid()
-    )
-    part_id: Mapped[UUID] = mapped_column(
-        Uuid, ForeignKey(f"{SCHEMA}.parts.id", ondelete="CASCADE")
-    )
-    title: Mapped[str] = mapped_column(String(TITLE_LENGTH))
-    position: Mapped[int] = mapped_column(Integer, server_default="0")
-
-
-class Item(Timestamps, Base):
-    """
-    Пункт плана с состоянием и приоритетом
-    """
-
-    __tablename__ = "items"
-    __table_args__ = (
-        CheckConstraint("length(trim(text)) > 0", name="ck_items_text_not_blank"),
-        Index("ix_items_section_position", "section_id", "position"),
-        {"schema": SCHEMA},
-    )
-
-    id_: Mapped[UUID] = mapped_column(
-        "id", Uuid, primary_key=True, server_default=func.gen_random_uuid()
-    )
-    section_id: Mapped[UUID] = mapped_column(
-        Uuid, ForeignKey(f"{SCHEMA}.sections.id", ondelete="CASCADE")
-    )
-    text: Mapped[str] = mapped_column(Text)
-    status: Mapped[ItemStatus] = mapped_column(
-        pg_enum(ItemStatus, "item_status", SCHEMA), server_default=ItemStatus.PLANNED.value
-    )
-    priority: Mapped[ItemPriority | None] = mapped_column(
-        pg_enum(ItemPriority, "item_priority", SCHEMA)
-    )
-    position: Mapped[int] = mapped_column(Integer, server_default="0")
-
-
-class Stage(Base):
-    """
-    Строка карты этапов
-    """
-
-    __tablename__ = "stages"
-    __table_args__ = ({"schema": SCHEMA},)
-
-    id_: Mapped[UUID] = mapped_column(
-        "id", Uuid, primary_key=True, server_default=func.gen_random_uuid()
-    )
-    title: Mapped[str] = mapped_column(String(STAGE_FIELD_LENGTH))
-    status: Mapped[str] = mapped_column(String(STAGE_FIELD_LENGTH))
-    result: Mapped[str] = mapped_column(Text)
-    position: Mapped[int] = mapped_column(Integer, server_default="0")
+    content_type: Mapped[str] = mapped_column(String(CONTENT_TYPE_LENGTH))
+    size: Mapped[int] = mapped_column(Integer)
+    position: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

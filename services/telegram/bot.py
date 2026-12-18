@@ -18,6 +18,7 @@ from services.telegram.callbacks import (
     CallbackError,
     unpack_day,
     unpack_id,
+    unpack_place,
 )
 from services.telegram.capture import Destination, route
 from services.telegram.capture_views import choose_reply, places_reply, saved_reply
@@ -66,6 +67,7 @@ from services.telegram.views import (
     quotes_reply,
     watch_reply,
 )
+from services.telegram.workout import WorkoutDiary, WorkoutLog, parse_numbers, workout_text
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +84,7 @@ COMMANDS: Final[Mapping[str, str]] = {
     "care": "Уход за кожей и лекарства на сегодня с отметками",
     "recipes": "Рецепты: продукты, шаги и «В план на сегодня»",
     "posts": "Публикации: картинки и цитаты к заготовкам",
+    "gym": "Тренировка: список упражнений, дальше номер и «вес повторы подходы»",
     "add": "Дело на сегодня: /add текст",
     "find": "Найти заметку: /find слово",
     "goals": "Активные цели с прогрессом шагов",
@@ -111,6 +114,7 @@ MENU_SECTIONS: Final = (
     MenuSection("🖼 Музей", "museum", "museum"),
     MenuSection("🌿 Уход", "care", "care"),
     MenuSection("✍️ Публикации", "posts", "publications"),
+    MenuSection("🏋 Зал", "gym", "workout"),
 )
 HELP_BUTTON: Final = "❓ Помощь"
 MENU_PER_ROW: Final = 2
@@ -134,8 +138,11 @@ HELP_TEXT: Final = "\n\n".join(
         "Начни с ключевого слова, и запись сразу уйдёт в раздел: <i>Фильм Дюна, посоветовала"
         " Маша</i>, <i>Книга …</i>, <i>Сериал …</i>, <i>Купить …</i>, <i>Идея …</i>,"
         " <i>Цель …</i>, <i>Дневник …</i>, <i>Дело …</i>, <i>План …</i>, <i>Картина …</i>,"
-        " <i>Пост …</i>."
+        " <i>Пост …</i>, <i>Баг …</i>."
         " До первой запятой — название, дальше — комментарий, #слова становятся тегами.",
+        "В зале нажми «🏋 Зал»: придёт список упражнений. Пришли номер упражнения, потом"
+        " числа <i>вес повторы подходы</i>, например <i>40 10 3</i>. Подходы соберутся"
+        " в запись «Спорт» за сегодня.",
         "\n".join(f"/{name} — {html(text)}" for name, text in COMMANDS.items()),
     ]
 )
@@ -272,6 +279,7 @@ class BotService:
         museum: Museum | None = None,
         care: Care | None = None,
         publications: Publications | None = None,
+        workout: WorkoutDiary | None = None,
     ) -> None:
         """
         Запомнить отправку сообщений, разделы, часовой пояс, часы, журнал, выдачу ссылок,
@@ -316,7 +324,9 @@ class BotService:
             "museum": museum,
             "care": care,
             "publications": publications,
+            "workout": workout,
         }
+        self._workout = WorkoutLog(workout) if workout is not None else None
         labels = [item.label for item in MENU_SECTIONS if connected[item.section] is not None]
         rows = [
             labels[index : index + MENU_PER_ROW] for index in range(0, len(labels), MENU_PER_ROW)
@@ -346,6 +356,7 @@ class BotService:
             "care": self._care_now,
             "recipes": self._recipes_now,
             "posts": self._posts_now,
+            "gym": self._gym,
         }
         self._buttons: Mapping[Action, Callable[[Request, Callback], Awaitable[str | None]]] = {
             Action.DAY: self._show_day,
@@ -413,6 +424,8 @@ class BotService:
         Текст заметки в журнал не попадает: в нём может быть личное.
         """
         text = (request.incoming.text or "").strip()
+        if await self._workout_text(request, text):
+            return
         command = text in MENU_COMMANDS or text.startswith(COMMAND_PREFIX)
         pending = None if command else self._flow.current(request.chat_id)
         if pending is not None and pending.target == Target.PHOTO:
@@ -545,6 +558,41 @@ class BotService:
         Планируемые покупки и кнопка добавления
         """
         return await self._screens.purchases()
+
+    async def _gym(self, request: Request, argument: str) -> Reply:
+        """
+        Записать подход тренировки или показать тренировку за сегодня
+        """
+        if self._workout is None:
+            return Reply("Дневник не подключён: тренировку некуда записать")
+        day = self._clock(self._zone)
+        if argument:
+            return await self._workout.add(day, argument)
+        return await self._workout.start(request.chat_id, day)
+
+    async def _workout_text(self, request: Request, text: str) -> bool:
+        """
+        Подход тренировки: «зал жим 40×10» или, пока идёт тренировка, номер упражнения
+        и числа «вес повторы подходы». True — сообщение ушло в тренировку
+        """
+        if self._workout is None or text in MENU_COMMANDS:
+            return False
+        line = workout_text(text)
+        numbers = self._workout.active(request.chat_id) and parse_numbers(text) is not None
+        if line is None and not numbers:
+            return False
+        # Подход пишется сразу, мимо быстрой записи и ожидания ввода
+        self._flow.forget(request.chat_id)
+        day = self._clock(self._zone)
+        pending = (
+            self._workout.add(day, line)
+            if line
+            else self._workout.numbers(request.chat_id, day, text)
+            if numbers
+            else self._workout.start(request.chat_id, day)
+        )
+        await self._reply(request, "Подход тренировки", pending)
+        return True
 
     async def _diary_now(self, request: Request, argument: str) -> Reply:
         """
@@ -712,7 +760,7 @@ class BotService:
             if not handler.needs_place:
                 return saved_reply(key, handler, await handler.save(rest))
             note_id = await self._require_notes().create(rest, hashtags(rest))
-            return places_reply(note_id, rest, handler, await handler.places())
+            return places_reply(note_id, rest, key, handler, await handler.places())
         notes = self._require_notes()
         note_id = await notes.create(text, hashtags(text))
         if self._destinations:
@@ -753,17 +801,20 @@ class BotService:
         if (text := await self._note_text(note_id)) is None:
             return NOTE_GONE
         if handler.needs_place:
-            reply = places_reply(note_id, text, handler, await handler.places())
+            reply = places_reply(note_id, text, key, handler, await handler.places())
             await self._messenger.edit(request.token, request.incoming.chat, reply)
             return None
         return await self._file(request, note_id, text, key, handler, None)
 
     async def _move_note_to_place(self, request: Request, callback: Callback) -> str | None:
         """
-        Переложить запись «Входящих» в выбранное место планов развития
+        Переложить запись «Входящих» в выбранный сервис планов или багов
+
+        Старые кнопки без третьего аргумента вели в планы.
         """
-        note_id, place_id = unpack_id(callback.arg(0)), unpack_id(callback.arg(1))
-        key, handler = self._handler(Destination.ROADMAP)
+        note_id, place_id = unpack_id(callback.arg(0)), unpack_place(callback.arg(1))
+        code = callback.args[2] if len(callback.args) > 2 else Destination.ROADMAP.value
+        key, handler = self._handler(code)
         if (text := await self._note_text(note_id)) is None:
             return NOTE_GONE
         return await self._file(request, note_id, text, key, handler, place_id)

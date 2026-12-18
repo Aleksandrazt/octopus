@@ -1,14 +1,7 @@
-import { ArrowDown, ArrowUp, Pencil, Plus } from "lucide-react";
-import {
-  useImperativeHandle,
-  useState,
-  type FormEvent,
-  type KeyboardEvent,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { Pencil } from "lucide-react";
+import { useImperativeHandle, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 
-import { Button, IconButton } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { cn } from "@/lib/cn";
 
@@ -104,80 +97,5 @@ export function EditableText({
         </IconButton>
       ) : null}
     </span>
-  );
-}
-
-interface AddFormProps {
-  readonly label: string;
-  readonly placeholder: string;
-  readonly onAdd: (value: string) => Promise<unknown>;
-  readonly className?: string;
-}
-
-/** Поле с кнопкой «Добавить»; после успешного добавления поле очищается */
-export function AddForm({ label, placeholder, onAdd, className }: AddFormProps) {
-  const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const text = value.trim();
-    if (!text) return;
-    setBusy(true);
-    try {
-      await onAdd(text);
-      setValue("");
-    } catch {
-      // Ошибку показывает мутация, введённый текст остаётся для повтора
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form onSubmit={submit} className={cn("flex gap-2", className)}>
-      <Input
-        aria-label={label}
-        placeholder={placeholder}
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-      />
-      <Button type="submit" disabled={busy || !value.trim()}>
-        <Plus className="size-4" />
-        Добавить
-      </Button>
-    </form>
-  );
-}
-
-interface MoveButtonsProps {
-  /** Что двигаем, для подписи кнопок */
-  readonly name: string;
-  readonly index: number;
-  readonly count: number;
-  readonly onMove: (position: number) => void;
-}
-
-/** Кнопки «выше» и «ниже» для перестановки среди соседей */
-export function MoveButtons({ name, index, count, onMove }: MoveButtonsProps) {
-  return (
-    <>
-      <IconButton
-        label={`Поднять: ${name}`}
-        disabled={index <= 0}
-        onClick={() => onMove(index - 1)}
-        className="size-7"
-      >
-        <ArrowUp className="size-3.5" />
-      </IconButton>
-      <IconButton
-        label={`Опустить: ${name}`}
-        disabled={index >= count - 1}
-        onClick={() => onMove(index + 1)}
-        className="size-7"
-      >
-        <ArrowDown className="size-3.5" />
-      </IconButton>
-    </>
   );
 }

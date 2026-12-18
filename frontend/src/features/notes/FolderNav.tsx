@@ -1,17 +1,19 @@
 import { Check, Folder, FolderPlus, Inbox, Layers, Pencil, Trash2, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, type DragEvent, type ReactNode } from "react";
+import { toast } from "sonner";
 
 import { Confirm, IconButton, Input } from "@/components/ui";
 import { FOCUS_RING } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
 
 import type { FolderUsage, NotePlace, TagUsage } from "./api";
-import { REVEAL_ON_HOVER } from "./options";
+import { NOTE_DRAG_TYPE, REVEAL_ON_HOVER } from "./options";
 import {
   useCreateFolder,
   useDeleteFolder,
   useFolders,
   useInboxCount,
+  useMoveNote,
   useRenameFolder,
   useTags,
 } from "./hooks";
@@ -64,6 +66,7 @@ export function FolderNav({ place, tag, onPlace, onTag }: FolderNavProps) {
             onClick={() => onPlace("inbox")}
             count={inboxCount}
             hint={INBOX_HINT}
+            dropTo={{ folderId: null, name: "Входящие" }}
           >
             Входящие
           </PlaceLink>
@@ -126,20 +129,44 @@ interface PlaceLinkProps {
   readonly count?: number;
   /** Пояснение при наведении, например что такое «Входящие» */
   readonly hint?: string;
+  /** Куда переносится запись, брошенная на это место */
+  readonly dropTo?: { readonly folderId: string | null; readonly name: string };
   readonly children: ReactNode;
 }
 
-function PlaceLink({ icon, active, onClick, count, hint, children }: PlaceLinkProps) {
+function PlaceLink({ icon, active, onClick, count, hint, dropTo, children }: PlaceLinkProps) {
+  const move = useMoveNote();
+  const [over, setOver] = useState(false);
+  const accepts = (event: DragEvent) =>
+    dropTo !== undefined && event.dataTransfer.types.includes(NOTE_DRAG_TYPE);
   return (
     <button
       type="button"
       title={hint}
       aria-current={active ? "page" : undefined}
       onClick={onClick}
+      onDragOver={(event) => {
+        if (!accepts(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(event) => {
+        setOver(false);
+        const id = event.dataTransfer.getData(NOTE_DRAG_TYPE);
+        if (!dropTo || !id) return;
+        event.preventDefault();
+        move.mutate(
+          { id, folderId: dropTo.folderId },
+          { onSuccess: () => toast.success(`Перенесено в «${dropTo.name}»`) },
+        );
+      }}
       className={cn(
         "flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
         FOCUS_RING,
         active ? "bg-raised text-ink" : "text-muted hover:bg-raised/60 hover:text-ink",
+        over && "bg-yellow-400/15 text-ink ring-1 ring-yellow-300/60",
       )}
     >
       {icon}
@@ -204,6 +231,7 @@ function FolderLink({ folder, active, onOpen, onDeleted }: FolderLinkProps) {
         active={active}
         onClick={onOpen}
         count={folder.count}
+        dropTo={{ folderId: folder.id, name: folder.name }}
       >
         {folder.name}
       </PlaceLink>

@@ -19,6 +19,7 @@ import {
 } from "./hooks";
 import { MuseumLayout } from "./MuseumLayout";
 import { centuryLabel, formatSeenOn, KIND_LABELS, workByline } from "./options";
+import { ToPublicationButton } from "./ToPublication";
 import { EditWorkDialog } from "./WorkForm";
 
 /** Страница работы: изображения, табличка, заметки и залы, где она висит */
@@ -62,6 +63,7 @@ function WorkView({ work }: { readonly work: Work }) {
             <h1 className="font-serif text-2xl leading-tight font-bold">{work.title}</h1>
             {byline ? <p className="mt-1 text-muted">{byline}</p> : null}
           </div>
+          <ToPublicationButton work={work} />
           <IconButton label="Изменить работу" onClick={() => setEditing(true)}>
             <Pencil className="size-4" />
           </IconButton>

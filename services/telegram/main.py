@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from services.common.constant.enums import Service
 from services.common.errors import IntegrationError, integration_error_response
 from services.common.health import health_router
+from services.common.monitoring import install_monitoring
 from services.common.secrets import CredentialsSecrets
 from services.telegram.access import CredentialsBotSettings
 from services.telegram.bot import BotService, today_in
@@ -134,6 +135,7 @@ def build_bot(
         destinations=destinations(sections, lambda: today_in(zone), zone.key),
         wishlist=sections.wishlist,
         diary=sections.diary,
+        workout=sections.diary,
         roadmap=sections.roadmap,
         museum=sections.museum,
         care=sections.care,
@@ -216,5 +218,6 @@ async def share_tracker_item(item_id: UUID, service: ShareDependency) -> Deliver
 
 app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(IntegrationError, integration_error_response)
+install_monitoring(app, Service.TELEGRAM)
 app.include_router(health_router(Service.TELEGRAM, poller_alive))
 app.include_router(router)

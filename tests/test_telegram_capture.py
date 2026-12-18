@@ -96,18 +96,18 @@ class FakeDiary:
 @dataclass
 class FakeRoadmap:
     """
-    Планы развития в памяти: раздел — список пунктов
+    Планы командного центра в памяти: ключ сервиса — его название
     """
 
-    sections: dict = field(default_factory=lambda: {str(uuid4()): "Бот", str(uuid4()): "Трекер"})
+    sections: dict = field(default_factory=lambda: {"telegram": "Telegram", "tracker": "Трекер"})
     items: dict = field(default_factory=dict)
 
     async def places(self):
         return [Place(section_id, title) for section_id, title in self.sections.items()]
 
-    async def add(self, section_id, text):
+    async def add(self, area, text, kind="plan"):
         item_id = str(uuid4())
-        self.items[item_id] = (section_id, text)
+        self.items[item_id] = (area, text) if kind == "plan" else (area, text, kind)
         return item_id
 
     async def item_text(self, item_id):
@@ -400,6 +400,7 @@ async def test_plain_text_waits_in_inbox_and_buttons_move_it_to_sections():
         "📔 Дневник",
         "📅 Дело на сегодня",
         "🧭 План развития",
+        "🐞 Баг",
         "🖼 Музей",
         "✍️ Пост",
         "📝 Оставить заметкой",
@@ -475,10 +476,10 @@ async def test_post_draft_from_inbox_button_keyword_and_undo():
     assert draft["text"] == "<p>о том, зачем мне бот</p>"
 
 
-async def test_roadmap_asks_for_section_and_keeps_text_until_chosen():
+async def test_roadmap_asks_for_area_and_keeps_text_until_chosen():
     """
-    «План …» сохраняется во «Входящие» и спрашивает раздел планов; выбор кладёт пункт
-    в этот раздел, «Назад» возвращает к выбору раздела
+    «План …» сохраняется во «Входящие» и спрашивает сервис; выбор кладёт пункт в его
+    план, «Назад» возвращает к выбору раздела
     """
     world = World()
     service, messenger = world.bot()
@@ -486,14 +487,14 @@ async def test_roadmap_asks_for_section_and_keeps_text_until_chosen():
     (note_id,) = world.notes.notes
     places = messenger.sent[0][1]
     assert places.text.startswith("🧭 План развития: куда именно?")
-    assert labels(places) == ["Бот", "Трекер", "↩️ Назад"]
+    assert labels(places) == ["Telegram", "Трекер", "↩️ Назад"]
 
     await service.handle(SETTINGS, press(button_with(places, "↩️").data))
     assert "Куда положить?" in messenger.edited[-1][1].text
 
-    await service.handle(SETTINGS, press(button_with(places, "Бот").data))
-    ((item_id, (section_id, text)),) = world.roadmap.items.items()
-    assert (world.roadmap.sections[section_id], text) == ("Бот", "бот понимает голосовые")
+    await service.handle(SETTINGS, press(button_with(places, "Telegram").data))
+    ((item_id, (area, text)),) = world.roadmap.items.items()
+    assert (area, text) == ("telegram", "бот понимает голосовые")
     assert note_id not in world.notes.notes
     assert "Добавлено в планы развития" in messenger.edited[-1][1].text
 
@@ -556,7 +557,7 @@ def test_registry_lists_only_connected_sections():
     registry = destinations(
         Sections(wishlist=FakeWishlist(), roadmap=FakeRoadmap()), lambda: TODAY, "Europe/Moscow"
     )
-    assert list(registry) == [Destination.PURCHASE, Destination.ROADMAP]
+    assert list(registry) == [Destination.PURCHASE, Destination.ROADMAP, Destination.BUG]
 
 
 async def test_section_clients_create_read_and_delete():
@@ -565,22 +566,12 @@ async def test_section_clients_create_read_and_delete():
     нет записи — None или False
     """
     record_id = str(uuid4())
-    section_id = str(uuid4())
     seen = []
     roadmap = {
-        "parts": [
-            {"title": "Что сделано", "sections": [{"id_": str(uuid4()), "title": "Old"}]},
-            {
-                "title": "Планы развития",
-                "sections": [
-                    {
-                        "id_": section_id,
-                        "title": "Бот",
-                        "items": [{"id_": record_id, "text": "Голос"}],
-                    }
-                ],
-            },
-        ]
+        "areas": [{"area": "telegram", "title": "Telegram"}],
+        "tasks": [
+            {"id_": record_id, "kind": "plan", "area": "telegram", "text": "Голос", "done": False}
+        ],
     }
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -610,8 +601,8 @@ async def test_section_clients_create_read_and_delete():
         assert await diary.add(TODAY, "Гуляли") == record_id
         assert await diary.entry(str(uuid4())) is None
         assert await diary.delete(record_id) is True
-        assert await plans.places() == [Place(section_id, "Бот")]
-        assert await plans.add(section_id, "Голос") == record_id
+        assert await plans.places() == [Place("telegram", "Telegram")]
+        assert await plans.add("telegram", "Голос") == record_id
         assert await plans.item_text(record_id) == "Голос"
         assert await plans.item_text(str(uuid4())) is None
         assert await plans.delete(record_id) is True
@@ -624,7 +615,23 @@ async def test_section_clients_create_read_and_delete():
     assert bodies[("POST", "/tracker/items/bulk-delete")] == [record_id]
     assert bodies[("POST", "/wishlist/items")] == {"title": "Кроссовки"}
     assert bodies[("POST", "/diary/entries")] == {"entry_date": "2026-12-17", "text": "Гуляли"}
-    assert bodies[("POST", "/roadmap/items")] == {"section_id": section_id, "text": "Голос"}
+    plan = {"kind": "plan", "area": "telegram", "text": "Голос"}
+    assert bodies[("POST", "/roadmap/tasks")] == plan
+
+
+async def test_bug_asks_for_area_and_lands_in_bugs():
+    """
+    «Баг …» спрашивает сервис, как пункт плана, и кладёт запись в баги этого сервиса
+    """
+    world = World()
+    service, messenger = world.bot()
+    await service.handle(SETTINGS, message("Баг не сохраняется группа в кредах"))
+    places = messenger.sent[0][1]
+    assert places.text.startswith("🐞 Баг: куда именно?")
+    await service.handle(SETTINGS, press(button_with(places, "Трекер").data))
+    (saved,) = world.roadmap.items.values()
+    assert saved == ("tracker", "не сохраняется группа в кредах", "bug")
+    assert world.notes.notes == {}
 
 
 async def test_empty_roadmap_keeps_text_in_inbox_and_explains():
@@ -643,7 +650,7 @@ async def test_empty_roadmap_keeps_text_in_inbox_and_explains():
     await service.handle(SETTINGS, message("Что-то без раздела"))
     await service.handle(SETTINGS, press(button_with(messenger.sent[-1][1], "🧭").data))
     assert "выбрать пока не из чего" in messenger.edited[-1][1].text
-    with pytest.raises(SectionUnavailableError, match="нет разделов"):
+    with pytest.raises(SectionUnavailableError, match="Выбери сервис"):
         await RoadmapDestination(world.roadmap).save("текст")
 
 
@@ -654,7 +661,7 @@ async def test_too_long_roadmap_item_is_refused_and_stays_in_inbox():
     world = World()
     service, messenger = world.bot()
     await service.handle(SETTINGS, message("План " + "а" * 2001))
-    await service.handle(SETTINGS, press(button_with(messenger.sent[0][1], "Бот").data))
+    await service.handle(SETTINGS, press(button_with(messenger.sent[0][1], "Telegram").data))
     assert messenger.answers[-1].startswith("⚠️ Пункт плана длиннее 2000 символов")
     assert world.roadmap.items == {} and len(world.notes.notes) == 1
 
@@ -695,15 +702,15 @@ async def test_inbox_failure_after_saving_keeps_record_in_both_places():
     assert len(world.wishlist.items) == 1 and len(world.notes.notes) == 1
 
 
-async def test_roadmap_client_reports_deleted_section():
+async def test_roadmap_client_reports_unknown_area():
     """
-    Удалённый раздел планов — понятная ошибка вместо статуса 422
+    Сервис, которого больше нет в планах, — понятная ошибка вместо статуса 422
     """
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(422, json={"detail": "Раздел не найден"})
+        return httpx.Response(422, json={"detail": "Неизвестный сервис"})
 
     plans, http = section_client(handler, HttpRoadmap)
     async with http:
-        with pytest.raises(SectionUnavailableError, match="Этого раздела планов больше нет"):
-            await plans.add(str(uuid4()), "Голос")
+        with pytest.raises(SectionUnavailableError, match="Этого сервиса в планах больше нет"):
+            await plans.add("gone", "Голос")

@@ -22,6 +22,7 @@ from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.errors import http_error
 from services.common.health import health_router
+from services.common.monitoring import install_monitoring
 from services.common.queue_contract import WorkerTask
 from services.common.scheduling import LoopHealth, periodically
 from services.common.schemas.task import AcceptedTask, TaskInput, TaskState
@@ -216,6 +217,7 @@ async def state(task_id: UUID, service: Dependency) -> TaskState:
     return await service.state(task_id)
 
 
+install_monitoring(app, "workflow")
 app.include_router(
     health_router(
         "workflow",

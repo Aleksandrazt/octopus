@@ -11,7 +11,7 @@ const ARCHIVE = "octopus-export-20261201-080000.cexp";
 
 describe("раздел «Перенос данных»", () => {
   it("создаёт архив выбранных блоков и показывает его в списке", async () => {
-    const { user } = renderApp("/exporter");
+    const { user } = renderApp("/center/transfer");
 
     const card = await screen.findByRole("region", { name: "Новый архив" });
     await user.click(await within(card).findByLabelText("Трекер"));
@@ -35,7 +35,7 @@ describe("раздел «Перенос данных»", () => {
   });
 
   it("открывает архив паролем, считает, что добавится, и импортирует после подтверждения", async () => {
-    const { user } = renderApp("/exporter");
+    const { user } = renderApp("/center/transfer");
 
     const files = await screen.findByRole("list", { name: "Файлы" });
     await user.click(await within(files).findByRole("button", { name: "Импорт…" }));
@@ -92,7 +92,7 @@ describe("раздел «Перенос данных»", () => {
   });
 
   it("собирает установщик с архивом данных и предупреждает о незакоммиченном", async () => {
-    const { user } = renderApp("/exporter");
+    const { user } = renderApp("/center/transfer");
 
     const card = await screen.findByRole("region", { name: "Установщик" });
     expect(await within(card).findByText("Не попадёт в установщик: 1")).toBeVisible();
@@ -116,7 +116,7 @@ describe("раздел «Перенос данных»", () => {
   });
 
   it("загружает архив с другого стенда и удаляет файл после подтверждения", async () => {
-    const { user } = renderApp("/exporter");
+    const { user } = renderApp("/center/transfer");
 
     const files = await screen.findByRole("list", { name: "Файлы" });
     await within(files).findByText(ARCHIVE);
@@ -148,7 +148,7 @@ describe("раздел «Перенос данных»", () => {
         ]),
       ),
     );
-    renderApp("/exporter");
+    renderApp("/center/transfer");
 
     const files = await screen.findByRole("list", { name: "Файлы" });
     await within(files).findByText(ARCHIVE);

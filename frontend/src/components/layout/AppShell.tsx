@@ -1,9 +1,9 @@
 import { Menu } from "lucide-react";
 import { Dialog, VisuallyHidden } from "radix-ui";
 import { useState } from "react";
-import { NavLink, Outlet } from "react-router";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
 
-import { SECTION_LIST } from "@/app/sections";
+import { SECTION_LIST, type Section, sectionHome } from "@/app/sections";
 import { BrandMark, IconButton, SectionIcon } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
@@ -60,6 +60,7 @@ function MobileTopBar() {
 
 /** Логотип, разделы и состояние Gateway; одно содержимое для панели и выдвижного меню */
 function SidebarContent({ onNavigate }: { readonly onNavigate?: () => void }) {
+  const { pathname } = useLocation();
   return (
     <div className="flex w-full flex-col px-2 py-3">
       <div className="mb-4">
@@ -67,22 +68,24 @@ function SidebarContent({ onNavigate }: { readonly onNavigate?: () => void }) {
       </div>
       <p className="px-2 pb-1 text-xs font-medium text-faint">Разделы</p>
       <nav className="flex flex-col gap-0.5">
-        {SECTION_LIST.map((section) => (
-          <NavLink
-            key={section.id}
-            to={`/${section.id}`}
-            onClick={onNavigate}
-            className={({ isActive }) =>
-              cn(
+        {SECTION_LIST.map((section) => {
+          const active = isSectionActive(section, pathname);
+          return (
+            <Link
+              key={section.id}
+              to={sectionHome(section)}
+              onClick={onNavigate}
+              aria-current={active ? "page" : undefined}
+              className={cn(
                 "flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-muted hover:bg-raised hover:text-ink",
-                isActive && "bg-raised text-ink",
-              )
-            }
-          >
-            <SectionIcon section={section} />
-            {section.title}
-          </NavLink>
-        ))}
+                active && "bg-raised text-ink",
+              )}
+            >
+              <SectionIcon section={section} />
+              {section.title}
+            </Link>
+          );
+        })}
       </nav>
       <div className="mt-auto border-t border-line pt-2">
         <GatewayStatus />
@@ -101,5 +104,12 @@ function Logo({ onClick }: { readonly onClick?: () => void }) {
       <BrandMark />
       Осьминог
     </NavLink>
+  );
+}
+
+/** Пункт меню подсвечен на своих адресах и на адресах вкладок из section.paths */
+function isSectionActive(section: Section, pathname: string): boolean {
+  return [`/${section.id}`, ...(section.paths ?? [])].some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`),
   );
 }

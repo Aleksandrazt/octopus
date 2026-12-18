@@ -8,6 +8,7 @@ import { museumHandlers } from "./museum";
 import { notesHandlers } from "./notes";
 import { plannerHandlers } from "./planner";
 import { publicationsHandlers } from "./publications";
+import { monitoringHandlers } from "./monitoring";
 import { roadmapHandlers } from "./roadmap";
 import { telegramHandlers } from "./telegram";
 import { trackerHandlers } from "./tracker";
@@ -25,6 +26,7 @@ export const handlers = [
   ...trackerHandlers,
   ...publicationsHandlers,
   ...roadmapHandlers,
+  ...monitoringHandlers,
   ...notesHandlers,
   ...museumHandlers,
   ...careHandlers,

@@ -1,9 +1,11 @@
 import { BookmarkPlus, Plus, Repeat, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
 
 import { Button, IconButton } from "@/components/ui/Button";
 import type { NewItem } from "./api";
-import { useCreateItem, useCreateRoutine, useCreateTemplate } from "./hooks";
+import { useCreateItem, useCreateRoutine, useCreateTemplate, useDayPlan } from "./hooks";
+import { plannedKey, plannedKeys } from "./planned";
 import { ItemFields } from "./ItemFields";
 import { EMPTY_VALUES, fromDraft, toDraft, validateItem, type ItemErrors } from "./itemForm";
 import { isoWeekday, SOURCE_LABELS } from "./schedule";
@@ -34,6 +36,9 @@ export function DayConstructor({ day }: { readonly day: string }) {
   const [picked, setPicked] = useState<Picked | null>(null);
   const [repeat, setRepeat] = useState(() => initialRepeat(day));
   const createItem = useCreateItem();
+  // Нажатую подсказку считаем добавленной сразу, чтобы второй клик не дублировал дело
+  const [adding, setAdding] = useState<ReadonlySet<string>>(new Set());
+  const planned = new Set([...plannedKeys(useDayPlan(day).data?.items ?? []), ...adding]);
   const createRoutine = useCreateRoutine();
   const createTemplate = useCreateTemplate();
   const pending = createItem.isPending || createRoutine.isPending;
@@ -54,7 +59,22 @@ export function DayConstructor({ day }: { readonly day: string }) {
     setPicked(sourceRef === null ? null : { source, sourceRef });
   };
 
-  const quickAdd = (prefill: Prefill) => createItem.mutate({ ...prefill, day });
+  const quickAdd = (prefill: Prefill) => {
+    const key = plannedKey(prefill);
+    setAdding((current) => new Set(current).add(key));
+    createItem.mutate(
+      { ...prefill, day },
+      {
+        onSuccess: () => toast.success(`В плане: ${prefill.title}`),
+        onSettled: () =>
+          setAdding((current) => {
+            const next = new Set(current);
+            next.delete(key);
+            return next;
+          }),
+      },
+    );
+  };
 
   const saveTemplate = () => {
     const found = validateItem(values);
@@ -156,7 +176,7 @@ export function DayConstructor({ day }: { readonly day: string }) {
           </Button>
         </div>
       </form>
-      <SuggestionList onPick={pick} onQuickAdd={quickAdd} />
+      <SuggestionList onPick={pick} onQuickAdd={quickAdd} planned={planned} />
     </section>
   );
 }

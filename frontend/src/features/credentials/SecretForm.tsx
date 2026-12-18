@@ -397,8 +397,13 @@ interface DialogControl {
 
 export function CreateSecretDialog({
   onCreated,
+  group = "",
   ...control
-}: DialogControl & { readonly onCreated: (id: string) => void }) {
+}: DialogControl & {
+  readonly onCreated: (id: string) => void;
+  /** Группа, в которую добавляют запись из шапки группы */
+  readonly group?: string;
+}) {
   const create = useCreateSecret();
   const submit = async (values: FormValues) => {
     try {
@@ -411,9 +416,9 @@ export function CreateSecretDialog({
     }
   };
   return (
-    <Dialog {...control} title="Новая запись">
+    <Dialog {...control} title={group ? `Новая запись в «${group}»` : "Новая запись"}>
       <SecretForm
-        defaultValues={EMPTY_FORM}
+        defaultValues={{ ...EMPTY_FORM, group }}
         hasStoredValue={false}
         submitLabel="Сохранить"
         onSubmit={submit}

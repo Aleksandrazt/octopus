@@ -18,24 +18,6 @@ const statusSchema = z
 /** Состояние бота: настроен ли, имя, последний ответ Telegram и ошибка */
 export type BotStatus = z.output<typeof statusSchema>;
 
-/** Совпадают с EventKind в services/telegram/journal.py */
-export const EVENT_KINDS = [
-  "command",
-  "button",
-  "shared",
-  "ignored",
-  "error",
-  "connected",
-] as const;
-export type EventKind = (typeof EVENT_KINDS)[number];
-
-const journalEntrySchema = z
-  .object({ at: z.iso.datetime({ offset: true }), kind: z.enum(EVENT_KINDS), text: z.string() })
-  .transform(({ at, ...rest }) => ({ ...rest, at: new Date(at) }));
-
-/** Событие журнала бота */
-export type JournalEntry = z.output<typeof journalEntrySchema>;
-
 /** Скольким допущенным пользователям ушло сообщение */
 const deliveredSchema = z
   .object({ recipients: z.number().int().nonnegative() })
@@ -49,14 +31,6 @@ export class TelegramApi {
 
   status(signal?: AbortSignal): Promise<BotStatus> {
     return this.client.get(`${BASE_PATH}/status`, statusSchema, { signal });
-  }
-
-  /** Последние события бота, сначала новые */
-  journal(limit: number, signal?: AbortSignal): Promise<JournalEntry[]> {
-    return this.client.get(`${BASE_PATH}/journal`, z.array(journalEntrySchema), {
-      query: { limit },
-      signal,
-    });
   }
 
   sendText(text: string): Promise<number> {

@@ -1,193 +1,168 @@
 """
-Операции с частями, разделами, пунктами плана и картой этапов в PostgreSQL
+Операции с планами и багами командного центра в PostgreSQL
 """
 
 from collections.abc import Sequence
-from typing import ClassVar, Final, override
+from typing import Final, cast
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import delete, func, insert, select, true
+from sqlalchemy import ColumnElement, and_, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.common.db.repository import Repository
-from services.roadmap.contracts import RoadmapStores
-from services.roadmap.models.plan import Item, Part, Section, Stage
-from services.roadmap.parser import ParsedStage
-from services.roadmap.schema import (
-    CreateItem,
-    CreatePart,
-    CreateSection,
-    UpdateItem,
-    UpdatePart,
-    UpdateSection,
-)
+from services.roadmap.contracts import Images, RoadmapStores, Tasks
+from services.roadmap.models.plan import Task, TaskImage
+from services.roadmap.schema import CreateTask, UpdateTask
 
 POSITION: Final = "position"
-# Ключ рекомендательной блокировки переноса планов из документа
-IMPORT_LOCK_KEY: Final = "roadmap.import"
 
 
-class OrderedRepository[EntityT: Part | Section | Item, CreateT: BaseModel, UpdateT: BaseModel](
-    Repository[EntityT, UUID, CreateT, UpdateT, BaseModel]
-):
+class TaskRepository(Repository[Task, UUID, CreateTask, UpdateTask, BaseModel]):
     """
-    Записи с порядком внутри родителя; наследник задаёт поле родителя или None
+    Записи с порядком внутри пары «вид и сервис»
     """
 
-    parent: ClassVar[str | None] = None
+    table = Task
 
-    def _siblings_of(self, parent_id: UUID | None):
+    @staticmethod
+    def _siblings_of(kind: str, area: str) -> ColumnElement[bool]:
         """
-        Условие отбора записей того же родителя
+        Условие отбора записей того же вида и сервиса
         """
-        if self.parent is None:
-            return true()
-        return getattr(self.table, self.parent) == parent_id
+        return and_(Task.kind == kind, Task.area == area)
 
-    def _parent_id(self, entity: EntityT) -> UUID | None:
+    async def all(self) -> list[Task]:
         """
-        Родитель записи
+        Все записи по порядку внутри сервиса
         """
-        return getattr(entity, self.parent) if self.parent else None
-
-    async def all(self) -> list[EntityT]:
-        """
-        Все записи по порядку
-        """
-        statement = select(self.table).order_by(self.table.position, self.table.created_at)
+        statement = select(Task).order_by(Task.kind, Task.area, Task.position, Task.created_at)
         return list(await self._session.scalars(statement))
 
-    @override
-    async def create(self, record: CreateT) -> EntityT:
+    async def create(self, record: CreateTask) -> Task:
         """
-        Добавить запись после последней у того же родителя
+        Добавить запись в конец своего сервиса или на position
         """
-        values = record.model_dump()
-        parent_id = values.get(self.parent) if self.parent else None
-        last = await self._session.scalar(
-            select(func.max(self.table.position)).where(self._siblings_of(parent_id))
-        )
-        entity = self.table(**values, position=0 if last is None else last + 1)
+        values = record.model_dump(exclude={POSITION})
+        entity = Task(**values, position=0)
         self._session.add(entity)
+        await self._session.flush()
+        index = record.position if POSITION in record.model_fields_set else None
+        await self._place(entity, index)
         await self._session.flush()
         return entity
 
-    @override
-    async def update(self, record_id: UUID, record: UpdateT) -> EntityT | None:
+    async def update(self, record_id: UUID, record: UpdateTask) -> Task | None:
         """
-        Изменить поля; при смене родителя или position поставить запись на новое место
+        Изменить поля; при смене сервиса или position поставить запись на новое место
         """
-        entity = await self._session.get(self.table, record_id, with_for_update=True)
+        entity = await self._session.get(Task, record_id, with_for_update=True)
         if entity is None:
             return None
         values = record.model_dump(exclude_unset=True)
         index = values.pop(POSITION, None)
-        current = self._parent_id(entity)
-        target = values.pop(self.parent, current) if self.parent else None
+        moved = values.get("area", entity.area) != entity.area
         for name, value in values.items():
             setattr(entity, name, value)
-        if index is not None or target != current:
-            await self._place(entity, target, index)
+        if index is not None or moved:
+            await self._place(entity, index)
         await self._session.flush()
         return entity
 
-    async def _place(self, entity: EntityT, parent_id: UUID | None, index: int | None) -> None:
+    async def _place(self, entity: Task, index: int | None) -> None:
         """
         Вставить запись среди соседей на index или в конец и пронумеровать их подряд
         """
         statement = (
-            select(self.table)
-            .where(self._siblings_of(parent_id), self._primary_key != entity.id_)
-            .order_by(self.table.position, self.table.created_at)
+            select(Task)
+            .where(self._siblings_of(entity.kind, entity.area), Task.id_ != entity.id_)
+            .order_by(Task.position, Task.created_at)
             .with_for_update()
         )
         siblings = list(await self._session.scalars(statement))
         siblings.insert(len(siblings) if index is None else min(index, len(siblings)), entity)
-        if self.parent:
-            setattr(entity, self.parent, parent_id)
         for position, sibling in enumerate(siblings):
             if sibling.position != position:
                 sibling.position = position
 
     async def delete(self, record_id: UUID) -> bool:
         """
-        Удалить запись; вложенные записи удаляет каскад внешних ключей
+        Удалить запись; дырка в нумерации порядку не мешает
         """
         return await self.delete_many([record_id]) > 0
 
-
-class PartRepository(OrderedRepository[Part, CreatePart, UpdatePart]):
-    """
-    Репозиторий частей плана
-    """
-
-    table = Part
-
-    async def lock_import(self) -> None:
+    async def locked(self, record_id: UUID) -> bool:
         """
-        Взять рекомендательную блокировку переноса до конца транзакции
+        Заблокировать запись до конца транзакции; False — записи нет
         """
-        await self._session.execute(
-            select(func.pg_advisory_xact_lock(func.hashtext(IMPORT_LOCK_KEY)))
-        )
+        return await self._session.get(Task, record_id, with_for_update=True) is not None
 
 
-class SectionRepository(OrderedRepository[Section, CreateSection, UpdateSection]):
+class ImageRepository:
     """
-    Репозиторий разделов плана
-    """
-
-    table = Section
-    parent = "part_id"
-
-
-class ItemRepository(OrderedRepository[Item, CreateItem, UpdateItem]):
-    """
-    Репозиторий пунктов плана
-    """
-
-    table = Item
-    parent = "section_id"
-
-
-class StageRepository:
-    """
-    Репозиторий карты этапов
+    Скриншоты записей в порядке добавления
     """
 
     def __init__(self, session: AsyncSession) -> None:
         """
-        Привязать репозиторий к сессии
+        Запомнить сессию транзакции
         """
         self._session = session
 
-    async def all(self) -> list[Stage]:
+    async def all(self) -> list[TaskImage]:
         """
-        Этапы по порядку
+        Все скриншоты по записям и порядку
         """
-        return list(await self._session.scalars(select(Stage).order_by(Stage.position)))
+        statement = select(TaskImage).order_by(TaskImage.task_id, TaskImage.position)
+        return list(await self._session.scalars(statement))
 
-    async def replace(self, stages: Sequence[ParsedStage]) -> None:
+    async def get(self, image_id: UUID) -> TaskImage | None:
         """
-        Заменить карту этапов
+        Скриншот по id
         """
-        await self._session.execute(delete(Stage))
-        if stages:
-            rows = [
-                {"title": s.title, "status": s.status, "result": s.result, "position": index}
-                for index, s in enumerate(stages)
-            ]
-            await self._session.execute(insert(Stage), rows)
+        return await self._session.get(TaskImage, image_id)
+
+    async def of_task(self, task_id: UUID) -> Sequence[TaskImage]:
+        """
+        Скриншоты одной записи по порядку
+        """
+        statement = (
+            select(TaskImage).where(TaskImage.task_id == task_id).order_by(TaskImage.position)
+        )
+        return list(await self._session.scalars(statement))
+
+    async def add(
+        self, image_id: UUID, task_id: UUID, content_type: str, size: int, position: int
+    ) -> None:
+        """
+        Записать скриншот
+        """
+        self._session.add(
+            TaskImage(
+                id_=image_id,
+                task_id=task_id,
+                content_type=content_type,
+                size=size,
+                position=position,
+            )
+        )
+        await self._session.flush()
+
+    async def delete(self, image_id: UUID) -> bool:
+        """
+        Удалить скриншот
+        """
+        result = await self._session.execute(
+            delete(TaskImage).where(TaskImage.id_ == image_id).returning(TaskImage.id_)
+        )
+        return result.scalar_one_or_none() is not None
 
 
 def roadmap_stores(session: AsyncSession) -> RoadmapStores:
     """
-    Репозитории Roadmap в одной сессии
+    Собрать хранилища командного центра одной транзакции
     """
+    # На экземплярах ORM поля Mapped возвращают значения, описанные в контрактах.
     return RoadmapStores(
-        parts=PartRepository(session),
-        sections=SectionRepository(session),
-        items=ItemRepository(session),
-        stages=StageRepository(session),
+        tasks=cast(Tasks, TaskRepository(session)), images=cast(Images, ImageRepository(session))
     )

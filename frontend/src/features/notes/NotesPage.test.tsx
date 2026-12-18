@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { mockNote, mockStep, resetNotes, storedNotes, type MockNote } from "@/mocks/notes";
@@ -213,10 +213,52 @@ describe("раздел заметок", () => {
       within(dialog).queryByRole("button", { name: "Заготовка поста" }),
     ).not.toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole("button", { name: "Удалить" }));
-    await user.click(await screen.findByRole("button", { name: "Удалить" }));
+    await user.click(within(dialog).getByRole("button", { name: "Удалить запись" }));
+    expect(storedNotes()).toHaveLength(1);
+    await user.click(within(dialog).getByRole("button", { name: /Точно удалить/ }));
     await waitFor(() => expect(storedNotes()).toEqual([]));
     expect(await screen.findByText(/Здесь пусто/)).toBeVisible();
+  });
+
+  it("переносит запись перетаскиванием на папку", async () => {
+    open();
+    const card = await screen.findByRole("listitem", { name: "Купить краски" });
+    const folders = screen.getByRole("navigation", { name: "Папки" });
+    const travel = await within(folders).findByRole("button", {
+      name: new RegExp(`^${TRAVEL.name}`),
+    });
+    const data = new Map<string, string>();
+    const dataTransfer = {
+      get types() {
+        return [...data.keys()];
+      },
+      setData: (type: string, value: string) => data.set(type, value),
+      getData: (type: string) => data.get(type) ?? "",
+      effectAllowed: "",
+      dropEffect: "",
+    };
+    fireEvent.dragStart(card, { dataTransfer });
+    fireEvent.dragOver(travel, { dataTransfer });
+    fireEvent.drop(travel, { dataTransfer });
+    await waitFor(() =>
+      expect(storedNotes().find((note) => note.id_ === paints.id_)?.folder_id).toBe(TRAVEL.id_),
+    );
+    expect(await screen.findByText(`Перенесено в «${TRAVEL.name}»`)).toBeVisible();
+  });
+
+  it("переносит, архивирует и удаляет запись прямо из списка, без открытия", async () => {
+    const { user } = open();
+    const card = await screen.findByRole("listitem", { name: "Купить краски" });
+    const select = within(card).getByRole("combobox", { name: "Папка: Купить краски" });
+    await within(select).findByRole("option", { name: TRAVEL.name });
+    await user.selectOptions(select, TRAVEL.id_);
+    await waitFor(() =>
+      expect(storedNotes().find((note) => note.id_ === paints.id_)?.folder_id).toBe(TRAVEL.id_),
+    );
+
+    await user.click(within(card).getByRole("button", { name: "Удалить: Купить краски" }));
+    await user.click(within(card).getByRole("button", { name: /Точно удалить/ }));
+    await waitFor(() => expect(storedNotes().some((note) => note.id_ === paints.id_)).toBe(false));
   });
 
   it("создаёт папку, а при её удалении записи возвращаются во «Входящие»", async () => {

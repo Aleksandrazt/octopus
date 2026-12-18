@@ -554,3 +554,25 @@ describe("публикации: план поста", () => {
     );
   });
 });
+
+describe("публикации: посты и художественное", () => {
+  it("держит виды в разных списках, создаёт текст выбранного вида и переносит его", async () => {
+    const fiction = mockPublication({ title: "Маяк", kind: "fiction" });
+    resetPublications([draft, fiction]);
+    const { user, router } = renderApp("/publications");
+    expect(await screen.findByRole("listitem", { name: "Сталкер" })).toBeVisible();
+    expect(screen.queryByRole("listitem", { name: "Маяк" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Художественное" }));
+    expect(await screen.findByRole("listitem", { name: "Маяк" })).toBeVisible();
+    expect(screen.queryByRole("listitem", { name: "Сталкер" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Новая заготовка" }));
+    await waitFor(() => expect(router.state.location.pathname).not.toBe("/publications"));
+    const id = router.state.location.pathname.split("/").at(-1) ?? "";
+    expect(stored(id)?.kind).toBe("fiction");
+
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Вид" }), "post");
+    await waitFor(() => expect(stored(id)?.kind).toBe("post"));
+  });
+});

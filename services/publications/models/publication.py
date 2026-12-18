@@ -25,6 +25,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, MappedColumn, mapped_column,
 from services.common.db.types import pg_enum
 from services.publications.enums import (
     LegacyAIProvider,
+    PublicationKind,
     PublicationStatus,
     ReviewKind,
     VersionSource,
@@ -61,6 +62,7 @@ class Publication(Base):
     __tablename__ = "publications"
     __table_args__ = (
         Index("ix_publications_status", "status"),
+        Index("ix_publications_kind", "kind"),
         UniqueConstraint("source_key", name="uq_publications_source_key"),
         {"schema": SCHEMA},
     )
@@ -75,6 +77,10 @@ class Publication(Base):
     status: Mapped[PublicationStatus] = mapped_column(
         pg_enum(PublicationStatus, "publication_status", SCHEMA),
         server_default=PublicationStatus.DRAFT.value,
+    )
+    kind: Mapped[PublicationKind] = mapped_column(
+        pg_enum(PublicationKind, "publication_kind", SCHEMA),
+        server_default=PublicationKind.POST.value,
     )
     post_url: Mapped[str | None] = mapped_column(String(2048))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

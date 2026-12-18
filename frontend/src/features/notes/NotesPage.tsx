@@ -13,6 +13,7 @@ import { NoteEditor } from "./NoteEditor";
 import { KIND_VIEWS } from "./options";
 import { placeParam, useNoteParams } from "./params";
 import { QuickCapture } from "./QuickCapture";
+import { WritingTabs } from "./WritingTabs";
 
 const SEARCH_DELAY_MS = 300;
 
@@ -36,7 +37,7 @@ export function NotesPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <SectionHeader section={SECTIONS.notes} />
+      <SectionHeader section={SECTIONS.notes} tabs={<WritingTabs />} hideTitleOnMobile />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:grid-cols-[13rem_1fr] md:px-8">
           <aside className="md:sticky md:top-0 md:self-start">

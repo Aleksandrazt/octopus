@@ -9,7 +9,13 @@ import { cn } from "@/lib/cn";
 import { useAutosave, useLeaveWarning } from "@/lib/autosave";
 import { useStoredFlag } from "@/lib/useStoredFlag";
 
-import { publicationsApi, type EditableStatus, type Publication } from "./api";
+import {
+  PUBLICATION_KINDS,
+  publicationsApi,
+  type EditableStatus,
+  type Publication,
+  type PublicationKind,
+} from "./api";
 import {
   publicationKeys,
   useAddToDiary,
@@ -20,7 +26,7 @@ import {
 import { IllustrationsTab } from "./IllustrationsTab";
 import { editablePlan, savablePlan, type EditablePlanPoint } from "./plan";
 import { PlanPanel } from "./PlanPanel";
-import { localIsoDate, STATUS_LABELS, STATUS_TONES } from "./options";
+import { KIND_LABELS, localIsoDate, STATUS_LABELS, STATUS_TONES } from "./options";
 import { PublishDialog } from "./PublishDialog";
 import { QuotesTab } from "./QuotesTab";
 import { htmlToPlain } from "./text";
@@ -139,6 +145,7 @@ function Workspace({ publication }: { readonly publication: Publication }) {
           onRetry={() => void flush().catch(() => undefined)}
         />
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          <KindSelect publication={publication} />
           <StatusSelect publication={publication} />
           {publication.status !== "published" ? (
             <Button variant="primary" aria-label="Выложено" onClick={() => setPublishing(true)}>
@@ -327,5 +334,24 @@ function PublishedBar({ publication }: { readonly publication: Publication }) {
         </Button>
       ) : null}
     </section>
+  );
+}
+
+function KindSelect({ publication }: { readonly publication: Publication }) {
+  const update = useUpdatePublication(publication.id);
+  return (
+    <Select
+      aria-label="Вид"
+      className="w-auto"
+      value={publication.kind}
+      disabled={update.isPending}
+      onChange={(event) => update.mutate({ kind: event.target.value as PublicationKind })}
+    >
+      {PUBLICATION_KINDS.map((kind) => (
+        <option key={kind} value={kind}>
+          {KIND_LABELS[kind]}
+        </option>
+      ))}
+    </Select>
   );
 }

@@ -507,13 +507,13 @@ class Roadmap(Protocol):
 
     async def places(self) -> list[Place]:
         """
-        Разделы планов, куда можно добавить пункт
+        Сервисы, в планы которых можно добавить пункт
         """
         ...
 
-    async def add(self, section_id: str, text: str) -> str:
+    async def add(self, area: str, text: str, kind: str = "plan") -> str:
         """
-        Добавить пункт в конец раздела и вернуть его id
+        Добавить пункт плана или баг (kind="bug") в конец списка сервиса и вернуть его id
         """
         ...
 

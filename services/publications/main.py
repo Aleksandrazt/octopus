@@ -44,6 +44,7 @@ from services.common.errors import (
 )
 from services.common.files import LocalFileStorage, UploadError
 from services.common.health import health_router
+from services.common.monitoring import install_monitoring
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord, DeletedRecords
@@ -409,5 +410,6 @@ app.add_exception_handler(UploadError, upload_error_response)
 app.add_exception_handler(IntegrationError, integration_error_response)
 for error, status in ERROR_STATUSES.items():
     app.add_exception_handler(error, detail_response(status))
+install_monitoring(app, Service.PUBLICATIONS)
 app.include_router(health_router(Service.PUBLICATIONS))
 app.include_router(router)

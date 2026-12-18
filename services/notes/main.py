@@ -20,6 +20,7 @@ from services.common.db.errors import integrity_error_response
 from services.common.dependencies import state_dependency
 from services.common.errors import bad_request_response
 from services.common.health import health_router
+from services.common.monitoring import install_monitoring
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord, DeletedRecords
@@ -342,6 +343,7 @@ async def delete_folder(folder_id: UUID, service: FolderServiceDependency) -> Op
 app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
+install_monitoring(app, Service.NOTES)
 app.include_router(health_router(Service.NOTES))
 app.include_router(overview)
 app.include_router(items)

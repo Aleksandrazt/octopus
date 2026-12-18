@@ -18,6 +18,7 @@ from services.common.constant.secret_keys import BITRIX_WEBHOOK_SECRET
 from services.common.dependencies import state_dependency
 from services.common.errors import IntegrationError, integration_error_response
 from services.common.health import health_router
+from services.common.monitoring import install_monitoring
 from services.common.schemas.response import OperationStatus
 from services.common.secrets import ChainedSecrets, CredentialsSecrets, EnvSecrets
 from services.common.timeouts import INTEGRATION_REQUEST_SECONDS
@@ -82,6 +83,7 @@ ProjectServiceDependency = Annotated[ProjectService, Depends(get_project_service
 
 app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(IntegrationError, integration_error_response)
+install_monitoring(app, Service.DEVELOPMENT)
 app.include_router(health_router(Service.DEVELOPMENT))
 app.include_router(bitrix_router)
 app.include_router(bitrix_groups_router)

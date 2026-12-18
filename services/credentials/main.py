@@ -20,6 +20,7 @@ from services.common.db.errors import integrity_error_response
 from services.common.dependencies import state_dependency
 from services.common.errors import bad_request_response
 from services.common.health import health_router
+from services.common.monitoring import install_monitoring
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord, DeletedRecords
@@ -227,6 +228,7 @@ async def value_for_service(
 app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
+install_monitoring(app, Service.CREDENTIALS)
 app.include_router(health_router(Service.CREDENTIALS))
 # Наборы env раньше общего маршрута /credentials/{secret_id}, иначе он перехватит env-sets
 app.include_router(env_set_router)

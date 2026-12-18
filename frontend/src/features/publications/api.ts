@@ -12,6 +12,8 @@ import type { HttpClient } from "@/api/http";
 /** Совпадают с перечислениями в services/publications/enums.py */
 export const PUBLICATION_STATUSES = ["draft", "in_progress", "published"] as const;
 export type PublicationStatus = (typeof PUBLICATION_STATUSES)[number];
+export const PUBLICATION_KINDS = ["post", "fiction"] as const;
+export type PublicationKind = (typeof PUBLICATION_KINDS)[number];
 
 /** Статусы, которые меняются обычной правкой; «выложено» ставится отдельным действием */
 export type EditableStatus = Exclude<PublicationStatus, "published">;
@@ -70,6 +72,8 @@ const publicationSchema = z
     // Сервис до плана поста его не отдаёт
     plan: z.array(planPointSchema).default([]),
     status: z.enum(PUBLICATION_STATUSES),
+    // Сервис до деления на виды его не отдаёт: всё прежнее — посты
+    kind: z.enum(PUBLICATION_KINDS).default("post"),
     post_url: z.string().nullable(),
     published_at: timestampSchema.nullable(),
     diary_entry_id: z.uuid().nullable(),
@@ -143,6 +147,7 @@ export interface PublicationChanges {
   readonly text?: string;
   readonly plan?: ReadonlyArray<PlanPoint>;
   readonly status?: EditableStatus;
+  readonly kind?: PublicationKind;
   readonly postUrl?: string | null;
 }
 
@@ -167,9 +172,15 @@ function changesPayload({ postUrl, ...rest }: PublicationChanges): Record<string
 export class PublicationsApi {
   constructor(private readonly client: HttpClient) {}
 
-  list(statuses: ReadonlyArray<PublicationStatus>, cursor?: string, signal?: AbortSignal) {
+  list(
+    statuses: ReadonlyArray<PublicationStatus>,
+    kind: PublicationKind,
+    cursor?: string,
+    signal?: AbortSignal,
+  ) {
     const params = new URLSearchParams();
     statuses.forEach((status) => params.append("status", status));
+    params.set("kind", kind);
     params.set("sort_by", "updated_at");
     params.set("direction", "desc");
     params.set("limit", String(PAGE_SIZE));
@@ -185,8 +196,8 @@ export class PublicationsApi {
     return this.client.get(`${BASE_PATH}/${id}`, publicationSchema, { signal });
   }
 
-  create(title: string | null = null, text = ""): Promise<string> {
-    return this.client.post(BASE_PATH, createdRecordSchema, { body: { title, text } });
+  create(title: string | null = null, text = "", kind: PublicationKind = "post"): Promise<string> {
+    return this.client.post(BASE_PATH, createdRecordSchema, { body: { title, text, kind } });
   }
 
   update(id: string, changes: PublicationChanges): Promise<void> {
@@ -213,9 +224,16 @@ export class PublicationsApi {
     return this.client.post(`${BASE_PATH}/${id}/diary-entry`, createdRecordSchema);
   }
 
-  addIllustration(id: string, file: File): Promise<string> {
+  addIllustration(
+    id: string,
+    file: File,
+    details: { readonly caption?: string | null; readonly sourceKey?: string } = {},
+  ): Promise<string> {
     const form = new FormData();
     form.set("file", file);
+    if (details.caption) form.set("caption", details.caption);
+    // Тот же источник сервис не дублирует: повторный перенос картинки безопасен
+    if (details.sourceKey) form.set("source_key", details.sourceKey);
     return this.client.post(`${BASE_PATH}/${id}/illustrations`, createdRecordSchema, {
       body: form,
     });

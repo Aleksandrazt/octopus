@@ -9,10 +9,8 @@ import {
   IconButton,
   InlineNotice,
   Input,
-  SectionHeader,
   Select,
 } from "@/components/ui";
-import { SECTIONS } from "@/app/sections";
 import { cn } from "@/lib/cn";
 import { formatSize } from "@/lib/size";
 
@@ -39,28 +37,23 @@ const dateTimeFormat = new Intl.DateTimeFormat("ru-RU", {
 });
 
 /**
- * Раздел «Перенос данных»: архивы данных блоков, импорт без дублей и установщик
- * для переноса «Осьминога» на другой компьютер
+ * Перенос данных во вкладке командного центра: архивы данных блоков, импорт без дублей
+ * и установщик для переноса «Осьминога» на другой компьютер
  */
-export function ExporterPage() {
+export function ExporterPanel() {
   const jobs = useJobs();
   const blocks = useBlocks();
   useRefreshAfterJobs(jobs.data);
   const busy = jobs.data?.some(isActive) ?? false;
   return (
-    <div className="flex h-full flex-col">
-      <SectionHeader section={SECTIONS.exporter} />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-6 md:px-8">
-          {blocks.isError ? (
-            <InlineNotice title="Экспортер не отвечает">{blocks.error.message}</InlineNotice>
-          ) : null}
-          <Jobs jobs={jobs.data ?? []} />
-          <ExportCard blocks={blocks.data ?? []} busy={busy} />
-          <FilesCard blocks={blocks.data ?? []} busy={busy} />
-          <InstallerCard busy={busy} />
-        </div>
-      </div>
+    <div className="flex flex-col gap-6">
+      {blocks.isError ? (
+        <InlineNotice title="Экспортер не отвечает">{blocks.error.message}</InlineNotice>
+      ) : null}
+      <Jobs jobs={jobs.data ?? []} />
+      <ExportCard blocks={blocks.data ?? []} busy={busy} />
+      <FilesCard blocks={blocks.data ?? []} busy={busy} />
+      <InstallerCard busy={busy} />
     </div>
   );
 }

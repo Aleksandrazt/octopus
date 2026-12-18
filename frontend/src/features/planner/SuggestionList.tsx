@@ -1,4 +1,4 @@
-import { Plus, X } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
 import { useState } from "react";
 
 import { IconButton, SearchInput } from "@/components/ui";
@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 
 import type { ItemDraft, NewItem, Suggestion, Template } from "./api";
 import { useDeleteTemplate, useSuggestions, useTemplates } from "./hooks";
+import { plannedKey } from "./planned";
 import { timeRange } from "./schedule";
 import {
   ALL_GROUPS,
@@ -63,13 +64,15 @@ function fromTemplate(template: Template): Entry {
 interface SuggestionListProps {
   readonly onPick: (prefill: Prefill) => void;
   readonly onQuickAdd: (prefill: Prefill) => void;
+  /** Ключи дел, уже стоящих в дне, из plannedKeys */
+  readonly planned: ReadonlySet<string>;
 }
 
 /**
  * Свои заготовки и подсказки из трекера и публикаций с поиском и выбором блока: нажатие
  * подставляет дело в форму, «+» сразу добавляет. Выбранный блок запоминается между визитами
  */
-export function SuggestionList({ onPick, onQuickAdd }: SuggestionListProps) {
+export function SuggestionList({ onPick, onQuickAdd, planned }: SuggestionListProps) {
   const suggestions = useSuggestions();
   const templates = useTemplates();
   const [query, setQuery] = useState("");
@@ -171,12 +174,23 @@ export function SuggestionList({ onPick, onQuickAdd }: SuggestionListProps) {
                 {entry.templateId === undefined ? null : (
                   <ForgetTemplateButton id={entry.templateId} title={entry.title} />
                 )}
-                <IconButton
-                  label={`Сразу добавить: ${entry.title}`}
-                  onClick={() => onQuickAdd(entry.prefill)}
-                >
-                  <Plus className="size-4" />
-                </IconButton>
+                {planned.has(plannedKey(entry.prefill)) ? (
+                  <span
+                    role="img"
+                    aria-label={`Уже в плане: ${entry.title}`}
+                    title="Уже в плане дня"
+                    className="inline-flex size-8 shrink-0 items-center justify-center text-emerald-400"
+                  >
+                    <Check className="size-4" />
+                  </span>
+                ) : (
+                  <IconButton
+                    label={`Сразу добавить: ${entry.title}`}
+                    onClick={() => onQuickAdd(entry.prefill)}
+                  >
+                    <Plus className="size-4" />
+                  </IconButton>
+                )}
               </li>
             ))}
           </ul>

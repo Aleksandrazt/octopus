@@ -41,6 +41,7 @@ from services.common.diary.client import (
 from services.common.errors import bad_request_response
 from services.common.files import FileTooLargeError, LocalFileStorage, UploadError, UploadRules
 from services.common.health import health_router
+from services.common.monitoring import install_monitoring
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord, DeletedRecords
@@ -597,6 +598,7 @@ app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
 app.add_exception_handler(UploadError, upload_error_response)
+install_monitoring(app, Service.TRACKER)
 app.include_router(health_router(Service.TRACKER))
 app.include_router(items)
 app.include_router(images)

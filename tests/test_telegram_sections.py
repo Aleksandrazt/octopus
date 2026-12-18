@@ -216,11 +216,11 @@ async def test_day_notes_and_plans_screens_add_into_their_place():
 
     await service.handle(SETTINGS, message("🧭 Планы"))
     plans = messenger.sent[-1][1]
-    assert labels(plans) == ["➕ Бот", "➕ Трекер"]
+    assert labels(plans) == ["➕ Telegram", "➕ Трекер"]
     await service.handle(SETTINGS, press(button_with(plans, "➕ Трекер").data))
     await service.handle(SETTINGS, message("Экспорт в CSV"))
-    ((section_id, text),) = world.roadmap.items.values()
-    assert (world.roadmap.sections[section_id], text) == ("Трекер", "Экспорт в CSV")
+    (added,) = world.roadmap.items.values()
+    assert added == ("tracker", "Экспорт в CSV")
 
 
 def test_waiting_expires_and_photo_parsing():
@@ -363,7 +363,7 @@ async def test_service_assembly_connects_every_section_to_menu_and_screens():
     )
     service = build_bot(messenger, sections, ZoneInfo("Europe/Moscow"), BotJournal(), None)
     await service.handle(SETTINGS, message("/start"))
-    assert len([label for row in messenger.sent[0][1].menu for label in row]) == 7
+    assert len([label for row in messenger.sent[0][1].menu for label in row]) == 8
     for command, title in (
         ("/plans", "Планы развития"),
         ("/buy", "Покупки"),

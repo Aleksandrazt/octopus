@@ -63,8 +63,8 @@ MIGRATIONS = [
     ),
     (
         "roadmap",
-        "0001_create_roadmap",
-        "roadmap.items",
+        "0002_tasks_by_area",
+        "roadmap.tasks",
         ["DROP TYPE roadmap.item_priority", "DROP TYPE roadmap.item_status"],
     ),
 ]

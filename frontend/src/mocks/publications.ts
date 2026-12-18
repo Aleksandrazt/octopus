@@ -31,6 +31,7 @@ export interface MockPublication {
   text: string;
   plan: { text: string; done: boolean }[];
   status: Status;
+  kind: "post" | "fiction";
   post_url: string | null;
   published_at: string | null;
   diary_entry_id: string | null;
@@ -62,6 +63,7 @@ export function mockPublication(fields: Partial<MockPublication> = {}): MockPubl
     text: "",
     plan: [],
     status: "draft",
+    kind: "post",
     post_url: null,
     published_at: null,
     diary_entry_id: null,
@@ -126,6 +128,11 @@ function demoPublications(): MockPublication[] {
       post_url: "https://t.me/channel/42",
       published_at: "2026-12-01T10:00:00Z",
       diary_entry_id: crypto.randomUUID(),
+    }),
+    mockPublication({
+      title: "Маяк",
+      text: "<p>Смотритель зажигал огонь и ждал корабль, который не приходил.</p>",
+      kind: "fiction",
     }),
   ];
 }
@@ -250,9 +257,12 @@ const byPosition = <T extends { position: number }>(items: T[]) =>
 export const publicationsHandlers = [
   http.get(url("/features"), () => HttpResponse.json({ diary: diaryConnected })),
   http.get(url(""), ({ request }) => {
-    const statuses = new URL(request.url).searchParams.getAll("status");
+    const search = new URL(request.url).searchParams;
+    const statuses = search.getAll("status");
+    const kind = search.get("kind");
     const items = publicationItems()
       .filter((item) => !statuses.length || statuses.includes(item.status))
+      .filter((item) => !kind || item.kind === kind)
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     return HttpResponse.json({ items, next_cursor: null });
   }),
@@ -268,6 +278,7 @@ export const publicationsHandlers = [
       title: body.title ?? null,
       text: body.text ?? "",
       plan: (body.plan ?? []).map((point) => ({ text: point.text, done: point.done ?? false })),
+      kind: body.kind ?? "post",
       source_key: body.source_key ?? null,
     });
     store.set(publication.id_, publication);
@@ -407,8 +418,18 @@ export const publicationsHandlers = [
       return notFound();
     }
     const form = await request.formData();
+    const sourceKey = form.get("source_key")?.toString() ?? null;
+    const existing = sourceKey
+      ? publication.illustrations.find((it) => it.source_key === sourceKey)
+      : undefined;
+    if (existing) {
+      return created(existing.id_);
+    }
     const position = Math.max(-1, ...publication.illustrations.map((it) => it.position)) + 1;
-    const illustration = mockIllustration(form.get("caption")?.toString() ?? null, position);
+    const illustration = {
+      ...mockIllustration(form.get("caption")?.toString() ?? null, position),
+      source_key: sourceKey,
+    };
     touch(publication, { illustrations: [...publication.illustrations, illustration] });
     return created(illustration.id_);
   }),

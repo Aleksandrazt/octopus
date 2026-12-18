@@ -1111,6 +1111,14 @@ describe("прогресс", () => {
     );
   });
 
+  it("не показывает цитаты в прогрессе", async () => {
+    resetDiary();
+    renderApp("/diary/progress");
+    const nav = await screen.findByRole("navigation", { name: "Шаблоны" });
+    expect(within(nav).getByRole("link", { name: "Танцы" })).toBeVisible();
+    expect(within(nav).queryByRole("link", { name: "Цитата" })).toBeNull();
+  });
+
   it("создаёт шаблон со списком и правилами", async () => {
     resetDiary([], []);
     const { user, router } = renderApp("/diary/progress");

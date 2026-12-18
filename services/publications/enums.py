@@ -15,6 +15,15 @@ class PublicationStatus(StrEnum):
     PUBLISHED = "published"
 
 
+class PublicationKind(StrEnum):
+    """
+    Вид публикации: пост для канала или художественный текст
+    """
+
+    POST = "post"
+    FICTION = "fiction"
+
+
 class ReviewKind(StrEnum):
     """
     Вид сохранённой AI-проверки: вычитка с правкой текста или читательская рецензия
