@@ -122,9 +122,7 @@ describe("коллекция", () => {
     await user.click(within(article).getByRole("link", { name: "MoMA" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/museum"));
     await waitFor(() =>
-      expect(cardTitles(screen.getByRole("region", { name: "Работы" }))).toEqual([
-        "Звёздная ночь",
-      ]),
+      expect(cardTitles(screen.getByRole("region", { name: "Работы" }))).toEqual(["Звёздная ночь"]),
     );
   });
 
