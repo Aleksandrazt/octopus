@@ -11,28 +11,31 @@ from services.common.config import secret_setting
 from services.common.constant.enums import Service
 
 # Сервисы с узким доступом: только наборы env проектов, обычные записи им не выдаются
-ENV_SET_READERS: Final = frozenset({Service.EXECUTION_WORKER})
+ENV_SET_READERS: Final = frozenset({Service.EXECUTION_WORKER.value})
 
 
 @dataclass(frozen=True, slots=True)
 class ServiceAccess:
     """
     Определяет сервис по токену и проверяет его разрешение на запись
+
+    Имя сервиса хранится строкой из SERVICE_TOKENS: новый потребитель подключается
+    записью в списке токенов, без правки общего перечисления сервисов.
     """
 
-    tokens: dict[Service, str] = field(repr=False)
+    tokens: dict[str, str] = field(repr=False)
 
     @classmethod
     def from_setting(cls, setting: str) -> Self:
         """
         Разобрать список «сервис:токен» через запятую
         """
-        tokens: dict[Service, str] = {}
+        tokens: dict[str, str] = {}
         for item in filter(None, (part.strip() for part in setting.split(","))):
             name, _, token = item.partition(":")
-            if not token:
+            if not name or not token:
                 raise ValueError("SERVICE_TOKENS должен содержать пары сервис:токен")
-            tokens[Service(name)] = token
+            tokens[name] = token
         return cls(tokens)
 
     @classmethod
@@ -42,7 +45,7 @@ class ServiceAccess:
         """
         return cls.from_setting(secret_setting("SERVICE_TOKENS"))
 
-    def identify(self, token: str) -> Service | None:
+    def identify(self, token: str) -> str | None:
         """
         Найти сервис по токену, сравнивая значения за постоянное время
         """
@@ -54,14 +57,14 @@ class ServiceAccess:
         return matches[0] if matches else None
 
     @staticmethod
-    def allows(service: Service, allowed_services: Sequence[str]) -> bool:
+    def allows(service: str, allowed_services: Sequence[str]) -> bool:
         """
         Сообщить, разрешено ли сервису читать значение записи
         """
-        return service not in ENV_SET_READERS and service.value in allowed_services
+        return service not in ENV_SET_READERS and service in allowed_services
 
     @staticmethod
-    def reads_env_sets(service: Service) -> bool:
+    def reads_env_sets(service: str) -> bool:
         """
         Сообщить, может ли сервис читать и записывать наборы env проектов
         """

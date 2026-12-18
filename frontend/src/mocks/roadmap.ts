@@ -78,11 +78,12 @@ function place(entry: MockTask, position: number | undefined): void {
   );
   const before = siblings[Math.min(position ?? siblings.length, siblings.length)];
   const last = siblings.at(-1);
-  const at = before
-    ? state.tasks.indexOf(before)
-    : last
-      ? state.tasks.indexOf(last) + 1
-      : state.tasks.length;
+  let at = state.tasks.length;
+  if (before) {
+    at = state.tasks.indexOf(before);
+  } else if (last) {
+    at = state.tasks.indexOf(last) + 1;
+  }
   state.tasks.splice(at, 0, entry);
 }
 

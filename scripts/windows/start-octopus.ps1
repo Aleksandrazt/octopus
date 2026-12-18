@@ -118,13 +118,17 @@ function Get-SelectedServices {
     <#
     .SYNOPSIS
         Контейнеры выбранных блоков или пустой список, если OCTOPUS_BLOCKS не задан
+
+    .DESCRIPTION
+        Заодно обновляет .env.blocks: адреса невыбранных блоков в нём пустые
     #>
     $selection = Get-DotEnvValue -Path (Join-Path $RepoRoot '.env') -Name 'OCTOPUS_BLOCKS'
+    $catalog = Get-OctopusBlockCatalog
+    $blocks = Resolve-OctopusBlocks -Catalog $catalog -Names @($selection)
+    Write-OctopusBlockAddresses -RepoRoot $RepoRoot -Catalog $catalog -Blocks $blocks
     if (-not $selection) {
         return @()
     }
-    $catalog = Get-OctopusBlockCatalog
-    $blocks = Resolve-OctopusBlocks -Catalog $catalog -Names @($selection)
     Write-Log ('Блоки стенда: {0}' -f ($blocks -join ', '))
     return Get-OctopusComposeServices -Catalog $catalog -Blocks $blocks
 }

@@ -21,7 +21,7 @@ export interface MockTask {
   roles: string[];
 }
 
-export interface MockComment {
+interface MockComment {
   id: number;
   author_id: number | null;
   author_name: string;
@@ -29,7 +29,7 @@ export interface MockComment {
   text: string;
 }
 
-export interface MockProject {
+interface MockProject {
   id_: string;
   name: string;
   local_path: string;
@@ -273,7 +273,7 @@ export const developmentHandlers = [
 ];
 
 /** Состояние env: наборы со значениями и содержимое файлов .env по репозиториям */
-export interface MockEnvSet {
+interface MockEnvSet {
   id: string;
   name: string;
   project_id: string;
@@ -294,7 +294,7 @@ export const workerHandlers = new Map<string, WorkerHandler>();
 export const workerCalls: { type: string; input: Record<string, unknown> }[] = [];
 const workerStates = new Map<string, { status: string; result?: unknown; error?: string }>();
 
-export function envKeysOf(content: string): string[] {
+function envKeysOf(content: string): string[] {
   const keys: string[] = [];
   for (const line of content.split(/\r?\n/u)) {
     const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/u.exec(line);
@@ -516,7 +516,7 @@ export const developmentExtraHandlers = [
 ];
 
 /** Репозиторий в памяти для задач Git: ветки, stash, изменённые файлы */
-export interface MockRepo {
+interface MockRepo {
   branch: string | null;
   upstream: string | null;
   ahead: number;

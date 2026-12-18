@@ -1,4 +1,5 @@
-import type { Section } from "@/app/sections";
+import type { LucideIcon } from "lucide-react";
+
 import { cn } from "@/lib/cn";
 
 const SIZES = {
@@ -6,8 +7,18 @@ const SIZES = {
   lg: { box: "size-12 rounded-xl", icon: "size-6" },
 } as const;
 
+/** Что значку и шапке нужно знать о разделе; реестр разделов подходит под этот вид */
+export interface SectionLook {
+  readonly title: string;
+  readonly icon: LucideIcon;
+  /** Градиент плитки значка */
+  readonly tone: string;
+  /** Свечение крупной плитки */
+  readonly glow: string;
+}
+
 interface SectionIconProps {
-  readonly section: Section;
+  readonly section: SectionLook;
   readonly size?: keyof typeof SIZES;
 }
 

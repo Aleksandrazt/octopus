@@ -4,7 +4,6 @@
 
 from collections.abc import AsyncIterable, Callable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import override
 from uuid import UUID, uuid4
 
@@ -13,7 +12,13 @@ from sqlalchemy.exc import IntegrityError
 from services.common.crud import CrudService
 from services.common.db.transactions import Transactions
 from services.common.db.unit_of_work import UnitOfWork
-from services.common.files import MediaFiles, StoredFile, UploadRules, save_then_record
+from services.common.files import (
+    MediaFiles,
+    StoredContent,
+    StoredFile,
+    UploadRules,
+    save_then_record,
+)
 from services.publications.contracts import (
     PublicationData,
     Publications,
@@ -45,16 +50,6 @@ class PublicationNotFoundError(LookupError):
         Текст ответа API без внутренних идентификаторов
         """
         return "Публикация не найдена"
-
-
-@dataclass(frozen=True, slots=True)
-class IllustrationContent:
-    """
-    Файл иллюстрации и его MIME-тип
-    """
-
-    path: Path
-    content_type: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,18 +234,15 @@ class PublicationService[Session](
         await self._files.delete([str(illustration_id)])
         return True
 
-    async def illustration_content(self, illustration_id: UUID) -> IllustrationContent | None:
+    async def illustration_content(self, illustration_id: UUID) -> StoredContent | None:
         """
-        Найти файл иллюстрации и его тип
+        Найти файл иллюстрации и его тип; без файла на диске иллюстрации нет
         """
         async with self._stores() as stores:
             illustration = await stores.illustrations.get(illustration_id)
         if illustration is None:
             return None
-        path = self._files.path(str(illustration.id_))
-        if not path.is_file():
-            return None
-        return IllustrationContent(path=path, content_type=illustration.content_type)
+        return await self._files.content(str(illustration.id_), illustration.content_type)
 
     async def add_quote(self, publication_id: UUID, record: CreateQuote) -> UUID:
         """

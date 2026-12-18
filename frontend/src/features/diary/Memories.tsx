@@ -3,9 +3,10 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { IconButton } from "@/components/ui/Button";
+import { SidebarSection } from "@/components/ui/SidebarSection";
+import { formatShortDay, yearsAgoLabel, yearsBetween } from "@/lib/dates";
 
 import type { Entry } from "./api";
-import { formatShortDay, yearsAgoLabel, yearsBetween } from "./dates";
 import { useOnThisDay, useQuotes, useRandomMemories } from "./hooks";
 import { MediaPreview } from "./MediaPreview";
 import { Quote } from "./Quote";
@@ -21,7 +22,7 @@ interface OnThisDayProps {
 export function OnThisDay({ on, title }: OnThisDayProps) {
   const { data: entries, isPending, isError, error } = useOnThisDay(on);
   return (
-    <MemoriesSection icon={<History className="size-4 text-rose-300" />} title={title}>
+    <SidebarSection icon={<History className="size-4 text-rose-300" />} title={title}>
       {isPending ? <Hint>Загрузка…</Hint> : null}
       {isError ? <Hint>Не удалось загрузить: {error.message}</Hint> : null}
       {entries?.length === 0 ? <Hint>В этот день в прошлые годы записей нет.</Hint> : null}
@@ -32,7 +33,7 @@ export function OnThisDay({ on, title }: OnThisDayProps) {
           badge={yearsAgoLabel(yearsBetween(entry.date, on))}
         />
       ))}
-    </MemoriesSection>
+    </SidebarSection>
   );
 }
 
@@ -40,7 +41,7 @@ export function OnThisDay({ on, title }: OnThisDayProps) {
 export function RandomMemories() {
   const { data: entries, isPending, isError, error, refetch, isFetching } = useRandomMemories();
   return (
-    <MemoriesSection
+    <SidebarSection
       icon={<Sparkles className="size-4 text-amber-300" />}
       title="Воспоминания"
       action={
@@ -55,7 +56,7 @@ export function RandomMemories() {
       {entries?.map((entry) => (
         <MemoryCard key={entry.id} entry={entry} badge={formatShortDay(entry.date)} />
       ))}
-    </MemoriesSection>
+    </SidebarSection>
   );
 }
 
@@ -81,7 +82,7 @@ export function RandomQuote() {
     return null;
   }
   return (
-    <MemoriesSection
+    <SidebarSection
       icon={<QuoteIcon className="size-4 text-violet-300" />}
       title="Цитата"
       action={
@@ -98,28 +99,7 @@ export function RandomQuote() {
       <Link to={`/diary/day/${current.entry.date}`} className="block hover:opacity-90">
         <Quote quote={current.quote} />
       </Link>
-    </MemoriesSection>
-  );
-}
-
-interface MemoriesSectionProps {
-  readonly icon: ReactNode;
-  readonly title: string;
-  readonly action?: ReactNode;
-  readonly children: ReactNode;
-}
-
-/** Блок боковой колонки дневника: значок, заголовок, действие справа и содержимое */
-export function MemoriesSection({ icon, title, action, children }: MemoriesSectionProps) {
-  return (
-    <section aria-label={title} className="flex flex-col gap-2">
-      <h2 className="flex h-8 items-center gap-2 text-sm font-semibold">
-        {icon}
-        {title}
-        <span className="ml-auto">{action}</span>
-      </h2>
-      {children}
-    </section>
+    </SidebarSection>
   );
 }
 

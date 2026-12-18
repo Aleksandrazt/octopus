@@ -16,8 +16,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Final
 
-from services.backup.passphrase import UsageError, read_passphrase
-from services.backup.storage import BackupStorage
+from services.common.backup_format.passphrase import UsageError, read_passphrase
+from services.common.backup_format.storage import BackupStorage
 from services.exporter.archive import ExportManifest
 from services.exporter.config import (
     EMPTY_MESSAGE,

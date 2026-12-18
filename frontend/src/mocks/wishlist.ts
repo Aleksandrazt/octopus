@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { apiUrl } from "./url";
 
 /** Покупка в формате ReadWish из services/wishlist/schema/item.py */
-export interface MockWish {
+interface MockWish {
   id_: string;
   title: string;
   description: string | null;

@@ -2,7 +2,7 @@ import { ChevronDown, ChevronUp, DoorOpen, Plus } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { Button, Dialog, EmptyState, IconButton } from "@/components/ui";
+import { Button, Dialog, EmptyState, IconButton, InlineNotice } from "@/components/ui";
 
 import type { HallSummary } from "./api";
 import { ArtworkImage } from "./Artwork";
@@ -27,11 +27,7 @@ export function HallsPage() {
     >
       <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 md:px-8">
         {isPending ? <p className="text-muted">Загрузка…</p> : null}
-        {isError ? (
-          <p role="alert" className="text-red-300">
-            Не удалось загрузить залы: {error.message}
-          </p>
-        ) : null}
+        {isError ? <InlineNotice>Не удалось загрузить залы: {error.message}</InlineNotice> : null}
         {halls?.length === 0 ? (
           <EmptyState
             icon={DoorOpen}

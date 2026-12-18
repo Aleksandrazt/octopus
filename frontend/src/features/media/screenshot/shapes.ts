@@ -1,9 +1,9 @@
 import { containsPoint, rectFromPoints, type Point, type Rect } from "../region";
 
 /** Пометки, которые рисуются протягиванием от точки до точки */
-export type SpanKind = "arrow" | "line" | "rect" | "ellipse" | "highlight" | "blur";
+type SpanKind = "arrow" | "line" | "rect" | "ellipse" | "highlight" | "blur";
 /** Пометки от руки */
-export type StrokeKind = "pen" | "marker";
+type StrokeKind = "pen" | "marker";
 
 interface ShapeBase {
   readonly id: string;
@@ -46,7 +46,7 @@ export interface Annotated {
 
 export const EMPTY_DOCUMENT: Annotated = { shapes: [], crop: null };
 
-export const SPAN_KINDS: ReadonlyArray<SpanKind> = [
+const SPAN_KINDS: ReadonlyArray<SpanKind> = [
   "arrow",
   "line",
   "rect",
@@ -143,7 +143,7 @@ function grow(rect: Rect, by: number): Rect {
 }
 
 /** Попадает ли щелчок в пометку; у линий учитывается расстояние до самой линии */
-export function hitsShape(shape: Shape, point: Point, tolerance: number): boolean {
+function hitsShape(shape: Shape, point: Point, tolerance: number): boolean {
   const reach = tolerance + shape.width;
   if (shape.kind === "arrow" || shape.kind === "line") {
     return distanceToSegment(point, shape.from, shape.to) <= reach;

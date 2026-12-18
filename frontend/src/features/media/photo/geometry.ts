@@ -1,7 +1,7 @@
 import { createCanvas, type Picture } from "../images";
 import { clamp, type Point, type Rect, type Size } from "../region";
 
-export type Rotation = 0 | 90 | 180 | 270;
+type Rotation = 0 | 90 | 180 | 270;
 
 /** Кадрирование фото; рамка обрезки в долях повёрнутого кадра (0–1) */
 export interface Geometry {

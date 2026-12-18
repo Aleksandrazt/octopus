@@ -3,7 +3,7 @@ import type { FieldArrayWithId, FieldErrors, UseFormRegisterReturn } from "react
 import { Button, FieldMessage, IconButton, Input, REQUIRED } from "@/components/ui";
 
 /** Поля формы, которые нужны редактору доп. полей */
-export interface FieldsFormValues {
+interface FieldsFormValues {
   fields: { name: string; value: string }[];
 }
 

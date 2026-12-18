@@ -1,12 +1,12 @@
 import { useState } from "react";
 
 import { cn } from "@/lib/cn";
+import { formatShortDay } from "@/lib/dates";
 
 import type { Entry, Template, TemplateField } from "./api";
-import { formatShortDay } from "./dates";
 import { useTemplateEntries } from "./hooks";
 import { ProgressChart } from "./ProgressChart";
-import { formatNumber } from "./templates";
+import { signedAmount } from "./templates";
 import {
   exerciseProgress,
   exercisesByGroup,
@@ -107,12 +107,6 @@ function GroupHeader({
   );
 }
 
-function signed(value: number, unit: string | null): string {
-  const sign = value > 0 ? "+" : value < 0 ? "−" : "±";
-  const amount = formatNumber(Math.abs(value));
-  return unit ? `${sign}${amount} ${unit}` : `${sign}${amount}`;
-}
-
 /** Упражнение: выбор метрики, график, изменение к прошлой тренировке и полоска крепатуры */
 function ExerciseCard({ exercise }: { readonly exercise: ExerciseProgress }) {
   const [chosen, setChosen] = useState(exercise.primary);
@@ -165,7 +159,7 @@ function ExerciseCard({ exercise }: { readonly exercise: ExerciseProgress }) {
       {change.sincePrevious !== null && metric ? (
         <p className="text-xs text-muted">
           К прошлой тренировке:{" "}
-          <span className="text-ink">{signed(change.sincePrevious, metric.unit)}</span>
+          <span className="text-ink">{signedAmount(change.sincePrevious, metric.unit)}</span>
         </p>
       ) : null}
       <SorenessStrip sessions={exercise.sessions} />

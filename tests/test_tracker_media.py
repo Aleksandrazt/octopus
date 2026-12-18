@@ -12,7 +12,7 @@ from sqlalchemy import update
 
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
-from services.common.files import VideoType
+from services.common.files import LocalFileStorage, VideoType
 from services.tracker import main as tracker_main
 from services.tracker.episodes import EpisodeNumber, parse_episode
 from services.tracker.ffmpeg import parse_probe, remux_args
@@ -155,6 +155,27 @@ def test_parse_probe():
     assert probe.audio[0].title == "Дубляж" and probe.default_audio() == 2
     assert probe.subtitles[0].text and probe.subtitles[0].forced
     assert probe.default_subtitle() is None
+
+
+def test_file_path_does_not_depend_on_disk(tmp_path, monkeypatch):
+    """
+    Путь файла по ключу не зависит от состояния диска
+
+    На Windows resolve() файла, который в этот момент удаляет другая задача, отдаёт путь
+    в другой записи, и удаление субтитров падало с «Недопустимый ключ файла».
+    """
+    storage = LocalFileStorage(tmp_path / "media")
+    root = (tmp_path / "media").resolve()
+
+    def racing_resolve(self, strict=False):
+        return Path(tmp_path.anchor, "elsewhere", self.name)
+
+    monkeypatch.setattr(Path, "resolve", racing_resolve)
+
+    assert storage.path("a.sub3.vtt") == root / "a.sub3.vtt"
+    for key in ("", ".", "..", "../x", "a/b", str(root / "x")):
+        with pytest.raises(ValueError, match="Недопустимый ключ"):
+            storage.path(key)
 
 
 class FakeTools:

@@ -1,14 +1,11 @@
 import { z } from "zod";
 
-import {
-  createdRecordSchema,
-  cursorPageSchema,
-  deletedRecordsSchema,
-  operationStatusSchema,
-} from "@/api/common";
+import { createdRecordSchema, operationStatusSchema } from "@/api/common";
+import { CrudClient } from "@/api/crud";
 import { API_BASE_URL, gateway } from "@/api/gateway";
-import type { HttpClient } from "@/api/http";
+import type { HttpClient, Query } from "@/api/http";
 import { uploadFile } from "@/api/upload";
+import { hasKey } from "@/lib/choices";
 
 /** Совпадают с TitleKind и TrackStatus в services/tracker/enums.py */
 export const TITLE_KINDS = [
@@ -26,8 +23,7 @@ export const TRACK_STATUSES = ["planned", "in_progress", "completed", "dropped"]
 export type TrackStatus = (typeof TRACK_STATUSES)[number];
 
 /** Совпадают с ItemSortField в services/tracker/schema/item.py */
-export type ItemSortField =
-  "title" | "created_at" | "updated_at" | "rating" | "creator" | "finished_at";
+type ItemSortField = "title" | "created_at" | "updated_at" | "rating" | "creator" | "finished_at";
 export type SortDirection = "asc" | "desc";
 
 const isoDateSchema = z.iso.date();
@@ -49,16 +45,15 @@ const imageSchema = z
     contentUrl: content_url,
   }));
 
-export type TrackedImage = z.output<typeof imageSchema>;
+type TrackedImage = z.output<typeof imageSchema>;
 
 const addedImageSchema = z.object({ id: z.uuid(), duplicate: z.boolean().default(false) });
 
-export type AddedImage = z.output<typeof addedImageSchema>;
+type AddedImage = z.output<typeof addedImageSchema>;
 
 /** Совпадают с MediaKind и PlaybackState в services/tracker/enums.py */
-export const MEDIA_KINDS = ["video", "document"] as const;
-export const PLAYBACK_STATES = ["ready", "preparing", "failed"] as const;
-export type PlaybackState = (typeof PLAYBACK_STATES)[number];
+const MEDIA_KINDS = ["video", "document"] as const;
+const PLAYBACK_STATES = ["ready", "preparing", "failed"] as const;
 
 const audioTrackSchema = z.object({
   index: z.number().int(),
@@ -146,7 +141,7 @@ const addedMediaSchema = z
   .object({ ...mediaFields, duplicate: z.boolean().default(false) })
   .transform(({ duplicate, ...media }) => ({ media: toMedia(media), duplicate }));
 
-export type AddedMedia = z.output<typeof addedMediaSchema>;
+type AddedMedia = z.output<typeof addedMediaSchema>;
 
 /** Правка файла: название, номер, основная дорожка и субтитры по умолчанию */
 export interface MediaChanges {
@@ -178,8 +173,6 @@ const quoteSchema = z
     id: id_,
     diaryEntryId: diary_entry_id,
   }));
-
-export type TrackedQuote = z.output<typeof quoteSchema>;
 
 export interface QuoteDraft {
   readonly text: string;
@@ -242,10 +235,6 @@ const itemSchema = z
 
 export type TrackedItem = z.output<typeof itemSchema>;
 
-const itemPageSchema = cursorPageSchema(itemSchema);
-
-export type ItemPage = z.output<typeof itemPageSchema>;
-
 const importResultSchema = z.object({
   created: z.number().int(),
   skipped: z.number().int(),
@@ -255,7 +244,7 @@ export type ImportResult = z.output<typeof importResultSchema>;
 
 const featuresSchema = z.object({ diary: z.boolean(), publications: z.boolean() });
 
-export type TrackerFeatures = z.output<typeof featuresSchema>;
+type TrackerFeatures = z.output<typeof featuresSchema>;
 const forgottenSchema = z.object({ cleared: z.number().int() });
 
 const topCreatorsSchema = z.array(
@@ -267,7 +256,7 @@ const topCreatorsSchema = z.array(
   }),
 );
 
-export type TopCreator = z.output<typeof topCreatorsSchema>[number];
+type TopCreator = z.output<typeof topCreatorsSchema>[number];
 
 export interface ItemFilter {
   readonly kinds: ReadonlyArray<TitleKind>;
@@ -304,18 +293,14 @@ export interface ItemDraft {
 const PAGE_SIZE = 60;
 const BASE_PATH = "/tracker";
 
-/** Списки уходят повторяющимися параметрами, поэтому строку запроса собираем сами */
-function filterParams(filter: ItemFilter): URLSearchParams {
-  const params = new URLSearchParams();
-  filter.kinds.forEach((kind) => params.append("kind", kind));
-  filter.statuses?.forEach((status) => params.append("status", status));
-  if (filter.search) {
-    params.set("search", filter.search);
-  }
-  if (filter.creator) {
-    params.set("creator", filter.creator);
-  }
-  return params;
+/** Фильтр списка в параметрах адреса: списки уходят повторяющимися параметрами */
+function filterQuery(filter: ItemFilter): Query {
+  return {
+    kind: filter.kinds,
+    status: filter.statuses,
+    search: filter.search || undefined,
+    creator: filter.creator || undefined,
+  };
 }
 
 const DRAFT_FIELDS: Readonly<Record<keyof ItemDraft, string>> = {
@@ -340,7 +325,9 @@ const DRAFT_FIELDS: Readonly<Record<keyof ItemDraft, string>> = {
 /** Тело запроса в формате CreateItem и UpdateItem: пропущенные поля не отправляются */
 export function toPayload(draft: Partial<ItemDraft>): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries(draft).map(([key, value]) => [DRAFT_FIELDS[key as keyof ItemDraft], value]),
+    Object.entries(draft).flatMap(([key, value]) =>
+      hasKey(DRAFT_FIELDS, key) ? [[DRAFT_FIELDS[key], value]] : [],
+    ),
   );
 }
 
@@ -355,38 +342,32 @@ function sameValue(a: unknown, b: unknown): boolean {
 export function changedFields(initial: ItemDraft, draft: ItemDraft): Partial<ItemDraft> {
   return Object.fromEntries(
     Object.entries(draft).filter(
-      ([key, value]) => !sameValue(initial[key as keyof ItemDraft], value),
+      ([key, value]) => !sameValue(hasKey(initial, key) ? initial[key] : undefined, value),
     ),
   );
 }
 
-/** Клиент маршрутов /tracker в Gateway */
-export class TrackerApi {
-  constructor(private readonly client: HttpClient) {}
+/** Клиент маршрутов /tracker в Gateway: позиции через общий CRUD и свои маршруты */
+class TrackerApi extends CrudClient<TrackedItem, ItemDraft> {
+  constructor(client: HttpClient) {
+    super(client, `${BASE_PATH}/items`, itemSchema);
+  }
 
   list(filter: ItemFilter, sort: ItemSort, cursor?: string, signal?: AbortSignal) {
-    const params = filterParams(filter);
-    params.set("sort_by", sort.field);
-    params.set("direction", sort.direction);
-    params.set("limit", String(PAGE_SIZE));
-    if (cursor) {
-      params.set("cursor", cursor);
-    }
-    return this.client.get(`${BASE_PATH}/items?${params.toString()}`, itemPageSchema, { signal });
+    return this.page(
+      {
+        ...filterQuery(filter),
+        sort_by: sort.field,
+        direction: sort.direction,
+        limit: PAGE_SIZE,
+        cursor,
+      },
+      signal,
+    );
   }
 
-  create(draft: ItemDraft): Promise<string> {
-    return this.client.post(`${BASE_PATH}/items`, createdRecordSchema, { body: toPayload(draft) });
-  }
-
-  update(id: string, changes: Partial<ItemDraft>): Promise<void> {
-    return this.client.patch(`${BASE_PATH}/items/${id}`, operationStatusSchema, {
-      body: toPayload(changes),
-    });
-  }
-
-  remove(ids: ReadonlyArray<string>): Promise<number> {
-    return this.client.post(`${BASE_PATH}/items/bulk-delete`, deletedRecordsSchema, { body: ids });
+  protected override toPayload(fields: Partial<ItemDraft>): Record<string, unknown> {
+    return toPayload(fields);
   }
 
   /** Прикрепить кадр; такой же кадр позиции второй раз не сохраняется */
@@ -414,10 +395,9 @@ export class TrackerApi {
 
   updateMedia(id: string, changes: MediaChanges): Promise<TrackedMedia> {
     const body = Object.fromEntries(
-      Object.entries(changes).map(([key, value]) => [
-        MEDIA_FIELDS[key as keyof MediaChanges],
-        value,
-      ]),
+      Object.entries(changes).flatMap(([key, value]) =>
+        hasKey(MEDIA_FIELDS, key) ? [[MEDIA_FIELDS[key], value]] : [],
+      ),
     );
     return this.client.patch(`${BASE_PATH}/media/${id}`, mediaSchema, { body });
   }
@@ -488,9 +468,8 @@ export class TrackerApi {
   }
 
   topCreators(kinds: ReadonlyArray<TitleKind>, signal?: AbortSignal): Promise<TopCreator[]> {
-    const params = new URLSearchParams();
-    kinds.forEach((kind) => params.append("kind", kind));
-    return this.client.get(`${BASE_PATH}/creators/top?${params.toString()}`, topCreatorsSchema, {
+    return this.client.get(`${BASE_PATH}/creators/top`, topCreatorsSchema, {
+      query: { kind: kinds },
       signal,
     });
   }

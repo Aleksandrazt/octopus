@@ -27,20 +27,20 @@ export const JOB_STATUS_VIEWS: Record<JobStatus, StatusView> = {
   queued: { label: "В очереди", tone: "text-sky-300" },
   running: { label: "Идёт", tone: "text-sky-300" },
   succeeded: { label: "Готово", tone: "text-emerald-300" },
-  failed: { label: "Ошибка", tone: "text-red-300" },
+  failed: { label: "Ошибка", tone: "text-danger" },
 };
 
 export const BLOCK_STATUS_VIEWS: Record<BlockStatus, StatusView> = {
   imported: { label: "перенесён", tone: "text-emerald-300" },
   skipped: { label: "пропущен", tone: "text-amber-300" },
-  failed: { label: "ошибка", tone: "text-red-300" },
+  failed: { label: "ошибка", tone: "text-danger" },
 };
 
 /** Статусы блоков при проверке «Что добавится»: ничего ещё не перенесено */
 export const DRY_RUN_STATUS_VIEWS: Record<BlockStatus, StatusView> = {
   imported: { label: "можно перенести", tone: "text-sky-300" },
   skipped: { label: "будет пропущен", tone: "text-amber-300" },
-  failed: { label: "не перенесётся", tone: "text-red-300" },
+  failed: { label: "не перенесётся", tone: "text-danger" },
 };
 
 /** Коды git status в словах, чтобы список изменений читался без git */
@@ -61,3 +61,11 @@ export function describeChange(change: string): { readonly kind: string; readonl
 
 /** Минимальная длина пароля нового архива; совпадает с MIN_PASSPHRASE_LENGTH сервиса */
 export const MIN_PASSPHRASE_LENGTH = 12;
+
+/** Дата и время задания или файла: «18 декабря, 23:40» */
+export const dateTimeFormat = new Intl.DateTimeFormat("ru-RU", {
+  day: "numeric",
+  month: "long",
+  hour: "2-digit",
+  minute: "2-digit",
+});

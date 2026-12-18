@@ -9,11 +9,12 @@ from typing import Annotated, Final, cast
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.common.constant.enums import Service, Status
+from services.common.constant.enums import Service
+from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.db.errors import integrity_error_response
@@ -21,23 +22,23 @@ from services.common.dependencies import state_dependency
 from services.common.errors import bad_request_response
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
+from services.common.publications.client import PUBLICATIONS_HTTP_TIMEOUT, HttpPublications
+from services.common.publications.contracts import PublicationsUnavailableError
+from services.common.responses import not_found, ok
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
-from services.common.schemas.schema import CreatedRecord, DeletedRecords
+from services.common.schemas.schema import CreatedRecord
 from services.notes.config import NotesConfig
 from services.notes.contracts import Folders, Notes, Steps
 from services.notes.db.repository import FolderRepository, NoteRepository, StepRepository
 from services.notes.publication_sync import NoteNotFoundError, PostDrafter
-from services.notes.publications_client import (
-    PUBLICATIONS_HTTP_TIMEOUT,
-    HttpPublications,
-    PublicationsUnavailableError,
-)
 from services.notes.schema.folder import CreateFolder, FolderUsage, InboxUsage, UpdateFolder
 from services.notes.schema.note import (
     CreateNote,
     CreateStep,
+    DayPlanNote,
     DayPlanPicks,
+    DayPlanStep,
     ForgottenPublications,
     NoteListQuery,
     NotePage,
@@ -47,13 +48,15 @@ from services.notes.schema.note import (
     UpdateNote,
     UpdateStep,
 )
-from services.notes.service import FolderService, NoteService, StepService
+from services.notes.service import FolderService, NoteService, PlanPicks, StepService
 
 NOTE_NOT_FOUND: Final = "Запись не найдена"
 STEP_NOT_FOUND: Final = "Шаг не найден"
 FOLDER_NOT_FOUND: Final = "Папка не найдена"
 PUBLICATIONS_DISABLED: Final = "Публикации не подключены к заметкам"
 PUBLICATIONS_UNAVAILABLE: Final = "Публикации сейчас недоступны, попробуй позже"
+ITEMS_PREFIX: Final = "/notes/items"
+TAG: Final = "Notes"
 
 
 @asynccontextmanager
@@ -98,9 +101,8 @@ def get_post_drafter(request: Request) -> PostDrafter | None:
     return request.app.state.post_drafter
 
 
-NoteServiceDependency = Annotated[
-    NoteService, Depends(state_dependency("note_service", NoteService))
-]
+get_note_service = state_dependency("note_service", NoteService)
+NoteServiceDependency = Annotated[NoteService, Depends(get_note_service)]
 StepServiceDependency = Annotated[
     StepService, Depends(state_dependency("step_service", StepService))
 ]
@@ -109,24 +111,25 @@ FolderServiceDependency = Annotated[
 ]
 PostDrafterDependency = Annotated[PostDrafter | None, Depends(get_post_drafter)]
 
-items = APIRouter(prefix="/notes/items", tags=["Notes"])
-steps = APIRouter(prefix="/notes/steps", tags=["Notes"])
-folders = APIRouter(prefix="/notes/folders", tags=["Notes"])
-overview = APIRouter(prefix="/notes", tags=["Notes"])
+items = APIRouter(prefix=ITEMS_PREFIX, tags=[TAG])
+steps = APIRouter(prefix="/notes/steps", tags=[TAG])
+folders = APIRouter(prefix="/notes/folders", tags=[TAG])
+overview = APIRouter(prefix="/notes", tags=[TAG])
 
 
-def not_found(detail: str) -> HTTPException:
+def day_plan_picks(picks: PlanPicks) -> DayPlanPicks:
     """
-    Формирует ответ об отсутствующей записи, шаге или папке
+    Отмеченные для плана дня записи и шаги в ответе API
     """
-    return HTTPException(HTTPStatus.NOT_FOUND, detail)
-
-
-def ok() -> OperationStatus:
-    """
-    Ответ об успешной операции
-    """
-    return OperationStatus(status=Status.OK)
+    return DayPlanPicks(
+        notes=[DayPlanNote(id_=note.id_, kind=note.kind, title=note.title) for note in picks.notes],
+        steps=[
+            DayPlanStep(
+                id_=step.id_, note_id=step.note_id, text=step.text, note_title=step.note_title
+            )
+            for step in picks.steps
+        ],
+    )
 
 
 @overview.get("/tags")
@@ -188,65 +191,7 @@ async def day_plan(service: NoteServiceDependency) -> DayPlanPicks:
 
     Архив и завершённые цели не предлагаются.
     """
-    return await service.day_plan()
-
-
-@items.post("", status_code=HTTPStatus.CREATED)
-async def create(record: CreateNote, service: NoteServiceDependency) -> CreatedRecord:
-    """
-    Добавить заметку, идею или цель; цель можно сразу создать с шагами
-    """
-    return CreatedRecord(id=await service.create(record))
-
-
-@items.get("")
-async def get_list(
-    query: Annotated[NoteListQuery, Query()], service: NoteServiceDependency
-) -> NotePage:
-    """
-    Получить страницу записей с фильтрами, поиском и сортировкой
-    """
-    page = await service.fetch_page(
-        filters=query.filters(),
-        sort=query.sort(),
-        cursor=query.cursor,
-        limit=query.limit,
-    )
-    return NotePage(
-        items=[ReadNote.model_validate(item) for item in page.items],
-        next_cursor=page.next_cursor,
-    )
-
-
-@items.post("/bulk-delete")
-async def delete_many(ids: list[UUID], service: NoteServiceDependency) -> DeletedRecords:
-    """
-    Удалить записи вместе с их шагами
-    """
-    return DeletedRecords(deleted=await service.delete_many(ids))
-
-
-@items.get("/{note_id}")
-async def read(note_id: UUID, service: NoteServiceDependency) -> ReadNote:
-    """
-    Прочитать запись с шагами
-    """
-    note = await service.get(note_id)
-    if note is None:
-        raise not_found(NOTE_NOT_FOUND)
-    return ReadNote.model_validate(note)
-
-
-@items.patch("/{note_id}")
-async def update(
-    note_id: UUID, record: UpdateNote, service: NoteServiceDependency
-) -> OperationStatus:
-    """
-    Изменить запись: текст, вид, папку, теги, отметки или поля плана
-    """
-    if not await service.update(note_id, record):
-        raise not_found(NOTE_NOT_FOUND)
-    return ok()
+    return day_plan_picks(await service.day_plan())
 
 
 @items.post("/{note_id}/publication-draft", status_code=HTTPStatus.CREATED)
@@ -347,5 +292,15 @@ install_monitoring(app, Service.NOTES)
 app.include_router(health_router(Service.NOTES))
 app.include_router(overview)
 app.include_router(items)
+app.include_router(
+    crud_router(
+        ITEMS_PREFIX,
+        TAG,
+        get_note_service,
+        CrudSchemas(CreateNote, UpdateNote, NoteListQuery, ReadNote, NotePage),
+        NOTE_NOT_FOUND,
+        id_name="note_id",
+    )
+)
 app.include_router(steps)
 app.include_router(folders)

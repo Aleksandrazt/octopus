@@ -228,4 +228,18 @@ describe("здоровье и уход: правка и удаление", () =>
     await user.type(await screen.findByLabelText("Найти рецепт"), "борщ");
     expect(await screen.findByText("Ничего не нашлось.")).toBeVisible();
   });
+
+  it("не предлагает «В план дня», когда план дня не отвечает", async () => {
+    server.use(
+      http.get("/api/check_all_services", () =>
+        HttpResponse.json({ gateway: { status: "ok" }, care: { status: "ok" } }),
+      ),
+    );
+    renderApp(`/care/recipes/${DEMO_RECIPE_ID}`);
+
+    const recipe = await screen.findByRole("article", { name: "Сырники" });
+    await waitFor(() =>
+      expect(within(recipe).queryByRole("button", { name: "В план дня" })).toBeNull(),
+    );
+  });
 });

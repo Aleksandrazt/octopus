@@ -34,7 +34,14 @@ interface Entry {
   readonly templateId?: string;
 }
 
-function fromSuggestion(suggestion: Suggestion): Entry {
+/** Подсказка, из которой можно создать дело: регулярные дела создаёт сам планировщик */
+type ItemSuggestion = Suggestion & { readonly source: NewItem["source"] };
+
+function isItemSuggestion(suggestion: Suggestion): suggestion is ItemSuggestion {
+  return suggestion.source !== "routine";
+}
+
+function fromSuggestion(suggestion: ItemSuggestion): Entry {
   return {
     key: `${suggestion.source}-${suggestion.sourceRef}`,
     title: suggestion.title,
@@ -44,7 +51,7 @@ function fromSuggestion(suggestion: Suggestion): Entry {
       notes: null,
       startTime: null,
       endTime: null,
-      source: suggestion.source as NewItem["source"],
+      source: suggestion.source,
       sourceRef: suggestion.sourceRef,
     },
   };
@@ -83,7 +90,7 @@ export function SuggestionList({ onPick, onQuickAdd, planned }: SuggestionListPr
     ...(mine.length > 0 ? [{ key: MINE_GROUP, title: "Мои", items: mine.map(fromTemplate) }] : []),
     ...(suggestions.data?.groups ?? []).map((group) => ({
       ...group,
-      items: group.items.map(fromSuggestion),
+      items: group.items.filter(isItemSuggestion).map(fromSuggestion),
     })),
   ];
   // Блок из прошлого визита мог опустеть и пропасть из ответа
@@ -102,7 +109,7 @@ export function SuggestionList({ onPick, onQuickAdd, planned }: SuggestionListPr
     <div className="flex flex-col gap-3">
       {suggestions.isPending ? <p className="text-sm text-faint">Собираю подсказки…</p> : null}
       {suggestions.isError ? (
-        <p className="text-sm text-red-300">Подсказки сейчас недоступны</p>
+        <p className="text-sm text-danger">Подсказки сейчас недоступны</p>
       ) : null}
       {suggestions.data?.failures.map(({ source, error }) => (
         <p key={source} className="text-xs text-amber-300">

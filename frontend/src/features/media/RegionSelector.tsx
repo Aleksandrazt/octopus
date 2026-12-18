@@ -6,6 +6,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
+import { optional } from "@/lib/promises";
+
 import type { Picture } from "./images";
 import { useElementWidth } from "./useElementWidth";
 import { clampRect, isUsableRect, rectFromPoints, type Point, type Rect } from "./region";
@@ -44,10 +46,16 @@ export function RegionSelector({ picture, purpose, onSelect, onCancel }: RegionS
 
   useEffect(() => {
     // Кадр на весь экран выглядит как настоящий экран; без разрешения браузера просто во вкладке
-    root.current?.requestFullscreen?.().catch(() => undefined);
+    const enter = root.current?.requestFullscreen?.();
+    if (enter) {
+      void optional(enter);
+    }
     return () => {
       if (document.fullscreenElement) {
-        void document.exitFullscreen?.().catch(() => undefined);
+        const exit = document.exitFullscreen?.();
+        if (exit) {
+          void optional(exit);
+        }
       }
     };
   }, []);

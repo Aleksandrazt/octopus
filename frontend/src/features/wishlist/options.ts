@@ -1,6 +1,3 @@
-import { format, parseISO } from "date-fns";
-import { ru } from "date-fns/locale/ru";
-
 import type { WishPriority, WishSort, WishStatus } from "./api";
 
 /** Подписи и цвета приоритетов: от важного к неважному */
@@ -84,9 +81,4 @@ export function linkHost(url: string): string {
   } catch {
     return url;
   }
-}
-
-/** «20 ноября 2026» из даты YYYY-MM-DD */
-export function formatDate(value: string): string {
-  return format(parseISO(value), "d MMMM yyyy", { locale: ru });
 }

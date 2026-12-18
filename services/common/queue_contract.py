@@ -1,11 +1,21 @@
 """
-Имена ключей протокола фоновых задач
+Имена ключей и полей протокола фоновых задач
+
+Константы попадают в services/common_go/task/contract.go через generate.py.
 """
 
 from enum import StrEnum
+from typing import Final
 
-STREAM = "tasks"
-KEY_PREFIX = "task:"
+STREAM: Final = "tasks"
+KEY_PREFIX: Final = "task:"
+# Поля записи потока
+TASK_FIELD: Final = "task"
+ID_FIELD: Final = "id"
+# Поля состояния задачи
+STATUS_FIELD: Final = "status"
+RESULT_FIELD: Final = "result"
+ERROR_FIELD: Final = "error"
 
 
 class WorkerTask(StrEnum):

@@ -3,18 +3,20 @@
 """
 
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID
 
 from services.common.crud import CrudStore
+from services.common.diary.delivery import DiaryNote, RememberEntry
+from services.common.files import StoredContent
 from services.tracker.enums import MediaKind, PlaybackState, TitleKind, TrackStatus
 from services.tracker.episodes import EpisodeNumber
 from services.tracker.playback import PlaybackPlan
 from services.tracker.schema.item import (
     CreateItem,
-    CreatorStats,
     ImageSlot,
     ImportedItem,
     ItemFilter,
@@ -24,6 +26,7 @@ from services.tracker.schema.item import (
     UpdateQuote,
 )
 from services.tracker.schema.media import MediaSlot, ProbedVideo, UpdateMedia
+from services.tracker.top_creators import CreatorStats
 
 
 class ImageData(Protocol):
@@ -374,5 +377,96 @@ class Quotes(Protocol):
     async def forget_diary_entries(self, entry_ids: Collection[UUID]) -> int:
         """
         Убирает ссылки на удалённые записи дневника и возвращает число цитат
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class QuoteStores:
+    """
+    Хранилища позиций и их цитат одной транзакции
+    """
+
+    items: Items
+    quotes: Quotes
+
+
+class FileContents(Protocol):
+    """
+    Сохранённые файлы кадров позиций
+    """
+
+    async def content(self, key: str, content_type: str) -> StoredContent | None:
+        """
+        Возвращает файл с типом или None, если файла нет на диске
+        """
+        ...
+
+
+class DiaryNotes(Protocol):
+    """
+    Доставка записей о позициях и цитатах в дневник
+    """
+
+    async def deliver(
+        self, note: DiaryNote, entry_id: UUID | None, remember: RememberEntry
+    ) -> UUID:
+        """
+        Создаёт или дополняет запись и возвращает её UUID; повтор запись не дублирует
+        """
+        ...
+
+    async def gone(self, linked: Sequence[UUID]) -> set[UUID]:
+        """
+        Возвращает записи из переданных, которых в дневнике уже нет
+        """
+        ...
+
+
+class QuoteTemplates(Protocol):
+    """
+    Тип записи дневника «Цитата»
+    """
+
+    async def quote_template(self) -> UUID | None:
+        """
+        Возвращает тип записи «Цитата» или None, если его нет
+        """
+        ...
+
+
+class PublicationDrafts(Protocol):
+    """
+    Заготовки публикаций, нужные трекеру
+
+    Отказ в картинке или цитате — IllustrationRejectedError и QuoteRejectedError,
+    недоступность — PublicationsUnavailableError из контракта Publications.
+    """
+
+    async def create_draft(self, title: str, plan: Sequence[str], source_key: str) -> UUID:
+        """
+        Создаёт заготовку с планом или возвращает уже созданную из того же источника
+        """
+        ...
+
+    async def add_illustration(
+        self, publication_id: UUID, content: StoredContent, caption: str | None, source_key: str
+    ) -> None:
+        """
+        Добавляет картинку в альбом заготовки
+        """
+        ...
+
+    async def add_quote(
+        self, publication_id: UUID, text: str, source: str | None, source_key: str
+    ) -> None:
+        """
+        Добавляет цитату в заготовку
+        """
+        ...
+
+    async def existing(self, publication_ids: Sequence[UUID]) -> set[UUID]:
+        """
+        Возвращает те из заготовок, которые ещё есть
         """
         ...

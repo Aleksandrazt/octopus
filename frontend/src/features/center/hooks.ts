@@ -1,5 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
+
+import { useSectionMutation } from "@/api/mutations";
 
 import {
   monitoringApi,
@@ -24,16 +25,9 @@ export function useRoadmap() {
   });
 }
 
-function notifyError(error: Error) {
-  toast.error(error.message);
-}
-
 export function useCreateTask() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (task: NewTask) => roadmapApi.create(task),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ROADMAP_KEY }),
-    onError: notifyError,
+  return useSectionMutation((task: NewTask) => roadmapApi.create(task), {
+    invalidate: ROADMAP_KEY,
   });
 }
 
@@ -44,62 +38,48 @@ interface Change {
 
 /** Правка записи с мгновенным откликом; при ошибке кэш возвращается к ответу сервера */
 export function useUpdateTask() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, changes }: Change) => roadmapApi.update(id, changes),
-    onMutate: async (change: Change) => {
-      await queryClient.cancelQueries({ queryKey: ROADMAP_KEY });
-      queryClient.setQueryData<Roadmap>(ROADMAP_KEY, (roadmap) =>
-        roadmap
-          ? { ...roadmap, tasks: [...applyChange(roadmap.tasks, change.id, change.changes)] }
-          : roadmap,
-      );
+  return useSectionMutation(({ id, changes }: Change) => roadmapApi.update(id, changes), {
+    invalidate: ROADMAP_KEY,
+    optimistic: {
+      queryKey: ROADMAP_KEY,
+      update: (roadmap: Roadmap | undefined, { id, changes }: Change) =>
+        roadmap && { ...roadmap, tasks: [...applyChange(roadmap.tasks, id, changes)] },
     },
-    onError: notifyError,
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ROADMAP_KEY }),
   });
 }
 
 export function useRemoveTask() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => roadmapApi.remove(id),
-    onMutate: async (id: string) => {
-      await queryClient.cancelQueries({ queryKey: ROADMAP_KEY });
-      queryClient.setQueryData<Roadmap>(ROADMAP_KEY, (roadmap) =>
-        roadmap ? { ...roadmap, tasks: roadmap.tasks.filter((task) => task.id_ !== id) } : roadmap,
-      );
+  return useSectionMutation((id: string) => roadmapApi.remove(id), {
+    invalidate: ROADMAP_KEY,
+    optimistic: {
+      queryKey: ROADMAP_KEY,
+      update: (roadmap: Roadmap | undefined, id: string) =>
+        roadmap && { ...roadmap, tasks: roadmap.tasks.filter((task) => task.id_ !== id) },
     },
-    onError: notifyError,
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ROADMAP_KEY }),
   });
 }
 
 /** Скриншоты к записи по одному: так порядок совпадает с выбранным */
 export function useAddTaskImages() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, files }: { id: string; files: ReadonlyArray<File> }) => {
+  return useSectionMutation(
+    async ({ id, files }: { id: string; files: ReadonlyArray<File> }) => {
       for (const file of files) {
         await roadmapApi.addImage(id, file);
       }
     },
-    onError: notifyError,
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ROADMAP_KEY }),
-  });
+    { invalidate: ROADMAP_KEY, refreshOnError: true },
+  );
 }
 
 export function useRemoveTaskImage() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (imageId: string) => roadmapApi.removeImage(imageId),
-    onError: notifyError,
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ROADMAP_KEY }),
+  return useSectionMutation((imageId: string) => roadmapApi.removeImage(imageId), {
+    invalidate: ROADMAP_KEY,
+    refreshOnError: true,
   });
 }
 
 export function useExportMarkdown() {
-  return useMutation({ mutationFn: () => roadmapApi.exportMarkdown(), onError: notifyError });
+  return useSectionMutation(() => roadmapApi.exportMarkdown());
 }
 
 export function useServiceStates() {

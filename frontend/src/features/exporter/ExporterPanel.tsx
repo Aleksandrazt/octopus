@@ -1,40 +1,21 @@
-import { Archive, Download, FileArchive, Package, PackagePlus, Trash2, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { Archive, PackagePlus } from "lucide-react";
+import { useState } from "react";
 
-import {
-  Button,
-  CardSection,
-  Confirm,
-  Field,
-  IconButton,
-  InlineNotice,
-  Input,
-  Select,
-} from "@/components/ui";
-import { cn } from "@/lib/cn";
-import { formatSize } from "@/lib/size";
+import { Button, CardSection, Field, InlineNotice, Input, Select } from "@/components/ui";
 
-import { fileUrl, isActive, type DataBlock, type Job, type StoredFile } from "./api";
+import { isActive } from "./api";
 import {
   useBlocks,
   useCreateJob,
-  useDeleteFile,
   useFiles,
   useInstallerSource,
   useJobs,
   useRefreshAfterJobs,
-  useUploadArchive,
 } from "./hooks";
-import { ImportDialog } from "./ImportDialog";
-import { ChangesNotice, JobResult } from "./JobResult";
-import { blockTitle, JOB_STATUS_VIEWS, MIN_PASSPHRASE_LENGTH } from "./labels";
-
-const dateTimeFormat = new Intl.DateTimeFormat("ru-RU", {
-  day: "numeric",
-  month: "long",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+import { ChangesNotice } from "./JobResult";
+import { blockTitle, MIN_PASSPHRASE_LENGTH } from "./labels";
+import { type BlocksProps, FilesCard } from "./ExportFiles";
+import { Jobs } from "./ExportJobs";
 
 /**
  * Перенос данных во вкладке командного центра: архивы данных блоков, импорт без дублей
@@ -56,72 +37,6 @@ export function ExporterPanel() {
       <InstallerCard busy={busy} />
     </div>
   );
-}
-
-/** Последнее задание с итогом и короткая история предыдущих */
-function Jobs({ jobs }: { readonly jobs: ReadonlyArray<Job> }) {
-  const [latest, ...earlier] = jobs;
-  if (!latest) {
-    return null;
-  }
-  return (
-    <CardSection title="Задания">
-      <JobItem job={latest} open />
-      {earlier.length ? (
-        <details className="text-sm">
-          <summary className="cursor-pointer text-muted">
-            Предыдущие задания: {earlier.length}
-          </summary>
-          <ul className="mt-2 flex flex-col gap-2">
-            {earlier.map((job) => (
-              <li key={job.id}>
-                <JobItem job={job} />
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-    </CardSection>
-  );
-}
-
-function JobItem({ job, open = false }: { readonly job: Job; readonly open?: boolean }) {
-  const status = JOB_STATUS_VIEWS[job.status];
-  const header = (
-    <span className="flex flex-wrap items-baseline gap-2">
-      <span className="font-medium">{job.title}</span>
-      <span className={cn("text-xs", status.tone)}>{status.label}</span>
-      <span className="ml-auto text-xs text-faint">{dateTimeFormat.format(job.createdAt)}</span>
-    </span>
-  );
-  if (isActive(job)) {
-    return (
-      <div role="status" className="flex flex-col gap-1 text-sm">
-        {header}
-        <p className="text-muted">
-          Можно уйти со страницы: задание продолжится, итог появится здесь.
-        </p>
-      </div>
-    );
-  }
-  return open ? (
-    <div className="flex flex-col gap-3 text-sm">
-      {header}
-      <JobResult job={job} details="collapsed" />
-    </div>
-  ) : (
-    <details className="rounded-md border border-line px-3 py-2">
-      <summary className="cursor-pointer">{header}</summary>
-      <div className="mt-2">
-        <JobResult job={job} details="collapsed" />
-      </div>
-    </details>
-  );
-}
-
-interface BlocksProps {
-  readonly blocks: ReadonlyArray<DataBlock>;
-  readonly busy: boolean;
 }
 
 /** Выгрузка выбранных блоков в новый зашифрованный архив */
@@ -218,122 +133,6 @@ function ExportCard({ blocks, busy }: BlocksProps) {
         </Button>
       </form>
     </CardSection>
-  );
-}
-
-/** Архивы и установщики: скачать, загрузить с другого стенда, импортировать, удалить */
-function FilesCard({ blocks, busy }: BlocksProps) {
-  const files = useFiles();
-  const upload = useUploadArchive();
-  const remove = useDeleteFile();
-  const input = useRef<HTMLInputElement>(null);
-  const [importing, setImporting] = useState<string | null>(null);
-
-  return (
-    <CardSection
-      title="Архивы и установщики"
-      description="Архив с другого компьютера загрузи сюда, затем импортируй: добавится только то, чего на стенде нет."
-      actions={
-        <>
-          <input
-            ref={input}
-            type="file"
-            accept=".cexp"
-            aria-label="Файл архива"
-            className="hidden"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) {
-                upload.mutate(file);
-              }
-              event.target.value = "";
-            }}
-          />
-          <Button disabled={upload.isPending} onClick={() => input.current?.click()}>
-            <Upload className="size-4" />
-            {upload.progress !== null
-              ? `Загрузка ${Math.round(upload.progress * 100)}%`
-              : "Загрузить архив"}
-          </Button>
-        </>
-      }
-    >
-      {files.isError ? <InlineNotice>{files.error.message}</InlineNotice> : null}
-      {remove.isError ? <InlineNotice>{remove.error.message}</InlineNotice> : null}
-      {files.data?.length === 0 ? (
-        <p className="text-sm text-faint">Архивов пока нет: создай архив или загрузи его.</p>
-      ) : null}
-      <ul aria-label="Файлы" className="flex flex-col">
-        {files.data?.map((file) => (
-          <FileRow
-            key={file.name}
-            file={file}
-            busy={busy}
-            onImport={() => setImporting(file.name)}
-            onDelete={() => remove.mutate(file.name)}
-          />
-        ))}
-      </ul>
-      <ImportDialog
-        archive={importing}
-        blocks={blocks}
-        busy={busy}
-        onClose={() => setImporting(null)}
-      />
-    </CardSection>
-  );
-}
-
-interface FileRowProps {
-  readonly file: StoredFile;
-  readonly busy: boolean;
-  readonly onImport: () => void;
-  readonly onDelete: () => void;
-}
-
-function FileRow({ file, busy, onImport, onDelete }: FileRowProps) {
-  const Icon = file.kind === "archive" ? FileArchive : Package;
-  return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line py-2 first:border-t-0">
-      <Icon className="size-4 shrink-0 text-faint" aria-hidden />
-      <div className="flex min-w-56 flex-1 flex-col">
-        <span className="font-mono text-sm break-all">{file.name}</span>
-        <span className="text-xs text-faint">
-          {file.kind === "archive" ? "Архив данных" : "Установщик"} · {formatSize(file.size)} ·{" "}
-          {dateTimeFormat.format(file.modified)}
-        </span>
-      </div>
-      <div className="ml-auto flex items-center gap-2">
-        {file.kind === "archive" ? (
-          <Button disabled={busy} onClick={onImport}>
-            Импорт…
-          </Button>
-        ) : null}
-        <a
-          href={fileUrl(file.name)}
-          download={file.name}
-          aria-label={`Скачать ${file.name}`}
-          title="Скачать"
-          className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-ink"
-        >
-          <Download className="size-4" />
-        </a>
-        <Confirm
-          trigger={
-            <IconButton
-              label={busy ? "Удалить можно после текущего задания" : `Удалить ${file.name}`}
-              disabled={busy}
-            >
-              <Trash2 className="size-4" />
-            </IconButton>
-          }
-          title="Удалить файл?"
-          description={`${file.name} удалится с диска без возможности восстановления.`}
-          confirmLabel="Удалить"
-          onConfirm={onDelete}
-        />
-      </div>
-    </li>
   );
 }
 

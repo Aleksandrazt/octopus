@@ -25,7 +25,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from services.common.constant.enums import Service
-from services.common.schemas.schema import BaseObject, SortedPagination
+from services.common.schemas.schema import BaseObject, FilteredQuery, SortedPagination
 from services.common.schemas.sorting import SortField
 from services.credentials.enums import SecretKind
 
@@ -166,16 +166,10 @@ class SecretSortField(SortField):
     CREATED_AT = "created_at", cast(type, AwareDatetime)
 
 
-class SecretListQuery(SecretFilter, SortedPagination[SecretSortField]):
+class SecretListQuery(SecretFilter, SortedPagination[SecretSortField], FilteredQuery[SecretFilter]):
     """
     Параметры списка записей
     """
-
-    def filters(self) -> SecretFilter:
-        """
-        Выделить фильтры из параметров списка
-        """
-        return SecretFilter(search=self.search, kind=self.kind, group=self.group, key=self.key)
 
 
 class ReadSecret(BaseObject):

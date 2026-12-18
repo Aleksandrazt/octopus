@@ -12,8 +12,7 @@ const blockSchema = z.object({ name: z.string(), installed: z.boolean(), files: 
 export type DataBlock = z.output<typeof blockSchema>;
 
 /** Совпадают с FileKind в services/exporter/library.py */
-export const FILE_KINDS = ["archive", "installer"] as const;
-export type FileKind = (typeof FILE_KINDS)[number];
+const FILE_KINDS = ["archive", "installer"] as const;
 
 const storedFileSchema = z
   .object({
@@ -35,7 +34,7 @@ const sourceSchema = z.object({
 });
 
 /** Из какого коммита соберётся установщик и что в него не попадёт */
-export type InstallerSource = z.output<typeof sourceSchema>;
+type InstallerSource = z.output<typeof sourceSchema>;
 
 const manifestSchema = z.object({
   created_at: z.string(),
@@ -55,7 +54,7 @@ const manifestSchema = z.object({
 export type Manifest = z.output<typeof manifestSchema>;
 
 /** Совпадают с BlockStatus в services/exporter/service.py */
-export const BLOCK_STATUSES = ["imported", "skipped", "failed"] as const;
+const BLOCK_STATUSES = ["imported", "skipped", "failed"] as const;
 export type BlockStatus = (typeof BLOCK_STATUSES)[number];
 
 const reportSchema = z.object({
@@ -94,11 +93,10 @@ export type ImportReport = z.output<typeof reportSchema>;
 export type BlockReport = ImportReport["blocks"][number];
 
 /** Совпадают с JobKind в services/exporter/jobs.py */
-export const JOB_KINDS = ["export", "inspect", "import", "installer"] as const;
-export type JobKind = (typeof JOB_KINDS)[number];
+const JOB_KINDS = ["export", "inspect", "import", "installer"] as const;
 
 /** Совпадают с TaskStatus в services/common/constant/enums.py */
-export const JOB_STATUSES = ["queued", "running", "succeeded", "failed"] as const;
+const JOB_STATUSES = ["queued", "running", "succeeded", "failed"] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
 const jobSchema = z
@@ -160,7 +158,7 @@ export function fileUrl(name: string): string {
 }
 
 /** Клиент маршрутов /exporter в Gateway */
-export class ExporterApi {
+class ExporterApi {
   constructor(private readonly client: HttpClient) {}
 
   blocks(signal?: AbortSignal): Promise<DataBlock[]> {

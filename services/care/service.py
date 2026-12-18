@@ -26,6 +26,7 @@ from services.care.schema.recipe import CreateRecipe, RecipeFilter, UpdateRecipe
 from services.care.schema.skin import CreateProduct, ProductFilter, StepInput, UpdateProduct
 from services.common.crud import CrudService
 from services.common.db.transactions import Transactions
+from services.common.db.unit_of_work import UnitOfWork
 
 WEEKDAYS: Final = range(1, 8)
 
@@ -66,15 +67,14 @@ class SkinService[Session]:
         """
         Сохранить движок и фабрику репозиториев шагов
         """
-        self._engine = engine
-        self._steps_factory = steps_factory
+        self._steps = UnitOfWork(engine, steps_factory)
 
     async def week(self) -> list[CareSlot]:
         """
         Все четырнадцать уходов недели: по утру и вечеру на каждый день
         """
-        async with self._engine.transaction() as session:
-            steps = await self._steps_factory(session).ordered()
+        async with self._steps() as repository:
+            steps = await repository.ordered()
         return slots_of(steps, WEEKDAYS)
 
     async def day(self, day: date) -> list[CareSlot]:
@@ -82,8 +82,8 @@ class SkinService[Session]:
         Утренний и вечерний уход в день недели этой даты
         """
         weekday = day.isoweekday()
-        async with self._engine.transaction() as session:
-            steps = await self._steps_factory(session).ordered(weekday)
+        async with self._steps() as repository:
+            steps = await repository.ordered(weekday)
         return slots_of(steps, [weekday])
 
     async def replace(
@@ -92,8 +92,8 @@ class SkinService[Session]:
         """
         Заменить шаги одного ухода целиком
         """
-        async with self._engine.transaction() as session:
-            saved = await self._steps_factory(session).replace(weekday, period, steps)
+        async with self._steps() as repository:
+            saved = await repository.replace(weekday, period, steps)
         return CareSlot(weekday, period, saved)
 
 
@@ -114,6 +114,16 @@ class Dose:
     medicine: MedicineData
     dose_time: time
     taken_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class MedicineStores:
+    """
+    Репозитории лекарств и отметок о приёме одной транзакции
+    """
+
+    medicines: Medicines
+    intakes: Intakes
 
 
 class NotScheduledError(ValueError):
@@ -139,17 +149,20 @@ class MedicineService[Session](
         Сохранить движок и фабрики репозиториев лекарств и отметок
         """
         super().__init__(engine, repository_factory)
-        self._intakes_factory = intakes_factory
+        self._stores = UnitOfWork(
+            engine,
+            lambda session: MedicineStores(repository_factory(session), intakes_factory(session)),
+        )
 
     async def day(self, day: date) -> list[Dose]:
         """
         Приёмы дня по времени и названию с отметками
         """
-        async with self._engine.transaction() as session:
-            medicines = await self._repository_factory(session).active()
+        async with self._stores() as stores:
+            medicines = await stores.medicines.active()
             taken = {
                 (intake.medicine_id, intake.dose_time): intake.taken_at
-                for intake in await self._intakes_factory(session).on_day(day)
+                for intake in await stores.intakes.on_day(day)
             }
         doses = [
             Dose(medicine, dose_time, taken.get((medicine.id_, dose_time)))
@@ -165,11 +178,11 @@ class MedicineService[Session](
         None — лекарства нет. Отметка вне расписания отклоняется: она бы повисла там, где её
         не видно. Снять отметку можно всегда, даже если расписание уже поменялось.
         """
-        async with self._engine.transaction() as session:
-            medicine = await self._repository_factory(session).get(medicine_id)
+        async with self._stores() as stores:
+            medicine = await stores.medicines.get(medicine_id)
             if medicine is None:
                 return None
-            intakes = self._intakes_factory(session)
+            intakes = stores.intakes
             if not taken:
                 await intakes.unmark(medicine_id, day, dose_time)
                 return Dose(medicine, dose_time, None)

@@ -5,8 +5,7 @@ import { useState, type ReactNode } from "react";
 
 import { IconButton } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
-
-import { formatMonth, monthGrid, monthLabels, shiftMonth, weekdayLabels } from "./dates";
+import { formatMonth, monthGrid, monthLabels, shiftMonth, weekdayLabels } from "@/lib/dates";
 
 const CONTENT =
   "z-50 w-72 rounded-xl border border-line bg-panel p-3 text-sm shadow-2xl shadow-black/40";

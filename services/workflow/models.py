@@ -3,10 +3,10 @@
 """
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Final
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Index, UniqueConstraint, func, literal_column, text
+from sqlalchemy import DateTime, ForeignKey, Index, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -39,9 +39,7 @@ class TaskRecord(Base):
 # Индексы прежнего журнала разработки остаются в моделях, пока их не удалит миграция:
 # иначе сверка схемы Alembic находит расхождение с базой. В самих индексах выражения
 # даны в нормализованной форме Postgres по той же причине.
-DEVELOPMENT_RUN = text("definition ->> 'category' = 'development'")
-RUN_PROJECT_ID = literal_column("definition -> 'steps' -> 0 -> 'input' ->> 'project_id'")
-RUN_BITRIX_TASK_ID = literal_column("definition -> 'steps' -> 0 -> 'input' ->> 'bitrix_task_id'")
+DEVELOPMENT_RUN: Final = text("definition ->> 'category' = 'development'")
 
 
 class ScenarioRun(Base):

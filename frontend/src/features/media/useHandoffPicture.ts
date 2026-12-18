@@ -23,14 +23,17 @@ export function useHandoffPicture(
       return undefined;
     }
     let cancelled = false;
-    decodeImage(image).then(
-      (picture) => {
+    const open = async () => {
+      try {
+        const picture = await decodeImage(image);
         if (!cancelled) {
           latest.current(picture);
         }
-      },
-      (error: unknown) => toast.error(errorText(error, "Не удалось открыть картинку")),
-    );
+      } catch (error) {
+        toast.error(errorText(error, "Не удалось открыть картинку"));
+      }
+    };
+    void open();
     return () => {
       cancelled = true;
     };

@@ -2,24 +2,23 @@
 Клиент командного центра: сервисы для выбора, новый пункт плана или баг, текст и удаление
 """
 
-from collections.abc import Mapping
 from http import HTTPStatus
-from typing import Any, Final
+from typing import Final
 
-from services.common.service_client import ServiceClient
 from services.telegram.contracts import Place, SectionUnavailableError
+from services.telegram.models import CREATED, ROADMAP_BOARD, RoadmapBoard
+from services.telegram.section_client import SectionClient
 
 PLAN_KIND: Final = "plan"
 AREA_GONE: Final = "Этого сервиса в планах больше нет: выбери другой"
 
 
-class HttpRoadmap(ServiceClient):
+class HttpRoadmap(SectionClient):
     """
     Планы командного центра через API сервиса Roadmap
     """
 
     service_name = "Планы развития"
-    unavailable_error = SectionUnavailableError
 
     async def places(self) -> list[Place]:
         """
@@ -40,7 +39,7 @@ class HttpRoadmap(ServiceClient):
         )
         if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
             raise SectionUnavailableError(AREA_GONE)
-        return response.json()["id"]
+        return self._parsed(CREATED, response)["id"]
 
     async def item_text(self, item_id: str) -> str | None:
         """
@@ -53,16 +52,10 @@ class HttpRoadmap(ServiceClient):
         """
         Удалить пункт; False, если его нет
         """
-        response = await self._send(
-            "DELETE", f"/roadmap/tasks/{item_id}", expected=(HTTPStatus.NOT_FOUND,)
-        )
-        return response.status_code != HTTPStatus.NOT_FOUND
+        return await self._exists_after("DELETE", f"/roadmap/tasks/{item_id}")
 
-    async def _read(self) -> Mapping[str, Any]:
+    async def _read(self) -> RoadmapBoard:
         """
         Сервисы и записи; непонятный ответ — ошибка раздела
         """
-        answer = (await self._send("GET", "/roadmap")).json()
-        if not isinstance(answer.get("areas"), list) or not isinstance(answer.get("tasks"), list):
-            raise SectionUnavailableError(f"{self.service_name} прислал непонятный ответ")
-        return answer
+        return self._parsed(ROADMAP_BOARD, await self._send("GET", "/roadmap"))

@@ -29,7 +29,7 @@ export const SECTION_IDS = [
   "center",
 ] as const;
 
-export type SectionId = (typeof SECTION_IDS)[number];
+type SectionId = (typeof SECTION_IDS)[number];
 
 export interface Section {
   readonly id: SectionId;
@@ -162,7 +162,3 @@ export const SECTIONS = {
 } as const satisfies Record<SectionId, Section>;
 
 export const SECTION_LIST: ReadonlyArray<Section> = SECTION_IDS.map((id) => SECTIONS[id]);
-
-export function isSectionId(value: string | undefined): value is SectionId {
-  return SECTION_IDS.some((id) => id === value);
-}

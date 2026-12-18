@@ -2,11 +2,10 @@ import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, NavLink } from "react-router";
 
-import type { Section } from "@/app/sections";
 import { cn } from "@/lib/cn";
 
 import { FOCUS_RING } from "./styles";
-import { SectionIcon } from "./SectionIcon";
+import { SectionIcon, type SectionLook } from "./SectionIcon";
 
 interface PageHeaderProps {
   readonly children: ReactNode;
@@ -25,7 +24,7 @@ export function PageHeader({ children, className }: PageHeaderProps) {
 }
 
 interface SectionHeaderProps {
-  readonly section: Section;
+  readonly section: SectionLook;
   /** Вкладки сразу после названия, обычно HeaderTabs */
   readonly tabs?: ReactNode;
   /** Кнопки у правого края */

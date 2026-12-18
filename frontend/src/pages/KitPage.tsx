@@ -1,4 +1,4 @@
-import { Inbox, Layers, Palette, Plus, Search as SearchIcon, Trash2 } from "lucide-react";
+import { Inbox, Landmark, Layers, Palette, Plus, Search as SearchIcon, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { SECTIONS } from "@/app/sections";
@@ -15,15 +15,18 @@ import {
   InlineNotice,
   Input,
   PageHeader,
+  PageTitle,
   SearchInput,
   Select,
+  ChoiceSelect,
+  SidebarSection,
   Spinner,
   StatePanel,
   TONES,
   type Tone,
 } from "@/components/ui";
 
-const TONE_NAMES = Object.keys(TONES) as Tone[];
+const TONE_NAMES = Object.keys(TONES).filter((name): name is Tone => name in TONES);
 
 const COLOR_TOKENS = [
   "canvas",
@@ -60,6 +63,7 @@ export function KitPage() {
           <BadgesDemo />
           <FormDemo />
           <StatesDemo />
+          <HeadingsDemo />
         </div>
       </div>
     </div>
@@ -163,8 +167,15 @@ function BadgesDemo() {
   );
 }
 
+const KIT_SIZES = ["s", "m", "l"] as const;
+const KIT_SIZE_LABELS = { s: "Маленький", m: "Средний", l: "Большой" } as const satisfies Record<
+  (typeof KIT_SIZES)[number],
+  string
+>;
+
 function FormDemo() {
   const [search, setSearch] = useState("");
+  const [size, setSize] = useState<(typeof KIT_SIZES)[number]>("m");
   return (
     <CardSection title="Формы" description="Field связывает подпись, подсказку и ошибку с полем">
       <SearchInput
@@ -187,6 +198,17 @@ function FormDemo() {
               <option>Хочу</option>
               <option>Куплено</option>
             </Select>
+          )}
+        </Field>
+        <Field label="Размер" hint="ChoiceSelect отдаёт значение с его типом">
+          {(control) => (
+            <ChoiceSelect
+              {...control}
+              choices={KIT_SIZES}
+              label={(size) => KIT_SIZE_LABELS[size]}
+              value={size}
+              onChoose={setSize}
+            />
           )}
         </Field>
       </div>
@@ -226,6 +248,28 @@ function StatesDemo() {
           </StatePanel>
         </Card>
       </div>
+    </CardSection>
+  );
+}
+
+function HeadingsDemo() {
+  return (
+    <CardSection
+      title="Заголовки и боковые блоки"
+      description="PageTitle — заголовок страницы, SidebarSection — блок боковой колонки"
+    >
+      <div className="flex flex-col gap-2">
+        <PageTitle>Заголовок страницы</PageTitle>
+        <PageTitle variant="compact">Заголовок рабочей области</PageTitle>
+        <PageTitle variant="gallery">Заголовок зала</PageTitle>
+      </div>
+      <SidebarSection
+        icon={<Landmark className="size-4 text-amber-300" />}
+        title="Блок боковой колонки"
+        action={<Button size="sm">Ещё</Button>}
+      >
+        <p className="text-sm text-muted">Содержимое блока, например работа дня в дневнике.</p>
+      </SidebarSection>
     </CardSection>
   );
 }

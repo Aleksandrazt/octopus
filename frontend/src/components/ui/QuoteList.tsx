@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Field, Input, Textarea } from "@/components/ui/Field";
 import { copyText } from "@/lib/clipboard";
+import { errorText } from "@/lib/errors";
+import { ignoreHandled } from "@/lib/promises";
 
 /** Совпадает с лимитами сервисов: длина цитаты и её источника */
 const QUOTE_LIMIT = 5000;
@@ -103,7 +105,8 @@ function QuoteForm({ initial, submitLabel, placeholder, onSubmit, onCancel }: Qu
         // Форма может стоять рядом с формой позиции: отправка не должна всплывать к ней
         event.preventDefault();
         event.stopPropagation();
-        void submit().catch(() => undefined);
+        // Ошибку сохранения показывает мутация раздела, переданная в onSubmit
+        ignoreHandled(submit());
       }}
     >
       <Field label="Цитата">
@@ -173,25 +176,29 @@ function QuoteRow({ quote, name, placeholder, onUpdate, onRemove, onSendToDiary 
     );
   }
 
-  const copy = () =>
-    copyText(quoteText(quote)).then(
-      () => toast.success("Цитата скопирована"),
-      (error: Error) => toast.error(error.message),
-    );
-
-  const remove = () => {
-    setRemoving(true);
-    onRemove()
-      .catch(() => undefined)
-      .finally(() => setRemoving(false));
+  const copy = async () => {
+    try {
+      await copyText(quoteText(quote));
+      toast.success("Цитата скопирована");
+    } catch (error) {
+      toast.error(errorText(error, "Не удалось скопировать цитату"));
+    }
   };
 
-  const sendToDiary = (send: () => Promise<unknown>) => {
-    setSending(true);
-    send()
-      .catch(() => undefined)
-      .finally(() => setSending(false));
+  /** Пока действие идёт, кнопка заблокирована; о сбое уже сообщила мутация вызывающего */
+  const runWith = async (setBusy: (busy: boolean) => void, action: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await action();
+    } catch {
+      // Ошибку показало уведомление мутации, строке остаётся только снять блокировку
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const remove = () => void runWith(setRemoving, onRemove);
+  const sendToDiary = (send: () => Promise<unknown>) => void runWith(setSending, send);
 
   return (
     <li aria-label={name} className="flex gap-2 rounded-xl border border-line bg-panel px-3 py-2">
@@ -202,25 +209,12 @@ function QuoteRow({ quote, name, placeholder, onUpdate, onRemove, onSendToDiary 
         ) : null}
       </blockquote>
       <div className="flex shrink-0 items-start">
-        {quote.diaryEntryId ? (
-          <span
-            role="img"
-            aria-label={`Есть запись в дневнике: ${name}`}
-            title="Есть запись в дневнике"
-            className="inline-flex size-8 items-center justify-center text-rose-300"
-          >
-            <BookHeart className="size-3.5" />
-          </span>
-        ) : onSendToDiary ? (
-          <IconButton
-            label={`В дневник: ${name}`}
-            disabled={sending}
-            className="hover:text-rose-300"
-            onClick={() => sendToDiary(onSendToDiary)}
-          >
-            <BookPlus className="size-3.5" />
-          </IconButton>
-        ) : null}
+        <DiaryMark
+          name={name}
+          inDiary={Boolean(quote.diaryEntryId)}
+          sending={sending}
+          onSend={onSendToDiary && (() => sendToDiary(onSendToDiary))}
+        />
         <IconButton label={`Копировать: ${name}`} onClick={() => void copy()}>
           <Copy className="size-3.5" />
         </IconButton>
@@ -230,7 +224,7 @@ function QuoteRow({ quote, name, placeholder, onUpdate, onRemove, onSendToDiary 
         <IconButton
           label={`Удалить: ${name}`}
           disabled={removing}
-          className="hover:text-red-300"
+          className="hover:text-danger"
           onClick={remove}
         >
           <Trash2 className="size-3.5" />
@@ -238,4 +232,39 @@ function QuoteRow({ quote, name, placeholder, onUpdate, onRemove, onSendToDiary 
       </div>
     </li>
   );
+}
+
+interface DiaryMarkProps {
+  readonly name: string;
+  /** По цитате уже есть запись в дневнике */
+  readonly inDiary: boolean;
+  readonly sending: boolean;
+  /** Отправить в дневник; без него кнопки нет */
+  readonly onSend?: () => void;
+}
+
+/** Отметка «есть в дневнике» или кнопка «В дневник» */
+function DiaryMark({ name, inDiary, sending, onSend }: DiaryMarkProps) {
+  if (inDiary) {
+    return (
+      <span
+        role="img"
+        aria-label={`Есть запись в дневнике: ${name}`}
+        title="Есть запись в дневнике"
+        className="inline-flex size-8 items-center justify-center text-rose-300"
+      >
+        <BookHeart className="size-3.5" />
+      </span>
+    );
+  }
+  return onSend ? (
+    <IconButton
+      label={`В дневник: ${name}`}
+      disabled={sending}
+      className="hover:text-rose-300"
+      onClick={onSend}
+    >
+      <BookPlus className="size-3.5" />
+    </IconButton>
+  ) : null;
 }

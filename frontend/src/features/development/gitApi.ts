@@ -32,7 +32,7 @@ const branchSchema = z.object({
 export type GitBranch = z.output<typeof branchSchema>;
 
 const branchesSchema = z.object({ branches: z.array(branchSchema), truncated: z.boolean() });
-export type GitBranches = z.output<typeof branchesSchema>;
+type GitBranches = z.output<typeof branchesSchema>;
 
 const stashSchema = z.object({ index: z.number().int(), hash: z.string(), subject: z.string() });
 export type GitStash = z.output<typeof stashSchema>;
@@ -50,7 +50,7 @@ export type GitWriteResult = z.output<typeof writeSchema>;
 export type StashAction = "stash_apply" | "stash_pop" | "stash_drop";
 
 /** Чтение и подтверждённые операции Git в подключённом репозитории через Worker */
-export class GitApi {
+class GitApi {
   constructor(private readonly tasks: WorkerTasks) {}
 
   status(projectId: string, signal?: AbortSignal): Promise<GitStatus> {
@@ -120,7 +120,7 @@ export class GitApi {
 export const gitApi = new GitApi(workerTasks);
 
 /** Ветки, от которых обычно считают слитые: первая найденная станет базой по умолчанию */
-export const BASE_CANDIDATES = ["main", "master", "dev", "develop"] as const;
+const BASE_CANDIDATES = ["main", "master", "dev", "develop"] as const;
 
 /** База для очистки: основная ветка репозитория или текущая */
 export function defaultBase(branches: ReadonlyArray<GitBranch>, current: string | null): string {

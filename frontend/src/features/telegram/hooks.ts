@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
+
+import { useSectionMutation } from "@/api/mutations";
 
 import { telegramApi } from "./api";
 
-export const telegramKeys = {
+const telegramKeys = {
   all: ["telegram"] as const,
   status: () => [...telegramKeys.all, "status"] as const,
 };
@@ -37,11 +38,9 @@ export function useLiveBotStatus() {
 
 /** Отправка в бота с итогом во всплывающем сообщении; журнал сразу показывает отправку */
 export function useSendToTelegram(send: () => Promise<number>) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: send,
-    onSuccess: () => toast.success("Отправлено в Telegram"),
-    onError: (error: Error) => toast.error(error.message),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["monitoring"] }),
+  return useSectionMutation(() => send(), {
+    invalidate: ["monitoring"],
+    refreshOnError: true,
+    success: "Отправлено в Telegram",
   });
 }

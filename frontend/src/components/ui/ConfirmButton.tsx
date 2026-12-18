@@ -47,7 +47,7 @@ export function ConfirmButton({
           setArmed(true);
         }
       }}
-      className={armed ? "bg-red-500/20 text-red-300 opacity-100" : className}
+      className={armed ? "bg-danger/20 text-danger opacity-100" : className}
     >
       {children}
     </IconButton>

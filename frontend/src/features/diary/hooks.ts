@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type Query, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import { plannerApi } from "@/features/planner/api";
-import { plannerKeys } from "@/features/planner/hooks";
+import { useSectionMutation } from "@/api/mutations";
+import { planInbox, planKeys } from "@/api/planner";
+import { formatShortDay, parseIsoDate, shiftDay, toIsoDate } from "@/lib/dates";
 import { errorText } from "@/lib/errors";
 
 import {
@@ -13,11 +14,10 @@ import {
   type Template,
   type TemplateDraft,
 } from "./api";
-import { formatShortDay, parseIsoDate, shiftDay, toIsoDate } from "./dates";
 import { describeUploaded, kindOf, type MediaKind } from "./media";
 
 /** Сколько случайных воспоминаний показывать в подборке */
-export const RANDOM_MEMORIES = 6;
+const RANDOM_MEMORIES = 6;
 
 export const diaryKeys = {
   all: ["diary"] as const,
@@ -114,18 +114,10 @@ export function useQuotes() {
  * Любая правка дня меняет календарь, воспоминания и теги, поэтому перечитываем весь раздел.
  * Случайную подборку не трогаем, чтобы она не перемешивалась после каждой правки
  */
-function useInvalidateDiary() {
-  const queryClient = useQueryClient();
-  return () =>
-    queryClient.invalidateQueries({
-      queryKey: diaryKeys.all,
-      predicate: (query) => query.queryKey[1] !== "random",
-    });
-}
-
-function notifyError(error: Error) {
-  toast.error(error.message);
-}
+const DIARY_CHANGED = {
+  queryKey: diaryKeys.all,
+  predicate: (query: Query) => query.queryKey[1] !== "random",
+};
 
 /** День после даты записи в формате YYYY-MM-DD */
 function nextDay(date: string): string | null {
@@ -149,12 +141,10 @@ function useScheduleFollowUp() {
       return;
     }
     try {
-      const { created } = await plannerApi.createItem({
+      const { created } = await planInbox.add({
         day,
         title: `Заполнить «${followUp.name}»`,
         notes: `После записи «${template.name}» за ${formatShortDay(date)}`,
-        startTime: null,
-        endTime: null,
         source: "diary",
         sourceRef: followUp.id,
       });
@@ -162,7 +152,7 @@ function useScheduleFollowUp() {
       if (created) {
         toast.success(`Напоминание «${followUp.name}» добавлено в план на ${formatShortDay(day)}`);
       }
-      await queryClient.invalidateQueries({ queryKey: plannerKeys.day(day) });
+      await queryClient.invalidateQueries({ queryKey: planKeys.day(day) });
     } catch (error) {
       // Запись уже сохранена: сбой планировщика не должен выглядеть как ошибка записи
       toast.error(
@@ -174,11 +164,10 @@ function useScheduleFollowUp() {
 
 /** Новая запись из черновика: сохраняется вместе с выбранными файлами, пустой не бывает */
 export function useCreateEntry(date: string) {
-  const invalidate = useInvalidateDiary();
   const scheduleFollowUp = useScheduleFollowUp();
-  return useMutation({
-    mutationFn: async ({ draft, photos = [] }: NewEntry) => {
-      const id = await diaryApi.create(date, draft);
+  return useSectionMutation(
+    async ({ draft, photos = [] }: NewEntry) => {
+      const id = await diaryApi.create({ ...draft, date });
       const uploads = photos.length ? await uploadAll(id, photos) : null;
       // Запись из одних файлов, которые уже есть в этом дне, осталась бы пустой
       const removed =
@@ -188,46 +177,36 @@ export function useCreateEntry(date: string) {
         !draft.text &&
         !Object.keys(draft.values).length;
       if (removed) {
-        await diaryApi.remove([id]);
+        await diaryApi.remove(id);
       } else {
         // Сохранение записи не ждёт планировщик: сбой напоминания показывается отдельно
         void scheduleFollowUp(date, draft.templateId);
       }
       return uploads;
     },
-    onSuccess: async (uploads) => {
-      if (uploads) {
-        reportUploads(uploads);
-      } else {
-        toast.success("Запись сохранена");
-      }
-      await invalidate();
+    {
+      invalidate: DIARY_CHANGED,
+      success: (_, uploads) => (uploads ? null : "Запись сохранена"),
+      onSuccess: (uploads) => {
+        if (uploads) {
+          reportUploads(uploads);
+        }
+      },
     },
-    onError: notifyError,
-  });
+  );
 }
 
 export function useUpdateEntry(id: string) {
-  const invalidate = useInvalidateDiary();
-  return useMutation({
-    mutationFn: (draft: EntryDraft) => diaryApi.update(id, draft),
-    onSuccess: async () => {
-      toast.success("Запись сохранена");
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((draft: EntryDraft) => diaryApi.update(id, draft), {
+    invalidate: DIARY_CHANGED,
+    success: "Запись сохранена",
   });
 }
 
 export function useDeleteEntry() {
-  const invalidate = useInvalidateDiary();
-  return useMutation({
-    mutationFn: (id: string) => diaryApi.remove([id]),
-    onSuccess: async () => {
-      toast.success("Запись удалена");
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((id: string) => diaryApi.remove(id), {
+    invalidate: DIARY_CHANGED,
+    success: "Запись удалена",
   });
 }
 
@@ -273,71 +252,43 @@ function reportUploads({ added, duplicates, failed }: Uploads) {
 }
 
 export function useAddPhotos(entryId: string) {
-  const invalidate = useInvalidateDiary();
-  return useMutation({
-    mutationFn: (photos: ReadonlyArray<NewPhoto>) => uploadAll(entryId, photos),
-    onSuccess: async (uploads) => {
-      reportUploads(uploads);
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((photos: ReadonlyArray<NewPhoto>) => uploadAll(entryId, photos), {
+    invalidate: DIARY_CHANGED,
+    onSuccess: reportUploads,
   });
 }
 
 export function useUpdatePhoto(id: string) {
-  const invalidate = useInvalidateDiary();
-  return useMutation({
-    mutationFn: (changes: PhotoChanges) => diaryApi.updatePhoto(id, changes),
-    onSuccess: invalidate,
-    onError: notifyError,
+  return useSectionMutation((changes: PhotoChanges) => diaryApi.updatePhoto(id, changes), {
+    invalidate: DIARY_CHANGED,
   });
 }
 
 export function useDeletePhoto() {
-  const invalidate = useInvalidateDiary();
-  return useMutation({
-    mutationFn: (id: string) => diaryApi.deletePhoto(id),
-    onSuccess: async () => {
-      toast.success("Фото удалено");
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((id: string) => diaryApi.deletePhoto(id), {
+    invalidate: DIARY_CHANGED,
+    success: "Фото удалено",
   });
 }
 
-/** Новый шаблон; onSuccess получает его UUID, чтобы сразу открыть прогресс по нему */
+/** Новый шаблон; ответ — его UUID, чтобы сразу открыть прогресс по нему */
 export function useCreateTemplate() {
-  const invalidate = useInvalidateDiary();
-  return useMutation({
-    mutationFn: (draft: TemplateDraft) => diaryApi.createTemplate(draft),
-    onSuccess: async () => {
-      toast.success("Шаблон создан");
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((draft: TemplateDraft) => diaryApi.createTemplate(draft), {
+    invalidate: DIARY_CHANGED,
+    success: "Шаблон создан",
   });
 }
 
 export function useUpdateTemplate(id: string) {
-  const invalidate = useInvalidateDiary();
-  return useMutation({
-    mutationFn: (draft: TemplateDraft) => diaryApi.updateTemplate(id, draft),
-    onSuccess: async () => {
-      toast.success("Шаблон сохранён");
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((draft: TemplateDraft) => diaryApi.updateTemplate(id, draft), {
+    invalidate: DIARY_CHANGED,
+    success: "Шаблон сохранён",
   });
 }
 
 export function useDeleteTemplate() {
-  const invalidate = useInvalidateDiary();
-  return useMutation({
-    mutationFn: (id: string) => diaryApi.deleteTemplate(id),
-    onSuccess: async () => {
-      toast.success("Шаблон удалён");
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((id: string) => diaryApi.deleteTemplate(id), {
+    invalidate: DIARY_CHANGED,
+    success: "Шаблон удалён",
   });
 }

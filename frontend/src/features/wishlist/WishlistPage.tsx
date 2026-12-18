@@ -6,12 +6,14 @@ import {
   Button,
   Chip,
   EmptyState,
+  InlineNotice,
   NoResults,
   SearchInput,
   SectionHeader,
   Select,
 } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
+import { keysOf } from "@/lib/choices";
 import { cn } from "@/lib/cn";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
@@ -106,7 +108,7 @@ export function WishlistPage() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6 md:px-8">
           <nav aria-label="Статус" className="flex flex-wrap gap-1">
-            {(Object.keys(STATUS_TABS) as StatusTab[]).map((key) => (
+            {keysOf(STATUS_TABS).map((key) => (
               <Chip
                 size="md"
                 tone="success"
@@ -145,7 +147,7 @@ export function WishlistPage() {
               value={sort}
               onChange={(event) => update({ sort: event.target.value })}
             >
-              {(Object.keys(SORT_OPTIONS) as SortKey[]).map((key) => (
+              {keysOf(SORT_OPTIONS).map((key) => (
                 <option key={key} value={key}>
                   {SORT_OPTIONS[key].label}
                 </option>
@@ -217,11 +219,7 @@ function WishList({ filter, sortKey, onCreate, onReset }: WishListProps) {
     return <p className="text-muted">Загрузка…</p>;
   }
   if (isError) {
-    return (
-      <p role="alert" className="text-red-300">
-        Не удалось загрузить покупки: {error.message}
-      </p>
-    );
+    return <InlineNotice>Не удалось загрузить покупки: {error.message}</InlineNotice>;
   }
   if (!wishes.length) {
     if (filter.search || filter.category || filter.priorities?.length) {

@@ -3,8 +3,8 @@ import { Link } from "react-router";
 
 import { useServicesHealth } from "@/api/useServicesHealth";
 import { IconButton } from "@/components/ui/Button";
-import { today } from "@/features/diary/dates";
-import { MemoriesSection } from "@/features/diary/Memories";
+import { SidebarSection } from "@/components/ui/SidebarSection";
+import { today } from "@/lib/dates";
 
 import { ArtworkImage } from "./Artwork";
 import { useAnotherWork, useDailyWork } from "./hooks";
@@ -24,7 +24,7 @@ export function ArtworkOfTheDay() {
   }
   const byline = workByline(work);
   return (
-    <MemoriesSection
+    <SidebarSection
       icon={<Landmark className="size-4 text-amber-300" />}
       title="Работа дня"
       action={
@@ -56,6 +56,6 @@ export function ArtworkOfTheDay() {
           </figcaption>
         </figure>
       </Link>
-    </MemoriesSection>
+    </SidebarSection>
   );
 }

@@ -3,6 +3,7 @@ HTTP-интерфейс выполнения фоновых задач
 """
 
 import logging
+from typing import Final
 
 from fastapi import FastAPI
 from pydantic import JsonValue
@@ -13,7 +14,12 @@ from services.common.queue_contract import WorkerTask
 from services.common.schemas.task import Task, TaskFailure, TaskSuccess
 from services.execution_worker.code_folders import code_folders, repository_info
 from services.execution_worker.config import WorkerConfig
-from services.execution_worker.env_sets import project_env_apply, project_env_capture
+from services.execution_worker.env_set_contract import EnvSetStore
+from services.execution_worker.env_sets import (
+    CredentialsEnvSets,
+    project_env_apply,
+    project_env_capture,
+)
 from services.execution_worker.git_cli import GitOperationError
 from services.execution_worker.git_read import (
     git_branches,
@@ -39,7 +45,7 @@ def echo(ctx: TaskContext) -> dict[str, JsonValue]:
     return ctx.task.input
 
 
-HANDLERS: dict[WorkerTask, Handler] = {
+HANDLERS: Final[dict[WorkerTask, Handler]] = {
     WorkerTask.ECHO: echo,
     WorkerTask.GIT_STATUS: git_status,
     WorkerTask.GIT_DIFF: git_diff,
@@ -58,7 +64,9 @@ HANDLERS: dict[WorkerTask, Handler] = {
 }
 
 
-def create_app(config: WorkerConfig, resolver: ProjectResolver) -> FastAPI:
+def create_app(
+    config: WorkerConfig, resolver: ProjectResolver, env_sets: EnvSetStore | None = None
+) -> FastAPI:
     """
     Создаёт Worker и внедряет его зависимости
     """
@@ -73,7 +81,9 @@ def create_app(config: WorkerConfig, resolver: ProjectResolver) -> FastAPI:
         if (handler := HANDLERS.get(task.type)) is None:
             return TaskFailure(error="Неизвестный тип задачи")
         try:
-            return TaskSuccess(result=handler(TaskContext(task, config, resolver, write_locks)))
+            return TaskSuccess(
+                result=handler(TaskContext(task, config, resolver, write_locks, env_sets))
+            )
         except GitOperationError as exc:
             return TaskFailure(error=str(exc))
         except Exception:
@@ -86,4 +96,4 @@ def create_app(config: WorkerConfig, resolver: ProjectResolver) -> FastAPI:
 
 
 config = WorkerConfig.from_env()
-app = create_app(config, DevelopmentProjectResolver(config))
+app = create_app(config, DevelopmentProjectResolver(config), CredentialsEnvSets.from_env())

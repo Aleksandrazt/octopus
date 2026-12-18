@@ -3,6 +3,7 @@
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import override
 from uuid import UUID
 
@@ -10,19 +11,44 @@ from services.common.crud import CrudService
 from services.common.db.transactions import Transactions
 from services.common.db.unit_of_work import UnitOfWork
 from services.notes.contracts import FolderData, Folders, NoteData, Notes, Steps
+from services.notes.enums import NoteKind
 from services.notes.goal_policy import with_goal_fields
 from services.notes.heading import heading
 from services.notes.schema.folder import CreateFolder, FolderFilter, UpdateFolder
-from services.notes.schema.note import (
-    CreateNote,
-    CreateStep,
-    DayPlanNote,
-    DayPlanPicks,
-    DayPlanStep,
-    NoteFilter,
-    UpdateNote,
-    UpdateStep,
-)
+from services.notes.schema.note import CreateNote, CreateStep, NoteFilter, UpdateNote, UpdateStep
+
+
+@dataclass(frozen=True, slots=True)
+class PickedNote:
+    """
+    Запись, отмеченная для плана дня; title — заголовок или первая строка текста
+    """
+
+    id_: UUID
+    kind: NoteKind
+    title: str
+
+
+@dataclass(frozen=True, slots=True)
+class PickedStep:
+    """
+    Несделанный шаг, отмеченный для плана дня, и название его записи
+    """
+
+    id_: UUID
+    note_id: UUID
+    text: str
+    note_title: str
+
+
+@dataclass(frozen=True, slots=True)
+class PlanPicks:
+    """
+    Всё, что отмечено для плана дня: записи и несделанные шаги
+    """
+
+    notes: list[PickedNote]
+    steps: list[PickedStep]
 
 
 class NoteService[Session](
@@ -44,22 +70,20 @@ class NoteService[Session](
             prepared = with_goal_fields(record, current.kind)
             return await repository.update(record_id, prepared) is not None
 
-    async def day_plan(self) -> DayPlanPicks:
+    async def day_plan(self) -> PlanPicks:
         """
         Вернуть записи и несделанные шаги, отмеченные для плана дня
         """
         async with self._repository() as repository:
             notes = await repository.flagged()
             steps = await repository.flagged_steps()
-        return DayPlanPicks(
+        return PlanPicks(
             notes=[
-                DayPlanNote(id_=note_id, kind=kind, title=heading(title, body))
+                PickedNote(note_id, kind, heading(title, body))
                 for note_id, kind, title, body in notes
             ],
             steps=[
-                DayPlanStep(
-                    id_=step_id, note_id=note_id, text=text, note_title=heading(title, body)
-                )
+                PickedStep(step_id, note_id, text, heading(title, body))
                 for step_id, note_id, text, title, body in steps
             ],
         )

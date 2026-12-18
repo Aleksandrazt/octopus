@@ -20,7 +20,7 @@ export interface MockImage {
 }
 
 /** Файл позиции в формате ReadMedia из services/tracker/schema/media.py */
-export interface MockMedia {
+interface MockMedia {
   id_: string;
   kind: "video" | "document";
   content_type: string;
@@ -59,6 +59,13 @@ export interface MockMedia {
 
 const MOCK_EPISODE = /s(\d{1,2})e(\d{1,4})/i;
 
+function mockContentType(video: boolean, matroska: boolean): string {
+  if (!video) {
+    return "application/pdf";
+  }
+  return matroska ? "video/x-matroska" : "video/mp4";
+}
+
 /**
  * Файл, как его описал бы сервис: у MKV две озвучки и русские субтитры,
  * номер серии берётся из разметки S01E02
@@ -72,7 +79,7 @@ export function mockMedia(fileName: string, size = 1024): MockMedia {
   return {
     id_: id,
     kind: video ? "video" : "document",
-    content_type: video ? (matroska ? "video/x-matroska" : "video/mp4") : "application/pdf",
+    content_type: mockContentType(video, matroska),
     size,
     file_name: fileName,
     title: null,
@@ -110,7 +117,7 @@ export function mockMedia(fileName: string, size = 1024): MockMedia {
 }
 
 /** Позиция в формате ReadItem из services/tracker/schema/item.py */
-export interface MockItem {
+interface MockItem {
   id_: string;
   kind: Kind;
   title: string;
@@ -312,7 +319,10 @@ const SORT_VALUES: Record<string, (item: MockItem) => string | number> = {
 };
 
 function compare(a: string | number, b: string | number): number {
-  return a < b ? -1 : a > b ? 1 : 0;
+  if (a === b) {
+    return 0;
+  }
+  return a < b ? -1 : 1;
 }
 
 function filtered(request: Request): MockItem[] {

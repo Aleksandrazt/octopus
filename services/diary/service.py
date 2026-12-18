@@ -5,18 +5,9 @@
 import calendar
 import logging
 from collections import defaultdict
-from collections.abc import (
-    AsyncIterable,
-    AsyncIterator,
-    Callable,
-    Collection,
-    Mapping,
-    Sequence,
-)
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
 from typing import Any, Final, override
 from uuid import UUID, uuid4
 
@@ -24,9 +15,11 @@ from pydantic import BaseModel
 
 from services.common.crud import CrudService
 from services.common.db.transactions import Transactions
+from services.common.db.unit_of_work import UnitOfWork
 from services.common.files import (
     ImageType,
     MediaFiles,
+    StoredContent,
     StoredFile,
     UploadRules,
     VideoType,
@@ -41,25 +34,16 @@ from services.diary.contracts import (
     TemplateData,
     Templates,
 )
+from services.diary.enums import MediaKind
 from services.diary.schema.entry import (
-    AddedPhoto,
-    CalendarDay,
     CreateEntry,
     EntryFilter,
-    MediaKind,
     PhotoSlot,
     UpdateEntry,
     UpdatePhoto,
-    photo_content_url,
 )
-from services.diary.schema.template import (
-    CreateTemplate,
-    InvalidValuesError,
-    TemplateField,
-    TemplateRules,
-    UpdateTemplate,
-    check_title_pattern,
-)
+from services.diary.schema.template import CreateTemplate, TemplateField, UpdateTemplate
+from services.diary.template_policy import TemplateRules, check_entry_values, check_title_pattern
 
 LEAP_DAY: Final = MonthDay(2, 29)
 UNSUPPORTED_MEDIA: Final = "Поддерживаются фото JPEG, PNG, GIF, WebP и видео MP4, MOV, WebM"
@@ -117,13 +101,26 @@ class DuplicatePhotoError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
-class PhotoContent:
+class PhotoUpload:
     """
-    Файл фотографии и его MIME-тип
+    Загруженная фотография или уже имеющаяся в этом дне такая же
     """
 
-    path: Path
-    content_type: str
+    id: UUID
+    duplicate: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class CalendarDayData:
+    """
+    День с записями: их число, число фото и видео и обложка из первого фото
+    """
+
+    entry_date: date
+    entries: int
+    photos: int
+    videos: int
+    cover_id: UUID | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +147,7 @@ def anniversary_days(on: date) -> list[MonthDay]:
 
 def calendar_days(
     entries: Sequence[EntryData], hidden_templates: Collection[UUID] = frozenset()
-) -> list[CalendarDay]:
+) -> list[CalendarDayData]:
     """
     Сгруппировать записи по датам; обложка дня — первое фото дня, видео обложкой не бывает
 
@@ -172,15 +169,22 @@ def calendar_days(
             if MediaKind.of(photo.content_type) is MediaKind.PHOTO
         ]
         days.append(
-            CalendarDay(
+            CalendarDayData(
                 entry_date=entry_date,
                 entries=len(day_entries),
                 photos=len(photos),
                 videos=len(media) - len(photos),
-                cover_url=photo_content_url(covers[0].id_) if covers else None,
+                cover_id=covers[0].id_ if covers else None,
             )
         )
     return days
+
+
+def template_fields(stored: Sequence[Mapping[str, Any]]) -> list[TemplateField]:
+    """
+    Поля шаблона из хранилища
+    """
+    return [TemplateField.model_validate(field) for field in stored]
 
 
 async def entry_rules(templates: Templates, template_id: UUID | None) -> TemplateRules | None:
@@ -192,17 +196,7 @@ async def entry_rules(templates: Templates, template_id: UUID | None) -> Templat
     template = await templates.get(template_id)
     if template is None:
         raise TemplateNotFoundError(template_id)
-    return TemplateRules.of(template.fields, template.title_pattern)
-
-
-def check_entry_values(rules: TemplateRules | None, values: Mapping[str, Any]) -> None:
-    """
-    Проверить значения записи по полям её шаблона; у обычной записи значений нет
-    """
-    if rules is not None:
-        rules.check(values)
-    elif values:
-        raise InvalidValuesError("У обычной записи нет полей шаблона")
+    return TemplateRules(template_fields(template.fields), template.title_pattern)
 
 
 def with_title[RecordT: CreateEntry | UpdateEntry](
@@ -250,22 +244,14 @@ class DiaryService[Session](
         Сохранить движок, фабрики репозиториев, хранилище файлов и правила загрузки
         """
         super().__init__(engine, entries_factory)
-        self._photos_factory = photos_factory
-        self._templates_factory = templates_factory
+        self._stores = UnitOfWork(
+            engine,
+            lambda session: DiaryStores(
+                entries_factory(session), photos_factory(session), templates_factory(session)
+            ),
+        )
         self._files = files
         self._upload_rules = upload_rules
-
-    @asynccontextmanager
-    async def _stores(self) -> AsyncIterator[DiaryStores]:
-        """
-        Открыть репозитории записей, фотографий и шаблонов в одной транзакции
-        """
-        async with self._engine.transaction() as session:
-            yield DiaryStores(
-                self._repository_factory(session),
-                self._photos_factory(session),
-                self._templates_factory(session),
-            )
 
     @override
     async def create(self, record: CreateEntry) -> UUID:
@@ -320,7 +306,7 @@ class DiaryService[Session](
         async with self._stores() as stores:
             return await stores.entries.existing(ids)
 
-    async def calendar(self, year: int, month: int) -> list[CalendarDay]:
+    async def calendar(self, year: int, month: int) -> list[CalendarDayData]:
         """
         Вернуть дни месяца, в которых есть записи
 
@@ -373,7 +359,7 @@ class DiaryService[Session](
         chunks: AsyncIterable[bytes],
         caption: str | None,
         tags: Sequence[str] = (),
-    ) -> AddedPhoto:
+    ) -> PhotoUpload:
         """
         Сохранить фотографию или видео в конце записи
 
@@ -408,8 +394,8 @@ class DiaryService[Session](
         try:
             await save_then_record(self._files, str(photo_id), chunks, self._upload_rules, record)
         except DuplicatePhotoError as duplicate:
-            return AddedPhoto(id=duplicate.existing_id, duplicate=True)
-        return AddedPhoto(id=photo_id)
+            return PhotoUpload(id=duplicate.existing_id, duplicate=True)
+        return PhotoUpload(id=photo_id)
 
     async def fill_missing_sha256(self) -> int:
         """
@@ -431,7 +417,7 @@ class DiaryService[Session](
             filled += 1
         return filled
 
-    async def photo_content(self, photo_id: UUID) -> PhotoContent | None:
+    async def photo_content(self, photo_id: UUID) -> StoredContent | None:
         """
         Найти файл фотографии и его тип
         """
@@ -439,15 +425,17 @@ class DiaryService[Session](
             photo = await stores.photos.get(photo_id)
         if photo is None:
             return None
-        path = self._files.path(str(photo.id_))
-        if not path.is_file():
+        content = await self._files.content(str(photo.id_), photo.content_type)
+        if content is None:
             logger.warning("Файл фотографии %s отсутствует в хранилище", photo_id)
-            return None
-        return PhotoContent(path=path, content_type=photo.content_type)
+        return content
 
     async def update_photo(self, photo_id: UUID, record: UpdatePhoto) -> bool:
         """
         Изменить подпись, теги или место фотографии
+
+        Новое место ставит фотографию среди остальных фото записи, остальные
+        нумеруются подряд; повтор той же правки даёт тот же порядок.
         """
         async with self._stores() as stores:
             return await stores.photos.update(photo_id, record) is not None
@@ -523,8 +511,7 @@ class TemplateService[Session](
                 changed = record.model_dump(include={"fields", "title_pattern"}, exclude_unset=True)
                 fields = changed.get("fields", template.fields)
                 check_title_pattern(
-                    changed.get("title_pattern", template.title_pattern),
-                    [TemplateField.model_validate(field) for field in fields],
+                    changed.get("title_pattern", template.title_pattern), template_fields(fields)
                 )
             return await repository.update(record_id, record) is not None
 

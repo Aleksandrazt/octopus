@@ -42,7 +42,7 @@ export function formatDeadline(deadline: Date, now: Date): string {
 function byDeadline(left: BitrixTask, right: BitrixTask): number {
   const a = left.deadline?.getTime() ?? Number.POSITIVE_INFINITY;
   const b = right.deadline?.getTime() ?? Number.POSITIVE_INFINITY;
-  return a === b ? 0 : a < b ? -1 : 1;
+  return a === b ? 0 : Math.sign(a - b);
 }
 
 function byPriority(left: BitrixTask, right: BitrixTask): number {

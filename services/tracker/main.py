@@ -27,7 +27,8 @@ from fastapi.responses import FileResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.common.constant.enums import Service, Status
+from services.common.constant.enums import Service
+from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.db.errors import integrity_error_response
@@ -38,14 +39,21 @@ from services.common.diary.client import (
     DiaryUnavailableError,
     HttpDiary,
 )
+from services.common.diary.delivery import DiaryDelivery
 from services.common.errors import bad_request_response
-from services.common.files import FileTooLargeError, LocalFileStorage, UploadError, UploadRules
+from services.common.files import LocalFileStorage, StoredContent, UploadError, UploadRules
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
+from services.common.publications.client import (
+    PUBLICATIONS_UPLOAD_HTTP_TIMEOUT,
+    HttpPublications,
+)
+from services.common.publications.contracts import PublicationsUnavailableError
+from services.common.responses import error_response, not_found, ok
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
-from services.common.schemas.schema import CreatedRecord, DeletedRecords
-from services.common.uploads import UPLOAD_CHUNK_BYTES, upload_chunks, upload_error_response
+from services.common.schemas.schema import CreatedRecord
+from services.common.uploads import read_limited, upload_chunks, upload_error_response
 from services.tracker.config import TrackerConfig
 from services.tracker.contracts import Images, Items, MediaStore, Quotes
 from services.tracker.db.repository import (
@@ -56,21 +64,14 @@ from services.tracker.db.repository import (
 )
 from services.tracker.diary_sync import DiaryWriter, ItemNotCompletedError, QuoteNotFoundError
 from services.tracker.ffmpeg import FfmpegTools
-from services.tracker.livelib import parse_read_shelf
 from services.tracker.media_formats import media_rules
 from services.tracker.media_service import (
-    FileContent,
     MediaNotFoundError,
     MediaPreparer,
     MediaService,
     UnknownTrackError,
 )
 from services.tracker.publication_sync import PostDrafter
-from services.tracker.publications_client import (
-    PUBLICATIONS_HTTP_TIMEOUT,
-    HttpPublications,
-    PublicationsUnavailableError,
-)
 from services.tracker.quote_service import QuoteService
 from services.tracker.schema.item import (
     Caption,
@@ -90,7 +91,7 @@ from services.tracker.schema.item import (
     UpdateQuote,
 )
 from services.tracker.schema.media import AddedImage, AddedMedia, ReadMedia, UpdateMedia
-from services.tracker.service import ItemNotFoundError, TrackerService
+from services.tracker.service import ItemNotFoundError, NoBooksError, TrackerService
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +101,8 @@ QUOTE_NOT_FOUND: Final = "Цитата не найдена"
 MEDIA_NOT_FOUND: Final = "Файл не найден"
 SUBTITLES_NOT_FOUND: Final = "Субтитры не найдены"
 MAX_FILE_NAME_QUERY: Final = 1000
-NO_BOOKS: Final = "В файле нет книг полки LiveLib"
+ITEMS_PREFIX: Final = "/tracker/items"
+TAG: Final = "Tracker"
 DIARY_DISABLED: Final = "Дневник не подключён к трекеру"
 DIARY_UNAVAILABLE: Final = "Дневник сейчас недоступен, попробуй позже"
 NOT_COMPLETED: Final = "В дневник можно добавить только завершённое"
@@ -182,11 +184,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             http = await stack.enter_async_context(httpx.AsyncClient(timeout=DIARY_HTTP_TIMEOUT))
             diary = HttpDiary(http, config.diary_url)
             app.state.diary_writer = DiaryWriter(
-                engine, items_factory, quotes_factory, diary, files
+                engine, items_factory, quotes_factory, DiaryDelivery(diary, files), diary
             )
         if config.publications_url:
             http = await stack.enter_async_context(
-                httpx.AsyncClient(timeout=PUBLICATIONS_HTTP_TIMEOUT)
+                httpx.AsyncClient(timeout=PUBLICATIONS_UPLOAD_HTTP_TIMEOUT)
             )
             publications = HttpPublications(http, config.publications_url)
             app.state.post_drafter = PostDrafter(engine, items_factory, publications, files)
@@ -222,30 +224,11 @@ PostDrafterDependency = Annotated[PostDrafter | None, Depends(get_post_drafter)]
 get_max_import_bytes = state_dependency("max_import_bytes", int)
 MaxImportBytes = Annotated[int, Depends(get_max_import_bytes)]
 
-items = APIRouter(prefix="/tracker/items", tags=["Tracker"])
-images = APIRouter(prefix="/tracker/images", tags=["Tracker"])
-media = APIRouter(prefix="/tracker/media", tags=["Tracker"])
-quotes = APIRouter(prefix="/tracker/quotes", tags=["Tracker"])
-overview = APIRouter(prefix="/tracker", tags=["Tracker"])
-
-
-def not_found(detail: str) -> HTTPException:
-    """
-    Формирует ответ об отсутствующем объекте трекера
-    """
-    return HTTPException(HTTPStatus.NOT_FOUND, detail)
-
-
-async def read_limited(file: UploadFile, max_bytes: int) -> bytes:
-    """
-    Прочитать загруженный файл целиком, не выходя за ограничение размера
-    """
-    content = bytearray()
-    while chunk := await file.read(UPLOAD_CHUNK_BYTES):
-        content.extend(chunk)
-        if len(content) > max_bytes:
-            raise FileTooLargeError(f"Файл больше {max_bytes} байт")
-    return bytes(content)
+items = APIRouter(prefix=ITEMS_PREFIX, tags=[TAG])
+images = APIRouter(prefix="/tracker/images", tags=[TAG])
+media = APIRouter(prefix="/tracker/media", tags=[TAG])
+quotes = APIRouter(prefix="/tracker/quotes", tags=[TAG])
+overview = APIRouter(prefix="/tracker", tags=[TAG])
 
 
 @overview.get("/creators/top")
@@ -255,7 +238,7 @@ async def creators_top(
     """
     Получить авторов с наивысшей взвешенной оценкой
     """
-    return await service.top_creators(query)
+    return [TopCreator.model_validate(creator) for creator in await service.top_creators(query)]
 
 
 @overview.get("/features")
@@ -307,63 +290,8 @@ async def import_livelib(
     """
     Импортировать прочитанные книги из HTML-выгрузки полки LiveLib
     """
-    html = (await read_limited(file, max_bytes)).decode("utf-8", errors="replace")
-    books = parse_read_shelf(html)
-    if not books:
-        raise HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, NO_BOOKS)
-    return await service.import_items([book.to_item() for book in books])
-
-
-@items.post("", status_code=HTTPStatus.CREATED)
-async def create(record: CreateItem, service: TrackerDependency) -> CreatedRecord:
-    """
-    Добавить позицию
-    """
-    return CreatedRecord(id=await service.create(record))
-
-
-@items.get("")
-async def get_list(
-    query: Annotated[ItemListQuery, Query()], service: TrackerDependency
-) -> ItemPage:
-    """
-    Получить страницу позиций с фильтрами и сортировкой
-    """
-    page = await service.fetch_page(
-        filters=query.filters(), sort=query.sort(), cursor=query.cursor, limit=query.limit
-    )
-    return ItemPage(
-        items=[ReadItem.model_validate(item) for item in page.items], next_cursor=page.next_cursor
-    )
-
-
-@items.post("/bulk-delete")
-async def delete_many(ids: list[UUID], service: TrackerDependency) -> DeletedRecords:
-    """
-    Удалить позиции вместе с изображениями
-    """
-    return DeletedRecords(deleted=await service.delete_many(ids))
-
-
-@items.get("/{item_id}")
-async def read(item_id: UUID, service: TrackerDependency) -> ReadItem:
-    """
-    Прочитать позицию с изображениями
-    """
-    item = await service.get(item_id)
-    if item is None:
-        raise not_found(ITEM_NOT_FOUND)
-    return ReadItem.model_validate(item)
-
-
-@items.patch("/{item_id}")
-async def update(item_id: UUID, record: UpdateItem, service: TrackerDependency) -> OperationStatus:
-    """
-    Изменить позицию
-    """
-    if not await service.update(item_id, record):
-        raise not_found(ITEM_NOT_FOUND)
-    return OperationStatus(status=Status.OK)
+    outcome = await service.import_livelib(await read_limited(upload_chunks(file), max_bytes))
+    return ImportResult(created=outcome.created, skipped=outcome.skipped)
 
 
 @items.post("/{item_id}/diary-entry", status_code=HTTPStatus.CREATED)
@@ -425,7 +353,7 @@ async def add_image(
         raise not_found(ITEM_NOT_FOUND) from None
     if added.duplicate:
         response.status_code = HTTPStatus.OK
-    return added
+    return AddedImage(id=added.id, duplicate=added.duplicate)
 
 
 @items.post("/{item_id}/media", status_code=HTTPStatus.CREATED)
@@ -472,10 +400,10 @@ async def delete_media(media_id: UUID, service: MediaDependency) -> OperationSta
     """
     if not await service.delete(media_id):
         raise not_found(MEDIA_NOT_FOUND)
-    return OperationStatus(status=Status.OK)
+    return ok()
 
 
-def file_response(content: FileContent | None, detail: str) -> FileResponse:
+def file_response(content: StoredContent | None, detail: str) -> FileResponse:
     """
     Отдать файл с поддержкой перемотки (Range) или ответить 404
     """
@@ -533,7 +461,7 @@ async def update_image(
     """
     if not await service.update_image(image_id, record):
         raise not_found(IMAGE_NOT_FOUND)
-    return OperationStatus(status=Status.OK)
+    return ok()
 
 
 @images.delete("/{image_id}")
@@ -543,7 +471,7 @@ async def delete_image(image_id: UUID, service: TrackerDependency) -> OperationS
     """
     if not await service.delete_image(image_id):
         raise not_found(IMAGE_NOT_FOUND)
-    return OperationStatus(status=Status.OK)
+    return ok()
 
 
 @items.post("/{item_id}/quotes", status_code=HTTPStatus.CREATED)
@@ -567,7 +495,7 @@ async def update_quote(
     """
     if not await service.update(quote_id, record):
         raise not_found(QUOTE_NOT_FOUND)
-    return OperationStatus(status=Status.OK)
+    return ok()
 
 
 @quotes.post("/{quote_id}/diary-entry", status_code=HTTPStatus.CREATED)
@@ -591,16 +519,27 @@ async def delete_quote(quote_id: UUID, service: QuoteDependency) -> OperationSta
     """
     if not await service.delete(quote_id):
         raise not_found(QUOTE_NOT_FOUND)
-    return OperationStatus(status=Status.OK)
+    return ok()
 
 
 app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
 app.add_exception_handler(UploadError, upload_error_response)
+app.add_exception_handler(NoBooksError, error_response(HTTPStatus.UNPROCESSABLE_ENTITY))
 install_monitoring(app, Service.TRACKER)
 app.include_router(health_router(Service.TRACKER))
 app.include_router(items)
+app.include_router(
+    crud_router(
+        ITEMS_PREFIX,
+        TAG,
+        get_tracker_service,
+        CrudSchemas(CreateItem, UpdateItem, ItemListQuery, ReadItem, ItemPage),
+        ITEM_NOT_FOUND,
+        id_name="item_id",
+    )
+)
 app.include_router(images)
 app.include_router(media)
 app.include_router(quotes)

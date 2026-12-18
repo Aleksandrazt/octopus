@@ -1,23 +1,32 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Inbox, ListTodo, Settings } from "lucide-react";
+import { FolderGit2, Inbox, ListTodo, Settings } from "lucide-react";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
-
-import { SECTIONS } from "@/app/sections";
 
 import {
   Badge,
   Button,
   buttonClassName,
   CardSection,
+  ChoiceSelect,
   Chip,
   EmptyState,
   HeaderTabs,
+  PageTitle,
   SearchInput,
   SectionHeader,
+  SidebarSection,
+  type SectionLook,
 } from ".";
+
+const SECTION: SectionLook = {
+  title: "Разработка",
+  icon: FolderGit2,
+  tone: "from-sky-400 to-blue-600",
+  glow: "shadow-sky-500/30",
+};
 
 function ControlledSearch({ clearable }: { readonly clearable?: boolean }) {
   const [value, setValue] = useState("");
@@ -45,6 +54,31 @@ describe("SearchInput", () => {
     render(<ControlledSearch />);
     await user.type(screen.getByRole("textbox", { name: "Поиск" }), "x");
     expect(screen.queryByRole("button", { name: "Очистить поиск" })).toBeNull();
+  });
+});
+
+describe("ChoiceSelect", () => {
+  it("отдаёт выбранное значение из списка и показывает дополнительные варианты", async () => {
+    const user = userEvent.setup();
+    const onChoose = vi.fn();
+    render(
+      <ChoiceSelect
+        aria-label="Размер"
+        choices={["s", "m"] as const}
+        label={(size) => size.toUpperCase()}
+        value="s"
+        onChoose={onChoose}
+      >
+        <option value="xl" disabled>
+          XL
+        </option>
+      </ChoiceSelect>,
+    );
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Размер" }), "M");
+
+    expect(onChoose).toHaveBeenCalledWith("m");
+    expect(screen.getByRole("option", { name: "XL" })).toBeDisabled();
   });
 });
 
@@ -126,7 +160,7 @@ describe("SectionHeader", () => {
     render(
       <MemoryRouter initialEntries={["/development/tasks"]}>
         <SectionHeader
-          section={SECTIONS.development}
+          section={SECTION}
           tabs={
             <HeaderTabs
               label="Вкладки"
@@ -141,7 +175,7 @@ describe("SectionHeader", () => {
       </MemoryRouter>,
     );
     const header = screen.getByRole("banner");
-    expect(within(header).getByText(SECTIONS.development.title)).toBeInTheDocument();
+    expect(within(header).getByText(SECTION.title)).toBeInTheDocument();
     expect(within(header).getByRole("button", { name: "Обновить" })).toBeInTheDocument();
 
     const tabs = within(header).getByRole("navigation", { name: "Вкладки" });
@@ -193,5 +227,28 @@ describe("CardSection и EmptyState", () => {
     );
     expect(screen.getByText("Здесь пусто")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Добавить" })).toBeInTheDocument();
+  });
+});
+
+describe("PageTitle и SidebarSection", () => {
+  it("заголовок страницы — h1 выбранного вида с дополнительными классами", () => {
+    render(
+      <PageTitle variant="gallery" className="mt-1">
+        Зал
+      </PageTitle>,
+    );
+    const title = screen.getByRole("heading", { level: 1, name: "Зал" });
+    expect(title).toHaveClass("font-serif", "mt-1");
+  });
+
+  it("блок боковой колонки подписан заголовком и показывает действие", () => {
+    render(
+      <SidebarSection icon={<Inbox />} title="Работа дня" action={<Button>Другая</Button>}>
+        <p>Картина</p>
+      </SidebarSection>,
+    );
+    const block = screen.getByRole("region", { name: "Работа дня" });
+    expect(within(block).getByRole("button", { name: "Другая" })).toBeVisible();
+    expect(within(block).getByText("Картина")).toBeVisible();
   });
 });

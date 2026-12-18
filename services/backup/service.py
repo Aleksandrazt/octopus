@@ -17,16 +17,16 @@ from services.backup.archive import (
     DATABASE_NAME,
     FILES_DIR,
     SECRETS_DIR,
-    ArchiveWriter,
     Manifest,
     StagedBackup,
     extract,
-    regular_files,
 )
-from services.backup.config import FILE_SECTIONS, FILES_OWNER, BackupSettings
-from services.backup.crypto import DecryptingReader, EncryptingWriter
-from services.backup.storage import BackupStorage
-from services.db_init.config import ServiceAccount, load_accounts
+from services.backup.config import BackupSettings
+from services.common.backup_format.archive import ArchiveWriter, regular_files
+from services.common.backup_format.crypto import DecryptingReader, EncryptingWriter
+from services.common.backup_format.storage import BackupStorage
+from services.common.backup_format.volumes import FILES_OWNER, mounted_sections
+from services.common.db.admin import ServiceAccount, load_accounts
 
 ADMIN_PASSWORD_FILE: Final = "postgres_password"
 SECRET_FILE_MODE: Final = 0o644
@@ -108,7 +108,8 @@ class BackupService:
         Копия пишется во временный файл .part и получает итоговое имя только целиком,
         поэтому прерванный запуск не оставляет файла, похожего на готовую копию.
         """
-        self._check_mounts(FILE_SECTIONS)
+        self._check_mounts()
+        sections = mounted_sections(self._settings.volumes_dir)
         now = self._clock()
         self._storage.directory.mkdir(parents=True, exist_ok=True)
         path = self._storage.new_path(now)
@@ -117,7 +118,7 @@ class BackupService:
             with _staging() as staging:
                 dump = staging / DATABASE_NAME
                 self._database.dump(dump)
-                manifest = self._write(partial, passphrase, dump, now)
+                manifest = self._write(partial, passphrase, dump, sections, now)
             partial.replace(path)
         except BaseException:
             partial.unlink(missing_ok=True)
@@ -151,7 +152,14 @@ class BackupService:
                 logger.info("Файлы раздела %s восстановлены", section)
             return staged.manifest
 
-    def _write(self, target: Path, passphrase: str, dump: Path, now: datetime) -> Manifest:
+    def _write(
+        self,
+        target: Path,
+        passphrase: str,
+        dump: Path,
+        sections: Iterable[str],
+        now: datetime,
+    ) -> Manifest:
         """
         Записать зашифрованный архив: дамп, секреты, файлы разделов и опись
         """
@@ -160,16 +168,16 @@ class BackupService:
             archive = ArchiveWriter(writer)
             archive.add_file(DATABASE_NAME, dump)
             secrets = archive.add_tree(SECRETS_DIR, self._settings.secrets_dir)
-            sections = {
+            stats = {
                 name: archive.add_tree(f"{FILES_DIR}/{name}", self._settings.section_dir(name))
-                for name in FILE_SECTIONS
+                for name in sections
             }
             manifest = Manifest(
                 created_at=now.isoformat(timespec="seconds"),
                 database=self._database.database,
                 postgres_version=self._database.server_version(),
                 secrets=secrets,
-                sections=sections,
+                sections=stats,
             )
             archive.add_manifest(manifest)
             archive.close()
@@ -187,7 +195,7 @@ class BackupService:
         with _staging() as staging, path.open("rb") as source:
             yield extract(DecryptingReader(source, passphrase), staging)
 
-    def _check_mounts(self, sections: Iterable[str]) -> None:
+    def _check_mounts(self, sections: Iterable[str] = ()) -> None:
         """
         Убедиться до начала работы, что том secrets и тома разделов смонтированы
 

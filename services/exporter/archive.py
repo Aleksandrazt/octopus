@@ -16,11 +16,10 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import BinaryIO, Final, Self
 
-from services.backup.archive import SectionStats, tree_stats
+from services.common.backup_format.archive import MANIFEST_NAME, SectionStats, tree_stats
 
 FORMAT_NAME: Final = "octopus-export"
 FORMAT_VERSION: Final = 1
-MANIFEST_NAME: Final = "manifest.json"
 BLOCKS_DIR: Final = "blocks"
 TABLES_DIR: Final = "tables"
 FILES_DIR: Final = "files"

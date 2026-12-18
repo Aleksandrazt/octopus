@@ -1,5 +1,5 @@
 /** Ошибка записи в буфер обмена с понятным пользователю текстом */
-export class ClipboardError extends Error {
+class ClipboardError extends Error {
   override readonly name = "ClipboardError";
 
   constructor(cause: unknown) {

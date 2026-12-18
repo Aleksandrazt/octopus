@@ -9,7 +9,14 @@ describe("витрина библиотеки компонентов", () => {
     renderApp("/kit");
 
     expect(await screen.findByText("Библиотека компонентов")).toBeInTheDocument();
-    for (const title of ["Цвета", "Кнопки", "Метки и фильтры", "Формы", "Состояния"]) {
+    for (const title of [
+      "Цвета",
+      "Кнопки",
+      "Метки и фильтры",
+      "Формы",
+      "Состояния",
+      "Заголовки и боковые блоки",
+    ]) {
       expect(screen.getByRole("region", { name: title })).toBeInTheDocument();
     }
   });

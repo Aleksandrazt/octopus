@@ -1,9 +1,11 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+
+import { useSectionMutation } from "@/api/mutations";
 
 import { foldersApi } from "./foldersApi";
 import { developmentKeys } from "./hooks";
 
-export const folderKeys = {
+const folderKeys = {
   all: [...developmentKeys.all, "folders"] as const,
   list: (path: string | null) => [...folderKeys.all, path ?? ""] as const,
 };
@@ -19,7 +21,10 @@ export function useCodeFolders(path: string | null, enabled: boolean) {
   });
 }
 
-/** Сведения о репозитории в папке для подстановки remote и основной ветки */
+/**
+ * Сведения о репозитории в папке для подстановки remote и основной ветки. Подстановка
+ * необязательна: при сбое форма оставляет поля как есть, без уведомления
+ */
 export function useRepositoryInfo() {
-  return useMutation({ mutationFn: (path: string) => foldersApi.info(path) });
+  return useSectionMutation((path: string) => foldersApi.info(path), { silent: true });
 }

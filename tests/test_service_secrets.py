@@ -2,11 +2,30 @@
 Проверки чтения записей Credentials сервисами-потребителями
 """
 
+import json
+from http import HTTPStatus
+
 import httpx
 import pytest
 
-from services.common.errors import IntegrationError
-from services.common.secrets import CredentialsSecrets, ServiceRecord
+from services.common.errors import (
+    IntegrationError,
+    IntegrationNotConfigured,
+    IntegrationNotFound,
+    IntegrationRejected,
+    IntegrationTimeout,
+    IntegrationUnavailable,
+    integration_error_handler,
+    integration_error_response,
+)
+from services.common.secrets import (
+    ChainedSecrets,
+    CredentialsSecrets,
+    EnvSecrets,
+    SecretSourceTimeout,
+    SecretSourceUnavailable,
+    ServiceRecord,
+)
 
 BASE_URL = "http://credentials.test"
 TOKEN = "service-token"
@@ -76,3 +95,113 @@ async def test_record_refused_or_failed(status):
     async with client:
         with pytest.raises(IntegrationError):
             await secrets.record("key")
+
+
+def unreachable(request: httpx.Request) -> httpx.Response:
+    """
+    Credentials лежит: соединение не устанавливается
+    """
+    raise httpx.ConnectError("connection refused", request=request)
+
+
+@pytest.mark.anyio
+async def test_chain_falls_back_when_credentials_is_down(monkeypatch):
+    """
+    Недоступный Credentials не мешает взять значение из запасного источника окружения
+    """
+    monkeypatch.setenv("BITRIX_WEBHOOK_URL", "https://example.test/rest/1/token/")
+    client, secrets = credentials(unreachable)
+    chain = ChainedSecrets([secrets, EnvSecrets({"bitrix.webhook_url": "BITRIX_WEBHOOK_URL"})])
+    async with client:
+        assert await chain.get("bitrix.webhook_url") == "https://example.test/rest/1/token/"
+
+
+@pytest.mark.anyio
+async def test_chain_reports_unavailability_without_fallback_value(monkeypatch):
+    """
+    Если запасного значения нет, цепочка сообщает о недоступности, а не об отсутствии записи
+    """
+    monkeypatch.delenv("BITRIX_WEBHOOK_URL", raising=False)
+    client, secrets = credentials(unreachable)
+    chain = ChainedSecrets([secrets, EnvSecrets({"bitrix.webhook_url": "BITRIX_WEBHOOK_URL"})])
+    async with client:
+        with pytest.raises(SecretSourceUnavailable):
+            await chain.get("bitrix.webhook_url")
+
+
+def slow(request: httpx.Request) -> httpx.Response:
+    """
+    Credentials не успевает ответить
+    """
+    raise httpx.ReadTimeout("timed out", request=request)
+
+
+@pytest.mark.anyio
+async def test_chain_falls_back_when_credentials_is_slow(monkeypatch):
+    """
+    Истёкшее ожидание Credentials тоже передаёт ход запасному источнику
+    """
+    monkeypatch.setenv("BITRIX_WEBHOOK_URL", "https://example.test/rest/1/token/")
+    client, secrets = credentials(slow)
+    chain = ChainedSecrets([secrets, EnvSecrets({"bitrix.webhook_url": "BITRIX_WEBHOOK_URL"})])
+    async with client:
+        assert await chain.get("bitrix.webhook_url") == "https://example.test/rest/1/token/"
+        monkeypatch.delenv("BITRIX_WEBHOOK_URL")
+        with pytest.raises(SecretSourceTimeout):
+            await chain.get("bitrix.webhook_url")
+
+
+@pytest.mark.anyio
+async def test_refused_secret_is_not_skipped_by_chain(monkeypatch):
+    """
+    Отказ Credentials выдать секрет — ошибка настройки, запасной источник её не скрывает
+    """
+    monkeypatch.setenv("BITRIX_WEBHOOK_URL", "https://example.test/rest/1/token/")
+    client, secrets = credentials(lambda request: httpx.Response(403))
+    chain = ChainedSecrets([secrets, EnvSecrets({"bitrix.webhook_url": "BITRIX_WEBHOOK_URL"})])
+    async with client:
+        with pytest.raises(IntegrationNotConfigured):
+            await chain.get("bitrix.webhook_url")
+
+
+class ServiceSpecific(IntegrationNotConfigured):
+    """
+    Ошибка, статус которой сервис задаёт сам
+    """
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (IntegrationError("сбой"), HTTPStatus.BAD_GATEWAY),
+        (IntegrationUnavailable("сбой"), HTTPStatus.SERVICE_UNAVAILABLE),
+        (IntegrationTimeout("сбой"), HTTPStatus.GATEWAY_TIMEOUT),
+        (IntegrationRejected("сбой"), HTTPStatus.BAD_GATEWAY),
+        (IntegrationNotFound("сбой"), HTTPStatus.NOT_FOUND),
+        (IntegrationNotConfigured("сбой"), HTTPStatus.SERVICE_UNAVAILABLE),
+        (SecretSourceUnavailable("сбой"), HTTPStatus.SERVICE_UNAVAILABLE),
+        (SecretSourceTimeout("сбой"), HTTPStatus.GATEWAY_TIMEOUT),
+        (ServiceSpecific("сбой"), HTTPStatus.SERVICE_UNAVAILABLE),
+    ],
+)
+async def test_integration_error_status_follows_error_kind(error, status):
+    """
+    Статус ответа выбирается по виду ошибки, а подкласс наследует статус предка
+    """
+    response = await integration_error_response(None, error)
+    assert response.status_code == status
+    assert json.loads(response.body) == {"detail": "сбой"}
+
+
+@pytest.mark.anyio
+async def test_service_statuses_override_common_table():
+    """
+    Таблица сервиса уточняет статус своего вида ошибки и не мешает остальным
+    """
+    respond = integration_error_handler({ServiceSpecific: HTTPStatus.CONFLICT})
+    specific = await respond(None, ServiceSpecific("настрой", "not_configured"))
+    common = await respond(None, IntegrationNotConfigured("настрой"))
+    assert specific.status_code == HTTPStatus.CONFLICT
+    assert json.loads(specific.body) == {"detail": "настрой", "code": "not_configured"}
+    assert common.status_code == HTTPStatus.SERVICE_UNAVAILABLE

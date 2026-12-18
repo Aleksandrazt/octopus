@@ -7,7 +7,12 @@ function storageKey(scope: string) {
 function readOpen(scope: string): ReadonlySet<string> {
   try {
     const stored = localStorage.getItem(storageKey(scope));
-    return new Set(stored ? (JSON.parse(stored) as string[]) : []);
+    const parsed: unknown = stored ? JSON.parse(stored) : [];
+    return new Set(
+      Array.isArray(parsed)
+        ? parsed.filter((area): area is string => typeof area === "string")
+        : [],
+    );
   } catch {
     return new Set();
   }

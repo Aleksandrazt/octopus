@@ -18,7 +18,7 @@ export function SaveState({ saving, failed, dirty, onRetry, note }: SaveStatePro
     <>
       <span
         aria-live="polite"
-        className={cn("text-xs text-faint", (broken || note) && "text-red-300")}
+        className={cn("text-xs text-faint", (broken || note) && "text-danger")}
       >
         {note ?? saveStatus(saving, failed, dirty)}
       </span>

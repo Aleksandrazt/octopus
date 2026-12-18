@@ -65,17 +65,18 @@ export function redoHistory<T>(history: History<T>): History<T> {
   };
 }
 
+/** Новое значение задано функцией от текущего, как в setState */
+function isUpdater<T>(next: T | ((current: T) => T)): next is (current: T) => T {
+  return typeof next === "function";
+}
+
 /** Состояние с отменой и повтором для редакторов */
 export function useHistory<T>(initial: T) {
   const [history, setHistory] = useState(() => createHistory(initial));
   const push = useCallback(
     (next: T | ((current: T) => T), key: string | null = null) =>
       setHistory((current) =>
-        pushHistory(
-          current,
-          typeof next === "function" ? (next as (value: T) => T)(current.present) : next,
-          key,
-        ),
+        pushHistory(current, isUpdater(next) ? next(current.present) : next, key),
       ),
     [],
   );

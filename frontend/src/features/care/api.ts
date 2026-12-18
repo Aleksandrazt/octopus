@@ -1,13 +1,8 @@
 import { z } from "zod";
 
-import {
-  createdRecordSchema,
-  cursorPageSchema,
-  deletedRecordsSchema,
-  operationStatusSchema,
-} from "@/api/common";
+import { CrudClient } from "@/api/crud";
 import { gateway } from "@/api/gateway";
-import type { HttpClient } from "@/api/http";
+import type { HttpClient, Query } from "@/api/http";
 
 /** Совпадают с CarePeriod и MedicineKind в services/care/enums.py */
 export const CARE_PERIODS = ["morning", "evening"] as const;
@@ -101,7 +96,7 @@ export type CareDay = z.output<typeof careDaySchema>;
 
 const ingredientSchema = z.object({ name: z.string(), amount: z.string() });
 
-export type Ingredient = z.output<typeof ingredientSchema>;
+type Ingredient = z.output<typeof ingredientSchema>;
 
 const recipeSchema = z
   .object({
@@ -178,7 +173,7 @@ const FIELD_NAMES: Readonly<Record<string, string>> = {
 };
 
 /** Тело запроса в именах API: пропущенные поля не отправляются */
-export function toPayload(changes: object): Record<string, unknown> {
+function toPayload(changes: object): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(changes)
       .filter(([, value]) => value !== undefined)
@@ -186,44 +181,20 @@ export function toPayload(changes: object): Record<string, unknown> {
   );
 }
 
-/** Записи одной сущности с общими маршрутами списка, создания, изменения и удаления */
-class Collection<T, D extends object> {
-  constructor(
-    private readonly client: HttpClient,
-    private readonly path: string,
-    private readonly item: z.ZodType<T>,
-  ) {}
-
-  list(query: Record<string, string | number | undefined>, signal?: AbortSignal) {
-    return this.client
-      .get(this.path, cursorPageSchema(this.item), {
-        query: { sort_by: "title", limit: LIST_LIMIT, ...query },
-        signal,
-      })
-      .then((page) => page.items);
+/** Записи одной сущности: общие маршруты CRUD и список одной страницей по названию */
+class Collection<T, D extends object> extends CrudClient<T, D, D> {
+  async list(query: Query, signal?: AbortSignal): Promise<ReadonlyArray<T>> {
+    const page = await this.page({ sort_by: "title", limit: LIST_LIMIT, ...query }, signal);
+    return page.items;
   }
 
-  get(id: string, signal?: AbortSignal): Promise<T> {
-    return this.client.get(`${this.path}/${id}`, this.item, { signal });
-  }
-
-  create(draft: D): Promise<string> {
-    return this.client.post(this.path, createdRecordSchema, { body: toPayload(draft) });
-  }
-
-  update(id: string, draft: D): Promise<void> {
-    return this.client.patch(`${this.path}/${id}`, operationStatusSchema, {
-      body: toPayload(draft),
-    });
-  }
-
-  remove(id: string): Promise<number> {
-    return this.client.post(`${this.path}/bulk-delete`, deletedRecordsSchema, { body: [id] });
+  protected override toPayload(fields: D): Record<string, unknown> {
+    return toPayload(fields);
   }
 }
 
 /** Клиент маршрутов /care в Gateway */
-export class CareApi {
+class CareApi {
   readonly products: Collection<Product, ProductDraft>;
   readonly medicines: Collection<Medicine, MedicineDraft>;
   readonly recipes: Collection<Recipe, RecipeDraft>;

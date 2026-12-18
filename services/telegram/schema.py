@@ -3,14 +3,14 @@
 """
 
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Final
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
 from services.telegram.journal import JOURNAL_SIZE, EventKind
 
-MESSAGE_LENGTH = 4000
+MESSAGE_LENGTH: Final = 4000
 
 
 def time_zone(name: str) -> str:

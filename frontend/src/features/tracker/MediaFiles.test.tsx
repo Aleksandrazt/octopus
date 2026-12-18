@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -106,5 +106,77 @@ describe("трекер: файлы позиции", () => {
     const frame = within(reader).getByTitle("Пикник на обочине.pdf");
     expect(frame.getAttribute("src")).toContain(`/tracker/media/${book.id_}/content`);
     expect(within(reader).queryByLabelText("Серия")).not.toBeInTheDocument();
+  });
+});
+
+describe("трекер: правка и просмотр файлов", () => {
+  it("переименовывает и удаляет файл, пустое название возвращает имя файла", async () => {
+    const user = userEvent.setup();
+    show({ kind: "series", title: "Фрирен", media: [mockMedia("Frieren.S01E01.mp4")] });
+    await user.click(await screen.findByRole("button", { name: "Изменить: Фрирен" }));
+    const dialog = await screen.findByRole("dialog", { name: "Фрирен" });
+
+    const title = within(dialog).getByLabelText("Название: Frieren.S01E01.mp4");
+    await user.type(title, "Пилот{Enter}");
+    await waitFor(() => expect(frieren()?.media[0]?.title).toBe("Пилот"));
+    await user.clear(title);
+    await user.tab();
+    await waitFor(() => expect(frieren()?.media[0]?.title).toBeNull());
+
+    const season = within(dialog).getByLabelText(/^Сезон: /);
+    await user.clear(season);
+    await user.type(season, "x2{Enter}");
+    await waitFor(() => expect(frieren()?.media[0]?.season).toBe(2));
+    await user.clear(within(dialog).getByLabelText(/^Сезон: /));
+    await user.tab();
+    await waitFor(() => expect(frieren()?.media[0]?.season).toBeNull());
+
+    await user.click(within(dialog).getByRole("button", { name: /^Удалить файл: / }));
+    await user.click(await screen.findByRole("button", { name: "Удалить" }));
+    await waitFor(() => expect(frieren()?.media).toHaveLength(0));
+  });
+
+  it("переключает серии списком и после конца серии включает следующую", async () => {
+    const user = userEvent.setup();
+    const first = { ...mockMedia("Frieren.S01E01.mkv"), season: 1, episode: 1 };
+    const second = { ...mockMedia("Frieren.S01E02.mkv"), season: 1, episode: 2 };
+    show({ kind: "anime", title: "Фрирен", status: "in_progress", media: [first, second] });
+    await user.click(await screen.findByRole("button", { name: "Смотреть: Фрирен" }));
+    const player = await screen.findByRole("dialog", { name: "Фрирен" });
+    const video = () => player.querySelector("video");
+    const end = () => {
+      const current = video();
+      if (current) fireEvent.ended(current);
+    };
+    expect(video()?.getAttribute("src")).toContain(first.id_);
+
+    end();
+    expect(video()?.getAttribute("src")).toContain(second.id_);
+    // После последней серии ничего не переключается
+    end();
+    expect(video()?.getAttribute("src")).toContain(second.id_);
+
+    await user.selectOptions(within(player).getByLabelText("Серия"), first.id_);
+    expect(video()?.getAttribute("src")).toContain(first.id_);
+    await user.click(within(player).getByRole("button", { name: "Следующая серия" }));
+    expect(video()?.getAttribute("src")).toContain(second.id_);
+
+    await user.selectOptions(within(player).getByLabelText("Звуковая дорожка"), "2");
+    await waitFor(() =>
+      expect(trackerItems()[0]?.media.find((media) => media.id_ === second.id_)?.main_audio).toBe(
+        2,
+      ),
+    );
+  });
+
+  it("показывает заглушку, пока видео готовится", async () => {
+    const user = userEvent.setup();
+    const preparing = { ...mockMedia("Frieren.S01E01.mkv"), playback: "preparing" as const };
+    const ready = mockMedia("Frieren.S01E02.mp4");
+    show({ kind: "anime", title: "Фрирен", media: [preparing, ready] });
+    await user.click(await screen.findByRole("button", { name: "Смотреть: Фрирен" }));
+    const player = await screen.findByRole("dialog", { name: "Фрирен" });
+    await user.selectOptions(within(player).getByLabelText("Серия"), preparing.id_);
+    expect(within(player).getByText(/Готовлю видео к просмотру/)).toBeVisible();
   });
 });

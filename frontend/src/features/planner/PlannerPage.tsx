@@ -2,13 +2,11 @@ import { ChevronLeft, ChevronRight, Repeat } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
-import { Button, IconButton, Input, SectionHeader } from "@/components/ui";
+import { Button, IconButton, InlineNotice, Input, PageTitle, SectionHeader } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
-import { parseIsoDate, shiftDay, toIsoDate, today } from "@/features/diary/dates";
-import { telegramApi } from "@/features/telegram/api";
-import { SendToTelegramButton } from "@/features/telegram/SendToTelegramButton";
+import { Slot } from "@/app/Slot";
+import { parseIsoDate, shiftDay, toIsoDate, today } from "@/lib/dates";
 
-import { browserTimeZone } from "./api";
 import { DayConstructor } from "./DayConstructor";
 import { DayTimeline } from "./DayTimeline";
 import { useDayPlan } from "./hooks";
@@ -19,7 +17,7 @@ import { dayTitle } from "./schedule";
 function useDay(): [string, (day: string) => void] {
   const { date } = useParams();
   const navigate = useNavigate();
-  const day = parseIsoDate(date) ? (date as string) : today();
+  const day = date && parseIsoDate(date) ? date : today();
   return [day, (next) => navigate(`/planner/${next}`, { replace: true })];
 }
 
@@ -48,7 +46,9 @@ export function PlannerPage() {
             <IconButton label="Предыдущий день" onClick={() => shift(-1)}>
               <ChevronLeft className="size-4" />
             </IconButton>
-            <h1 className="min-w-48 text-lg font-semibold">{dayTitle(day)}</h1>
+            <PageTitle variant="compact" className="min-w-48">
+              {dayTitle(day)}
+            </PageTitle>
             <IconButton label="Следующий день" onClick={() => shift(1)}>
               <ChevronRight className="size-4" />
             </IconButton>
@@ -60,17 +60,13 @@ export function PlannerPage() {
               onChange={(event) => event.target.value && setDay(event.target.value)}
             />
             {day !== today() ? <Button onClick={() => setDay(today())}>Сегодня</Button> : null}
-            <SendToTelegramButton send={() => telegramApi.shareDay(day, browserTimeZone())} />
+            <Slot name="plannerDayActions" props={{ day }} />
           </div>
           {/* Колонка minmax(0, 1fr) не даёт длинным строкам раздвинуть страницу шире экрана */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
             <div>
               {plan.isPending ? <p className="text-sm text-faint">Собираю день…</p> : null}
-              {plan.isError ? (
-                <p role="alert" className="text-sm text-red-300">
-                  {plan.error.message}
-                </p>
-              ) : null}
+              {plan.isError ? <InlineNotice>{plan.error.message}</InlineNotice> : null}
               {plan.data ? <DayTimeline plan={plan.data} /> : null}
             </div>
             <DayConstructor key={day} day={day} />

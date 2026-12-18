@@ -1,13 +1,9 @@
 import { z } from "zod";
 
-import {
-  createdRecordSchema,
-  cursorPageSchema,
-  deletedRecordsSchema,
-  operationStatusSchema,
-} from "@/api/common";
+import { createdRecordSchema, operationStatusSchema } from "@/api/common";
+import { CrudClient } from "@/api/crud";
 import { gateway } from "@/api/gateway";
-import type { HttpClient } from "@/api/http";
+import type { HttpClient, Query } from "@/api/http";
 
 /** Совпадают с NoteKind, GoalStatus и Horizon в services/notes/enums.py */
 export const NOTE_KINDS = ["note", "idea", "goal"] as const;
@@ -76,8 +72,6 @@ const noteSchema = z
 
 export type Note = z.output<typeof noteSchema>;
 
-const notePageSchema = cursorPageSchema(noteSchema);
-
 const tagsSchema = z.array(z.object({ name: z.string(), count: z.number().int() }));
 export type TagUsage = z.output<typeof tagsSchema>[number];
 
@@ -91,7 +85,7 @@ export type FolderUsage = z.output<typeof foldersSchema>[number];
 const inboxSchema = z.object({ count: z.number().int() }).transform(({ count }) => count);
 
 const featuresSchema = z.object({ publications: z.boolean() });
-export type NotesFeatures = z.output<typeof featuresSchema>;
+type NotesFeatures = z.output<typeof featuresSchema>;
 
 /** Где лежит запись: все папки, «Входящие» без папки или конкретная папка */
 export type NotePlace = "all" | "inbox" | { readonly folderId: string };
@@ -130,7 +124,7 @@ const PAGE_SIZE = 50;
 const BASE_PATH = "/notes";
 
 /** Имена полей в API: остальные совпадают */
-const FIELD_NAMES: Partial<Record<keyof NoteChanges | keyof StepChanges, string>> = {
+const FIELD_NAMES: Readonly<Record<string, string>> = {
   folderId: "folder_id",
   dayPlan: "day_plan",
   goalStatus: "goal_status",
@@ -138,71 +132,55 @@ const FIELD_NAMES: Partial<Record<keyof NoteChanges | keyof StepChanges, string>
 };
 
 /** Тело CreateNote, UpdateNote и UpdateStep: пропущенные поля не отправляются */
-export function toPayload(changes: NoteChanges | StepChanges): Record<string, unknown> {
+function toPayload(changes: NoteChanges | StepChanges): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(changes)
       .filter(([, value]) => value !== undefined)
-      .map(([key, value]) => [FIELD_NAMES[key as keyof NoteChanges] ?? key, value]),
+      .map(([key, value]) => [FIELD_NAMES[key] ?? key, value]),
   );
 }
 
+/** Место записи в параметрах NoteFilter: «Входящие», папка или ничего для всех записей */
+function placeQuery(place: NotePlace): Query {
+  if (place === "all") {
+    return {};
+  }
+  return place === "inbox" ? { inbox: true } : { folder_id: place.folderId };
+}
+
 /** Параметры фильтра в формате NoteFilter; виды уходят повторяющимся параметром */
-export function filterParams(filter: NoteFilter): URLSearchParams {
-  const params = new URLSearchParams();
-  if (filter.place === "inbox") {
-    params.set("inbox", "true");
-  } else if (filter.place !== "all") {
-    params.set("folder_id", filter.place.folderId);
-  }
-  filter.kinds?.forEach((kind) => params.append("kind", kind));
-  if (filter.tag) {
-    params.set("tag", filter.tag);
-  }
-  if (filter.dayPlan) {
-    params.set("day_plan", "true");
-  }
-  if (filter.archived) {
-    params.set("archived", "true");
-  }
-  if (filter.search) {
-    params.set("search", filter.search);
-  }
-  return params;
+function filterQuery(filter: NoteFilter): Query {
+  return {
+    ...placeQuery(filter.place),
+    kind: filter.kinds,
+    tag: filter.tag || undefined,
+    day_plan: filter.dayPlan || undefined,
+    archived: filter.archived || undefined,
+    search: filter.search || undefined,
+  };
 }
 
 /** Клиент маршрутов /notes в Gateway */
-export class NotesApi {
-  constructor(private readonly client: HttpClient) {}
+class NotesApi extends CrudClient<Note, NoteChanges, NoteChanges> {
+  constructor(client: HttpClient) {
+    super(client, `${BASE_PATH}/items`, noteSchema);
+  }
 
   list(filter: NoteFilter, cursor?: string, signal?: AbortSignal) {
-    const params = filterParams(filter);
-    params.set("sort_by", "updated_at");
-    params.set("direction", "desc");
-    params.set("limit", String(PAGE_SIZE));
-    if (cursor) {
-      params.set("cursor", cursor);
-    }
-    return this.client.get(`${BASE_PATH}/items?${params.toString()}`, notePageSchema, { signal });
+    return this.page(
+      {
+        ...filterQuery(filter),
+        sort_by: "updated_at",
+        direction: "desc",
+        limit: PAGE_SIZE,
+        cursor,
+      },
+      signal,
+    );
   }
 
-  read(id: string, signal?: AbortSignal): Promise<Note> {
-    return this.client.get(`${BASE_PATH}/items/${id}`, noteSchema, { signal });
-  }
-
-  create(changes: NoteChanges): Promise<string> {
-    return this.client.post(`${BASE_PATH}/items`, createdRecordSchema, {
-      body: toPayload(changes),
-    });
-  }
-
-  update(id: string, changes: NoteChanges): Promise<void> {
-    return this.client.patch(`${BASE_PATH}/items/${id}`, operationStatusSchema, {
-      body: toPayload(changes),
-    });
-  }
-
-  remove(ids: ReadonlyArray<string>): Promise<number> {
-    return this.client.post(`${BASE_PATH}/items/bulk-delete`, deletedRecordsSchema, { body: ids });
+  protected override toPayload(fields: NoteChanges): Record<string, unknown> {
+    return toPayload(fields);
   }
 
   draftPost(id: string): Promise<string> {

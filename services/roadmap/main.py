@@ -8,16 +8,17 @@ from http import HTTPStatus
 from typing import Annotated, Final
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import APIRouter, Depends, FastAPI, File, UploadFile
+from fastapi.responses import FileResponse
 
-from services.common.constant.enums import Service, Status
+from services.common.constant.enums import Service
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.dependencies import state_dependency
 from services.common.files import LocalFileStorage, UploadError
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
+from services.common.responses import error_response, not_found, ok
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord
 from services.common.uploads import upload_chunks, upload_error_response
@@ -30,7 +31,6 @@ from services.roadmap.service import RoadmapService, TaskNotFoundError, TooManyI
 TASK_NOT_FOUND: Final = "Запись не найдена"
 IMAGE_NOT_FOUND: Final = "Скриншот не найден"
 TOO_MANY_IMAGES: Final = f"У записи уже {MAX_IMAGES_PER_TASK} скриншотов"
-OK: Final = OperationStatus(status=Status.OK)
 
 
 @asynccontextmanager
@@ -61,8 +61,8 @@ def found(exists: bool) -> OperationStatus:
     Ответ об успешной операции или 404, если записи нет
     """
     if not exists:
-        raise HTTPException(HTTPStatus.NOT_FOUND, TASK_NOT_FOUND)
-    return OK
+        raise not_found(TASK_NOT_FOUND)
+    return ok()
 
 
 @router.get("")
@@ -70,7 +70,7 @@ async def read_roadmap(service: RoadmapServiceDependency) -> Roadmap:
     """
     Получить сервисы и все планы и баги по порядку
     """
-    return await service.read()
+    return Roadmap.model_validate(await service.read(), from_attributes=True)
 
 
 @router.get("/export")
@@ -124,7 +124,7 @@ async def image_content(image_id: UUID, service: RoadmapServiceDependency) -> Fi
     """
     content = await service.image_content(image_id)
     if content is None:
-        raise HTTPException(HTTPStatus.NOT_FOUND, IMAGE_NOT_FOUND)
+        raise not_found(IMAGE_NOT_FOUND)
     return FileResponse(content.path, media_type=content.content_type)
 
 
@@ -134,28 +134,14 @@ async def delete_image(image_id: UUID, service: RoadmapServiceDependency) -> Ope
     Удалить скриншот
     """
     if not await service.delete_image(image_id):
-        raise HTTPException(HTTPStatus.NOT_FOUND, IMAGE_NOT_FOUND)
-    return OK
-
-
-async def task_not_found_response(request: Request, exc: Exception) -> JSONResponse:
-    """
-    404: скриншот прикрепляют к записи, которой нет
-    """
-    return JSONResponse(status_code=HTTPStatus.NOT_FOUND, content={"detail": TASK_NOT_FOUND})
-
-
-async def too_many_images_response(request: Request, exc: Exception) -> JSONResponse:
-    """
-    409: у записи уже предельное число скриншотов
-    """
-    return JSONResponse(status_code=HTTPStatus.CONFLICT, content={"detail": TOO_MANY_IMAGES})
+        raise not_found(IMAGE_NOT_FOUND)
+    return ok()
 
 
 app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(UploadError, upload_error_response)
-app.add_exception_handler(TaskNotFoundError, task_not_found_response)
-app.add_exception_handler(TooManyImagesError, too_many_images_response)
+app.add_exception_handler(TaskNotFoundError, error_response(HTTPStatus.NOT_FOUND, TASK_NOT_FOUND))
+app.add_exception_handler(TooManyImagesError, error_response(HTTPStatus.CONFLICT, TOO_MANY_IMAGES))
 install_monitoring(app, Service.ROADMAP)
 app.include_router(health_router(Service.ROADMAP))
 app.include_router(router)

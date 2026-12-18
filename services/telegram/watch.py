@@ -5,7 +5,6 @@
 сервис отвечает 404 и больше ничего не умеет: остальные разделы по сети недоступны.
 """
 
-import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from http import HTTPStatus
@@ -17,14 +16,12 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
-from services.common.config import optional_url, secret_setting
 from services.common.health import health_router
-from services.telegram.config import DEFAULT_TIMEZONE
+from services.telegram.config import WatchConfig
 from services.telegram.text import html
 from services.telegram.watch_links import WatchGrant, WatchTokens
 
 SERVICE_NAME: Final = "telegram-watch"
-KEY_SETTING: Final = "WATCH_LINK_KEY"
 # Плеер читает видео кусками и может надолго встать на паузу: ждём кусок, а не весь файл
 UPSTREAM_TIMEOUT: Final = httpx.Timeout(10.0, read=120.0)
 # Заголовки ответа трекера, без которых не работают перемотка и докачка
@@ -47,6 +44,13 @@ EXPIRED_PAGE: Final = """<!doctype html>
 <title>Ссылка не действует</title></head>
 <body style="font-family:system-ui;background:#111;color:#ddd;padding:2rem">
 <p>Ссылка устарела или неверна. Попроси бота прислать файл ещё раз.</p></body></html>"""
+TRACKER_OFF: Final = "Трекер не подключён"
+TRACKER_OFF_PAGE: Final = f"""<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{TRACKER_OFF}</title></head>
+<body style="font-family:system-ui;background:#111;color:#ddd;padding:2rem">
+<p>{TRACKER_OFF}: файлы смотреть неоткуда.</p></body></html>"""
 
 
 def watch_page(file_url: str, grant: WatchGrant, zone: ZoneInfo) -> str:
@@ -88,6 +92,8 @@ def create_watch_app(
 ) -> FastAPI:
     """
     Приложение просмотра; без ключа подписи все ссылки недействительны
+
+    Без адреса трекера действующая ссылка получает 503: файлы брать неоткуда.
     """
 
     @asynccontextmanager
@@ -115,6 +121,10 @@ def create_watch_app(
         grant = grant_for(token)
         if grant is None:
             return HTMLResponse(EXPIRED_PAGE, HTTPStatus.NOT_FOUND, headers=PRIVATE_HEADERS)
+        if not tracker_url:
+            return HTMLResponse(
+                TRACKER_OFF_PAGE, HTTPStatus.SERVICE_UNAVAILABLE, headers=PRIVATE_HEADERS
+            )
         file_url = html(str(request.url_for("watch_file", token=token)))
         return HTMLResponse(watch_page(file_url, grant, zone), headers=PRIVATE_HEADERS)
 
@@ -126,6 +136,8 @@ def create_watch_app(
         grant = grant_for(token)
         if grant is None:
             raise HTTPException(HTTPStatus.NOT_FOUND)
+        if not tracker_url:
+            raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, TRACKER_OFF)
         upstream = await open_upstream(request.app.state.http, tracker_url, grant, request)
         headers = {
             name: upstream.headers[name] for name in PASSED_HEADERS if name in upstream.headers
@@ -178,9 +190,9 @@ def app_from_env() -> FastAPI:
     """
     Приложение по окружению контейнера: ключ подписи из тома секретов и адрес трекера
     """
-    key = secret_setting(KEY_SETTING)
+    config = WatchConfig.from_env()
     return create_watch_app(
-        WatchTokens(key.encode()) if key else None,
-        optional_url("TRACKER_URL"),
-        ZoneInfo(os.getenv("TELEGRAM_TIMEZONE") or DEFAULT_TIMEZONE),
+        WatchTokens(config.link_key.encode()) if config.link_key else None,
+        config.tracker_url,
+        ZoneInfo(config.time_zone),
     )

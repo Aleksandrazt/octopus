@@ -55,7 +55,7 @@ export function StatePanel({
 }
 
 const INLINE_TONES = {
-  error: { box: "border-red-500/25 bg-red-500/5", icon: CircleAlert, iconTone: "text-danger" },
+  error: { box: "border-danger/25 bg-danger/5", icon: CircleAlert, iconTone: "text-danger" },
   info: { box: "border-line bg-raised/50", icon: Info, iconTone: "text-info" },
 } as const;
 

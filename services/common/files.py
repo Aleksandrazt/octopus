@@ -14,6 +14,7 @@ from typing import IO, Final, Protocol, Self
 __all__ = [
     "SIGNATURES",
     "Signature",
+    "StoredContent",
     "FileTooLargeError",
     "ImageFiles",
     "ImageType",
@@ -28,6 +29,7 @@ __all__ = [
 ]
 
 SIGNATURE_BYTES: Final = 12
+INVALID_KEYS: Final = frozenset({"", ".", ".."})
 
 
 class UploadError(ValueError):
@@ -170,6 +172,29 @@ class StoredFile:
     sha256: str
 
 
+@dataclass(frozen=True, slots=True)
+class StoredContent:
+    """
+    Содержимое сохранённого файла для ответа: путь на диске, MIME-тип и имя для скачивания
+    """
+
+    path: Path
+    content_type: str
+    file_name: str | None = None
+
+    async def exists(self) -> bool:
+        """
+        Проверить, что файл есть на диске, не держа цикл событий на обращении к диску
+        """
+        return await asyncio.to_thread(self.path.is_file)
+
+    async def read(self) -> bytes:
+        """
+        Прочитать файл целиком, не держа цикл событий на обращении к диску
+        """
+        return await asyncio.to_thread(self.path.read_bytes)
+
+
 class ImageFiles(Protocol):
     """
     Файловое хранилище изображений
@@ -178,6 +203,12 @@ class ImageFiles(Protocol):
     def path(self, key: str) -> Path:
         """
         Возвращает путь к файлу
+        """
+        ...
+
+    async def content(self, key: str, content_type: str) -> StoredContent | None:
+        """
+        Возвращает файл с типом или None, если файла нет на диске
         """
         ...
 
@@ -257,19 +288,30 @@ class LocalFileStorage:
 
     def __init__(self, root: Path) -> None:
         """
-        Запомнить корневой каталог и создать его при необходимости
+        Создать корневой каталог при необходимости и запомнить его полный путь
         """
-        self._root = root
         root.mkdir(parents=True, exist_ok=True)
+        self._root = root.resolve()
 
     def path(self, key: str) -> Path:
         """
         Вернуть путь к файлу, не выпуская ключ за пределы каталога
+
+        Ключ проверяется без обращения к диску: на Windows resolve() файла, который
+        в этот момент удаляет другая задача, возвращает путь с префиксом длинных путей
+        и отличается от пути каталога.
         """
-        path = (self._root / key).resolve()
-        if path.parent != self._root.resolve():
+        path = self._root / key
+        if key in INVALID_KEYS or path.parent != self._root or path.name != key:
             raise ValueError("Недопустимый ключ файла")
         return path
+
+    async def content(self, key: str, content_type: str) -> StoredContent | None:
+        """
+        Вернуть файл по ключу с его типом или None, если файла нет на диске
+        """
+        stored = StoredContent(self.path(key), content_type)
+        return stored if await stored.exists() else None
 
     async def save_image(
         self, key: str, chunks: AsyncIterable[bytes], max_bytes: int

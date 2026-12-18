@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { cn } from "@/lib/cn";
-import { InlineNotice, StatePanel } from "@/components/ui/Notice";
+import { InlineNotice, PageTitle, StatePanel } from "@/components/ui";
 
 import type { Project, TaskComment, TaskQueue } from "./api";
 import { BbText } from "./BbText";
@@ -60,7 +60,9 @@ export function TaskDetails({ taskId, queue, projects, search }: TaskDetailsProp
       </Link>
       <header className="flex flex-col gap-2">
         <span className="text-xs text-faint tabular-nums">Задача #{data.id}</span>
-        <h1 className="text-lg leading-snug font-semibold">{data.title}</h1>
+        <PageTitle variant="compact" className="leading-snug">
+          {data.title}
+        </PageTitle>
         <QueuePicker taskId={data.id} queue={queue} />
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr_auto_1fr]">
           <Meta label="Статус">

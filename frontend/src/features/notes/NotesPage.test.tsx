@@ -1,10 +1,11 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { parseTags } from "@/lib/tags";
 import { mockNote, mockStep, resetNotes, storedNotes, type MockNote } from "@/mocks/notes";
 import { renderApp } from "@/test/renderApp";
 
-import { hashtags, noteHeading, noteSnippet, parseTags } from "./options";
+import { hashtags, noteHeading, noteSnippet } from "./options";
 
 const TRAVEL = { id_: "0e0e0000-0000-4000-8000-000000000001", name: "Путешествия" };
 

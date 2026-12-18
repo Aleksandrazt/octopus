@@ -15,6 +15,8 @@
   --color-success: #6ee7b7;
   --color-warning: #fcd34d;
   --color-danger: #fca5a5;
+  /* Заливка опасной кнопки: белый текст на ней читается, на светлом danger — нет */
+  --color-danger-strong: #dc2626;
   --color-info: #7dd3fc;
   --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;

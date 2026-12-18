@@ -1,14 +1,8 @@
-import {
-  hashKey,
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-  type QueryKey,
-} from "@tanstack/react-query";
+import { hashKey, useQuery, type QueryKey } from "@tanstack/react-query";
 import { toast } from "sonner";
 
+import { several, useSectionMutation } from "@/api/mutations";
+import { useCursorList } from "@/api/useCursorList";
 import { errorText } from "@/lib/errors";
 
 import {
@@ -19,7 +13,7 @@ import {
   type WorkFilter,
 } from "./api";
 
-export const museumKeys = {
+const museumKeys = {
   all: ["museum"] as const,
   works: (filter: WorkFilter) => [...museumKeys.all, "works", filter] as const,
   work: (id: string) => [...museumKeys.all, "work", id] as const,
@@ -34,19 +28,16 @@ export const museumKeys = {
 
 /** Работы с подгрузкой следующих страниц: недавно добавленные первыми */
 export function useWorks(filter: WorkFilter) {
-  const query = useInfiniteQuery({
-    queryKey: museumKeys.works(filter),
-    queryFn: ({ pageParam, signal }) => museumApi.works(filter, pageParam, signal),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  });
-  return { ...query, works: query.data?.pages.flatMap((page) => page.items) ?? [] };
+  const list = useCursorList(museumKeys.works(filter), (cursor, signal) =>
+    museumApi.works(filter, cursor, signal),
+  );
+  return { ...list, works: list.items };
 }
 
 export function useWork(id: string) {
   return useQuery({
     queryKey: museumKeys.work(id),
-    queryFn: ({ signal }) => museumApi.work(id, signal),
+    queryFn: ({ signal }) => museumApi.get(id, signal),
   });
 }
 
@@ -84,44 +75,31 @@ export function useDailyWork(day: string, enabled: boolean) {
 
 /** Другая случайная работа для «Работы дня»: без кэша, каждый щелчок — новая */
 export function useAnotherWork() {
-  return useMutation({
-    mutationFn: (exclude: string) => museumApi.random(exclude),
-    onError: notifyError,
-  });
-}
-
-/** Любая правка музея меняет списки, обзор и залы: перечитываем их, кроме работы дня */
-function useInvalidateMuseum() {
-  const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: museumKeys.all });
+  return useSectionMutation((exclude: string) => museumApi.random(exclude));
 }
 
 /**
  * После удаления перечитать музей, кроме удалённой записи: её страница ещё открыта до
  * перехода к списку, и повторный запрос получил бы 404. Запись только помечается устаревшей
  */
-function refreshWithout(queryClient: QueryClient, gone: QueryKey) {
+function refreshWithout(gone: QueryKey, ...also: ReadonlyArray<QueryKey>) {
   const goneHash = hashKey(gone);
-  return Promise.all([
-    queryClient.invalidateQueries({
-      queryKey: museumKeys.all,
-      predicate: (query) => query.queryHash !== goneHash,
-    }),
-    queryClient.invalidateQueries({ queryKey: gone, refetchType: "none" }),
-  ]);
+  return several(
+    { queryKey: museumKeys.all, predicate: (query) => query.queryHash !== goneHash },
+    { queryKey: gone, refetchType: "none" },
+    ...also,
+  );
 }
 
-function notifyError(error: Error) {
-  toast.error(error.message);
-}
-
-/** Мутация музея: после успеха перечитать данные, ошибку показать уведомлением */
+/**
+ * Мутация музея: правка меняет списки, обзор и залы, поэтому после успеха они
+ * перечитываются, кроме работы дня; ошибка показывается уведомлением
+ */
 function useMuseumMutation<T, R>(mutationFn: (variables: T) => Promise<R>) {
-  const invalidate = useInvalidateMuseum();
-  return useMutation({ mutationFn, onSuccess: invalidate, onError: notifyError });
+  return useSectionMutation(mutationFn, { invalidate: museumKeys.all });
 }
 
-export interface NewWork {
+interface NewWork {
   readonly draft: WorkDraft;
   readonly files: ReadonlyArray<File>;
 }
@@ -158,15 +136,8 @@ export function useUpdateWork(id: string) {
 
 /** Удалённая работа могла быть работой дня: её перечитываем вместе с остальным */
 export function useDeleteWork() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => museumApi.remove([id]),
-    onSuccess: (_, id) =>
-      Promise.all([
-        refreshWithout(queryClient, museumKeys.work(id)),
-        queryClient.invalidateQueries({ queryKey: museumKeys.allDaily }),
-      ]),
-    onError: notifyError,
+  return useSectionMutation((id: string) => museumApi.remove(id), {
+    invalidate: (id) => refreshWithout(museumKeys.work(id), museumKeys.allDaily),
   });
 }
 
@@ -191,11 +162,8 @@ export function useUpdateHall(id: string) {
 }
 
 export function useDeleteHall() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => museumApi.removeHall(id),
-    onSuccess: (_, id) => refreshWithout(queryClient, museumKeys.hall(id)),
-    onError: notifyError,
+  return useSectionMutation((id: string) => museumApi.removeHall(id), {
+    invalidate: (id) => refreshWithout(museumKeys.hall(id)),
   });
 }
 

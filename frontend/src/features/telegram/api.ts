@@ -26,7 +26,7 @@ const deliveredSchema = z
 const BASE_PATH = "/telegram";
 
 /** Клиент маршрутов /telegram в Gateway */
-export class TelegramApi {
+class TelegramApi {
   constructor(private readonly client: HttpClient) {}
 
   status(signal?: AbortSignal): Promise<BotStatus> {

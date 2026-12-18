@@ -6,7 +6,7 @@ import { Button, SectionHeader } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 import { cn } from "@/lib/cn";
 
-import { CreateSecretDialog } from "./SecretForm";
+import { CreateSecretDialog } from "./SecretDialogs";
 import { SecretDetails } from "./SecretDetails";
 import { SecretList } from "./SecretList";
 import { TransferActions } from "./TransferActions";

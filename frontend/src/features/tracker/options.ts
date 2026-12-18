@@ -1,6 +1,6 @@
-import { format, parseISO } from "date-fns";
-import { ru } from "date-fns/locale/ru";
 import { BookOpen, Clapperboard, Gamepad2, ListVideo, type LucideIcon, Tv } from "lucide-react";
+
+import { buttonClassName } from "@/components/ui/styles";
 
 import type { ItemSort, TitleKind, TrackStatus } from "./api";
 
@@ -19,7 +19,7 @@ export interface TrackerShelf {
 }
 
 export const SHELF_IDS = ["books", "movies", "shows", "games", "playlists"] as const;
-export type ShelfId = (typeof SHELF_IDS)[number];
+type ShelfId = (typeof SHELF_IDS)[number];
 
 /** Реестр вкладок трекера: новая вкладка — новая запись */
 export const SHELVES: Readonly<Record<ShelfId, TrackerShelf>> = {
@@ -174,16 +174,6 @@ export function isSortKey(value: string | null): value is SortKey {
   return value !== null && value in SORT_OPTIONS;
 }
 
-/** Вкладка, на которой лежит позиция этого вида */
-export function shelfOf(kind: TitleKind): TrackerShelf {
-  return Object.values(SHELVES).find((shelf) => shelf.kinds.includes(kind)) ?? SHELVES.movies;
-}
-
-/** «1 декабря 2026» из даты YYYY-MM-DD */
-export function formatDate(value: string): string {
-  return format(parseISO(value), "d MMMM yyyy", { locale: ru });
-}
-
 /**
  * «С2 · серия 5 из 12», «стр. 120 из 400», «ролик 7 из 40 · осталось 33»
  * или пусто, если прогресса нет
@@ -208,3 +198,9 @@ export function progressText(
   const seasonText = season ? `С${season} · ` : "";
   return `${seasonText}серия ${progress}${of}`;
 }
+
+/** Подпись файлового поля в виде кнопки с пунктирной рамкой: кадры и файлы позиции */
+export const DASHED_UPLOAD = buttonClassName({
+  variant: "ghost",
+  className: "w-fit cursor-pointer border border-dashed border-line",
+});

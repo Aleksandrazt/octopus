@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel
 from sqlalchemy import Select, extract, func, or_, select, tuple_, update
 
+from services.common.db.ordering import PositionedMixin
 from services.common.db.repository import Repository
 from services.diary.contracts import MonthDay
 from services.diary.models.entry import DiaryEntry, DiaryPhoto, DiaryTemplate
@@ -142,21 +143,23 @@ class TemplateRepository(
         return await self._session.scalar(statement) or 0
 
 
-class PhotoRepository(Repository[DiaryPhoto, UUID, PhotoSlot, UpdatePhoto, BaseModel]):
+class PhotoRepository(
+    PositionedMixin, Repository[DiaryPhoto, UUID, PhotoSlot, UpdatePhoto, BaseModel]
+):
     """
-    Репозиторий метаданных фотографий
+    Репозиторий метаданных фотографий; порядок фото записи — сплошная нумерация с нуля
     """
 
     table = DiaryPhoto
+    owner = "entry_id"
+    owner_key = DiaryEntry.id_
 
-    async def next_position(self, entry_id: UUID) -> int:
+    @override
+    async def update(self, record_id: UUID, record: UpdatePhoto) -> DiaryPhoto | None:
         """
-        Вернуть место после последней фотографии записи
+        Изменить подпись и теги; переданная position ставит фото на это место в записи
         """
-        statement = select(func.coalesce(func.max(self.table.position) + 1, 0)).where(
-            self.table.entry_id == entry_id
-        )
-        return await self._session.scalar(statement) or 0
+        return await self.update_placed(record_id, record)
 
     async def ids_for_entries(self, entry_ids: Sequence[UUID]) -> list[UUID]:
         """

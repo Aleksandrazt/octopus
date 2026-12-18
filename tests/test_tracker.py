@@ -18,7 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.diary.client import HttpDiary
-from services.common.files import LocalFileStorage, UploadRules
+from services.common.diary.delivery import DiaryDelivery
+from services.common.files import LocalFileStorage, StoredContent, UploadRules
+from services.common.publications.client import HttpPublications
+from services.common.publications.contracts import IllustrationRejectedError
 from services.diary.main import app as diary_app
 from services.publications.main import app as publications_app
 from services.tracker.contracts import Images, Items, MediaStore, Quotes
@@ -42,17 +45,15 @@ from services.tracker.main import app
 from services.tracker.models.item import TrackedItem
 from services.tracker.post_draft import PLAN_POINTS, POINT_LENGTH, draft_plan
 from services.tracker.publication_sync import PostDrafter
-from services.tracker.publications_client import HttpPublications, IllustrationRejectedError
 from services.tracker.schema.item import (
     CreateItem,
-    CreatorStats,
     ImportedItem,
     ItemListQuery,
     UpdateItem,
 )
 from services.tracker.service import TrackerService
 from services.tracker.status_policy import with_status_dates
-from services.tracker.top_creators import bayesian_score, top_creators
+from services.tracker.top_creators import CreatorStats, bayesian_score, top_creators
 from tests.postgres import migrate_service
 
 TODAY = date(2026, 12, 15)
@@ -431,8 +432,8 @@ def diary_writer(engine: DatabaseEngine, files: LocalFileStorage, diary: HttpDia
         engine,
         cast(Callable[[AsyncSession], Items], ItemRepository),
         cast(Callable[[AsyncSession], Quotes], QuoteRepository),
+        DiaryDelivery(diary, files),
         diary,
-        files,
         today=lambda: TODAY,
     )
 
@@ -775,11 +776,12 @@ async def test_publications_client_tells_rejected_image_apart(tmp_path, status, 
     """
     image = tmp_path / "cover.png"
     image.write_bytes(PNG)
+    content = StoredContent(image, "image/png")
     transport = httpx.MockTransport(lambda request: httpx.Response(status, json={}))
     async with httpx.AsyncClient(transport=transport) as http:
         with pytest.raises(error):
             await HttpPublications(http, "http://p").add_illustration(
-                uuid4(), image, "image/png", None, "tracker-image:1"
+                uuid4(), content, None, "tracker-image:1"
             )
 
 
@@ -800,7 +802,7 @@ class RecordingDrafts:
         """
         return self.publication_id
 
-    async def add_illustration(self, publication_id, path, content_type, caption, source_key):
+    async def add_illustration(self, publication_id, content, caption, source_key):
         """
         Отклонить кадр из списка или запомнить его подпись
         """

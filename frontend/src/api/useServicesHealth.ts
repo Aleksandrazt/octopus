@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { GATEWAY_SERVICE, gatewayApi } from "./gateway";
+import type { ServiceName } from "./services";
 
 const POLL_INTERVAL_MS = 30_000;
 
@@ -37,4 +38,12 @@ export function useServicesHealth() {
     availabilityOfAll,
     services: query.data ?? {},
   };
+}
+
+/**
+ * Можно ли писать в сервис: пока доступность проверяется, считаем, что можно, чтобы кнопки
+ * не мигали; если сервис не отвечает, действие прячется
+ */
+export function useServiceWritable(service: ServiceName): boolean {
+  return useServicesHealth().availabilityOf(service) !== "offline";
 }

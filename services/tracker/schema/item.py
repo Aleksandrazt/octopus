@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 
-from services.common.schemas.schema import BaseObject, SortedPagination
+from services.common.schemas.schema import BaseObject, FilteredQuery, SortedPagination
 from services.common.schemas.sorting import SortField
 from services.tracker.enums import TitleKind, TrackStatus
 from services.tracker.schema.media import ReadMedia
@@ -147,16 +147,10 @@ class ItemSortField(SortField):
     FINISHED_AT = "finished_at", date, "finished_rank"
 
 
-class ItemListQuery(ItemFilter, SortedPagination[ItemSortField]):
+class ItemListQuery(ItemFilter, SortedPagination[ItemSortField], FilteredQuery[ItemFilter]):
     """
     Параметры списка позиций
     """
-
-    def filters(self) -> ItemFilter:
-        """
-        Выделить фильтры из параметров списка
-        """
-        return ItemFilter.model_validate(self.model_dump(include=set(ItemFilter.model_fields)))
 
 
 class ReadImage(BaseObject):
@@ -340,21 +334,16 @@ class TopCreatorsQuery(BaseModel):
     limit: Annotated[int, Field(ge=1, le=MAX_TOP_LIMIT)] = DEFAULT_TOP_LIMIT
 
 
-class CreatorStats(BaseModel):
-    """
-    Автор и его оценённые работы: число и средняя оценка
-    """
-
-    creator: str
-    count: int
-    average: float
-
-
-class TopCreator(CreatorStats):
+class TopCreator(BaseModel):
     """
     Автор в топе: средняя оценка, число работ и взвешенная оценка для порядка
     """
 
+    model_config = ConfigDict(from_attributes=True)
+
+    creator: str
+    count: int
+    average: float
     score: float
 
     @model_validator(mode="after")

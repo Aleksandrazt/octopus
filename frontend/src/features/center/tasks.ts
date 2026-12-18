@@ -1,6 +1,6 @@
 import type { Area, Task, TaskChanges, TaskKind } from "./api";
 
-export interface Counts {
+interface Counts {
   readonly done: number;
   readonly total: number;
 }
@@ -52,8 +52,20 @@ export function applyChange(
   const rest = tasks.filter((task) => task.id_ !== id);
   const siblings = rest.filter((task) => task.kind === changed.kind && task.area === changed.area);
   const index = Math.min(position ?? siblings.length, siblings.length);
-  const before = siblings[index];
-  const last = siblings.at(-1);
-  const at = before ? rest.indexOf(before) : last ? rest.indexOf(last) + 1 : rest.length;
+  const at = insertionIndex(rest, siblings, index);
   return [...rest.slice(0, at), changed, ...rest.slice(at)];
+}
+
+/** Место в общем списке: перед соседом с этим номером, после последнего соседа или в конце */
+function insertionIndex<T>(
+  all: ReadonlyArray<T>,
+  siblings: ReadonlyArray<T>,
+  index: number,
+): number {
+  const before = siblings[index];
+  if (before) {
+    return all.indexOf(before);
+  }
+  const last = siblings.at(-1);
+  return last ? all.indexOf(last) + 1 : all.length;
 }

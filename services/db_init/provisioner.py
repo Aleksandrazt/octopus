@@ -9,7 +9,7 @@ from typing import Final
 
 from psycopg import Connection, sql
 
-from services.db_init.config import ServiceAccount
+from services.common.db.admin import ServiceAccount
 
 # Блокировка не даёт двум одновременным запускам создавать одну роль наперегонки.
 ADVISORY_LOCK_KEY: Final = 0x636F6E64  # "cond"

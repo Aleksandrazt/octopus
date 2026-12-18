@@ -1,8 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
 
-import { plannerKeys } from "@/features/planner/hooks";
-import { plannerApi } from "@/features/planner/api";
+import { useSectionMutation } from "@/api/mutations";
+import { planInbox, planKeys } from "@/api/planner";
 
 import {
   careApi,
@@ -15,7 +14,7 @@ import {
   type StepDraft,
 } from "./api";
 
-export const careKeys = {
+const careKeys = {
   all: ["care"] as const,
   schedule: () => [...careKeys.all, "schedule"] as const,
   day: (day: string) => [...careKeys.all, "day", day] as const,
@@ -67,21 +66,12 @@ export function useRecipe(id: string) {
   });
 }
 
-function notifyError(error: Error) {
-  toast.error(error.message);
-}
-
 /** Правка раздела: после успеха перечитать его данные, ошибку показать уведомлением */
 function useCareMutation<T, R>(mutationFn: (variables: T) => Promise<R>) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: careKeys.all }),
-    onError: notifyError,
-  });
+  return useSectionMutation(mutationFn, { invalidate: careKeys.all });
 }
 
-export interface SlotSteps {
+interface SlotSteps {
   readonly weekday: number;
   readonly period: CarePeriod;
   readonly steps: ReadonlyArray<StepDraft>;
@@ -139,12 +129,9 @@ export function useSaveRecipe() {
 }
 
 export function useDeleteRecipe() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => careApi.recipes.remove(id),
-    // Страница удалённого рецепта ещё открыта до перехода: перечитываем только списки
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [...careKeys.all, "recipes"] }),
-    onError: notifyError,
+  // Страница удалённого рецепта ещё открыта до перехода: перечитываем только списки
+  return useSectionMutation((id: string) => careApi.recipes.remove(id), {
+    invalidate: [...careKeys.all, "recipes"],
   });
 }
 
@@ -162,22 +149,15 @@ export function recipePlanTitle(recipe: Pick<Recipe, "title">): string {
 
 /** Поставить рецепт делом в план выбранного дня */
 export function usePlanRecipe() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ recipe, day }: { recipe: Recipe; day: string }) =>
-      plannerApi.createItem({
+  return useSectionMutation(
+    ({ recipe, day }: { recipe: Recipe; day: string }) =>
+      planInbox.add({
         day,
         title: recipePlanTitle(recipe),
         notes: null,
-        startTime: null,
-        endTime: null,
         source: "recipe",
         sourceRef: recipe.id,
       }),
-    onSuccess: (_, { day }) => {
-      toast.success("Рецепт добавлен в план дня");
-      return queryClient.invalidateQueries({ queryKey: plannerKeys.day(day) });
-    },
-    onError: notifyError,
-  });
+    { invalidate: ({ day }) => planKeys.day(day), success: "Рецепт добавлен в план дня" },
+  );
 }

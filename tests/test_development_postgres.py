@@ -14,13 +14,13 @@ from sqlalchemy import create_engine, inspect, text
 
 from services.common.db.config import database_url
 from services.common.schemas.page import PageKey
+from services.common.schemas.sorting import SortSpec
 from services.development.db.engine import create_development_engine
 from services.development.db.repository import ProjectRepository
 from services.development.main import app
 from services.development.schema.project import (
     CreateProject,
     ProjectFilter,
-    ProjectSort,
     ProjectSortField,
     UpdateProject,
 )
@@ -175,7 +175,9 @@ async def test_repository_rollback_and_tied_keys(migrated_postgres):
                 for _ in range(2):
                     record = CreateProject(name=name, local_path="/work", default_branch=branch)
                     ids.append((await repository.create(record)).id_)
-                sort = repository.sort_order(ProjectSort(field=ProjectSortField.CREATED_AT))
+                sort = repository.sort_order(
+                    SortSpec[ProjectSortField](field=ProjectSortField.CREATED_AT)
+                )
                 filters = ProjectFilter(name=name)
                 rows = await repository.fetch_page(filters=filters, sort=sort, limit=2)
                 assert [row.id_ for row in rows] == sorted(ids)

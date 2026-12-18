@@ -18,7 +18,7 @@ export interface Size {
 }
 
 /** Меньше этого выделение считается случайным щелчком, а не областью */
-export const MIN_REGION_SIZE = 8;
+const MIN_REGION_SIZE = 8;
 
 /** Прямоугольник по двум углам в любом порядке */
 export function rectFromPoints(a: Point, b: Point): Rect {

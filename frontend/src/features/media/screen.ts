@@ -4,7 +4,7 @@ import { MediaOutputError } from "./output";
 /** Что предлагать первым в окне выбора браузера */
 export type CaptureSurface = "monitor" | "window" | "browser";
 
-export interface ScreenRequest {
+interface ScreenRequest {
   readonly surface: CaptureSurface;
   readonly systemAudio?: boolean;
   readonly frameRate?: number;

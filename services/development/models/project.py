@@ -3,6 +3,7 @@
 """
 
 from datetime import datetime
+from typing import Final
 from uuid import UUID
 
 from sqlalchemy import (
@@ -79,7 +80,7 @@ class ProjectBitrixGroup(Base):
     group_name: Mapped[str] = mapped_column(Text, server_default="")
 
 
-TASK_QUEUES_SQL = "queue IN ({})".format(", ".join(f"'{queue}'" for queue in TaskQueue))
+TASK_QUEUES_SQL: Final = "queue IN ({})".format(", ".join(f"'{queue}'" for queue in TaskQueue))
 
 
 class TaskMark(Base):

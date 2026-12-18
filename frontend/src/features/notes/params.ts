@@ -15,7 +15,10 @@ function parsePlace(value: string | null): NotePlace {
 }
 
 export function placeParam(place: NotePlace): string {
-  return typeof place === "string" ? (place === "all" ? "" : place) : place.folderId;
+  if (typeof place !== "string") {
+    return place.folderId;
+  }
+  return place === "all" ? "" : place;
 }
 
 /**

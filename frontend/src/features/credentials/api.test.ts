@@ -71,7 +71,7 @@ describe("CredentialsApi", () => {
     resetSecrets([stored]);
 
     await expect(api.update(stored.id_, { ...draft, value: "" })).resolves.toBeUndefined();
-    await expect(api.read(stored.id_)).resolves.toMatchObject({ name: "GitHub" });
+    await expect(api.get(stored.id_)).resolves.toMatchObject({ name: "GitHub" });
   });
 });
 

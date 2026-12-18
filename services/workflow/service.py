@@ -13,7 +13,6 @@ from services.common.constant.enums import TaskStatus
 from services.common.db.transactions import Transactions
 from services.common.schemas.task import Task, TaskInput, TaskState
 from services.workflow.contracts import (
-    CategoryPolicy,
     OutcomeClassifier,
     Publication,
     Queue,
@@ -48,7 +47,6 @@ class WorkflowService[Session]:
     scenario_repository: Callable[[Session], Runs]
     classifiers: Mapping[str, OutcomeClassifier] = field(default_factory=dict)
     pause_policies: Mapping[PauseReason, PausePolicy] = field(default_factory=pause_policies)
-    category_policies: Mapping[str | None, CategoryPolicy[Session]] = field(default_factory=dict)
 
     async def submit(self, task_id: UUID, body: TaskInput) -> UUID:
         """
@@ -79,10 +77,7 @@ class WorkflowService[Session]:
         Создаёт запуск и первую команду в одной транзакции
         """
         if scenario.category is not None:
-            policy = self.category_policies.get(scenario.category)
-            if policy is None:
-                raise InvalidScenario("Неизвестная категория сценария")
-            policy.validate(scenario)
+            raise InvalidScenario("Неизвестная категория сценария")
         state = ScenarioState(run_id=run_id, step=scenario.steps[0].id, task_id=None)
         task = state.schedule(scenario)
         if task is None:
@@ -125,7 +120,7 @@ class WorkflowService[Session]:
         task = await policy.apply(scenario, state, decision)
         async with self.engine.transaction() as db:
             changed = await self.persist_transition(
-                db, scenario, expected, state, task, expected_status=RunStatus.WAITING_FOR_INPUT
+                db, expected, state, task, expected_status=RunStatus.WAITING_FOR_INPUT
             )
         if changed:
             return state
@@ -148,7 +143,6 @@ class WorkflowService[Session]:
     async def persist_transition(
         self,
         db: Session,
-        scenario: Scenario,
         expected: UUID,
         state: ScenarioState,
         task: Task | None,
@@ -156,7 +150,7 @@ class WorkflowService[Session]:
         expected_status: RunStatus = RunStatus.RUNNING,
     ) -> bool:
         """
-        Сохраняет переход, команду и эффекты политики в одной транзакции
+        Сохраняет переход и следующую команду в одной транзакции
         """
         if not await self.scenario_repository(db).replace(
             expected, state, expected_status=expected_status
@@ -164,9 +158,6 @@ class WorkflowService[Session]:
             return False
         if task is not None:
             self.task_repository(db).add_step(task, state.run_id, state.step)
-        policy = self.category_policies.get(scenario.category)
-        if policy is not None:
-            await policy.after_transition(db, state)
         return True
 
     def classify(
@@ -206,7 +197,7 @@ class WorkflowService[Session]:
                 continue
             task = self._apply_outcome(scenario, state, outcome)
             async with self.engine.transaction() as db:
-                await self.persist_transition(db, scenario, expected, state, task)
+                await self.persist_transition(db, expected, state, task)
 
     async def _finished_outcome(self, task_id: UUID, published: bool) -> TaskState | None:
         """
@@ -223,13 +214,10 @@ class WorkflowService[Session]:
         self, scenario: Scenario, state: ScenarioState, outcome: TaskState
     ) -> Task | None:
         """
-        Применяет исход через правила категории или общий переход сценария
+        Применяет исход через общий переход сценария
         """
         command = state.current_command(scenario)
         failure = self.classify(
             command.type, state.arguments(command), outcome
         ) or StepFailure.from_outcome(outcome)
-        policy = self.category_policies.get(scenario.category)
-        if policy is not None and policy.handle_outcome(scenario, state, outcome, failure):
-            return None
         return state.advance(scenario, outcome, failure)

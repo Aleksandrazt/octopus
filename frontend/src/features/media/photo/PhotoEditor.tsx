@@ -1,8 +1,9 @@
 import { Copy, Download, Eye, PenLine, Redo2, RotateCcw, Undo2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button, IconButton } from "@/components/ui/Button";
+import { InlineNotice } from "@/components/ui/Notice";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/errors";
 
@@ -34,6 +35,7 @@ import {
 import { AdjustPanel, FiltersPanel, FormatPicker, FramePanel } from "./PhotoPanels";
 import { exportPhoto } from "./renderer";
 import { usePhotoRenderer, usePresetThumbnails } from "./usePhotoRenderer";
+import { useEditorKeys } from "./useEditorKeys";
 
 /** Всё, что меняет пользователь: отменяется и повторяется целиком */
 interface PhotoEdit {
@@ -189,11 +191,7 @@ export function PhotoEditor({ picture, fileName, onClose, onAnnotate }: PhotoEdi
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black/40 p-6">
-          {error ? (
-            <p role="alert" className="max-w-sm text-center text-sm text-red-300">
-              {error}
-            </p>
-          ) : null}
+          {error ? <InlineNotice className="max-w-sm">{error}</InlineNotice> : null}
           <div className={cn("relative max-h-full max-w-full", error && "hidden")}>
             <canvas
               ref={canvasRef}
@@ -272,56 +270,4 @@ export function PhotoEditor({ picture, fileName, onClose, onAnnotate }: PhotoEdi
       </div>
     </div>
   );
-}
-
-interface EditorKeys {
-  readonly undo: () => void;
-  readonly redo: () => void;
-  readonly save: () => Promise<void>;
-  readonly copy: () => Promise<void>;
-  readonly compare: (on: boolean) => void;
-}
-
-const COMPARE_KEY = "\\";
-
-/** Ctrl+Z, Ctrl+Y, Ctrl+S, Ctrl+C и сравнение с исходником, пока зажата \ */
-function useEditorKeys(keys: EditorKeys) {
-  const latest = useRef(keys);
-  useEffect(() => {
-    latest.current = keys;
-  });
-
-  useEffect(() => {
-    const actions: Record<string, (shift: boolean) => void> = {
-      z: (shift) => (shift ? latest.current.redo() : latest.current.undo()),
-      y: () => latest.current.redo(),
-      s: () => void latest.current.save(),
-      c: () => void latest.current.copy(),
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLInputElement && event.target.type !== "range") {
-        return;
-      }
-      if (event.key === COMPARE_KEY) {
-        latest.current.compare(true);
-        return;
-      }
-      const action = event.ctrlKey || event.metaKey ? actions[event.key.toLowerCase()] : undefined;
-      if (action && !window.getSelection()?.toString()) {
-        event.preventDefault();
-        action(event.shiftKey);
-      }
-    };
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key === COMPARE_KEY) {
-        latest.current.compare(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-    };
-  }, []);
 }

@@ -45,7 +45,7 @@ interface MutableElement extends BbElement {
 export function parseBbCode(source: string): BbNode[] {
   const root: MutableElement = { tag: "", arg: null, children: [] };
   const stack: MutableElement[] = [root];
-  const top = () => stack[stack.length - 1] as MutableElement;
+  const top = () => topOf(stack);
   let cursor = 0;
   for (const match of source.matchAll(TAG_PATTERN)) {
     const [raw, slash, name = "", arg] = match;
@@ -67,6 +67,15 @@ export function parseBbCode(source: string): BbNode[] {
   return root.children;
 }
 
+/** Открытый элемент на вершине стека; корень лежит в стеке всегда */
+function topOf(stack: ReadonlyArray<MutableElement>): MutableElement {
+  const top = stack.at(-1);
+  if (!top) {
+    throw new Error("Стек разбора BBCode пуст");
+  }
+  return top;
+}
+
 function pushText(parent: MutableElement, text: string) {
   if (text) parent.children.push(text);
 }
@@ -75,14 +84,14 @@ function openTag(stack: MutableElement[], tag: string, arg: string | null) {
   // Пункт списка закрывает предыдущий пункт того же списка
   if (tag === "*" && stack[stack.length - 1]?.tag === "*") stack.pop();
   const element: MutableElement = { tag, arg, children: [] };
-  (stack[stack.length - 1] as MutableElement).children.push(element);
+  topOf(stack).children.push(element);
   stack.push(element);
 }
 
 function closeTag(stack: MutableElement[], tag: string, raw: string) {
   const index = stack.findLastIndex((element) => element.tag === tag);
   if (index <= 0) {
-    pushText(stack[stack.length - 1] as MutableElement, raw);
+    pushText(topOf(stack), raw);
     return;
   }
   stack.length = index;

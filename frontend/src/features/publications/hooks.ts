@@ -1,5 +1,8 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+
+import { several, useSectionMutation } from "@/api/mutations";
+import { useCursorList } from "@/api/useCursorList";
 
 import {
   publicationsApi,
@@ -20,21 +23,14 @@ export const publicationKeys = {
   features: () => [...publicationKeys.all, "features"] as const,
 };
 
-function notifyError(error: Error) {
-  toast.error(error.message);
-}
-
 export function usePublicationList(
   statuses: ReadonlyArray<PublicationStatus>,
   kind: PublicationKind,
 ) {
-  const query = useInfiniteQuery({
-    queryKey: publicationKeys.list(statuses, kind),
-    queryFn: ({ pageParam, signal }) => publicationsApi.list(statuses, kind, pageParam, signal),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  });
-  return { ...query, publications: query.data?.pages.flatMap((page) => page.items) ?? [] };
+  const list = useCursorList(publicationKeys.list(statuses, kind), (cursor, signal) =>
+    publicationsApi.list(statuses, kind, cursor, signal),
+  );
+  return { ...list, publications: list.items };
 }
 
 export function usePublication(id: string) {
@@ -61,18 +57,21 @@ export function usePublicationsDiaryConnected(): boolean {
   return query.data?.diary ?? false;
 }
 
-function useInvalidatePublications() {
-  const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: publicationKeys.all });
-}
+/** Списки публикаций всех вкладок */
+const listsKey = () => [...publicationKeys.all, "list"] as const;
 
 export function useCreatePublication() {
-  const invalidate = useInvalidatePublications();
-  return useMutation({
-    mutationFn: (kind: PublicationKind) => publicationsApi.create(null, "", kind),
-    onSuccess: invalidate,
-    onError: notifyError,
-  });
+  return useSectionMutation(
+    (kind: PublicationKind) => publicationsApi.create({ title: null, text: "", kind }),
+    { invalidate: publicationKeys.all },
+  );
+}
+
+/** Поля, после правки которых открытая публикация перечитывается целиком */
+function changesDetail(changes: PublicationChanges): boolean {
+  return (
+    changes.status !== undefined || changes.kind !== undefined || changes.postUrl !== undefined
+  );
 }
 
 /**
@@ -80,176 +79,111 @@ export function useCreatePublication() {
  * редакторе главнее ответа сервера, иначе автосохранение сбивало бы курсор
  */
 export function useUpdatePublication(id: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (changes: PublicationChanges) => publicationsApi.update(id, changes),
-    onSuccess: (_, changes) => {
-      if (
-        changes.status !== undefined ||
-        changes.kind !== undefined ||
-        changes.postUrl !== undefined
-      ) {
-        void queryClient.invalidateQueries({ queryKey: publicationKeys.detail(id) });
-      }
-      return queryClient.invalidateQueries({
-        queryKey: [...publicationKeys.all, "list"],
-      });
-    },
-    onError: notifyError,
+  return useSectionMutation((changes: PublicationChanges) => publicationsApi.update(id, changes), {
+    invalidate: (changes) =>
+      changesDetail(changes) ? several(publicationKeys.detail(id), listsKey()) : listsKey(),
   });
 }
 
 export function useDeletePublication() {
-  const invalidate = useInvalidatePublications();
-  return useMutation({
-    mutationFn: (id: string) => publicationsApi.remove([id]),
-    onSuccess: async () => {
-      toast.success("Удалено");
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((id: string) => publicationsApi.remove(id), {
+    invalidate: publicationKeys.all,
+    success: "Удалено",
   });
 }
 
 export function usePublish(id: string) {
-  const invalidate = useInvalidatePublications();
-  return useMutation({
-    mutationFn: (request: PublishRequest) => publicationsApi.publish(id, request),
-    onSuccess: async ({ diaryEntryId, diaryError }) => {
+  return useSectionMutation((request: PublishRequest) => publicationsApi.publish(id, request), {
+    invalidate: publicationKeys.all,
+    onSuccess: ({ diaryEntryId, diaryError }) => {
       if (diaryError) {
         toast.warning(`Пост отмечен выложенным, но запись в дневник не добавлена: ${diaryError}`);
       } else {
         toast.success(diaryEntryId ? "Выложено, запись добавлена в дневник" : "Выложено");
       }
-      await invalidate();
     },
-    onError: notifyError,
   });
 }
 
 export function useAddToDiary(id: string) {
-  const invalidate = useInvalidatePublications();
-  return useMutation({
-    mutationFn: () => publicationsApi.addToDiary(id),
-    onSuccess: async () => {
-      toast.success("Запись добавлена в дневник");
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation(() => publicationsApi.addToDiary(id), {
+    invalidate: publicationKeys.all,
+    success: "Запись добавлена в дневник",
   });
 }
 
-/** Перечитать публикацию со всем, что к ней прикреплено */
-function useInvalidateDetail(id: string) {
-  const queryClient = useQueryClient();
-  return () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: publicationKeys.detail(id) }),
-      queryClient.invalidateQueries({ queryKey: [...publicationKeys.all, "list"] }),
-    ]);
-}
+/** Публикация со всем, что к ней прикреплено, и списки */
+const detailRefresh = (id: string) => several(publicationKeys.detail(id), listsKey());
 
 export function useAddIllustrations(publicationId: string) {
-  const invalidate = useInvalidateDetail(publicationId);
-  return useMutation({
-    mutationFn: async (files: ReadonlyArray<File>) => {
+  return useSectionMutation(
+    async (files: ReadonlyArray<File>) => {
       for (const file of files) {
         await publicationsApi.addIllustration(publicationId, file);
       }
     },
-    onSettled: invalidate,
-    onError: notifyError,
-  });
+    { invalidate: detailRefresh(publicationId), refreshOnError: true },
+  );
 }
 
 export function useUpdateIllustration(publicationId: string) {
-  const invalidate = useInvalidateDetail(publicationId);
-  return useMutation({
-    mutationFn: ({ id, ...changes }: { id: string; position?: number; caption?: string | null }) =>
+  return useSectionMutation(
+    ({ id, ...changes }: { id: string; position?: number; caption?: string | null }) =>
       publicationsApi.updateIllustration(id, changes),
-    onSettled: invalidate,
-    onError: notifyError,
-  });
+    { invalidate: detailRefresh(publicationId), refreshOnError: true },
+  );
 }
 
 /** Поменять две картинки местами: сервис хранит позицию у каждой отдельно */
 export function useSwapIllustrations(publicationId: string) {
-  const invalidate = useInvalidateDetail(publicationId);
-  return useMutation({
-    mutationFn: async ([first, second]: readonly [Illustration, Illustration]) => {
+  return useSectionMutation(
+    async ([first, second]: readonly [Illustration, Illustration]) => {
       await publicationsApi.updateIllustration(first.id, { position: second.position });
       await publicationsApi.updateIllustration(second.id, { position: first.position });
     },
-    onSettled: invalidate,
-    onError: notifyError,
-  });
+    { invalidate: detailRefresh(publicationId), refreshOnError: true },
+  );
 }
 
 export function useRemoveIllustration(publicationId: string) {
-  const invalidate = useInvalidateDetail(publicationId);
-  return useMutation({
-    mutationFn: (id: string) => publicationsApi.removeIllustration(id),
-    onSuccess: invalidate,
-    onError: notifyError,
+  return useSectionMutation((id: string) => publicationsApi.removeIllustration(id), {
+    invalidate: detailRefresh(publicationId),
   });
 }
 
 export function useAddQuote(publicationId: string) {
-  const invalidate = useInvalidateDetail(publicationId);
-  return useMutation({
-    mutationFn: (quote: QuoteDraft) => publicationsApi.addQuote(publicationId, quote),
-    onSuccess: invalidate,
-    onError: notifyError,
+  return useSectionMutation((quote: QuoteDraft) => publicationsApi.addQuote(publicationId, quote), {
+    invalidate: detailRefresh(publicationId),
   });
 }
 
 export function useUpdateQuote(publicationId: string) {
-  const invalidate = useInvalidateDetail(publicationId);
-  return useMutation({
-    mutationFn: ({ id, ...changes }: Partial<QuoteDraft> & { id: string; position?: number }) =>
+  return useSectionMutation(
+    ({ id, ...changes }: Partial<QuoteDraft> & { id: string; position?: number }) =>
       publicationsApi.updateQuote(id, changes),
-    onSettled: invalidate,
-    onError: notifyError,
-  });
+    { invalidate: detailRefresh(publicationId), refreshOnError: true },
+  );
 }
 
 export function useRemoveQuote(publicationId: string) {
-  const invalidate = useInvalidateDetail(publicationId);
-  return useMutation({
-    mutationFn: (id: string) => publicationsApi.removeQuote(id),
-    onSuccess: invalidate,
-    onError: notifyError,
+  return useSectionMutation((id: string) => publicationsApi.removeQuote(id), {
+    invalidate: detailRefresh(publicationId),
   });
 }
 
-/** Перечитать текст и версии: после возврата версии текст меняется на сервере */
-function useInvalidateText(id: string) {
-  const queryClient = useQueryClient();
-  return () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: publicationKeys.detail(id) }),
-      queryClient.invalidateQueries({ queryKey: publicationKeys.versions(id) }),
-      queryClient.invalidateQueries({ queryKey: [...publicationKeys.all, "list"] }),
-    ]);
-}
+/** Текст, версии и списки: после возврата версии текст меняется на сервере */
+const textRefresh = (id: string) =>
+  several(publicationKeys.detail(id), publicationKeys.versions(id), listsKey());
 
 export function useSaveVersion(id: string) {
-  const invalidate = useInvalidateText(id);
-  return useMutation({
-    mutationFn: () => publicationsApi.saveVersion(id),
-    onSuccess: async () => {
-      toast.success("Версия сохранена");
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation(() => publicationsApi.saveVersion(id), {
+    invalidate: textRefresh(id),
+    success: "Версия сохранена",
   });
 }
 
 export function useRestoreVersion(id: string) {
-  const invalidate = useInvalidateText(id);
-  return useMutation({
-    mutationFn: (versionId: string) => publicationsApi.restoreVersion(versionId),
-    onSuccess: invalidate,
-    onError: notifyError,
+  return useSectionMutation((versionId: string) => publicationsApi.restoreVersion(versionId), {
+    invalidate: textRefresh(id),
   });
 }

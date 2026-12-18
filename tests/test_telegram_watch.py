@@ -15,7 +15,8 @@ from services.telegram.callbacks import Action, Callback, pack_id
 from services.telegram.contracts import BotSettings
 from services.telegram.journal import BotJournal, EventKind
 from services.telegram.media import UPLOAD_LIMIT
-from services.telegram.watch import create_watch_app
+from services.telegram.sections import Sections
+from services.telegram.watch import app_from_env, create_watch_app
 from services.telegram.watch_links import WatchGrant, WatchLinks, WatchTokens
 from tests.test_telegram import OWNER, TOKEN, FakeMessenger, FakeTracker, press, series
 
@@ -100,7 +101,7 @@ async def test_big_file_comes_as_watch_link():
     tracker = FakeTracker({item["id_"]: item})
     messenger, journal = FakeMessenger(), BotJournal()
     links = WatchLinks(tokens())
-    service = BotService(messenger, None, tracker, ZONE, journal=journal, links=links)
+    service = BotService(messenger, Sections(tracker=tracker), ZONE, journal=journal, links=links)
     settings = BotSettings(TOKEN, frozenset({OWNER}), WATCH_URL)
 
     data = Callback(Action.MEDIA, (pack_id(item["id_"]), pack_id(media_id))).pack()
@@ -146,12 +147,14 @@ def tracker_transport(seen: list[httpx.Request]) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-def watch_client(seen: list[httpx.Request], key: bytes | None = KEY) -> TestClient:
+def watch_client(
+    seen: list[httpx.Request], key: bytes | None = KEY, tracker_url: str = TRACKER_URL
+) -> TestClient:
     """
     Сервис просмотра с поддельным трекером и часами «сейчас»
     """
     signer = WatchTokens(key) if key else None
-    app = create_watch_app(signer, TRACKER_URL, ZONE, tracker_transport(seen))
+    app = create_watch_app(signer, tracker_url, ZONE, tracker_transport(seen))
     return TestClient(app)
 
 
@@ -213,3 +216,22 @@ def test_watch_refuses_bad_links():
         assert client.get(f"/watch/{missing}/file").status_code == 404
     with watch_client(seen, key=None) as client:
         assert client.get(f"/watch/{alive}/file").status_code == 404
+
+
+def test_watch_without_tracker_starts_and_answers_unavailable(monkeypatch):
+    """
+    Без блока трекера сервис запускается из окружения, а действующая ссылка получает 503
+    """
+    monkeypatch.setenv("TRACKER_URL", "")
+    monkeypatch.setenv("WATCH_LINK_KEY", KEY.decode())
+    monkeypatch.delenv("WATCH_LINK_KEY_FILE", raising=False)
+    seen: list[httpx.Request] = []
+    alive = WatchTokens(KEY).sign(grant(expires_at=datetime.now(UTC) + timedelta(hours=1)))
+    with TestClient(app_from_env()) as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/watch/garbage/file").status_code == 404
+        assert client.get(f"/watch/{alive}").status_code == 503
+    with watch_client(seen, tracker_url="") as client:
+        file = client.get(f"/watch/{alive}/file")
+    assert file.status_code == 503 and file.json() == {"detail": "Трекер не подключён"}
+    assert seen == []

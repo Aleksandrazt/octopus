@@ -2,7 +2,7 @@ import { Send } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { Button, Field, Textarea } from "@/components/ui";
+import { Button, Field, InlineNotice, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { telegramApi, type BotStatus } from "./api";
@@ -26,9 +26,7 @@ export function BotPanel() {
     <div className="flex flex-col gap-4">
       {status.isPending ? <p className="text-sm text-faint">Узнаю, что с ботом…</p> : null}
       {status.isError ? (
-        <p role="alert" className="text-sm text-red-300">
-          Сервис бота не отвечает: {status.error.message}
-        </p>
+        <InlineNotice>Сервис бота не отвечает: {status.error.message}</InlineNotice>
       ) : null}
       {status.data ? <StatusCard status={status.data} /> : null}
       {status.data && !status.data.configured ? <SetupSteps /> : null}
@@ -37,23 +35,33 @@ export function BotPanel() {
   );
 }
 
+/** Состояние бота для карточки: работает, настроен, но без связи, или не настроен */
+type BotState = "working" | "broken" | "unconfigured";
+
+const BOT_STATES: Record<BotState, { readonly label: string; readonly dot: string }> = {
+  working: { label: "Работает", dot: "bg-emerald-400" },
+  broken: { label: "Сбой связи", dot: "bg-danger" },
+  unconfigured: { label: "Не настроен", dot: "bg-amber-400" },
+};
+
+function botState(status: BotStatus): BotState {
+  if (!status.configured) {
+    return "unconfigured";
+  }
+  return status.error === null ? "working" : "broken";
+}
+
 function StatusCard({ status }: { readonly status: BotStatus }) {
-  const working = status.configured && status.error === null;
-  const state = working ? "Работает" : status.configured ? "Сбой связи" : "Не настроен";
+  const state = botState(status);
+  const working = state === "working";
   return (
     <section
       aria-label="Состояние бота"
       className="flex flex-col gap-2 rounded-lg border border-line bg-panel p-4"
     >
       <div className="flex flex-wrap items-center gap-3">
-        <span
-          className={cn(
-            "size-2.5 rounded-full",
-            working ? "bg-emerald-400" : status.configured ? "bg-red-400" : "bg-amber-400",
-          )}
-          aria-hidden
-        />
-        <span className="font-medium">{state}</span>
+        <span className={cn("size-2.5 rounded-full", BOT_STATES[state].dot)} aria-hidden />
+        <span className="font-medium">{BOT_STATES[state].label}</span>
         {status.username ? (
           <a
             className="text-sm text-sky-300 hover:underline"
@@ -70,11 +78,7 @@ function StatusCard({ status }: { readonly status: BotStatus }) {
           </span>
         ) : null}
       </div>
-      {status.error ? (
-        <p role="alert" className="text-sm text-red-300">
-          {status.error}
-        </p>
-      ) : null}
+      {status.error ? <InlineNotice>{status.error}</InlineNotice> : null}
       {working ? (
         <p className="text-sm text-muted">
           Бот отвечает только пользователям из записи <code>telegram.allowed_users</code>. На

@@ -140,16 +140,6 @@ class UpdateMedia(BaseModel):
     default_subtitle: int | None | MISSING = MISSING
 
 
-class MediaNumber(BaseModel):
-    """
-    Сезон и серия одного файла при перенумерации
-    """
-
-    id: UUID
-    season: Number | None = None
-    episode: Number | None = None
-
-
 class ReadMedia(BaseObject):
     """
     Файл позиции с дорожками, выбором по умолчанию и адресами содержимого

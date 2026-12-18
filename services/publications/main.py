@@ -2,30 +2,20 @@
 Сервис заготовок публикаций: текст, картинки, цитаты, версии и дневник
 """
 
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
 from http import HTTPStatus
 from typing import Annotated, Final, cast
 from uuid import UUID
 
 import httpx
-from fastapi import (
-    APIRouter,
-    Body,
-    Depends,
-    FastAPI,
-    File,
-    Form,
-    HTTPException,
-    Query,
-    Request,
-    UploadFile,
-)
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import APIRouter, Body, Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.common.constant.enums import Service, Status
+from services.common.constant.enums import Service
+from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.db.errors import integrity_error_response
@@ -45,9 +35,10 @@ from services.common.errors import (
 from services.common.files import LocalFileStorage, UploadError
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
+from services.common.responses import error_response, not_found, ok
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
-from services.common.schemas.schema import CreatedRecord, DeletedRecords
+from services.common.schemas.schema import CreatedRecord
 from services.common.uploads import upload_chunks, upload_error_response
 from services.publications.config import PublicationsConfig
 from services.publications.contracts import (
@@ -90,6 +81,8 @@ from services.publications.service import (
 )
 
 PUBLICATION_NOT_FOUND: Final = "Публикация не найдена"
+PUBLICATIONS_PREFIX: Final = "/publications"
+TAG: Final = "Publications"
 ILLUSTRATION_NOT_FOUND: Final = "Иллюстрация не найдена"
 QUOTE_NOT_FOUND: Final = "Цитата не найдена"
 VERSION_NOT_FOUND: Final = "Версия не найдена"
@@ -137,52 +130,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 # Сколько UUID принимает один запрос удаления или сверки
 MAX_IDS_PER_REQUEST: Final = 1000
 IdBatch = Annotated[list[UUID], Body(max_length=MAX_IDS_PER_REQUEST)]
-PublicationDependency = Annotated[
-    PublicationService, Depends(state_dependency("publication_service", PublicationService))
-]
+get_publication_service = state_dependency("publication_service", PublicationService)
+PublicationDependency = Annotated[PublicationService, Depends(get_publication_service)]
 PublishDependency = Annotated[
     PublishService, Depends(state_dependency("publish_service", PublishService))
 ]
 
-router = APIRouter(prefix="/publications", tags=["Publications"])
-
-
-def not_found(detail: str = PUBLICATION_NOT_FOUND) -> HTTPException:
-    """
-    Формирует ответ об отсутствующем объекте
-    """
-    return HTTPException(HTTPStatus.NOT_FOUND, detail)
-
-
-def ok() -> OperationStatus:
-    """
-    Ответ об успешной операции
-    """
-    return OperationStatus(status=Status.OK)
-
-
-@router.post("", status_code=HTTPStatus.CREATED)
-async def create(record: CreatePublication, service: PublicationDependency) -> CreatedRecord:
-    """
-    Создать заготовку; с тем же source_key вернуть уже созданную
-    """
-    return CreatedRecord(id=await service.create(record))
-
-
-@router.get("")
-async def get_list(
-    query: Annotated[PublicationListQuery, Query()], service: PublicationDependency
-) -> PublicationPage:
-    """
-    Получить страницу публикаций
-    """
-    page = await service.fetch_page(
-        filters=query.filters(), sort=query.sort(), cursor=query.cursor, limit=query.limit
-    )
-    return PublicationPage(
-        items=[ReadPublication.model_validate(item) for item in page.items],
-        next_cursor=page.next_cursor,
-    )
+router = APIRouter(prefix=PUBLICATIONS_PREFIX, tags=[TAG])
 
 
 @router.get("/features")
@@ -191,14 +145,6 @@ async def features(service: PublishDependency) -> PublicationFeatures:
     Сообщить, подключён ли дневник
     """
     return PublicationFeatures(diary=service.diary_connected)
-
-
-@router.post("/bulk-delete")
-async def delete_many(ids: IdBatch, service: PublicationDependency) -> DeletedRecords:
-    """
-    Удалить публикации вместе с картинками, цитатами и версиями
-    """
-    return DeletedRecords(deleted=await service.delete_many(ids))
 
 
 @router.post("/existing")
@@ -221,29 +167,6 @@ async def sync_diary_links(service: PublishDependency) -> ForgottenDiaryEntries:
     return ForgottenDiaryEntries(cleared=cleared)
 
 
-@router.get("/{publication_id}")
-async def read(publication_id: UUID, service: PublicationDependency) -> ReadPublication:
-    """
-    Прочитать публикацию с картинками и цитатами
-    """
-    publication = await service.get(publication_id)
-    if publication is None:
-        raise not_found()
-    return ReadPublication.model_validate(publication)
-
-
-@router.patch("/{publication_id}")
-async def update(
-    publication_id: UUID, record: UpdatePublication, service: PublicationDependency
-) -> OperationStatus:
-    """
-    Изменить заголовок, текст, стадию или ссылку на пост
-    """
-    if not await service.update(publication_id, record):
-        raise not_found()
-    return ok()
-
-
 @router.post("/{publication_id}/publish")
 async def publish(
     publication_id: UUID, request: PublishPublication, service: PublishDependency
@@ -251,7 +174,8 @@ async def publish(
     """
     Отметить публикацию выложенной и записать её в дневник
     """
-    return await service.publish(publication_id, request)
+    outcome = await service.publish(publication_id, request)
+    return PublishResult(diary_entry_id=outcome.diary_entry_id, diary_error=outcome.diary_error)
 
 
 @router.post("/{publication_id}/diary-entry", status_code=HTTPStatus.CREATED)
@@ -383,20 +307,6 @@ async def restore_version(version_id: UUID, service: PublicationDependency) -> O
     return ok()
 
 
-def detail_response(status: HTTPStatus) -> Callable[[Request, Exception], Awaitable[JSONResponse]]:
-    """
-    Создать обработчик, возвращающий текст исключения с заданным статусом
-    """
-
-    async def handler(request: Request, exc: Exception) -> JSONResponse:
-        """
-        Вернуть причину отказа
-        """
-        return JSONResponse(status_code=status, content={"detail": str(exc)})
-
-    return handler
-
-
 ERROR_STATUSES: Final = {
     PublicationNotFoundError: HTTPStatus.NOT_FOUND,
     PublicationConflictError: HTTPStatus.CONFLICT,
@@ -409,7 +319,24 @@ app.add_exception_handler(IntegrityError, integrity_error_response)
 app.add_exception_handler(UploadError, upload_error_response)
 app.add_exception_handler(IntegrationError, integration_error_response)
 for error, status in ERROR_STATUSES.items():
-    app.add_exception_handler(error, detail_response(status))
+    app.add_exception_handler(error, error_response(status))
 install_monitoring(app, Service.PUBLICATIONS)
 app.include_router(health_router(Service.PUBLICATIONS))
 app.include_router(router)
+app.include_router(
+    crud_router(
+        PUBLICATIONS_PREFIX,
+        TAG,
+        get_publication_service,
+        CrudSchemas(
+            CreatePublication,
+            UpdatePublication,
+            PublicationListQuery,
+            ReadPublication,
+            PublicationPage,
+        ),
+        PUBLICATION_NOT_FOUND,
+        id_name="publication_id",
+        max_ids=MAX_IDS_PER_REQUEST,
+    )
+)

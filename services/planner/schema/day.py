@@ -3,7 +3,7 @@
 """
 
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Final
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AfterValidator, BaseModel, ConfigDict
@@ -11,7 +11,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict
 from services.planner.enums import PlanSource
 from services.planner.schema.plan import ReadPlanItem
 
-DEFAULT_TIMEZONE = "UTC"
+DEFAULT_TIMEZONE: Final = "UTC"
 
 
 def time_zone(name: str) -> str:

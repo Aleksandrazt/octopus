@@ -17,7 +17,7 @@ from http import HTTPStatus
 import httpx
 import pytest
 
-from services.backup.crypto import MAGIC
+from services.common.backup_format.crypto import MAGIC
 from services.common.constant.enums import TaskStatus
 from services.exporter.installer import (
     CHECKSUMS_FILE,
@@ -390,10 +390,11 @@ async def api(tmp_path, repository):
     service, settings = make_service(tmp_path, "stand", database, BLOCKS)
     (settings.secrets_dir / "credentials_keys").write_text("k1:" + "A" * 43 + "=", "utf-8")
     clock = clock_from(NOW)
+    runner = JobRunner((Exception,))
     components = ExporterComponents(
         service=service,
-        library=ExportLibrary(settings.archive_storage(), clock),
-        runner=JobRunner((Exception,)),
+        library=ExportLibrary(settings.archive_storage(), clock, lambda: runner.busy),
+        runner=runner,
         builder=InstallerBuilder(GitRepository(repository), settings.export_dir, clock),
     )
     app = create_app(lambda: components)

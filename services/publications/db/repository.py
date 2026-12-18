@@ -7,10 +7,11 @@ from typing import override
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.common.db.links import ExternalLinks
+from services.common.db.ordering import PositionedMixin
 from services.common.db.repository import Repository
 from services.publications.models.publication import (
     Illustration,
@@ -30,24 +31,6 @@ from services.publications.schema.publication import (
     UpdatePublication,
     UpdateQuote,
 )
-
-
-class PositionedMixin:
-    """
-    Место нового элемента в конце списка публикации
-    """
-
-    table: type[Illustration] | type[Quote]
-    _session: AsyncSession
-
-    async def next_position(self, publication_id: UUID) -> int:
-        """
-        Вернуть место после последнего элемента публикации
-        """
-        statement = select(func.coalesce(func.max(self.table.position) + 1, 0)).where(
-            self.table.publication_id == publication_id
-        )
-        return await self._session.scalar(statement) or 0
 
 
 class SourcedMixin:
@@ -160,8 +143,17 @@ class PublicationRepository(
         return statement
 
 
+class PublicationPartMixin(PositionedMixin):
+    """
+    Порядок элементов внутри публикации
+    """
+
+    owner = "publication_id"
+    owner_key = Publication.id_
+
+
 class IllustrationRepository(
-    PositionedMixin,
+    PublicationPartMixin,
     SourcedMixin,
     Repository[Illustration, UUID, IllustrationSlot, UpdateIllustration, BaseModel],
 ):
@@ -170,6 +162,13 @@ class IllustrationRepository(
     """
 
     table = Illustration
+
+    @override
+    async def update(self, record_id: UUID, record: UpdateIllustration) -> Illustration | None:
+        """
+        Изменить подпись; переданная position ставит иллюстрацию на это место в альбоме
+        """
+        return await self.update_placed(record_id, record)
 
     async def ids_for(self, publication_ids: Sequence[UUID]) -> list[UUID]:
         """
@@ -182,13 +181,20 @@ class IllustrationRepository(
 
 
 class QuoteRepository(
-    PositionedMixin, SourcedMixin, Repository[Quote, UUID, QuoteSlot, UpdateQuote, BaseModel]
+    PublicationPartMixin, SourcedMixin, Repository[Quote, UUID, QuoteSlot, UpdateQuote, BaseModel]
 ):
     """
     Репозиторий цитат
     """
 
     table = Quote
+
+    @override
+    async def update(self, record_id: UUID, record: UpdateQuote) -> Quote | None:
+        """
+        Изменить текст или источник; переданная position ставит цитату на это место
+        """
+        return await self.update_placed(record_id, record)
 
 
 class NewestFirstMixin:

@@ -3,14 +3,18 @@
 через их HTTP API
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, ClassVar, Final
 
-import httpx
-
 from services.common.service_client import ServiceClient
-from services.planner.contracts import SourceUnavailableError, Suggestion, SuggestionGroup
+from services.planner.contracts import (
+    MALFORMED_ANSWER_ERRORS,
+    SourceUnavailableError,
+    Suggestion,
+    SuggestionGroup,
+)
 from services.planner.enums import PlanSource
 from services.planner.schema.plan import TITLE_LENGTH
 
@@ -21,17 +25,31 @@ SUGGESTIONS_HTTP_TIMEOUT: Final = 10
 NEWEST_FIRST: Final = {"sort_by": "updated_at", "direction": "desc", "limit": PAGE_LIMIT}
 
 
-def listed_items(response: httpx.Response, service: str) -> list[Mapping[str, Any]]:
+class SuggestionClient(ServiceClient):
     """
-    Позиции страницы списка; непонятный ответ раздела считается его недоступностью
+    Источник подсказок по HTTP: непонятный ответ раздела считается его недоступностью
     """
-    try:
-        items = response.json()["items"]
-    except (ValueError, KeyError, TypeError):
-        raise SourceUnavailableError(f"{service} прислал непонятный ответ") from None
-    if not isinstance(items, list):
-        raise SourceUnavailableError(f"{service} прислал непонятный ответ")
-    return items
+
+    name: ClassVar[str]
+    unavailable_error = SourceUnavailableError
+
+    @contextmanager
+    def _understood(self) -> Iterator[None]:
+        """
+        Перевести ошибку разбора ответа раздела в SourceUnavailableError
+        """
+        try:
+            yield
+        except MALFORMED_ANSWER_ERRORS:
+            raise self._malformed() from None
+
+    async def _answer(self, path: str) -> Any:
+        """
+        Ответ раздела в JSON; ответ не в JSON — недоступность раздела
+        """
+        response = await self._send("GET", path)
+        with self._understood():
+            return response.json()
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,14 +105,13 @@ def tracker_suggestion(item: Mapping[str, Any]) -> tuple[KindWording, Suggestion
     return wording, suggestion
 
 
-class HttpTracker(ServiceClient):
+class HttpTracker(SuggestionClient):
     """
     Предлагает то, что сейчас читаю, смотрю и играю, и то, что хочу
     """
 
     name: ClassVar[str] = "tracker"
     service_name = "Трекер"
-    unavailable_error = SourceUnavailableError
 
     async def suggestions(self) -> list[SuggestionGroup]:
         """
@@ -103,21 +120,21 @@ class HttpTracker(ServiceClient):
         current = await self._items("in_progress")
         wanted = await self._items("planned")
         groups: dict[str, tuple[str, list[Suggestion]]] = {}
-        for item in current:
-            wording, suggestion = tracker_suggestion(item)
-            groups.setdefault(wording.group_key, (wording.group_title, []))[1].append(suggestion)
+        with self._understood():
+            for item in current:
+                wording, suggestion = tracker_suggestion(item)
+                groups.setdefault(wording.group_key, (wording.group_title, []))[1].append(
+                    suggestion
+                )
+            wanted_items = [tracker_suggestion(item)[1] for item in wanted]
         ordered = [SuggestionGroup(key, *groups[key]) for key in CURRENT_GROUPS if key in groups]
-        wanted_items = [tracker_suggestion(item)[1] for item in wanted]
         return [*ordered, SuggestionGroup(*WANTED_GROUP, wanted_items)]
 
     async def _items(self, status: str) -> Sequence[Mapping[str, Any]]:
         """
         Позиции трекера в статусе, сначала недавно изменённые
         """
-        response = await self._send(
-            "GET", "/tracker/items", params={"status": status, **NEWEST_FIRST}
-        )
-        return listed_items(response, self.service_name)
+        return await self._page_items("/tracker/items", {"status": status, **NEWEST_FIRST})
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,14 +158,25 @@ PUBLICATION_STAGES: Final = (
 UNTITLED_POST: Final = "пост без названия"
 
 
-class HttpPublications(ServiceClient):
+def publication_suggestion(stage: PublicationStage, item: Mapping[str, Any]) -> Suggestion:
+    """
+    Дело из публикации: «Доработать «Заголовок»» или «Написать пост без названия»
+    """
+    title = item.get("title")
+    return Suggestion(
+        title=f"{stage.verb} «{title}»" if title else f"{stage.verb} {UNTITLED_POST}",
+        source=PlanSource.PUBLICATION,
+        source_ref=item["id_"],
+    )
+
+
+class HttpPublications(SuggestionClient):
     """
     Предлагает публикации в работе и заготовки
     """
 
     name: ClassVar[str] = "publications"
     service_name = "Публикации"
-    unavailable_error = SourceUnavailableError
 
     async def suggestions(self) -> list[SuggestionGroup]:
         """
@@ -160,19 +188,9 @@ class HttpPublications(ServiceClient):
         """
         Подсказки одной стадии
         """
-        response = await self._send(
-            "GET", "/publications", params={"status": stage.status, **NEWEST_FIRST}
-        )
-        items = [
-            Suggestion(
-                title=f"{stage.verb} «{item['title']}»"
-                if item.get("title")
-                else f"{stage.verb} {UNTITLED_POST}",
-                source=PlanSource.PUBLICATION,
-                source_ref=item["id_"],
-            )
-            for item in listed_items(response, self.service_name)
-        ]
+        listed = await self._page_items("/publications", {"status": stage.status, **NEWEST_FIRST})
+        with self._understood():
+            items = [publication_suggestion(stage, item) for item in listed]
         return SuggestionGroup(stage.key, stage.title, items)
 
 
@@ -215,24 +233,21 @@ def roadmap_suggestions(answer: Mapping[str, Any]) -> list[Suggestion]:
     ]
 
 
-class HttpRoadmap(ServiceClient):
+class HttpRoadmap(SuggestionClient):
     """
     Предлагает следующие пункты планов командного центра
     """
 
     name: ClassVar[str] = "roadmap"
     service_name = "Командный центр"
-    unavailable_error = SourceUnavailableError
 
     async def suggestions(self) -> list[SuggestionGroup]:
         """
         Группа «Следующее по планам»: по пункту с верха плана каждого сервиса
         """
-        response = await self._send("GET", "/roadmap")
-        try:
-            items = roadmap_suggestions(response.json())
-        except (ValueError, KeyError, TypeError):
-            raise SourceUnavailableError(f"{self.service_name} прислал непонятный ответ") from None
+        answer = await self._answer("/roadmap")
+        with self._understood():
+            items = roadmap_suggestions(answer)
         return [SuggestionGroup(*ROADMAP_NEXT, items[:PAGE_LIMIT])]
 
 
@@ -269,24 +284,21 @@ def note_suggestions(picks: Mapping[str, Any]) -> tuple[list[Suggestion], list[S
     return notes, steps
 
 
-class HttpNotes(ServiceClient):
+class HttpNotes(SuggestionClient):
     """
     Предлагает записи и шаги целей, которые пользователь отметил «в план дня»
     """
 
     name: ClassVar[str] = "notes"
     service_name = "Заметки"
-    unavailable_error = SourceUnavailableError
 
     async def suggestions(self) -> list[SuggestionGroup]:
         """
         Группа «Из заметок» и группа «Шаги из заметок»
         """
-        response = await self._send("GET", "/notes/day-plan")
-        try:
-            notes, steps = note_suggestions(response.json())
-        except (ValueError, KeyError, TypeError, AttributeError):
-            raise SourceUnavailableError(f"{self.service_name} прислал непонятный ответ") from None
+        answer = await self._answer("/notes/day-plan")
+        with self._understood():
+            notes, steps = note_suggestions(answer)
         return [SuggestionGroup(*NOTES_GROUP, notes), SuggestionGroup(*NOTE_STEPS_GROUP, steps)]
 
 
@@ -309,24 +321,19 @@ def recipe_suggestion(recipe: Mapping[str, Any]) -> Suggestion:
     )
 
 
-class HttpCare(ServiceClient):
+class HttpCare(SuggestionClient):
     """
     Предлагает приготовить блюдо по одному из рецептов
     """
 
     name: ClassVar[str] = "care"
     service_name = "Здоровье и уход"
-    unavailable_error = SourceUnavailableError
 
     async def suggestions(self) -> list[SuggestionGroup]:
         """
         Группа «Рецепты» по алфавиту
         """
-        response = await self._send("GET", "/care/recipes", params=BY_TITLE)
-        try:
-            items = [
-                recipe_suggestion(recipe) for recipe in listed_items(response, self.service_name)
-            ]
-        except (KeyError, TypeError, AttributeError):
-            raise SourceUnavailableError(f"{self.service_name} прислал непонятный ответ") from None
+        recipes = await self._page_items("/care/recipes", BY_TITLE)
+        with self._understood():
+            items = [recipe_suggestion(recipe) for recipe in recipes]
         return [SuggestionGroup(*RECIPES_GROUP, items)]

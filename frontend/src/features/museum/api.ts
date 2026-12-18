@@ -1,11 +1,7 @@
 import { z } from "zod";
 
-import {
-  createdRecordSchema,
-  cursorPageSchema,
-  deletedRecordsSchema,
-  operationStatusSchema,
-} from "@/api/common";
+import { createdRecordSchema, operationStatusSchema } from "@/api/common";
+import { CrudClient } from "@/api/crud";
 import { API_BASE_URL, gateway } from "@/api/gateway";
 import type { HttpClient, Query } from "@/api/http";
 
@@ -58,8 +54,6 @@ const workSchema = z
 
 export type Work = z.output<typeof workSchema>;
 
-const workPageSchema = cursorPageSchema(workSchema);
-
 const pickedSchema = z.object({ work: workSchema.nullable() }).transform(({ work }) => work);
 
 function groupSchema<T extends z.ZodType>(key: T) {
@@ -77,7 +71,7 @@ const overviewSchema = z.object({
   places: z.array(groupSchema(z.string())),
 });
 
-export type Overview = z.output<typeof overviewSchema>;
+type Overview = z.output<typeof overviewSchema>;
 export type Group<K> = {
   readonly key: K;
   readonly count: number;
@@ -177,7 +171,7 @@ const FIELD_NAMES: Readonly<Record<string, string>> = {
 };
 
 /** Тело запроса в именах API: пропущенные поля не отправляются */
-export function toPayload(changes: object): Record<string, unknown> {
+function toPayload(changes: object): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(changes)
       .filter(([, value]) => value !== undefined)
@@ -185,11 +179,12 @@ export function toPayload(changes: object): Record<string, unknown> {
   );
 }
 
-/** Параметры отбора: пустые значения не отправляются */
-export function filterQuery(filter: WorkFilter): Query {
-  return toPayload(
-    Object.fromEntries(Object.entries(filter).filter(([, value]) => value !== "")),
-  ) as Query;
+/** Параметры отбора в именах API: пустые значения не отправляются */
+function filterQuery({ seenAt, hallId, ...rest }: WorkFilter): Query {
+  const query: Query = { ...rest, seen_at: seenAt, hall_id: hallId };
+  return Object.fromEntries(
+    Object.entries(query).filter(([, value]) => value !== "" && value !== undefined),
+  );
 }
 
 /** Адрес файла изображения для <img> */
@@ -197,13 +192,18 @@ export function imageSrc(imageId: string): string {
   return `${API_BASE_URL}${BASE_PATH}/images/${imageId}/content`;
 }
 
-/** Клиент маршрутов /museum в Gateway */
-export class MuseumApi {
-  constructor(private readonly client: HttpClient) {}
+/**
+ * Клиент маршрутов /museum в Gateway: работы — общие маршруты CRUD, остальное — изображения,
+ * залы, обзор и работа дня
+ */
+class MuseumApi extends CrudClient<Work, WorkDraft, WorkDraft> {
+  constructor(client: HttpClient) {
+    super(client, `${BASE_PATH}/works`, workSchema);
+  }
 
   works(filter: WorkFilter, cursor?: string, signal?: AbortSignal) {
-    return this.client.get(`${BASE_PATH}/works`, workPageSchema, {
-      query: {
+    return this.page(
+      {
         ...filterQuery(filter),
         sort_by: "created_at",
         direction: "desc",
@@ -211,25 +211,11 @@ export class MuseumApi {
         cursor,
       },
       signal,
-    });
+    );
   }
 
-  work(id: string, signal?: AbortSignal): Promise<Work> {
-    return this.client.get(`${BASE_PATH}/works/${id}`, workSchema, { signal });
-  }
-
-  create(draft: WorkDraft): Promise<string> {
-    return this.client.post(`${BASE_PATH}/works`, createdRecordSchema, { body: toPayload(draft) });
-  }
-
-  update(id: string, draft: WorkDraft): Promise<void> {
-    return this.client.patch(`${BASE_PATH}/works/${id}`, operationStatusSchema, {
-      body: toPayload(draft),
-    });
-  }
-
-  remove(ids: ReadonlyArray<string>): Promise<number> {
-    return this.client.post(`${BASE_PATH}/works/bulk-delete`, deletedRecordsSchema, { body: ids });
+  protected override toPayload(fields: WorkDraft): Record<string, unknown> {
+    return toPayload(fields);
   }
 
   addImage(workId: string, file: File, caption?: string): Promise<string> {

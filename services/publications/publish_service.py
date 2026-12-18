@@ -4,6 +4,7 @@
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from typing import Final
 from uuid import UUID
@@ -11,16 +12,12 @@ from uuid import UUID
 from services.common.db.transactions import Transactions
 from services.common.db.unit_of_work import UnitOfWork
 from services.common.diary.client import DiaryUnavailableError
-from services.common.diary.delivery import DiaryDelivery, DiaryNote, NoteImage, diary_title
-from services.publications.contracts import PublicationData, PublicationStores
+from services.common.diary.delivery import DiaryNote, NoteImage, diary_title
+from services.common.post_html import html_to_text
+from services.publications.contracts import DiaryNotes, PublicationData, PublicationStores
 from services.publications.enums import PublicationStatus
-from services.publications.html_text import html_to_text
 from services.publications.publication_policy import ensure_published
-from services.publications.schema.publication import (
-    PublishedState,
-    PublishPublication,
-    PublishResult,
-)
+from services.publications.schema.publication import PublishedState, PublishPublication
 from services.publications.service import locked_publication
 
 logger = logging.getLogger(__name__)
@@ -40,6 +37,16 @@ class DiaryDisabledError(LookupError):
         Текст ответа API
         """
         return "Дневник не подключён к публикациям"
+
+
+@dataclass(frozen=True, slots=True)
+class PublishOutcome:
+    """
+    Итог отметки «выложено»: запись дневника или причина, по которой её нет
+    """
+
+    diary_entry_id: UUID | None = None
+    diary_error: str | None = None
 
 
 def published_at(published_on: date | None, now: datetime) -> datetime:
@@ -79,7 +86,7 @@ class PublishService[Session]:
         self,
         engine: Transactions[Session],
         stores_factory: Callable[[Session], PublicationStores],
-        delivery: DiaryDelivery | None,
+        delivery: DiaryNotes | None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         """
@@ -96,7 +103,7 @@ class PublishService[Session]:
         """
         return self._delivery is not None
 
-    async def publish(self, publication_id: UUID, request: PublishPublication) -> PublishResult:
+    async def publish(self, publication_id: UUID, request: PublishPublication) -> PublishOutcome:
         """
         Отметить публикацию выложенной и попытаться записать её в дневник
         """
@@ -111,13 +118,13 @@ class PublishService[Session]:
                 ),
             )
         if self._delivery is None:
-            return PublishResult(diary_entry_id=None, diary_error=None)
+            return PublishOutcome()
         try:
             entry_id = await self.write_diary(publication_id)
         except DiaryUnavailableError as error:
             logger.warning("Запись о публикации %s не попала в дневник: %s", publication_id, error)
-            return PublishResult(diary_entry_id=None, diary_error=str(error))
-        return PublishResult(diary_entry_id=entry_id, diary_error=None)
+            return PublishOutcome(diary_error=str(error))
+        return PublishOutcome(diary_entry_id=entry_id)
 
     async def write_diary(self, publication_id: UUID) -> UUID:
         """

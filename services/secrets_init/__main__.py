@@ -19,6 +19,19 @@ DEFAULT_SERVICES_DIRECTORY: Final = "/run/octopus/services"
 logger = logging.getLogger("services.secrets_init")
 
 
+def mounted_services(directory: Path) -> list[str]:
+    """
+    Сервисы стенда: тома secrets-<сервис> смонтированы подкаталогами directory
+
+    Состав стенда задаёт docker-compose.yaml, поэтому сервис без тома просто не
+    получает секретов и не мешает запуску остальных.
+    """
+    if not directory.is_dir():
+        logger.warning("Каталог томов сервисов %s не смонтирован", directory)
+        return []
+    return sorted(path.name for path in directory.iterdir() if path.is_dir())
+
+
 def main() -> int:
     """
     Создать недостающие секреты, пересобрать токены Credentials и разложить их по сервисам
@@ -28,17 +41,14 @@ def main() -> int:
     if not store.directory.is_dir():
         logger.error("Каталог секретов %s не смонтирован", store.directory)
         return 1
-    for spec in secret_specs():
+    services = Path(os.environ.get(SERVICES_VARIABLE, DEFAULT_SERVICES_DIRECTORY))
+    installed = mounted_services(services)
+    for spec in secret_specs(installed):
         logger.info("%s: %s", spec.file, store.ensure(spec, os.environ))
     store.write_service_tokens()
-    services = Path(os.environ.get(SERVICES_VARIABLE, DEFAULT_SERVICES_DIRECTORY))
-    for service, files in service_files().items():
-        target = services / service
-        if not target.is_dir():
-            logger.error("Том секретов сервиса %s не смонтирован в %s", service, target)
-            return 1
-        store.copy_to(target, files)
-        logger.info("%s: %s", service, ", ".join(files))
+    for service, files in service_files(installed).items():
+        store.copy_to(services / service, files)
+        logger.info("%s: %s", service, ", ".join(files) or "нет секретов")
     return 0
 
 

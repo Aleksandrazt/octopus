@@ -1,5 +1,6 @@
+import { shiftDay, parseIsoDate, toIsoDate } from "@/lib/dates";
+
 import type { Column, Entry, ListRow, Template, TemplateField } from "./api";
-import { shiftDay, parseIsoDate, toIsoDate } from "./dates";
 import { groupColumn, nameColumn, nameKey, type ProgressPoint } from "./templates";
 
 /**
@@ -38,7 +39,7 @@ export interface ExerciseProgress {
 }
 
 /** Отметка крепатуры: вариант ответа и его сила от «нет» до самой сильной */
-export interface Soreness {
+interface Soreness {
   readonly label: string;
   readonly level: SorenessLevel;
 }
@@ -76,6 +77,14 @@ function summed(column: Column): boolean {
   return SUMMED_COLUMN_LABELS.has(nameKey(column.label));
 }
 
+/** Значение метрики дня с ещё одной строкой: счётчики складываются, остальное — лучшее */
+function combined(column: Column, before: number | undefined, value: number): number {
+  if (before === undefined) {
+    return value;
+  }
+  return summed(column) ? before + value : Math.max(before, value);
+}
+
 /** Метрики дня: счётчики и объём — сумма строк упражнения, остальные колонки — лучшее значение */
 function dayValues(columns: ReadonlyArray<Column>, rows: ReadonlyArray<ListRow>) {
   const values: Record<string, number> = {};
@@ -83,9 +92,7 @@ function dayValues(columns: ReadonlyArray<Column>, rows: ReadonlyArray<ListRow>)
     for (const column of columns) {
       const value = row[column.id];
       if (typeof value === "number") {
-        const before = values[column.id];
-        values[column.id] =
-          before === undefined ? value : summed(column) ? before + value : Math.max(before, value);
+        values[column.id] = combined(column, values[column.id], value);
       }
     }
     const volume = rowVolume(columns, row);
@@ -105,7 +112,7 @@ function levelOf(index: number, count: number): SorenessLevel {
 }
 
 /** Отметки крепатуры по группам мышц за дату записи крепатуры */
-export type SorenessByGroup = ReadonlyMap<string, Soreness>;
+type SorenessByGroup = ReadonlyMap<string, Soreness>;
 
 /**
  * Крепатура из записей типа следующего дня: поля-выборы, подписанные группами мышц,
@@ -233,7 +240,7 @@ export function metricPoints(exercise: ExerciseProgress, metric: string): Progre
 }
 
 /** Изменение метрики со знаком: к прошлой тренировке и к первой */
-export interface MetricChange {
+interface MetricChange {
   readonly sincePrevious: number | null;
   readonly sinceFirst: number | null;
 }

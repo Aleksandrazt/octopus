@@ -4,8 +4,7 @@ import { Link } from "react-router";
 
 import { buttonClassName, type HeaderTab, HeaderTabs, SectionHeader } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
-
-import { today } from "./dates";
+import { today } from "@/lib/dates";
 
 const TABS = [
   { to: "/diary", label: "Календарь", icon: CalendarDays, end: true },

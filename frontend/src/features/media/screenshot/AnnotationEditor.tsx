@@ -1,10 +1,5 @@
 import { Check, Copy, Download, Redo2, SlidersHorizontal, Trash2, Undo2, X } from "lucide-react";
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from "react";
+import { useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
 
 import { Button, IconButton } from "@/components/ui/Button";
@@ -17,8 +12,10 @@ import { canvasToBlob, copyImage, saveBlob, savedMessage, timestampName } from "
 import type { Rect } from "../region";
 import { renderDocument } from "./drawShapes";
 import { shapeBounds, textSize, type Annotated } from "./shapes";
-import { COLORS, SIZES, TOOL_BY_KEY, TOOLS } from "./tools";
-import { useAnnotations, type TextDraft } from "./useAnnotations";
+import { COLORS, SIZES, TOOLS } from "./tools";
+import { useAnnotations } from "./useAnnotations";
+import { TextOverlay } from "./TextOverlay";
+import { useShortcuts } from "./useEditorShortcuts";
 
 interface AnnotationEditorProps {
   readonly picture: Picture;
@@ -34,10 +31,6 @@ async function exportPng(picture: Picture, document: Annotated): Promise<Blob> {
   const { canvas, context } = createCanvas(area);
   renderDocument(context, picture, document);
   return canvasToBlob(canvas);
-}
-
-function isTyping(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
 /** Пунктирная рамка вокруг выбранной пометки и затемнение вне рамки обрезки */
@@ -284,123 +277,4 @@ export function AnnotationEditor({ picture, onClose, onOpenInPhotoEditor }: Anno
 
 function Divider() {
   return <span aria-hidden className="mx-1.5 h-5 w-px bg-line" />;
-}
-
-interface TextOverlayProps {
-  readonly draft: TextDraft;
-  /** Во сколько раз холст уменьшен на экране */
-  readonly scale: number;
-  readonly view: Rect;
-  readonly color: string;
-  readonly fontSize: number;
-  readonly onChange: (value: string) => void;
-  readonly onCommit: () => void;
-  readonly onCancel: () => void;
-}
-
-/** Поле ввода подписи прямо поверх снимка, в том же масштабе */
-function TextOverlay({
-  draft,
-  scale,
-  view,
-  color,
-  fontSize,
-  onChange,
-  onCommit,
-  onCancel,
-}: TextOverlayProps) {
-  const left = (draft.at.x - view.x) * scale;
-  const top = (draft.at.y - view.y) * scale;
-
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    event.stopPropagation();
-    if (event.key === "Escape") {
-      onCancel();
-    } else if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      onCommit();
-    }
-  };
-
-  return (
-    <textarea
-      autoFocus
-      aria-label="Текст подписи"
-      value={draft.value}
-      placeholder="Подпись"
-      rows={Math.max(1, draft.value.split("\n").length)}
-      onChange={(event) => onChange(event.target.value)}
-      onKeyDown={onKeyDown}
-      onBlur={onCommit}
-      className="absolute resize-none overflow-hidden border border-dashed border-white/60 bg-black/30 p-0 font-semibold leading-[1.25] outline-none placeholder:text-white/50"
-      style={{
-        left,
-        top,
-        color,
-        fontSize: fontSize * scale,
-        minWidth: 120,
-        width: `${Math.max(6, ...draft.value.split("\n").map((line) => line.length + 2))}ch`,
-      }}
-    />
-  );
-}
-
-interface Shortcuts {
-  readonly undo: () => void;
-  readonly redo: () => void;
-  readonly copy: () => Promise<void>;
-  readonly save: () => Promise<void>;
-  readonly remove: () => void;
-  readonly applyCrop?: () => void;
-  readonly chooseTool: (tool: Parameters<ReturnType<typeof useAnnotations>["setTool"]>[0]) => void;
-}
-
-/** Ctrl-сочетания редактора: ключ — клавиша вместе с Ctrl */
-const CTRL_ACTIONS: Record<string, (shortcuts: Shortcuts, shift: boolean) => void> = {
-  z: (shortcuts, shift) => (shift ? shortcuts.redo() : shortcuts.undo()),
-  y: (shortcuts) => shortcuts.redo(),
-  c: (shortcuts) => void shortcuts.copy(),
-  s: (shortcuts) => void shortcuts.save(),
-};
-
-function useShortcuts(shortcuts: Shortcuts) {
-  const latest = useRef(shortcuts);
-  useEffect(() => {
-    latest.current = shortcuts;
-  });
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (isTyping(event.target)) {
-        return;
-      }
-      const current = latest.current;
-      const key = event.key.toLowerCase();
-      const ctrlAction = event.ctrlKey || event.metaKey ? CTRL_ACTIONS[key] : undefined;
-      if (ctrlAction) {
-        // Ctrl+C с выделенным текстом страницы копирует текст, а не снимок
-        if (key === "c" && window.getSelection()?.toString()) {
-          return;
-        }
-        event.preventDefault();
-        ctrlAction(current, event.shiftKey);
-        return;
-      }
-      if (event.ctrlKey || event.metaKey || event.altKey) {
-        return;
-      }
-      if (event.key === "Delete" || event.key === "Backspace") {
-        current.remove();
-      } else if (event.key === "Enter" && current.applyCrop) {
-        current.applyCrop();
-      } else {
-        const tool = TOOL_BY_KEY.get(key);
-        if (tool) {
-          current.chooseTool(tool);
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
 }

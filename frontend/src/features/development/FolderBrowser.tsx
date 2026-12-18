@@ -1,8 +1,9 @@
 import { ArrowUp, Folder, FolderGit2, FolderOpen } from "lucide-react";
 import { useState } from "react";
 
-import { useCodeFolders } from "./folderHooks";
 import { Button, InlineNotice } from "@/components/ui";
+
+import { useCodeFolders } from "./folderHooks";
 
 interface FolderBrowserProps {
   /** С какой папки начать: обычно уже введённый путь или корень */

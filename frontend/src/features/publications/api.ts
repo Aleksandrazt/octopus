@@ -1,16 +1,12 @@
 import { z } from "zod";
 
-import {
-  createdRecordSchema,
-  cursorPageSchema,
-  deletedRecordsSchema,
-  operationStatusSchema,
-} from "@/api/common";
+import { createdRecordSchema, operationStatusSchema } from "@/api/common";
+import { CrudClient } from "@/api/crud";
 import { API_BASE_URL, gateway } from "@/api/gateway";
 import type { HttpClient } from "@/api/http";
 
 /** Совпадают с перечислениями в services/publications/enums.py */
-export const PUBLICATION_STATUSES = ["draft", "in_progress", "published"] as const;
+const PUBLICATION_STATUSES = ["draft", "in_progress", "published"] as const;
 export type PublicationStatus = (typeof PUBLICATION_STATUSES)[number];
 export const PUBLICATION_KINDS = ["post", "fiction"] as const;
 export type PublicationKind = (typeof PUBLICATION_KINDS)[number];
@@ -18,7 +14,7 @@ export type PublicationKind = (typeof PUBLICATION_KINDS)[number];
 /** Статусы, которые меняются обычной правкой; «выложено» ставится отдельным действием */
 export type EditableStatus = Exclude<PublicationStatus, "published">;
 
-export const VERSION_SOURCES = ["author", "proofreading"] as const;
+const VERSION_SOURCES = ["author", "proofreading"] as const;
 export type VersionSource = (typeof VERSION_SOURCES)[number];
 
 const timestampSchema = z.iso.datetime({ offset: true });
@@ -107,8 +103,6 @@ const publicationSchema = z
 
 export type Publication = z.output<typeof publicationSchema>;
 
-const publicationPageSchema = cursorPageSchema(publicationSchema);
-
 const versionSchema = z
   .object({
     id_: z.uuid(),
@@ -139,9 +133,16 @@ const publishResultSchema = z
     diaryError: diary_error,
   }));
 
-export type PublishResult = z.output<typeof publishResultSchema>;
+type PublishResult = z.output<typeof publishResultSchema>;
 
 /** Поля, которые меняет PATCH /publications/{id} */
+/** Новая публикация: без названия и текста, если их ещё нет */
+interface NewPublication {
+  readonly title: string | null;
+  readonly text: string;
+  readonly kind: PublicationKind;
+}
+
 export interface PublicationChanges {
   readonly title?: string | null;
   readonly text?: string;
@@ -168,9 +169,11 @@ function changesPayload({ postUrl, ...rest }: PublicationChanges): Record<string
   return postUrl === undefined ? rest : { ...rest, post_url: postUrl };
 }
 
-/** Клиент маршрутов /publications в Gateway */
-export class PublicationsApi {
-  constructor(private readonly client: HttpClient) {}
+/** Клиент маршрутов /publications в Gateway: публикации через общий CRUD и свои маршруты */
+class PublicationsApi extends CrudClient<Publication, NewPublication, PublicationChanges> {
+  constructor(client: HttpClient) {
+    super(client, BASE_PATH, publicationSchema);
+  }
 
   list(
     statuses: ReadonlyArray<PublicationStatus>,
@@ -178,36 +181,21 @@ export class PublicationsApi {
     cursor?: string,
     signal?: AbortSignal,
   ) {
-    const params = new URLSearchParams();
-    statuses.forEach((status) => params.append("status", status));
-    params.set("kind", kind);
-    params.set("sort_by", "updated_at");
-    params.set("direction", "desc");
-    params.set("limit", String(PAGE_SIZE));
-    if (cursor) {
-      params.set("cursor", cursor);
-    }
-    return this.client.get(`${BASE_PATH}?${params.toString()}`, publicationPageSchema, {
+    return this.page(
+      {
+        status: statuses,
+        kind,
+        sort_by: "updated_at",
+        direction: "desc",
+        limit: PAGE_SIZE,
+        cursor,
+      },
       signal,
-    });
+    );
   }
 
-  get(id: string, signal?: AbortSignal): Promise<Publication> {
-    return this.client.get(`${BASE_PATH}/${id}`, publicationSchema, { signal });
-  }
-
-  create(title: string | null = null, text = "", kind: PublicationKind = "post"): Promise<string> {
-    return this.client.post(BASE_PATH, createdRecordSchema, { body: { title, text, kind } });
-  }
-
-  update(id: string, changes: PublicationChanges): Promise<void> {
-    return this.client.patch(`${BASE_PATH}/${id}`, operationStatusSchema, {
-      body: changesPayload(changes),
-    });
-  }
-
-  remove(ids: ReadonlyArray<string>): Promise<number> {
-    return this.client.post(`${BASE_PATH}/bulk-delete`, deletedRecordsSchema, { body: ids });
+  protected override toPayload(fields: PublicationChanges): Record<string, unknown> {
+    return changesPayload(fields);
   }
 
   features(signal?: AbortSignal): Promise<{ diary: boolean }> {

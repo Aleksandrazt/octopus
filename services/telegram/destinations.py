@@ -12,7 +12,6 @@ from services.common.post_html import html_to_text, text_to_html
 from services.telegram.callbacks import Action, pack_day, unpack_day
 from services.telegram.capture import Capture, Destination
 from services.telegram.contracts import (
-    Care,
     DestinationHandler,
     Diary,
     Museum,
@@ -28,6 +27,7 @@ from services.telegram.contracts import (
 )
 from services.telegram.museum_views import artwork_fields
 from services.telegram.notes_views import hashtags, note_heading
+from services.telegram.sections import SectionKey, Sections, require
 from services.telegram.text import short
 
 PLANNED_STATUS: Final = "planned"
@@ -421,20 +421,118 @@ TRACKER_KINDS: Final[Mapping[Destination, tuple[str, str]]] = {
 
 
 @dataclass(frozen=True, slots=True)
-class Sections:
+class DestinationScope:
     """
-    Подключённые к боту разделы; None — адрес раздела не настроен
+    Что нужно разделам быстрой записи: подключённые разделы, сегодняшняя дата и пояс
     """
 
-    tracker: Tracker | None = None
-    notes: Notes | None = None
-    wishlist: Wishlist | None = None
-    diary: Diary | None = None
-    planner: Planner | None = None
-    roadmap: Roadmap | None = None
-    museum: Museum | None = None
-    care: Care | None = None
-    publications: Publications | None = None
+    sections: Sections
+    today: Callable[[], date]
+    tz: str
+
+
+type DestinationFactory = Callable[[DestinationScope], Mapping[Destination, DestinationHandler]]
+
+# Разделы быстрой записи в порядке кнопок; раздел подключается объявлением фабрики
+DESTINATION_FACTORIES: Final[dict[SectionKey, DestinationFactory]] = {}
+
+
+def destination_factory(
+    key: SectionKey,
+) -> Callable[[DestinationFactory], DestinationFactory]:
+    """
+    Зарегистрировать фабрику разделов быстрой записи для раздела приложения
+    """
+
+    def register(factory: DestinationFactory) -> DestinationFactory:
+        """
+        Запомнить фабрику под ключом раздела
+        """
+        DESTINATION_FACTORIES[key] = factory
+        return factory
+
+    return register
+
+
+@destination_factory(SectionKey.TRACKER)
+def tracker_destinations(scope: DestinationScope) -> Mapping[Destination, DestinationHandler]:
+    """
+    Позиции трекера каждого вида
+    """
+    tracker = require(scope.sections.tracker, SectionKey.TRACKER)
+    return {
+        key: TrackerDestination(tracker, kind, label)
+        for key, (kind, label) in TRACKER_KINDS.items()
+    }
+
+
+@destination_factory(SectionKey.NOTES)
+def note_destinations(scope: DestinationScope) -> Mapping[Destination, DestinationHandler]:
+    """
+    Идея и цель в заметках
+    """
+    notes = require(scope.sections.notes, SectionKey.NOTES)
+    return {
+        Destination.IDEA: NoteDestination(notes, "idea", "💡 Идея", "в заметки идеей"),
+        Destination.GOAL: NoteDestination(notes, "goal", "🎯 Цель", "в заметки целью"),
+    }
+
+
+@destination_factory(SectionKey.WISHLIST)
+def purchase_destinations(scope: DestinationScope) -> Mapping[Destination, DestinationHandler]:
+    """
+    Планируемая покупка
+    """
+    wishlist = require(scope.sections.wishlist, SectionKey.WISHLIST)
+    return {Destination.PURCHASE: PurchaseDestination(wishlist)}
+
+
+@destination_factory(SectionKey.DIARY)
+def diary_destinations(scope: DestinationScope) -> Mapping[Destination, DestinationHandler]:
+    """
+    Запись дневника за сегодня
+    """
+    diary = require(scope.sections.diary, SectionKey.DIARY)
+    return {Destination.DIARY: DiaryDestination(diary, scope.today)}
+
+
+@destination_factory(SectionKey.PLANNER)
+def day_plan_destinations(scope: DestinationScope) -> Mapping[Destination, DestinationHandler]:
+    """
+    Дело в плане дня
+    """
+    planner = require(scope.sections.planner, SectionKey.PLANNER)
+    return {Destination.DAY: DayPlanDestination(planner, scope.today, scope.tz)}
+
+
+@destination_factory(SectionKey.ROADMAP)
+def roadmap_destinations(scope: DestinationScope) -> Mapping[Destination, DestinationHandler]:
+    """
+    Пункт плана и баг командного центра
+    """
+    roadmap = require(scope.sections.roadmap, SectionKey.ROADMAP)
+    return {
+        Destination.ROADMAP: RoadmapDestination(roadmap),
+        Destination.BUG: RoadmapDestination(roadmap, "bug", "🐞 Баг", "в баги командного центра"),
+    }
+
+
+@destination_factory(SectionKey.MUSEUM)
+def museum_destinations(scope: DestinationScope) -> Mapping[Destination, DestinationHandler]:
+    """
+    Работа личного музея
+    """
+    museum = require(scope.sections.museum, SectionKey.MUSEUM)
+    return {Destination.ARTWORK: MuseumDestination(museum)}
+
+
+@destination_factory(SectionKey.PUBLICATIONS)
+def post_destinations(scope: DestinationScope) -> Mapping[Destination, DestinationHandler]:
+    """
+    Заготовка поста
+    """
+    publications = require(scope.sections.publications, SectionKey.PUBLICATIONS)
+    return {Destination.POST: PublicationDestination(publications)}
 
 
 def destinations(
@@ -443,30 +541,10 @@ def destinations(
     """
     Реестр разделов для быстрой записи в порядке кнопок; ненастроенные разделы пропущены
     """
-    registry: dict[Destination, DestinationHandler] = {}
-    if sections.tracker is not None:
-        for key, (kind, label) in TRACKER_KINDS.items():
-            registry[key] = TrackerDestination(sections.tracker, kind, label)
-    if sections.notes is not None:
-        registry[Destination.IDEA] = NoteDestination(
-            sections.notes, "idea", "💡 Идея", "в заметки идеей"
-        )
-        registry[Destination.GOAL] = NoteDestination(
-            sections.notes, "goal", "🎯 Цель", "в заметки целью"
-        )
-    if sections.wishlist is not None:
-        registry[Destination.PURCHASE] = PurchaseDestination(sections.wishlist)
-    if sections.diary is not None:
-        registry[Destination.DIARY] = DiaryDestination(sections.diary, today)
-    if sections.planner is not None:
-        registry[Destination.DAY] = DayPlanDestination(sections.planner, today, tz)
-    if sections.roadmap is not None:
-        registry[Destination.ROADMAP] = RoadmapDestination(sections.roadmap)
-        registry[Destination.BUG] = RoadmapDestination(
-            sections.roadmap, "bug", "🐞 Баг", "в баги командного центра"
-        )
-    if sections.museum is not None:
-        registry[Destination.ARTWORK] = MuseumDestination(sections.museum)
-    if sections.publications is not None:
-        registry[Destination.POST] = PublicationDestination(sections.publications)
-    return registry
+    scope = DestinationScope(sections, today, tz)
+    return {
+        destination: handler
+        for key, factory in DESTINATION_FACTORIES.items()
+        if sections.connected(key)
+        for destination, handler in factory(scope).items()
+    }

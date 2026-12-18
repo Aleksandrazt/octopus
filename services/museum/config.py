@@ -2,12 +2,12 @@
 Конфигурация внешних границ Museum
 """
 
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Self
 
-DEFAULT_FILES_DIR: Final = "/var/lib/octopus/files"
+from services.common.config import files_dir, positive_int
+
 # Фото картины с телефона в полном разрешении бывает больше 10 МБ
 DEFAULT_MAX_IMAGE_BYTES: Final = 20 * 1024 * 1024
 
@@ -26,10 +26,7 @@ class MuseumConfig:
         """
         Загрузить настройки при старте приложения
         """
-        max_bytes = int(os.getenv("MAX_IMAGE_BYTES") or DEFAULT_MAX_IMAGE_BYTES)
-        if max_bytes <= 0:
-            raise ValueError("MAX_IMAGE_BYTES должен быть больше нуля")
         return cls(
-            files_dir=Path(os.getenv("FILES_DIR") or DEFAULT_FILES_DIR),
-            max_image_bytes=max_bytes,
+            files_dir=files_dir(),
+            max_image_bytes=positive_int("MAX_IMAGE_BYTES", DEFAULT_MAX_IMAGE_BYTES),
         )

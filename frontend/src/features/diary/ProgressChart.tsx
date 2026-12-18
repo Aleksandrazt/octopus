@@ -1,6 +1,7 @@
 import { useState } from "react";
 
-import { formatShortDay } from "./dates";
+import { formatShortDay } from "@/lib/dates";
+
 import { changeLabel, formatNumber, formatScalar, type ProgressSeries } from "./templates";
 
 const WIDTH = 320;

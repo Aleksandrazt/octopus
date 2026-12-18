@@ -4,12 +4,20 @@
 
 from collections.abc import Callable
 from datetime import date
-from typing import Protocol
 from uuid import UUID
 
 from services.common.db.transactions import Transactions
-from services.common.diary.delivery import DiaryDelivery, DiaryEntries, FilePaths, NoteImage
-from services.tracker.contracts import ItemData, Items, QuoteData, Quotes
+from services.common.db.unit_of_work import UnitOfWork
+from services.common.diary.delivery import NoteImage
+from services.tracker.contracts import (
+    DiaryNotes,
+    ItemData,
+    Items,
+    QuoteData,
+    Quotes,
+    QuoteStores,
+    QuoteTemplates,
+)
 from services.tracker.diary_note import FinishedItem, QuotedItem, diary_note, quote_diary_note
 from services.tracker.enums import TrackStatus
 from services.tracker.service import ItemNotFoundError
@@ -46,18 +54,6 @@ def quoted_item(item: ItemData, quote: QuoteData) -> QuotedItem:
     )
 
 
-class TrackerDiary(DiaryEntries, Protocol):
-    """
-    Записи дневника и поиск типа записи «Цитата», нужные трекеру
-    """
-
-    async def quote_template(self) -> UUID | None:
-        """
-        Возвращает тип записи «Цитата» или None, если его нет
-        """
-        ...
-
-
 class QuoteNotFoundError(LookupError):
     """
     Цитаты с таким UUID нет
@@ -74,7 +70,7 @@ class DiaryWriter[Session]:
     """
     Пишет в дневник о завершённой позиции или о цитате, когда пользователь об этом просит
 
-    Повторный вызов не дублирует запись: см. DiaryDelivery.
+    Повторный вызов не дублирует запись: доставка помнит созданную запись.
     """
 
     def __init__(
@@ -82,18 +78,18 @@ class DiaryWriter[Session]:
         engine: Transactions[Session],
         items_factory: Callable[[Session], Items],
         quotes_factory: Callable[[Session], Quotes],
-        diary: TrackerDiary,
-        files: FilePaths,
+        delivery: DiaryNotes,
+        templates: QuoteTemplates,
         today: Callable[[], date] = date.today,
     ) -> None:
         """
-        Сохранить движок, фабрики позиций и цитат и доставку записей в дневник
+        Сохранить движок, фабрики позиций и цитат, доставку записей и типы записей дневника
         """
-        self._engine = engine
-        self._items_factory = items_factory
-        self._quotes_factory = quotes_factory
-        self._diary = diary
-        self._delivery = DiaryDelivery(diary, files)
+        self._stores = UnitOfWork(
+            engine, lambda session: QuoteStores(items_factory(session), quotes_factory(session))
+        )
+        self._delivery = delivery
+        self._templates = templates
         self._today = today
 
     async def write(self, item_id: UUID) -> UUID:
@@ -102,8 +98,8 @@ class DiaryWriter[Session]:
 
         Недоступность Diary передаётся вызывающему как DiaryUnavailableError.
         """
-        async with self._engine.transaction() as session:
-            item = await self._items_factory(session).get(item_id)
+        async with self._stores() as stores:
+            item = await stores.items.get(item_id)
         if item is None:
             raise ItemNotFoundError(item_id)
         if item.status != TrackStatus.COMPLETED:
@@ -113,8 +109,8 @@ class DiaryWriter[Session]:
             """
             Сохранить запись дневника позиции в отдельной транзакции
             """
-            async with self._engine.transaction() as session:
-                await self._items_factory(session).set_diary_entry(item_id, entry_id)
+            async with self._stores() as stores:
+                await stores.items.set_diary_entry(item_id, entry_id)
 
         note = diary_note(finished_item(item), self._today())
         return await self._delivery.deliver(note, item.diary_entry_id, remember)
@@ -126,9 +122,9 @@ class DiaryWriter[Session]:
         Цитату можно записать на любом этапе позиции, не только после завершения.
         Недоступность Diary передаётся вызывающему как DiaryUnavailableError.
         """
-        async with self._engine.transaction() as session:
-            quote = await self._quotes_factory(session).get(quote_id)
-            item = None if quote is None else await self._items_factory(session).get(quote.item_id)
+        async with self._stores() as stores:
+            quote = await stores.quotes.get(quote_id)
+            item = None if quote is None else await stores.items.get(quote.item_id)
         if quote is None or item is None:
             raise QuoteNotFoundError(quote_id)
 
@@ -136,11 +132,11 @@ class DiaryWriter[Session]:
             """
             Сохранить запись дневника цитаты в отдельной транзакции
             """
-            async with self._engine.transaction() as session:
-                await self._quotes_factory(session).set_diary_entry(quote_id, entry_id)
+            async with self._stores() as stores:
+                await stores.quotes.set_diary_entry(quote_id, entry_id)
 
         # Тип ищется и при повторе: запись могли удалить в дневнике, тогда она создаётся заново
-        template_id = await self._diary.quote_template()
+        template_id = await self._templates.quote_template()
         note = quote_diary_note(quoted_item(item, quote), self._today(), template_id)
         return await self._delivery.deliver(note, quote.diary_entry_id, remember)
 
@@ -148,12 +144,12 @@ class DiaryWriter[Session]:
         """
         Убрать у позиций и цитат ссылки на записи, удалённые в дневнике, и вернуть их число
         """
-        async with self._engine.transaction() as session:
-            linked = await self._items_factory(session).diary_entries()
-            linked += await self._quotes_factory(session).diary_entries()
+        async with self._stores() as stores:
+            linked = await stores.items.diary_entries()
+            linked += await stores.quotes.diary_entries()
         gone = await self._delivery.gone(linked)
         if not gone:
             return 0
-        async with self._engine.transaction() as session:
-            items = await self._items_factory(session).forget_diary_entries(gone)
-            return items + await self._quotes_factory(session).forget_diary_entries(gone)
+        async with self._stores() as stores:
+            items = await stores.items.forget_diary_entries(gone)
+            return items + await stores.quotes.forget_diary_entries(gone)

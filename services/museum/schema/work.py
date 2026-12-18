@@ -16,7 +16,7 @@ from pydantic import (
     StringConstraints,
 )
 
-from services.common.schemas.schema import BaseObject, SortedPagination
+from services.common.schemas.schema import BaseObject, FilteredQuery, SortedPagination
 from services.common.schemas.sorting import SortField
 from services.common.schemas.tags import Tag, unique_tags
 from services.museum.enums import WorkKind
@@ -126,16 +126,10 @@ class WorkSortField(SortField):
     TITLE = "title", str
 
 
-class WorkListQuery(WorkFilter, SortedPagination[WorkSortField]):
+class WorkListQuery(WorkFilter, SortedPagination[WorkSortField], FilteredQuery[WorkFilter]):
     """
     Параметры списка работ
     """
-
-    def filters(self) -> WorkFilter:
-        """
-        Выделить фильтры из параметров списка
-        """
-        return WorkFilter.model_validate(self.model_dump(include=set(WorkFilter.model_fields)))
 
 
 class ImageSlot(BaseModel):

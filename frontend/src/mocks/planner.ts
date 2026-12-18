@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { apiUrl } from "./url";
 
 /** Дело в формате ReadPlanItem из services/planner/schema/plan.py */
-export interface MockPlanItem {
+interface MockPlanItem {
   id_: string;
   day: string;
   title: string;
@@ -21,7 +21,7 @@ export interface MockPlanItem {
 }
 
 /** Регулярное дело в формате ReadRoutine */
-export interface MockRoutine {
+interface MockRoutine {
   id_: string;
   title: string;
   notes: string | null;
@@ -52,7 +52,7 @@ export function mockTemplate(
 }
 
 /** Событие календаря в формате ReadCalendarEvent */
-export interface MockEvent {
+interface MockEvent {
   uid: string;
   title: string;
   calendar: string | null;
@@ -70,7 +70,7 @@ export interface MockCalendar {
 }
 
 /** Время, которое мок ставит при ручной синхронизации календаря */
-export const MOCK_SYNCED_AT = "2026-12-16T12:30:00+00:00";
+const MOCK_SYNCED_AT = "2026-12-16T12:30:00+00:00";
 
 const STAMP = "2026-12-16T08:00:00+00:00";
 const DEMO_DAY = new Date().toISOString().slice(0, 10);

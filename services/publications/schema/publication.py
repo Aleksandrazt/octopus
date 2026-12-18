@@ -3,7 +3,7 @@
 """
 
 from datetime import date, datetime
-from typing import Annotated, Literal, cast
+from typing import Annotated, Final, Literal, cast
 from uuid import UUID
 
 from pydantic import (
@@ -18,15 +18,15 @@ from pydantic import (
     computed_field,
 )
 
-from services.common.schemas.schema import BaseObject, SortedPagination
+from services.common.schemas.schema import BaseObject, FilteredQuery, SortedPagination
 from services.common.schemas.sorting import SortField
 from services.publications.enums import PublicationKind, PublicationStatus, VersionSource
 
 # Предел размера HTML поста: с запасом для длинного текста с разметкой
-TEXT_LIMIT = 200_000
-QUOTE_LIMIT = 5000
-PLAN_POINTS_LIMIT = 200
-PLAN_POINT_LIMIT = 1000
+TEXT_LIMIT: Final = 200_000
+QUOTE_LIMIT: Final = 5000
+PLAN_POINTS_LIMIT: Final = 200
+PLAN_POINT_LIMIT: Final = 1000
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 PublicationText = Annotated[str, StringConstraints(max_length=TEXT_LIMIT)]
@@ -105,14 +105,6 @@ class PublishedState(BaseModel):
     published_at: datetime
 
 
-class DiaryLink(BaseModel):
-    """
-    Запись дневника публикации или её отсутствие
-    """
-
-    diary_entry_id: UUID | None
-
-
 class TextChange(BaseModel):
     """
     Замена текста публикации
@@ -168,16 +160,14 @@ class PublicationSortField(SortField):
     UPDATED_AT = "updated_at", cast(type, AwareDatetime)
 
 
-class PublicationListQuery(PublicationFilter, SortedPagination[PublicationSortField]):
+class PublicationListQuery(
+    PublicationFilter,
+    SortedPagination[PublicationSortField],
+    FilteredQuery[PublicationFilter],
+):
     """
     Параметры списка публикаций
     """
-
-    def filters(self) -> PublicationFilter:
-        """
-        Выделить фильтры из параметров списка
-        """
-        return PublicationFilter(status=self.status, kind=self.kind)
 
 
 class ReadIllustration(BaseObject):

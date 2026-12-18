@@ -3,12 +3,14 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
+import { InlineNotice } from "@/components/ui/Notice";
 import { cn } from "@/lib/cn";
+import { ignoreHandled } from "@/lib/promises";
 
 import type { TextVersion } from "./api";
 import { useRestoreVersion, useSaveVersion, useVersions } from "./hooks";
 import { formatDateTime, VERSION_LABELS } from "./options";
-import { diffWords, htmlToPlain } from "./text";
+import { type DiffPart, diffWords, htmlToPlain } from "./text";
 
 interface VersionsTabProps {
   readonly publicationId: string;
@@ -46,7 +48,7 @@ export function VersionsTab({ publicationId, currentText, flush, changeText }: V
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
-        <Button disabled={save.isPending} onClick={() => void saveVersion().catch(() => undefined)}>
+        <Button disabled={save.isPending} onClick={() => ignoreHandled(saveVersion())}>
           <Save className="size-4" />
           Сохранить версию
         </Button>
@@ -56,9 +58,7 @@ export function VersionsTab({ publicationId, currentText, flush, changeText }: V
       </div>
       {versions.isPending ? <p className="text-muted">Загрузка…</p> : null}
       {versions.isError ? (
-        <p role="alert" className="text-red-300">
-          Не удалось загрузить версии: {versions.error.message}
-        </p>
+        <InlineNotice>Не удалось загрузить версии: {versions.error.message}</InlineNotice>
       ) : null}
       {versions.data && !items.length ? (
         <p className="rounded-xl border border-dashed border-line px-6 py-10 text-center text-sm text-muted">
@@ -99,7 +99,7 @@ export function VersionsTab({ publicationId, currentText, flush, changeText }: V
               <Button
                 className="ml-auto"
                 disabled={restore.isPending}
-                onClick={() => void restoreVersion(selected).catch(() => undefined)}
+                onClick={() => ignoreHandled(restoreVersion(selected))}
               >
                 <RotateCcw className="size-4" />
                 Вернуть эту версию
@@ -126,19 +126,22 @@ function Diff({ before, after }: { readonly before: string; readonly after: stri
       data-testid="version-diff"
       className="rounded-xl border border-line bg-panel p-3 text-sm leading-relaxed whitespace-pre-wrap"
     >
-      {diffWords(before, after).map((part, index) =>
-        part.kind === "same" ? (
-          <span key={index}>{part.value}</span>
-        ) : part.kind === "added" ? (
-          <ins key={index} className="rounded bg-emerald-500/20 text-emerald-200 no-underline">
-            {part.value}
-          </ins>
-        ) : (
-          <del key={index} className="rounded bg-red-500/20 text-red-200">
-            {part.value}
-          </del>
-        ),
-      )}
+      {diffWords(before, after).map((part, index) => (
+        // Части сравнения не редактируются и не переставляются: порядок и есть ключ
+        <DiffChunk key={index} part={part} />
+      ))}
     </div>
+  );
+}
+
+/** Часть сравнения: без изменений, добавленная или убранная */
+function DiffChunk({ part }: { readonly part: DiffPart }) {
+  if (part.kind === "same") {
+    return <span>{part.value}</span>;
+  }
+  return part.kind === "added" ? (
+    <ins className="rounded bg-emerald-500/20 text-emerald-200 no-underline">{part.value}</ins>
+  ) : (
+    <del className="rounded bg-red-500/20 text-red-200">{part.value}</del>
   );
 }

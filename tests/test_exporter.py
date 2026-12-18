@@ -4,6 +4,7 @@
 
 import io
 import json
+import logging
 import tarfile
 from datetime import UTC, datetime, timedelta
 from os import environ
@@ -11,10 +12,10 @@ from os import environ
 import psycopg
 import pytest
 
-from services.backup import crypto
-from services.backup.crypto import KdfParams, WrongPassphraseError
-from services.backup.storage import BackupNotFoundError
-from services.db_init.config import AdminSettings
+from services.common.backup_format import crypto
+from services.common.backup_format.crypto import KdfParams, WrongPassphraseError
+from services.common.backup_format.storage import BackupNotFoundError
+from services.common.db.admin import AdminSettings
 from services.exporter import __main__ as cli
 from services.exporter.archive import (
     ExportArchiveError,
@@ -775,6 +776,31 @@ def test_postgres_ambiguous_unique_match_is_not_linked(postgres, tmp_path):
 
     assert results["folders"] == TableResult(1, 0, 0, 1)
     assert results["notes"] == TableResult(1, 0)
+
+
+def test_postgres_unique_key_missing_in_archive_is_skipped(postgres, tmp_path, caplog):
+    """
+    Уникальный ключ по колонке, которой нет в архиве, не мешает импорту: совпадения
+    ищутся по остальным ключам, а пропуск ключа виден в журнале
+    """
+    admin, connection = postgres
+    seed(connection)
+    exchange = PostgresExchange(admin)
+    exported = export_rows(exchange, tmp_path)
+    connection.execute(f"ALTER TABLE {SCHEMA}.folders ADD COLUMN slug text UNIQUE")
+    connection.execute(f"DELETE FROM {SCHEMA}.folders WHERE id = %s", (FOLDER_CHILD,))
+    connection.execute(
+        f"INSERT INTO {SCHEMA}.folders VALUES (%s, %s, 'child')", (FOLDER_OTHER, FOLDER_ROOT)
+    )
+
+    plan = exchange.plan(SCHEMA, exported.tables, allow_partial=False)
+    with caplog.at_level(logging.WARNING, logger="services.exporter.database"):
+        results = exchange.merge(
+            SCHEMA, plan, lambda name: tmp_path / f"{name}.csv", {}, dry_run=False
+        )
+
+    assert results["folders"] == TableResult(2, 0, 1)
+    assert any("slug" in record.getMessage() for record in caplog.records)
 
 
 def test_missing_archive_is_reported_as_archive(tmp_path):

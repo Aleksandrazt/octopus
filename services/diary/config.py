@@ -2,24 +2,14 @@
 Конфигурация хранилища фотографий и видео Diary
 """
 
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Self
 
-DEFAULT_FILES_DIR: Final = "/var/lib/octopus/files"
+from services.common.config import files_dir, positive_int
+
 DEFAULT_MAX_PHOTO_BYTES: Final = 20 * 1024 * 1024
 DEFAULT_MAX_VIDEO_BYTES: Final = 500 * 1024 * 1024
-
-
-def positive_bytes(name: str, default: int) -> int:
-    """
-    Прочитать положительный размер в байтах из переменной окружения
-    """
-    value = int(os.getenv(name) or default)
-    if value <= 0:
-        raise ValueError(f"{name} должен быть больше нуля")
-    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +28,7 @@ class DiaryConfig:
         Загрузить настройки при старте приложения
         """
         return cls(
-            Path(os.getenv("FILES_DIR") or DEFAULT_FILES_DIR),
-            positive_bytes("MAX_PHOTO_BYTES", DEFAULT_MAX_PHOTO_BYTES),
-            positive_bytes("MAX_VIDEO_BYTES", DEFAULT_MAX_VIDEO_BYTES),
+            files_dir(),
+            positive_int("MAX_PHOTO_BYTES", DEFAULT_MAX_PHOTO_BYTES),
+            positive_int("MAX_VIDEO_BYTES", DEFAULT_MAX_VIDEO_BYTES),
         )

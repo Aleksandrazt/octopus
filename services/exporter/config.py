@@ -8,9 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from services.backup.config import DEFAULT_VOLUMES_DIR, FILES_OWNER
-from services.backup.storage import BackupStorage
-from services.db_init.config import AdminSettings, secrets_dir
+from services.common.backup_format.storage import BackupStorage
+from services.common.backup_format.volumes import DEFAULT_VOLUMES_DIR, FILES_OWNER
+from services.common.db.admin import AdminSettings, secrets_dir
 from services.exporter.blocks import SecretsLayout
 
 EXPORT_DIR_VARIABLE: Final = "EXPORT_DIR"

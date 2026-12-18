@@ -7,6 +7,36 @@ const Stream = "tasks"
 // KeyPrefix задаёт префикс состояния задачи
 const KeyPrefix = "task:"
 
+// TaskField содержит JSON команды в записи потока
+const TaskField = "task"
+
+// IDField содержит идентификатор задачи в записи потока
+const IDField = "id"
+
+// StatusField содержит состояние задачи
+const StatusField = "status"
+
+// ResultField содержит результат успешной задачи
+const ResultField = "result"
+
+// ErrorField содержит текст ошибки задачи
+const ErrorField = "error"
+
+// WorkerBudget задаёт переменную бюджета запроса к Worker и её значение по умолчанию
+type WorkerBudget struct {
+	// Variable содержит имя переменной окружения
+	Variable string
+	// DefaultSeconds задаёт бюджет, если переменная не задана
+	DefaultSeconds int
+}
+
+// WorkerRequestBudgets складываются в бюджет одного запроса к Worker
+var WorkerRequestBudgets = []WorkerBudget{
+	{Variable: "WORKER_RESPONSE_MARGIN_SECONDS", DefaultSeconds: 4},
+	{Variable: "DEVELOPMENT_LOOKUP_SECONDS", DefaultSeconds: 3},
+	{Variable: "GIT_COMMAND_SECONDS", DefaultSeconds: 8},
+}
+
 // StatusQueued задаёт состояние queued
 const StatusQueued Status = "queued"
 

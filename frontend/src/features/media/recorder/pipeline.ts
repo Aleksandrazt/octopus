@@ -1,3 +1,5 @@
+import { optional } from "@/lib/promises";
+
 import type { Rect } from "../region";
 import { MediaOutputError } from "../output";
 import { playStream } from "../screen";
@@ -42,7 +44,7 @@ export async function openMicrophone(deviceId: string): Promise<MediaStream> {
   }
 }
 
-export interface MixedAudio {
+interface MixedAudio {
   readonly track: MediaStreamTrack | null;
   /** Выключить и включить микрофон во время записи */
   readonly setMicrophoneMuted: (muted: boolean) => void;
@@ -101,7 +103,7 @@ function insertableStreams(): {
     : null;
 }
 
-export interface CroppedVideo {
+interface CroppedVideo {
   readonly track: MediaStreamTrack;
   readonly cleanup: Cleanup;
 }
@@ -157,10 +159,12 @@ function cropWithFrames(
       }
     },
   });
-  processor.readable
-    .pipeThrough(transform, { signal: abort.signal })
-    .pipeTo(generator.writable, { signal: abort.signal })
-    .catch(() => undefined);
+  // Поток обрывается отменой при остановке записи: это штатный конец, а не сбой
+  void optional(
+    processor.readable
+      .pipeThrough(transform, { signal: abort.signal })
+      .pipeTo(generator.writable, { signal: abort.signal }),
+  );
   return {
     track: generator,
     cleanup: () => {

@@ -15,7 +15,7 @@ from pydantic import (
 )
 
 from services.care.schema.fields import Search, Title
-from services.common.schemas.schema import BaseObject, SortedPagination
+from services.common.schemas.schema import BaseObject, FilteredQuery, SortedPagination
 from services.common.schemas.sorting import SortField
 
 MAX_INGREDIENTS: Final = 100
@@ -89,16 +89,10 @@ class RecipeSortField(SortField):
     UPDATED_AT = "updated_at", cast(type, AwareDatetime)
 
 
-class RecipeListQuery(RecipeFilter, SortedPagination[RecipeSortField]):
+class RecipeListQuery(RecipeFilter, SortedPagination[RecipeSortField], FilteredQuery[RecipeFilter]):
     """
     Параметры списка рецептов
     """
-
-    def filters(self) -> RecipeFilter:
-        """
-        Выделить фильтры из параметров списка
-        """
-        return RecipeFilter.model_validate(self.model_dump(include=set(RecipeFilter.model_fields)))
 
 
 class ReadRecipe(BaseObject):

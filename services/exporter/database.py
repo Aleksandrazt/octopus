@@ -17,6 +17,7 @@
 чтобы зависимые строки не потерялись.
 """
 
+import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -26,7 +27,7 @@ from typing import Final
 import psycopg
 from psycopg import sql
 
-from services.db_init.config import AdminSettings
+from services.common.db.admin import AdminSettings
 from services.exporter.archive import TableEntry
 from services.exporter.blocks import ValueRewrites
 from services.exporter.catalog import (
@@ -40,11 +41,14 @@ from services.exporter.catalog import (
 )
 from services.exporter.plan import BlockPlan, TablePlan, plan_block
 
+logger = logging.getLogger(__name__)
+
 COPY_CHUNK_BYTES: Final = 1024 * 1024
 STAGE_PREFIX: Final = "_exchange_"
 STAGE_ALIAS: Final = "s"
 REFERENCE_ALIAS: Final = "r"
 FALLBACK_TYPE: Final = sql.SQL("text")
+UNUSABLE_KEY_ERRORS: Final = (psycopg.errors.UndefinedColumn, psycopg.errors.UndefinedFunction)
 EXPORT_COPY: Final = sql.SQL(
     "COPY (SELECT {columns} FROM {table}{order}) TO STDOUT (FORMAT csv, HEADER true)"
 )
@@ -434,7 +438,14 @@ def _usable_match(
     try:
         with connection.transaction():
             connection.execute(sql.SQL("EXPLAIN ") + query)
-    except psycopg.Error:
+    except UNUSABLE_KEY_ERRORS as error:
+        logger.warning(
+            "%s: уникальный ключ (%s) не вычисляется на строках архива, "
+            "совпадения по нему не ищутся: %s",
+            stage.plan.name,
+            ", ".join(key.expressions),
+            error.diag.message_primary,
+        )
         return None
     return query
 

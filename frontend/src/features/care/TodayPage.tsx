@@ -2,7 +2,7 @@ import { Check, ChevronLeft, ChevronRight, Pill } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 
 import { Button, CardSection, IconButton } from "@/components/ui";
-import { formatDay, parseIsoDate, shiftDay, toIsoDate, today } from "@/features/diary/dates";
+import { formatDay, parseIsoDate, shiftDay, toIsoDate, today } from "@/lib/dates";
 import { cn } from "@/lib/cn";
 
 import { CARE_PERIODS, type CareDay, type Dose } from "./api";
@@ -16,9 +16,9 @@ const DAY_PARAM = "day";
 /** Что сделать в выбранный день: уход за кожей утром и вечером и приёмы с отметками */
 export function TodayPage() {
   const [params, setParams] = useSearchParams();
-  const requested = params.get(DAY_PARAM) ?? undefined;
-  const day = parseIsoDate(requested) ? (requested as string) : today();
-  const shown = parseIsoDate(day) as Date;
+  const requested = parseIsoDate(params.get(DAY_PARAM) ?? undefined);
+  const shown = requested ?? parseToday();
+  const day = toIsoDate(shown);
   const { data, isPending, error } = useCareDay(day);
 
   const setDay = (next: string) =>
@@ -40,6 +40,11 @@ export function TodayPage() {
       {data ? <CareDayView care={data} /> : null}
     </CareLayout>
   );
+}
+
+/** Сегодняшний день датой: today() всегда даёт верную дату */
+function parseToday(): Date {
+  return parseIsoDate(today()) ?? new Date();
 }
 
 function CareDayView({ care }: { readonly care: CareDay }) {

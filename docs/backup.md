@@ -22,6 +22,12 @@ Redis в копию не входит: он хранит только очере
 восстановления из копии записи о файлах останутся, а без самих файлов трекер ответит
 «Файл не найден».
 
+Разделы с файлами берутся из томов, смонтированных в контейнер `backup` подкаталогами
+`/var/lib/octopus/volumes/<раздел>` (см. `docker-compose.yaml`). Том нового раздела
+достаточно смонтировать туда же. Раздел, убранный из стенда вместе с томом, в копию не
+попадает и не мешает копировать остальные. Восстановление требует тома тех разделов,
+которые перечислены в описи копии.
+
 Мастер-ключ Credentials и база попадают в одну копию, поэтому записи Credentials после
 восстановления расшифровываются. Весь файл зашифрован паролем копии.
 
@@ -150,7 +156,7 @@ docker compose up -d --wait
 | --- | --- |
 | `database.dump` | Дамп `pg_dump --format=custom`, читается `pg_restore` версии 18+ |
 | `secrets/<файл>` | Файлы тома `secrets` |
-| `files/<раздел>/...` | Файлы томов `diary`, `tracker`, `publications`, `museum`, `roadmap` |
+| `files/<раздел>/...` | Файлы смонтированных томов разделов: `diary`, `tracker`, `publications`, `museum`, `roadmap` |
 | `manifest.json` | Опись, последний элемент архива |
 
 Опись:
@@ -173,7 +179,7 @@ docker compose up -d --wait
 `cryptography`:
 
 ```python
-from services.backup.crypto import DecryptingReader
+from services.common.backup_format.crypto import DecryptingReader
 
 with open("octopus-20261217-030000.cbak", "rb") as source, open("backup.tar", "wb") as target:
     reader = DecryptingReader(source, "пароль копии")

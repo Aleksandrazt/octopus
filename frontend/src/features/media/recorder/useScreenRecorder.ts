@@ -29,7 +29,7 @@ export interface Recording {
   readonly height: number;
 }
 
-export type RecorderState =
+type RecorderState =
   | { readonly kind: "idle" }
   | { readonly kind: "preparing" }
   | { readonly kind: "selecting"; readonly frame: HTMLCanvasElement }

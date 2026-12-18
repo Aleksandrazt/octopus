@@ -51,7 +51,7 @@ describe("клиент Wishlist API", () => {
   it("читает покупку и не отправляет пропущенную дату", async () => {
     const [created] = (await wishlistApi.list({}, { field: "title", direction: "asc" })).items;
     expect(created).toBeDefined();
-    const wish = await wishlistApi.read(created?.id ?? "");
+    const wish = await wishlistApi.get(created?.id ?? "");
     expect(wish.title).toBe(created?.title);
 
     expect(toPayload({ status: "purchased" })).toEqual({ status: "purchased" });

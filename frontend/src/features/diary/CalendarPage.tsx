@@ -2,10 +2,11 @@ import { isSameMonth } from "date-fns";
 import { Camera, ChevronLeft, ChevronRight, Film, NotebookPen } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 
+import { Slot } from "@/app/Slot";
 import { Button, IconButton } from "@/components/ui/Button";
+import { InlineNotice } from "@/components/ui/Notice";
+import { PageTitle } from "@/components/ui/PageTitle";
 import { cn } from "@/lib/cn";
-
-import type { CalendarDay } from "./api";
 import {
   formatMonth,
   monthGrid,
@@ -15,12 +16,12 @@ import {
   toIsoMonth,
   today,
   weekdayLabels,
-} from "./dates";
+} from "@/lib/dates";
+
+import type { CalendarDay } from "./api";
 import { MonthPicker } from "./DatePickers";
 import { DiaryLayout } from "./DiaryLayout";
 import { useCalendar } from "./hooks";
-import { ArtworkOfTheDay } from "@/features/museum/ArtworkOfTheDay";
-
 import { OnThisDay, RandomMemories, RandomQuote } from "./Memories";
 
 /** Календарь месяца и воспоминания: «в этот день» и случайная подборка */
@@ -34,11 +35,11 @@ export function CalendarPage() {
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:px-8 lg:grid-cols-[minmax(0,1fr)_320px]">
         <section aria-label="Календарь">
           <div className="mb-4 flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight capitalize">
+            <PageTitle className="capitalize">
               <MonthPicker month={month} onPick={goTo}>
                 {formatMonth(month)}
               </MonthPicker>
-            </h1>
+            </PageTitle>
             <span className="ml-auto flex items-center gap-1">
               <IconButton label="Предыдущий месяц" onClick={() => goTo(shiftMonth(month, -1))}>
                 <ChevronLeft className="size-4" />
@@ -53,7 +54,7 @@ export function CalendarPage() {
         </section>
         <aside className="flex flex-col gap-6">
           <RandomQuote />
-          <ArtworkOfTheDay />
+          <Slot name="diaryCalendarAside" props={{}} />
           <OnThisDay on={today()} title="В этот день" />
           <RandomMemories />
         </aside>
@@ -70,9 +71,9 @@ function MonthGrid({ month }: { readonly month: Date }) {
   return (
     <div>
       {isError ? (
-        <p role="alert" className="mb-3 text-sm text-red-300">
+        <InlineNotice className="mb-3">
           Не удалось загрузить календарь: {error.message}
-        </p>
+        </InlineNotice>
       ) : null}
       <div className="grid grid-cols-7 gap-1 pb-1 text-center text-xs text-faint uppercase">
         {weekdayLabels().map((label) => (

@@ -14,12 +14,12 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
-from services.backup.crypto import MAGIC
-from services.backup.storage import BackupStorage
+from services.common.backup_format.crypto import MAGIC
+from services.common.backup_format.storage import BackupStorage
 
 ARCHIVE_NAME: Final = re.compile(r"^octopus-export-\d{8}-\d{6}(?:-\d+)?\.cexp$")
 INSTALLER_NAME: Final = re.compile(r"^octopus-installer-\d{8}-\d{6}-[0-9a-f]{4,40}(?:-\d+)?\.zip$")
-
+BUSY_DELETE: Final = "Дождись конца текущего задания: оно может читать этот файл"
 
 # Брошенные временные файлы загрузки и сборки установщика старше суток удаляются при запуске
 STALE_AGE: Final = timedelta(days=1)
@@ -41,7 +41,6 @@ class FileKind(StrEnum):
     INSTALLER = "installer"
 
 
-# Имя файла определяет его вид; сопоставление словарём, новый вид — новая запись
 NAME_PATTERNS: Final[dict[FileKind, re.Pattern[str]]] = {
     FileKind.ARCHIVE: ARCHIVE_NAME,
     FileKind.INSTALLER: INSTALLER_NAME,
@@ -51,6 +50,12 @@ NAME_PATTERNS: Final[dict[FileKind, re.Pattern[str]]] = {
 class StoredFileNotFoundError(Exception):
     """
     Файла с таким именем нет или имя не похоже на архив или установщик
+    """
+
+
+class FileBusyError(Exception):
+    """
+    Файл нельзя удалить, пока идёт задание: оно может его читать
     """
 
 
@@ -87,12 +92,18 @@ class ExportLibrary:
     класс нельзя прочитать или удалить ничего другого.
     """
 
-    def __init__(self, storage: BackupStorage, clock: Callable[[], datetime]) -> None:
+    def __init__(
+        self,
+        storage: BackupStorage,
+        clock: Callable[[], datetime],
+        busy: Callable[[], bool] = lambda: False,
+    ) -> None:
         """
-        Запомнить каталог архивов и часы для имён загруженных файлов
+        Запомнить каталог архивов, часы для имён загруженных файлов и признак задания
         """
         self._storage = storage
         self._clock = clock
+        self._busy = busy
 
     @property
     def directory(self) -> Path:
@@ -126,9 +137,12 @@ class ExportLibrary:
 
     def delete(self, name: str) -> None:
         """
-        Удалить архив или установщик
+        Удалить архив или установщик, если сейчас не идёт задание
         """
-        self.path(name).unlink(missing_ok=True)
+        path = self.path(name)
+        if self._busy():
+            raise FileBusyError(BUSY_DELETE)
+        path.unlink(missing_ok=True)
 
     async def save_upload(self, filename: str, chunks: AsyncIterator[bytes]) -> StoredFile:
         """

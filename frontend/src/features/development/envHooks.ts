@@ -1,10 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
+
+import { useSectionMutation } from "@/api/mutations";
 
 import { envApi, type EnvSetDraft } from "./envApi";
 import { developmentKeys } from "./hooks";
 
-export const envKeys = {
+const envKeys = {
   all: [...developmentKeys.all, "env"] as const,
   list: (projectId: string) => [...envKeys.all, projectId] as const,
 };
@@ -19,110 +20,69 @@ export function useEnvSets(projectId: string) {
   });
 }
 
-function useInvalidateEnv() {
-  const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: envKeys.all });
-}
-
-const showError = (error: Error) => toast.error(error.message);
-
 export function useCreateEnvSet(projectId: string) {
-  const invalidate = useInvalidateEnv();
-  return useMutation({
+  return useSectionMutation((draft: EnvSetDraft) => envApi.create({ projectId, ...draft }), {
     ...NO_CACHE,
-    mutationFn: (draft: EnvSetDraft) => envApi.create(projectId, draft),
-    onSuccess: async () => {
-      toast.success("Набор сохранён");
-      await invalidate();
-    },
-    onError: showError,
+    invalidate: envKeys.all,
+    success: "Набор сохранён",
   });
 }
 
 export function useUpdateEnvSet() {
-  const invalidate = useInvalidateEnv();
-  return useMutation({
-    ...NO_CACHE,
-    mutationFn: ({ id, changes }: { id: string; changes: Partial<EnvSetDraft> }) =>
-      envApi.update(id, changes),
-    onSuccess: async () => {
-      toast.success("Набор обновлён");
-      await invalidate();
-    },
-    onError: showError,
-  });
+  return useSectionMutation(
+    ({ id, changes }: { id: string; changes: Partial<EnvSetDraft> }) => envApi.update(id, changes),
+    { ...NO_CACHE, invalidate: envKeys.all, success: "Набор обновлён" },
+  );
 }
 
 export function useDeleteEnvSet() {
-  const invalidate = useInvalidateEnv();
-  return useMutation({
-    mutationFn: (id: string) => envApi.remove(id),
-    onSuccess: async () => {
-      toast.success("Набор удалён");
-      await invalidate();
-    },
-    onError: showError,
+  return useSectionMutation((id: string) => envApi.remove(id), {
+    invalidate: envKeys.all,
+    success: "Набор удалён",
   });
 }
 
 /** Значения открываются только по просьбе и живут в состоянии мутации */
 export function useRevealEnvSet() {
-  return useMutation({
-    ...NO_CACHE,
-    mutationFn: (id: string) => envApi.reveal(id),
-    onError: showError,
-  });
+  return useSectionMutation((id: string) => envApi.reveal(id), NO_CACHE);
+}
+
+interface EnvCopy {
+  readonly id: string;
+  readonly projectId: string;
+  readonly name: string;
+  readonly target: string;
 }
 
 /** Копия набора в другой проект: содержимое читается и сразу сохраняется заново */
 export function useCopyEnvSet() {
-  const invalidate = useInvalidateEnv();
-  return useMutation({
-    ...NO_CACHE,
-    mutationFn: async ({
-      id,
-      projectId,
-      name,
-      target,
-    }: {
-      id: string;
-      projectId: string;
-      name: string;
-      target: string;
-    }) => envApi.create(projectId, { name, target, content: await envApi.reveal(id) }),
-    onSuccess: async () => {
-      toast.success("Набор скопирован");
-      await invalidate();
-    },
-    onError: showError,
-  });
+  return useSectionMutation(
+    async ({ id, projectId, name, target }: EnvCopy) =>
+      envApi.create({ projectId, name, target, content: await envApi.reveal(id) }),
+    { ...NO_CACHE, invalidate: envKeys.all, success: "Набор скопирован" },
+  );
 }
 
 export function useCaptureEnv(projectId: string) {
-  const invalidate = useInvalidateEnv();
-  return useMutation({
-    mutationFn: ({ name, target }: { name: string; target: string }) =>
-      envApi.capture(projectId, name, target),
-    onSuccess: async (result) => {
-      toast.success(`${result.target} сохранён в набор: переменных ${result.keys.length}`);
-      await invalidate();
+  return useSectionMutation(
+    ({ name, target }: { name: string; target: string }) => envApi.capture(projectId, name, target),
+    {
+      invalidate: envKeys.all,
+      success: (_, result) => `${result.target} сохранён в набор: переменных ${result.keys.length}`,
     },
-    onError: showError,
-  });
+  );
 }
 
 export function useApplyEnv(projectId: string) {
-  return useMutation({
-    mutationFn: ({ id, target }: { id: string; target: string }) =>
-      envApi.apply(projectId, id, target),
-    onSuccess: (result) =>
-      toast.success(
+  return useSectionMutation(
+    ({ id, target }: { id: string; target: string }) => envApi.apply(projectId, id, target),
+    {
+      success: (_, result) =>
         `${result.target} записан: переменных ${result.keys.length}, было ${result.previousKeys.length}`,
-      ),
-    onError: showError,
-  });
+    },
+  );
 }
 
 export function useCompareEnv(projectId: string) {
-  return useMutation({ mutationFn: () => envApi.compare(projectId), onError: showError });
+  return useSectionMutation(() => envApi.compare(projectId));
 }

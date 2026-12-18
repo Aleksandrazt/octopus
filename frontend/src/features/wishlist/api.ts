@@ -1,13 +1,9 @@
 import { z } from "zod";
 
-import {
-  createdRecordSchema,
-  cursorPageSchema,
-  deletedRecordsSchema,
-  operationStatusSchema,
-} from "@/api/common";
+import { CrudClient } from "@/api/crud";
 import { gateway } from "@/api/gateway";
-import type { HttpClient } from "@/api/http";
+import type { HttpClient, Query } from "@/api/http";
+import { hasKey } from "@/lib/choices";
 
 /** Совпадают с WishPriority и WishStatus в services/wishlist/enums.py */
 export const WISH_PRIORITIES = ["low", "medium", "high"] as const;
@@ -17,7 +13,7 @@ export const WISH_STATUSES = ["planned", "in_progress", "purchased", "cancelled"
 export type WishStatus = (typeof WISH_STATUSES)[number];
 
 /** Совпадают с WishSortField в services/wishlist/schema/item.py */
-export type WishSortField = "title" | "created_at" | "priority" | "price" | "category";
+type WishSortField = "title" | "created_at" | "priority" | "price" | "category";
 export type SortDirection = "asc" | "desc";
 
 /** Сервис отдаёт деньги строкой с двумя знаками, чтобы не терять копейки */
@@ -51,19 +47,15 @@ const wishSchema = z
 
 export type Wish = z.output<typeof wishSchema>;
 
-const wishPageSchema = cursorPageSchema(wishSchema);
-
-export type WishPage = z.output<typeof wishPageSchema>;
-
 const categoriesSchema = z.array(z.object({ name: z.string(), count: z.number().int() }));
 
-export type CategoryUsage = z.output<typeof categoriesSchema>[number];
+type CategoryUsage = z.output<typeof categoriesSchema>[number];
 
 const totalsSchema = z.array(
   z.object({ currency: z.string(), total: moneySchema, count: z.number().int() }),
 );
 
-export type CurrencyTotal = z.output<typeof totalsSchema>[number];
+type CurrencyTotal = z.output<typeof totalsSchema>[number];
 
 export interface WishFilter {
   readonly search?: string;
@@ -93,59 +85,33 @@ export interface WishDraft {
 const PAGE_SIZE = 50;
 const BASE_PATH = "/wishlist";
 
-/**
- * Параметры фильтра в формате WishFilter. Списки уходят повторяющимися параметрами,
- * поэтому строку запроса собираем сами, а не через Query с одним значением на ключ
- */
-function filterParams(filter: WishFilter): URLSearchParams {
-  const params = new URLSearchParams();
-  if (filter.search) {
-    params.set("search", filter.search);
-  }
-  if (filter.category) {
-    params.set("category", filter.category);
-  }
-  filter.statuses?.forEach((status) => params.append("status", status));
-  filter.priorities?.forEach((priority) => params.append("priority", priority));
-  return params;
-}
-
-function withQuery(path: string, params: URLSearchParams): string {
-  const query = params.toString();
-  return query ? `${path}?${query}` : path;
+/** Параметры фильтра в формате WishFilter: списки уходят повторяющимися параметрами */
+function filterQuery(filter: WishFilter): Query {
+  return {
+    search: filter.search || undefined,
+    category: filter.category || undefined,
+    status: filter.statuses,
+    priority: filter.priorities,
+  };
 }
 
 /** Клиент маршрутов /wishlist в Gateway */
-export class WishlistApi {
-  constructor(private readonly client: HttpClient) {}
+class WishlistApi extends CrudClient<Wish, WishDraft> {
+  constructor(client: HttpClient) {
+    super(client, `${BASE_PATH}/items`, wishSchema);
+  }
 
   list(filter: WishFilter, sort: WishSort, cursor?: string, signal?: AbortSignal) {
-    const params = filterParams(filter);
-    params.set("sort_by", sort.field);
-    params.set("direction", sort.direction);
-    params.set("limit", String(PAGE_SIZE));
-    if (cursor) {
-      params.set("cursor", cursor);
-    }
-    return this.client.get(withQuery(`${BASE_PATH}/items`, params), wishPageSchema, { signal });
-  }
-
-  read(id: string, signal?: AbortSignal): Promise<Wish> {
-    return this.client.get(`${BASE_PATH}/items/${id}`, wishSchema, { signal });
-  }
-
-  create(draft: WishDraft): Promise<string> {
-    return this.client.post(`${BASE_PATH}/items`, createdRecordSchema, { body: toPayload(draft) });
-  }
-
-  update(id: string, changes: Partial<WishDraft>): Promise<void> {
-    return this.client.patch(`${BASE_PATH}/items/${id}`, operationStatusSchema, {
-      body: toPayload(changes),
-    });
-  }
-
-  remove(ids: ReadonlyArray<string>): Promise<number> {
-    return this.client.post(`${BASE_PATH}/items/bulk-delete`, deletedRecordsSchema, { body: ids });
+    return this.page(
+      {
+        ...filterQuery(filter),
+        sort_by: sort.field,
+        direction: sort.direction,
+        limit: PAGE_SIZE,
+        cursor,
+      },
+      signal,
+    );
   }
 
   categories(signal?: AbortSignal): Promise<CategoryUsage[]> {
@@ -153,9 +119,14 @@ export class WishlistApi {
   }
 
   totals(filter: WishFilter, signal?: AbortSignal): Promise<CurrencyTotal[]> {
-    return this.client.get(withQuery(`${BASE_PATH}/totals`, filterParams(filter)), totalsSchema, {
+    return this.client.get(`${BASE_PATH}/totals`, totalsSchema, {
+      query: filterQuery(filter),
       signal,
     });
+  }
+
+  protected override toPayload(fields: Partial<WishDraft>) {
+    return toPayload(fields);
   }
 }
 
@@ -170,7 +141,9 @@ export function toPayload({ targetDate, ...rest }: Partial<WishDraft>) {
  */
 export function changedFields(initial: WishDraft, draft: WishDraft): Partial<WishDraft> {
   return Object.fromEntries(
-    Object.entries(draft).filter(([key, value]) => initial[key as keyof WishDraft] !== value),
+    Object.entries(draft).filter(
+      ([key, value]) => (hasKey(initial, key) ? initial[key] : undefined) !== value,
+    ),
   );
 }
 

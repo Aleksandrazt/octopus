@@ -12,9 +12,9 @@ from contextlib import nullcontext, suppress
 from pathlib import Path
 from tempfile import TemporaryFile
 from time import monotonic
-from typing import IO, Any
+from typing import IO, Any, Final
 
-USE_PROCESS_GROUP = sys.platform != "win32"
+USE_PROCESS_GROUP: Final = sys.platform != "win32"
 
 type ProcessStream = int | IO[Any] | None
 

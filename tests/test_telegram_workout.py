@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from services.telegram.bot import BotService
+from services.telegram.sections import Sections
 from services.telegram.workout import (
     NO_EXERCISE,
     NO_TEMPLATE,
@@ -93,7 +94,7 @@ class FakeDiary:
             :limit
         ]
 
-    async def create_entry(
+    async def add_template_entry(
         self, day: date, title: str, template_id: str, values: Mapping[str, Any]
     ) -> str:
         entry_id = f"entry-{len(self.entries)}"
@@ -126,7 +127,7 @@ async def diary_with_history() -> FakeDiary:
     Дневник с прошлой тренировкой
     """
     diary = FakeDiary()
-    await diary.create_entry(PAST, "Тренировка", SPORT, {"exercises": PAST_ROWS})
+    await diary.add_template_entry(PAST, "Тренировка", SPORT, {"exercises": PAST_ROWS})
     return diary
 
 
@@ -196,7 +197,7 @@ async def test_bot_runs_workout_from_menu_button():
     diary = await diary_with_history()
     messenger = FakeMessenger()
     service = BotService(
-        messenger, None, None, ZoneInfo("Europe/Moscow"), clock=lambda zone: DAY, workout=diary
+        messenger, Sections(workout=diary), ZoneInfo("Europe/Moscow"), clock=lambda zone: DAY
     )
 
     for text in ("🏋 Зал", "2", "0 15 2", "зал жим 40х10"):

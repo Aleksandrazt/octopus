@@ -5,21 +5,21 @@
 from collections.abc import Mapping
 from typing import Final
 
+from services.roadmap.board import RoadmapData, TaskEntry
 from services.roadmap.enums import TaskKind
-from services.roadmap.schema import Roadmap, Task
 
 DOCUMENT_TITLE: Final = "Командный центр «Осьминога»"
 KIND_TITLES: Final[Mapping[TaskKind, str]] = {TaskKind.PLAN: "Планы", TaskKind.BUG: "Баги"}
 
 
-def task_line(task: Task) -> str:
+def task_line(task: TaskEntry) -> str:
     """
     Строка записи с флажком «сделано»
     """
     return f"- [{'x' if task.done else ' '}] {task.text}"
 
 
-def kind_block(roadmap: Roadmap, kind: TaskKind) -> list[str]:
+def kind_block(roadmap: RoadmapData, kind: TaskKind) -> list[str]:
     """
     Раздел одного вида: сервисы с записями, пустые пропускаются
     """
@@ -31,7 +31,7 @@ def kind_block(roadmap: Roadmap, kind: TaskKind) -> list[str]:
     return lines
 
 
-def render_markdown(roadmap: Roadmap) -> str:
+def render_markdown(roadmap: RoadmapData) -> str:
     """
     Документ целиком: заголовок, планы и баги
     """

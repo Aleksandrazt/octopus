@@ -1,11 +1,7 @@
 import { z } from "zod";
 
-import {
-  createdRecordSchema,
-  cursorPageSchema,
-  deletedRecordsSchema,
-  operationStatusSchema,
-} from "@/api/common";
+import { createdRecordSchema, type CursorPage, operationStatusSchema } from "@/api/common";
+import { CrudClient } from "@/api/crud";
 import { API_BASE_URL, gateway } from "@/api/gateway";
 import type { HttpClient } from "@/api/http";
 
@@ -45,14 +41,14 @@ export type ListRow = z.output<typeof listRowSchema>;
 export type FieldValue = z.output<typeof fieldValueSchema>;
 export type FieldValues = Readonly<Record<string, FieldValue>>;
 
-export const COLUMN_KINDS = ["number", "text", "choice"] as const;
-export const FIELD_KINDS = [...COLUMN_KINDS, "list"] as const;
+const COLUMN_KINDS = ["number", "text", "choice"] as const;
+const FIELD_KINDS = [...COLUMN_KINDS, "list"] as const;
 export type ColumnKind = (typeof COLUMN_KINDS)[number];
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
-export const REQUIRED_MEDIA = ["photo", "video"] as const;
+const REQUIRED_MEDIA = ["photo", "video"] as const;
 export type RequiredMedia = (typeof REQUIRED_MEDIA)[number];
-export const DISPLAYS = ["default", "quote"] as const;
+const DISPLAYS = ["default", "quote"] as const;
 export type Display = (typeof DISPLAYS)[number];
 
 /** Варианты выбора, например группы мышц; у других видов их нет */
@@ -172,7 +168,6 @@ const entrySchema = z
 export type Entry = z.output<typeof entrySchema>;
 
 const entriesSchema = z.array(entrySchema);
-const entryPageSchema = cursorPageSchema(entrySchema);
 
 const calendarDaySchema = z
   .object({
@@ -200,7 +195,7 @@ const foundPhotoSchema = z
     entryDate: entry_date,
   }));
 
-export type FoundPhoto = z.output<typeof foundPhotoSchema>;
+type FoundPhoto = z.output<typeof foundPhotoSchema>;
 
 const tagsSchema = z.array(z.object({ name: z.string(), count: z.number().int() }));
 
@@ -215,10 +210,10 @@ export interface EntryDraft {
   readonly values: FieldValues;
 }
 
-export const EMPTY_DRAFT: EntryDraft = { title: null, text: null, templateId: null, values: {} };
-
-function entryBody({ templateId, ...rest }: EntryDraft) {
-  return { ...rest, template_id: templateId };
+/** Новая запись: черновик и день, к которому она относится */
+export interface DatedEntryDraft extends EntryDraft {
+  /** День записи в формате YYYY-MM-DD */
+  readonly date: string;
 }
 
 export interface PhotoChanges {
@@ -242,14 +237,19 @@ export function photoSrc(contentUrl: string): string {
   return `${API_BASE_URL}${contentUrl}`;
 }
 
-/** Клиент маршрутов /diary в Gateway */
 /** Ответ загрузки: такой же файл уже был в этом дне — сервис вернул имеющееся фото */
 const addedPhotoSchema = z.object({ id: z.uuid(), duplicate: z.boolean().default(false) });
 
-export type AddedPhoto = z.output<typeof addedPhotoSchema>;
+type AddedPhoto = z.output<typeof addedPhotoSchema>;
 
-export class DiaryApi {
-  constructor(private readonly client: HttpClient) {}
+/**
+ * Клиент маршрутов /diary в Gateway. Записи дня ходят по типовым маршрутам CRUD:
+ * в теле дата записи — entry_date, шаблон — template_id
+ */
+class DiaryApi extends CrudClient<Entry, DatedEntryDraft> {
+  constructor(client: HttpClient) {
+    super(client, "/diary/entries", entrySchema);
+  }
 
   calendar(year: number, month: number, signal?: AbortSignal): Promise<CalendarDay[]> {
     return this.client.get("/diary/calendar", calendarSchema, { query: { year, month }, signal });
@@ -258,7 +258,7 @@ export class DiaryApi {
   /** Записи одного дня в порядке создания */
   async day(date: string, signal?: AbortSignal): Promise<Entry[]> {
     const query = { date_from: date, date_to: date, direction: "asc", limit: DAY_PAGE_SIZE };
-    const page = await this.client.get("/diary/entries", entryPageSchema, { query, signal });
+    const page = await this.page(query, signal);
     return [...page.items];
   }
 
@@ -273,23 +273,15 @@ export class DiaryApi {
         limit: MAX_PAGE_SIZE,
         ...(cursor ? { cursor } : {}),
       };
-      const page = await this.client.get("/diary/entries", entryPageSchema, { query, signal });
+      const page: CursorPage<Entry> = await this.page(query, signal);
       entries.push(...page.items);
       cursor = page.nextCursor;
     } while (cursor);
     return entries;
   }
 
-  create(date: string, draft: EntryDraft = EMPTY_DRAFT): Promise<string> {
-    return this.client.post("/diary/entries", createdRecordSchema, {
-      body: { entry_date: date, ...entryBody(draft) },
-    });
-  }
-
-  update(id: string, draft: EntryDraft): Promise<void> {
-    return this.client.patch(`/diary/entries/${id}`, operationStatusSchema, {
-      body: entryBody(draft),
-    });
+  protected override toPayload({ date, templateId, ...rest }: Partial<DatedEntryDraft>) {
+    return { entry_date: date, ...rest, template_id: templateId };
   }
 
   templates(signal?: AbortSignal): Promise<Template[]> {
@@ -310,10 +302,6 @@ export class DiaryApi {
 
   deleteTemplate(id: string): Promise<void> {
     return this.client.delete(`/diary/templates/${id}`, operationStatusSchema);
-  }
-
-  remove(ids: ReadonlyArray<string>): Promise<number> {
-    return this.client.post("/diary/entries/bulk-delete", deletedRecordsSchema, { body: ids });
   }
 
   addPhoto(entryId: string, { file, caption, tags = [] }: NewPhoto): Promise<AddedPhoto> {

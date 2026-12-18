@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, ImagePlus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { buttonClassName } from "@/components/ui";
 import { IconButton } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
@@ -36,7 +37,9 @@ export function IllustrationsTab({ publication }: { readonly publication: Public
     >
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <label className="inline-flex h-8 shrink-0 cursor-pointer items-center whitespace-nowrap gap-1.5 rounded-md border border-line bg-panel px-3 text-sm hover:bg-raised">
+          <label
+            className={buttonClassName({ className: "shrink-0 cursor-pointer whitespace-nowrap" })}
+          >
             <ImagePlus className="size-4" />
             Добавить картинки
             <input
@@ -142,7 +145,7 @@ function IllustrationCard({
         <IconButton
           label={`Удалить: ${name}`}
           disabled={remove.isPending}
-          className="ml-auto hover:text-red-300"
+          className="ml-auto hover:text-danger"
           onClick={() => remove.mutate(illustration.id)}
         >
           <Trash2 className="size-3.5" />

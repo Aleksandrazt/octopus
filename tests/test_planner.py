@@ -15,20 +15,22 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from services.common.errors import IntegrationError
+from services.common.errors import IntegrationUnavailable
 from services.common.secrets import ServiceRecord
 from services.planner.calendar.account import Account, AppleAccounts
 from services.planner.calendar.caldav import ERROR_AUTH, CalDavCalendar
 from services.planner.calendar.ics import day_events
+from services.planner.config import fallback_account
 from services.planner.contracts import (
     CalendarDay,
     CalendarEvent,
     CalendarSnapshot,
     CalendarUnavailableError,
     SourceUnavailableError,
+    Suggestion,
     SuggestionGroup,
 )
-from services.planner.enums import Frequency
+from services.planner.enums import Frequency, PlanSource
 from services.planner.recurrence import occurs_on
 from services.planner.schema.day import DayQuery
 from services.planner.schema.plan import (
@@ -243,7 +245,7 @@ class Records:
         Вернуть запись по ключу или сообщить о недоступности
         """
         if self.error:
-            raise IntegrationError(503, "Credentials недоступен")
+            raise IntegrationUnavailable("Credentials недоступен")
         return self.records.get(key)
 
 
@@ -251,28 +253,40 @@ ACCOUNT = Account("me@icloud.test", "abcd-efgh-ijkl-mnop")
 APPLE = {"appleid": ServiceRecord(value=" abcd-efgh-ijkl-mnop ", username="me@icloud.test")}
 
 
-def accounts(records: dict[str, ServiceRecord], env: dict[str, str] | None = None):
+def accounts(records: dict[str, ServiceRecord], fallback: Account | None = None):
     """
-    Учётные записи Apple из записей Credentials и окружения
+    Учётные записи Apple из записей Credentials и запасной учётной записи из настроек
     """
-    return AppleAccounts(Records(records), "appleid", env or {})
+    return AppleAccounts(Records(records), "appleid", fallback)
+
+
+def test_fallback_account_needs_both_variables(monkeypatch):
+    """
+    Запасная учётная запись iCloud берётся из окружения, только когда заданы обе переменные
+    """
+    monkeypatch.setenv("APPLE_ID", " env@icloud.test ")
+    monkeypatch.setenv("APPLE_APP_PASSWORD", "pass")
+    assert fallback_account() == Account("env@icloud.test", "pass")
+    monkeypatch.setenv("APPLE_APP_PASSWORD", " ")
+    assert fallback_account() is None
 
 
 @pytest.mark.anyio
 async def test_apple_account_from_login_record_or_environment():
     """
-    Взять Apple ID из логина записи, без записи — из окружения, без логина — подсказать
+    Взять Apple ID из логина записи, без записи — запасную из настроек, без логина — подсказать
     """
     account = await accounts(APPLE).account()
     assert account == Account("me@icloud.test", "abcd-efgh-ijkl-mnop")
-    env = {"APPLE_ID": "env@icloud.test", "APPLE_APP_PASSWORD": "pass"}
-    assert (await accounts({}, env).account()) == Account("env@icloud.test", "pass")
+    fallback = Account("env@icloud.test", "pass")
+    assert (await accounts({}, fallback).account()) == fallback
+    assert (await accounts(APPLE, fallback).account()) == account
     assert await accounts({}).account() is None
     without_login = {"appleid": ServiceRecord(value="pass")}
     with pytest.raises(CalendarUnavailableError, match="нет логина"):
         await accounts(without_login).account()
     with pytest.raises(CalendarUnavailableError, match="Хранилище"):
-        await AppleAccounts(Records({}, error=True), "appleid", {}).account()
+        await AppleAccounts(Records({}, error=True), "appleid", None).account()
 
 
 def caldav_server(seen: list[tuple[str, str]], status: int = 207):
@@ -650,6 +664,90 @@ async def test_suggestions_treat_unexpected_answer_as_unavailable():
         result = await service.collect()
     assert result.groups == []
     assert [failure.error for failure in result.failures] == ["Трекер прислал непонятный ответ"]
+
+
+def broken_items(path: str):
+    """
+    Ответ, где у раздела с путём path позиции без обязательных полей, а у остальных — списки
+    """
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        """
+        Испортить позиции одного раздела
+        """
+        if request.url.path == path:
+            return httpx.Response(200, json={"items": [{"title": "Без вида и id"}]})
+        return listing(request)
+
+    return answer
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("path", "broken", "answered"),
+    [
+        ("/tracker/items", ("tracker", "Трекер"), "publications_in_progress"),
+        ("/publications", ("publications", "Публикации"), "reading"),
+    ],
+)
+async def test_malformed_items_of_one_source_keep_others(path, broken, answered):
+    """
+    Позиции без обязательных полей у Трекера или Публикаций — сбой этого раздела,
+    подсказки другого раздела остаются
+    """
+    async with httpx.AsyncClient(transport=httpx.MockTransport(broken_items(path))) as http:
+        service = SuggestionService(
+            [HttpTracker(http, "http://tracker.test"), HttpPublications(http, "http://pub.test")],
+            BUDGET,
+        )
+        result = await service.collect()
+    source, title = broken
+    assert [(f.source, f.error) for f in result.failures] == [
+        (source, f"{title} прислал непонятный ответ")
+    ]
+    assert answered in {group.key for group in result.groups}
+
+
+class MalformedSource:
+    """
+    Источник подсказок, который сам не разобрал ответ раздела
+    """
+
+    name = "care"
+
+    async def suggestions(self) -> list[SuggestionGroup]:
+        """
+        Упасть на разборе ответа
+        """
+        raise KeyError("title")
+
+
+class StaticSource:
+    """
+    Источник подсказок с одной готовой группой
+    """
+
+    name = "tracker"
+
+    async def suggestions(self) -> list[SuggestionGroup]:
+        """
+        Вернуть группу с одним делом
+        """
+        item = Suggestion(title="Почитать", source=PlanSource.TRACKER, source_ref="t1")
+        return [SuggestionGroup("static", "Готовое", [item])]
+
+
+@pytest.mark.anyio
+async def test_parse_error_of_source_becomes_failure():
+    """
+    Необработанная ошибка разбора ответа источника не роняет подсказки остальных
+    """
+    service = SuggestionService([MalformedSource(), StaticSource()], BUDGET)
+    result = await service.collect()
+    assert [(f.source, f.error) for f in result.failures] == [
+        ("care", "Раздел прислал непонятный ответ")
+    ]
+    assert [group.key for group in result.groups] == ["static"]
 
 
 def roadmap_task(id_: str, area: str, text: str, *, done: bool = False, kind: str = "plan"):

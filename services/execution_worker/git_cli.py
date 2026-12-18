@@ -6,14 +6,15 @@ import os
 import subprocess
 from pathlib import Path
 from time import monotonic
+from typing import Final
 
 from pydantic import JsonValue
 
 from services.common.timeouts import git_command_timeout
 from services.execution_worker.process import capture_stdout
 
-OUTPUT_LIMIT = 64 * 1024
-OUTPUT_LIMIT_LABEL = f"{OUTPUT_LIMIT // 1024} КиБ"
+OUTPUT_LIMIT: Final = 64 * 1024
+OUTPUT_LIMIT_LABEL: Final = f"{OUTPUT_LIMIT // 1024} КиБ"
 
 
 class GitOperationError(Exception):

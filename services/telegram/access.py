@@ -2,9 +2,9 @@
 Настройки бота из Credentials и правило, кому бот отвечает
 """
 
-import os
 import re
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Final, Protocol
 
 from services.telegram.contracts import BotSettings, Incoming
@@ -15,6 +15,9 @@ USERS_VARIABLE: Final = "TELEGRAM_ALLOWED_USERS"
 WATCH_URL_VARIABLE: Final = "TELEGRAM_WATCH_URL"
 WATCH_URL_SCHEMES: Final = ("http://", "https://")
 USER_ID_SEPARATORS: Final = re.compile(r"[\s,;]+")
+# Переменные окружения, которые подменяют пустые записи Credentials
+FALLBACK_VARIABLES: Final = (TOKEN_VARIABLE, USERS_VARIABLE, WATCH_URL_VARIABLE)
+NO_FALLBACK: Final[Mapping[str, str]] = MappingProxyType({})
 
 
 class SecretValues(Protocol):
@@ -42,7 +45,7 @@ def parse_user_ids(value: str) -> frozenset[int]:
 
 class CredentialsBotSettings:
     """
-    Токен и допущенные пользователи из Credentials, иначе из окружения
+    Токен и допущенные пользователи из Credentials, иначе из значений окружения
 
     Значения читаются при каждом обращении: замена токена или списка пользователей
     подхватывается без перезапуска сервиса.
@@ -54,10 +57,11 @@ class CredentialsBotSettings:
         token_key: str,
         users_key: str,
         watch_url_key: str = "",
-        env: Mapping[str, str] = os.environ,
+        env: Mapping[str, str] = NO_FALLBACK,
     ) -> None:
         """
-        Запомнить источник значений, машинные ключи записей и окружение
+        Запомнить источник значений, машинные ключи записей и запасные значения окружения,
+        прочитанные при сборке приложения
         """
         self._secrets = secrets
         self._token_key = token_key

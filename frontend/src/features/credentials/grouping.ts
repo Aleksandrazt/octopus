@@ -7,6 +7,14 @@ interface SecretSection {
   readonly secrets: ReadonlyArray<Secret>;
 }
 
+/** Группы по алфавиту, «Без группы» — последней */
+function compareGroups(a: string, b: string): number {
+  if (a === NO_GROUP || b === NO_GROUP) {
+    return Number(a === NO_GROUP) - Number(b === NO_GROUP);
+  }
+  return a.localeCompare(b, "ru");
+}
+
 /** Разложить записи по группам: группы по алфавиту, записи без группы в конце */
 export function groupSecrets(secrets: ReadonlyArray<Secret>): ReadonlyArray<SecretSection> {
   const byGroup = new Map<string, Secret[]>();
@@ -14,8 +22,6 @@ export function groupSecrets(secrets: ReadonlyArray<Secret>): ReadonlyArray<Secr
     const title = secret.group ?? NO_GROUP;
     byGroup.set(title, [...(byGroup.get(title) ?? []), secret]);
   }
-  const titles = [...byGroup.keys()].sort((a, b) =>
-    a === NO_GROUP ? 1 : b === NO_GROUP ? -1 : a.localeCompare(b, "ru"),
-  );
+  const titles = [...byGroup.keys()].sort(compareGroups);
   return titles.map((title) => ({ title, secrets: byGroup.get(title) ?? [] }));
 }

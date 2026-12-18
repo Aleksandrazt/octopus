@@ -3,12 +3,13 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { mockWish, resetWishes, wishes } from "@/mocks/wishlist";
+import { formatShortDay } from "@/lib/dates";
 import { apiUrl } from "@/mocks/url";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
 
 import { currencyName, groupByCategory, groupByCurrency } from "./grouping";
-import { formatDate, formatMoney, linkHost } from "./options";
+import { formatMoney, linkHost } from "./options";
 
 const sneakers = mockWish({
   title: "Кроссовки",
@@ -359,7 +360,7 @@ describe("вспомогательные функции покупок", () => {
     expect(money("18490.50", "RUB")).toBe("18 490,50 ₽");
     expect(money("18490.00", "RUB")).toBe("18 490 ₽");
     expect(money("189.9", "USD")).toBe("189,90 $");
-    expect(formatDate("2026-11-20")).toBe("20 ноября 2026");
+    expect(formatShortDay("2026-11-20")).toBe("20 ноября 2026");
     expect(linkHost("not a url")).toBe("not a url");
   });
 

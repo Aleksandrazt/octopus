@@ -6,7 +6,7 @@ import { API_BASE_URL, gateway } from "@/api/gateway";
 import type { HttpClient } from "@/api/http";
 
 /** Совпадает с TaskKind в services/roadmap/enums.py */
-export const TASK_KINDS = ["plan", "bug"] as const;
+const TASK_KINDS = ["plan", "bug"] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
 
 const taskSchema = z.object({
@@ -53,7 +53,7 @@ export interface TaskChanges {
 }
 
 /** Планы и баги командного центра через Gateway */
-export class RoadmapApi {
+class RoadmapApi {
   constructor(private readonly client: HttpClient) {}
 
   read(signal?: AbortSignal): Promise<Roadmap> {
@@ -173,7 +173,6 @@ const logEntrySchema = z
     durationMs: duration_ms,
   }));
 
-export type ServiceSnapshot = z.output<typeof snapshotSchema>;
 export type ServiceState = z.output<typeof serviceStateSchema>;
 export type LogEntry = z.output<typeof logEntrySchema>;
 
@@ -186,7 +185,7 @@ export interface LogFilters {
 }
 
 /** Нагрузка и журналы сервисов через Gateway */
-export class MonitoringApi {
+class MonitoringApi {
   constructor(private readonly client: HttpClient) {}
 
   services(signal?: AbortSignal): Promise<ServiceState[]> {

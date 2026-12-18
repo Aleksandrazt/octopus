@@ -1,9 +1,9 @@
 /** Ограничения тегов совпадают с Tags в services/diary/schema/entry.py */
 export const MAX_TAGS = 20;
-export const MAX_TAG_LENGTH = 50;
+const MAX_TAG_LENGTH = 50;
 
 /** Приводит тег к виду, в котором его хранит сервис: без пробелов по краям, в нижнем регистре */
-export function normalizeTag(value: string): string {
+function normalizeTag(value: string): string {
   return value.trim().toLowerCase().slice(0, MAX_TAG_LENGTH);
 }
 

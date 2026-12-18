@@ -81,3 +81,15 @@ class UpdateTask(BaseModel):
     done: bool | MISSING = MISSING
     area: Area | MISSING = MISSING
     position: Position | MISSING = MISSING
+
+
+class ImageSlot(BaseModel):
+    """
+    Метаданные нового скриншота для сохранения в базе
+    """
+
+    id_: UUID
+    task_id: UUID
+    content_type: str
+    size: int
+    position: int

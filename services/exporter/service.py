@@ -13,15 +13,16 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final, Protocol
 
-from services.backup.archive import ArchiveWriter
-from services.backup.crypto import (
+from services.common.backup_format.archive import ArchiveWriter
+from services.common.backup_format.crypto import (
     BackupCryptoError,
     DecryptingReader,
     EncryptingWriter,
     WrongPassphraseError,
 )
-from services.backup.storage import BackupNotFoundError, BackupStorage
-from services.db_init.config import ConfigError
+from services.common.backup_format.passphrase import WeakPassphraseError, require_strong
+from services.common.backup_format.storage import BackupNotFoundError, BackupStorage
+from services.common.db.admin import ConfigError
 from services.exporter.archive import (
     BlockEntry,
     BlockLayout,
@@ -66,6 +67,7 @@ SERVICE_ERRORS: Final = (
     ExchangeError,
     ExportArchiveError,
     ExportMountError,
+    WeakPassphraseError,
 )
 
 
@@ -209,12 +211,20 @@ class ExportService:
         schemas = self._database.installed([spec.schema for spec in self._blocks.values()])
         return [name for name, spec in self._blocks.items() if spec.schema in schemas]
 
+    @staticmethod
+    def check_passphrase(passphrase: str) -> None:
+        """
+        Проверить пароль нового архива до постановки задания
+        """
+        require_strong(passphrase)
+
     def export(self, passphrase: str, selected: Sequence[str] = ()) -> CreatedExport:
         """
         Выгрузить выбранные блоки (по умолчанию все установленные) в новый архив
 
         Архив пишется во временный файл .part и получает итоговое имя только целиком.
         """
+        self.check_passphrase(passphrase)
         specs = self._export_selection(selected)
         self._check_export_mounts(specs)
         now = self._clock()

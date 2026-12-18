@@ -1,39 +1,28 @@
-import { Archive, CalendarCheck, Megaphone, Pin, Trash2 } from "lucide-react";
+import { Archive, CalendarCheck, Pin, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router";
+import { toast } from "sonner";
 
 import {
-  Button,
-  buttonClassName,
   Chip,
   ConfirmButton,
   Dialog,
   Field,
+  InlineNotice,
   Input,
   SaveState,
   Select,
+  ChoiceSelect,
   Textarea,
 } from "@/components/ui";
 import { useAutosave, useLeaveWarning } from "@/lib/autosave";
+import { errorText } from "@/lib/errors";
+import { ignoreHandled } from "@/lib/promises";
+import { parseTags } from "@/lib/tags";
 
-import { GOAL_STATUSES, HORIZONS, NOTE_KINDS, type Note } from "./api";
-import {
-  useChangeNote,
-  useDeleteNote,
-  useDraftPost,
-  useFolders,
-  useNote,
-  useNotesFeatures,
-  useSaveNote,
-} from "./hooks";
-import {
-  BODY_LENGTH,
-  GOAL_STATUS_LABELS,
-  HORIZON_LABELS,
-  KIND_VIEWS,
-  noteHeading,
-  parseTags,
-} from "./options";
+import { NOTE_KINDS, type Note } from "./api";
+import { useChangeNote, useDeleteNote, useFolders, useNote, useSaveNote } from "./hooks";
+import { BODY_LENGTH, KIND_VIEWS, noteHeading } from "./options";
+import { GoalFields, PostDraftButton } from "./NoteGoalFields";
 import { StepsEditor } from "./StepsEditor";
 
 const TITLE_LENGTH = 200;
@@ -54,9 +43,7 @@ export function NoteEditor({ id, onClose }: NoteEditorProps) {
     return (
       <Dialog open onOpenChange={close} title="Запись" closeOnOutsideClick>
         {isError ? (
-          <p role="alert" className="text-sm text-red-300">
-            Не удалось открыть запись: {error.message}
-          </p>
+          <InlineNotice>Не удалось открыть запись: {error.message}</InlineNotice>
         ) : (
           <p className="text-sm text-muted">Загрузка…</p>
         )}
@@ -75,6 +62,11 @@ interface NoteFormProps {
  * Редактор записи. Заголовок и текст сохраняются сами после паузы во вводе, теги —
  * при уходе из поля, остальное — сразу при выборе
  */
+/** Правка не досохранилась после закрытия записи: подписи «Не сохранено» уже не видно */
+function reportLeaveError(error: unknown) {
+  toast.error(errorText(error, "Правки записи не сохранены"));
+}
+
 function NoteForm({ note, onClose }: NoteFormProps) {
   const [title, setTitle] = useState(note.title ?? "");
   const [body, setBody] = useState(note.body);
@@ -84,10 +76,19 @@ function NoteForm({ note, onClose }: NoteFormProps) {
   const remove = useDeleteNote();
   const folders = useFolders().data ?? [];
 
-  const titleSave = useAutosave(title, note.title ?? "", (value) =>
-    save.mutateAsync({ title: value.trim() || null }),
+  // Автосохранение записей молчит, пока видна подпись; после ухода сбой виден уведомлением
+  const titleSave = useAutosave(
+    title,
+    note.title ?? "",
+    (value) => save.mutateAsync({ title: value.trim() || null }),
+    reportLeaveError,
   );
-  const bodySave = useAutosave(body, note.body, (value) => save.mutateAsync({ body: value }));
+  const bodySave = useAutosave(
+    body,
+    note.body,
+    (value) => save.mutateAsync({ body: value }),
+    reportLeaveError,
+  );
   const dirty = titleSave.dirty || bodySave.dirty;
   useLeaveWarning(dirty);
 
@@ -110,8 +111,8 @@ function NoteForm({ note, onClose }: NoteFormProps) {
           failed={titleSave.failed || bodySave.failed}
           dirty={dirty}
           onRetry={() => {
-            void titleSave.flush().catch(() => undefined);
-            void bodySave.flush().catch(() => undefined);
+            ignoreHandled(titleSave.flush());
+            ignoreHandled(bodySave.flush());
           }}
           note={!title.trim() && !body.trim() ? "Пустую запись не сохранить" : undefined}
         />
@@ -121,17 +122,13 @@ function NoteForm({ note, onClose }: NoteFormProps) {
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Вид">
             {(control) => (
-              <Select
+              <ChoiceSelect
                 {...control}
+                choices={NOTE_KINDS}
+                label={(kind) => KIND_VIEWS[kind].label}
                 value={note.kind}
-                onChange={(event) => change.mutate({ kind: event.target.value as Note["kind"] })}
-              >
-                {NOTE_KINDS.map((kind) => (
-                  <option key={kind} value={kind}>
-                    {KIND_VIEWS[kind].label}
-                  </option>
-                ))}
-              </Select>
+                onChoose={(kind) => change.mutate({ kind })}
+              />
             )}
           </Field>
           <Field label="Папка">
@@ -234,81 +231,3 @@ function NoteForm({ note, onClose }: NoteFormProps) {
 }
 
 /** Состояние цели, горизонт и срок */
-function GoalFields({ note }: { readonly note: Note }) {
-  const change = useChangeNote(note.id);
-  return (
-    <div className="grid gap-3 sm:grid-cols-3">
-      <Field label="Состояние цели">
-        {(control) => (
-          <Select
-            {...control}
-            value={note.goalStatus ?? "active"}
-            onChange={(event) =>
-              change.mutate({ goalStatus: event.target.value as Note["goalStatus"] })
-            }
-          >
-            {GOAL_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {GOAL_STATUS_LABELS[status]}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
-      <Field label="Горизонт">
-        {(control) => (
-          <Select
-            {...control}
-            value={note.horizon ?? ""}
-            onChange={(event) =>
-              change.mutate({ horizon: (event.target.value || null) as Note["horizon"] })
-            }
-          >
-            <option value="">Не задан</option>
-            {HORIZONS.map((horizon) => (
-              <option key={horizon} value={horizon}>
-                {HORIZON_LABELS[horizon]}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
-      <Field label="Срок">
-        {(control) => (
-          <Input
-            {...control}
-            type="date"
-            value={note.targetDate ?? ""}
-            onChange={(event) => change.mutate({ targetDate: event.target.value || null })}
-          />
-        )}
-      </Field>
-    </div>
-  );
-}
-
-/**
- * Заготовка поста в «Публикациях». Есть — ссылка на неё; публикации не подключены —
- * кнопки нет совсем
- */
-function PostDraftButton({ note }: { readonly note: Note }) {
-  const features = useNotesFeatures().data;
-  const draft = useDraftPost(note.id);
-  if (note.publicationId) {
-    return (
-      <Link to={`/publications/${note.publicationId}`} className={buttonClassName({})}>
-        <Megaphone className="size-4" />
-        Открыть заготовку поста
-      </Link>
-    );
-  }
-  if (!features?.publications) {
-    return null;
-  }
-  return (
-    <Button disabled={draft.isPending} onClick={() => draft.mutate()}>
-      <Megaphone className="size-4" />
-      Заготовка поста
-    </Button>
-  );
-}

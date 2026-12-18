@@ -4,6 +4,7 @@
 
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Final
 
 from pydantic import JsonValue
 
@@ -19,7 +20,7 @@ from services.execution_worker.git_cli import (
 from services.execution_worker.git_input import branch_name, stash_ref
 from services.execution_worker.task_context import TaskContext
 
-STATUS_PATH_FIELD = {"1": 8, "u": 10, "?": 1}
+STATUS_PATH_FIELD: Final = {"1": 8, "u": 10, "?": 1}
 
 
 @dataclass(frozen=True, slots=True)

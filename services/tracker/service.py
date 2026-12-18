@@ -3,41 +3,59 @@
 """
 
 import logging
-from collections.abc import AsyncIterable, AsyncIterator, Callable, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
-from typing import override
+from typing import Final, override
 from uuid import UUID, uuid4
 
 from services.common.crud import CrudService
 from services.common.db.transactions import Transactions
-from services.common.files import MediaFiles, StoredFile, UploadRules, save_then_record
+from services.common.db.unit_of_work import UnitOfWork
+from services.common.files import (
+    MediaFiles,
+    StoredContent,
+    StoredFile,
+    UploadRules,
+    save_then_record,
+)
 from services.tracker.contracts import ImageData, Images, ItemData, Items, MediaStore
+from services.tracker.livelib import parse_read_shelf
 from services.tracker.media_keys import media_keys
 from services.tracker.schema.item import (
     CreateItem,
     ImageSlot,
     ImportedItem,
-    ImportResult,
     ItemFilter,
-    TopCreator,
     TopCreatorsQuery,
     UpdateImage,
     UpdateItem,
 )
-from services.tracker.schema.media import AddedImage
 from services.tracker.status_policy import with_status_dates
-from services.tracker.top_creators import top_creators
+from services.tracker.top_creators import RankedCreator, top_creators
 
 logger = logging.getLogger(__name__)
+
+# Выгрузка LiveLib — HTML в UTF-8; испорченные байты не мешают найти книги
+LIVELIB_ENCODING: Final = "utf-8"
 
 
 class ItemNotFoundError(LookupError):
     """
     Позиция трекера не найдена
     """
+
+
+class NoBooksError(ValueError):
+    """
+    В выгрузке нет книг полки LiveLib
+    """
+
+    def __str__(self) -> str:
+        """
+        Текст ответа API
+        """
+        return "В файле нет книг полки LiveLib"
 
 
 class DuplicateImageError(Exception):
@@ -54,13 +72,23 @@ class DuplicateImageError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
-class ImageContent:
+class ImportOutcome:
     """
-    Файл изображения и его MIME-тип
+    Итог импорта: сколько позиций добавлено и сколько уже было
     """
 
-    path: Path
-    content_type: str
+    created: int
+    skipped: int
+
+
+@dataclass(frozen=True, slots=True)
+class AddedImageData:
+    """
+    Новый кадр или уже имеющийся у позиции такой же
+    """
+
+    id: UUID
+    duplicate: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,24 +124,16 @@ class TrackerService[Session](
         Сохранить движок, фабрики хранилищ, файлы кадров и фильмов, правила загрузки и дату
         """
         super().__init__(engine, items_factory)
-        self._images_factory = images_factory
+        self._stores = UnitOfWork(
+            engine,
+            lambda session: TrackerStores(
+                items_factory(session), images_factory(session), media_factory(session)
+            ),
+        )
         self._files = files
         self._upload_rules = upload_rules
-        self._media_factory = media_factory
         self._media_files = media_files
         self._today = today
-
-    @asynccontextmanager
-    async def _stores(self) -> AsyncIterator[TrackerStores]:
-        """
-        Открыть хранилища позиций и изображений в одной транзакции
-        """
-        async with self._engine.transaction() as session:
-            yield TrackerStores(
-                self._repository_factory(session),
-                self._images_factory(session),
-                self._media_factory(session),
-            )
 
     @override
     async def create(self, record: CreateItem) -> UUID:
@@ -149,7 +169,7 @@ class TrackerService[Session](
         await self._media_files.delete(key for record in media for key in media_keys(record))
         return deleted
 
-    async def import_items(self, records: Sequence[ImportedItem]) -> ImportResult:
+    async def import_items(self, records: Sequence[ImportedItem]) -> ImportOutcome:
         """
         Добавить позиции из внешнего источника без записей в дневник: это прошлое
 
@@ -157,9 +177,20 @@ class TrackerService[Session](
         """
         async with self._stores() as stores:
             created = await stores.items.import_many(records)
-        return ImportResult(created=created, skipped=len(records) - created)
+        return ImportOutcome(created=created, skipped=len(records) - created)
 
-    async def top_creators(self, query: TopCreatorsQuery) -> list[TopCreator]:
+    async def import_livelib(self, content: bytes) -> ImportOutcome:
+        """
+        Импортировать прочитанные книги из HTML-выгрузки полки LiveLib
+
+        Выгрузка без книг — NoBooksError.
+        """
+        books = parse_read_shelf(content.decode(LIVELIB_ENCODING, errors="replace"))
+        if not books:
+            raise NoBooksError
+        return await self.import_items([book.to_item() for book in books])
+
+    async def top_creators(self, query: TopCreatorsQuery) -> list[RankedCreator]:
         """
         Вернуть авторов с наивысшей взвешенной оценкой
         """
@@ -169,7 +200,7 @@ class TrackerService[Session](
 
     async def add_image(
         self, item_id: UUID, chunks: AsyncIterable[bytes], caption: str | None
-    ) -> AddedImage:
+    ) -> AddedImageData:
         """
         Сохранить изображение в конце позиции
 
@@ -202,8 +233,8 @@ class TrackerService[Session](
         try:
             await save_then_record(self._files, str(image_id), chunks, self._upload_rules, record)
         except DuplicateImageError as duplicate:
-            return AddedImage(id=duplicate.existing_id, duplicate=True)
-        return AddedImage(id=image_id)
+            return AddedImageData(id=duplicate.existing_id, duplicate=True)
+        return AddedImageData(id=image_id)
 
     async def fill_missing_sha256(self) -> int:
         """
@@ -225,7 +256,7 @@ class TrackerService[Session](
             filled += 1
         return filled
 
-    async def image_content(self, image_id: UUID) -> ImageContent | None:
+    async def image_content(self, image_id: UUID) -> StoredContent | None:
         """
         Найти файл изображения и его тип
         """
@@ -233,11 +264,10 @@ class TrackerService[Session](
             image: ImageData | None = await stores.images.get(image_id)
         if image is None:
             return None
-        path = self._files.path(str(image.id_))
-        if not path.is_file():
+        content = await self._files.content(str(image.id_), image.content_type)
+        if content is None:
             logger.warning("Файл изображения %s отсутствует в хранилище", image_id)
-            return None
-        return ImageContent(path=path, content_type=image.content_type)
+        return content
 
     async def update_image(self, image_id: UUID, record: UpdateImage) -> bool:
         """

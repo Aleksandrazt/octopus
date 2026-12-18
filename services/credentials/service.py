@@ -3,11 +3,11 @@
 """
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Final, override
 from uuid import UUID, uuid4
 
-from services.common.constant.enums import Service
 from services.common.crud import CrudService
 from services.common.db.transactions import Transactions
 from services.credentials.access_policy import ServiceAccess
@@ -16,11 +16,7 @@ from services.credentials.contracts import SecretData, Secrets
 from services.credentials.schema.secret import (
     KIND_VALUE_ERRORS,
     CreateSecret,
-    ExportedSecret,
-    ImportResult,
     SecretFilter,
-    SecretGroup,
-    ServiceSecret,
     StoredSecret,
     StoredUpdate,
     UpdateSecret,
@@ -57,6 +53,37 @@ class KindValueError(ValueError):
 
 # Ссылка не хранит секрет, но колонки шифротекста обязательны: шифруем пустую строку
 NO_VALUE: Final = ""
+
+
+@dataclass(frozen=True, slots=True)
+class OpenedSecret:
+    """
+    Запись с расшифрованным значением; у ссылки значения нет
+    """
+
+    secret: SecretData
+    value: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ImportCounts:
+    """
+    Сколько записей импорт создал и сколько обновил
+    """
+
+    created: int
+    updated: int
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceValue:
+    """
+    Значение, логин и открытые поля записи для сервиса-потребителя
+    """
+
+    value: str
+    username: str | None
+    fields: Mapping[str, str]
 
 
 def sealed_fields(sealed: Sealed) -> dict[str, str | bytes]:
@@ -146,24 +173,23 @@ class SecretService[Session](
             return record.value.get_secret_value()
         return NO_VALUE if not kind.has_value and current.kind.has_value else None
 
-    async def groups(self) -> list[SecretGroup]:
+    async def groups(self) -> list[tuple[str, int]]:
         """
         Перечислить группы с числом записей
         """
         async with self._repository() as repository:
-            rows = await repository.groups()
-        return [SecretGroup(name=name, count=count) for name, count in rows]
+            return list(await repository.groups())
 
-    async def export_all(self) -> list[ExportedSecret]:
+    async def export_all(self) -> list[OpenedSecret]:
         """
         Расшифровать все записи для файла экспорта
         """
         async with self._repository() as repository:
             secrets = await repository.all_secrets()
         logger.info("Экспортированы значения %d записей", len(secrets))
-        return [self._exported(secret) for secret in secrets]
+        return [self._opened(secret) for secret in secrets]
 
-    async def import_many(self, records: Sequence[CreateSecret]) -> ImportResult:
+    async def import_many(self, records: Sequence[CreateSecret]) -> ImportCounts:
         """
         Создать или заменить записи из файла в одной транзакции
 
@@ -187,7 +213,7 @@ class SecretService[Session](
                     updated += 1
                 handled.add(record_id)
         logger.info("Импорт: создано %d, обновлено %d записей", created, updated)
-        return ImportResult(created=created, updated=updated)
+        return ImportCounts(created=created, updated=updated)
 
     async def reveal(self, record_id: UUID) -> str:
         """
@@ -226,23 +252,14 @@ class SecretService[Session](
             record.model_dump(exclude={"value"}) | self._seal(record_id, record)
         )
 
-    def _exported(self, secret: SecretData) -> ExportedSecret:
+    def _opened(self, secret: SecretData) -> OpenedSecret:
         """
-        Запись файла экспорта с расшифрованным значением
+        Запись для файла экспорта с расшифрованным значением
         """
-        metadata = {
-            name: getattr(secret, name) for name in ExportedSecret.model_fields if name != "value"
-        }
         value = self._cipher.open(secret.id_, sealed_of(secret)) if secret.kind.has_value else None
-        return ExportedSecret.model_validate(metadata | {"value": value})
+        return OpenedSecret(secret, value)
 
-    def identify(self, token: str) -> Service | None:
-        """
-        Определить сервис-потребитель по токену
-        """
-        return self._access.identify(token)
-
-    async def value_for_service(self, key: str, service: Service) -> ServiceSecret:
+    async def value_for_service(self, key: str, service: str) -> ServiceValue:
         """
         Выдать значение, логин и открытые поля по машинному ключу разрешённому сервису
 
@@ -257,7 +274,7 @@ class SecretService[Session](
             logger.warning("Сервису %s отказано в доступе к ключу %s", service, key)
             raise AccessDeniedError(key)
         logger.info("Значение ключа %s выдано сервису %s", key, service)
-        return ServiceSecret(
+        return ServiceValue(
             value=self._cipher.open(secret.id_, sealed_of(secret)),
             username=secret.username,
             fields={field["name"]: field["value"] for field in secret.fields},

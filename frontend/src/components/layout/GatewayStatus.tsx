@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 const DOT_COLORS = {
   checking: "bg-faint",
   online: "bg-emerald-400 shadow-[0_0_6px] shadow-emerald-400/70",
-  offline: "bg-red-400 shadow-[0_0_6px] shadow-red-400/70",
+  offline: "bg-danger shadow-[0_0_6px] shadow-danger/70",
 } as const satisfies Record<Availability, string>;
 
 const GATEWAY_LABELS = {
@@ -16,7 +16,7 @@ const GATEWAY_LABELS = {
   offline: "Gateway недоступен",
 } as const satisfies Record<Availability, string>;
 
-export function StatusDot({ availability }: { readonly availability: Availability }) {
+function StatusDot({ availability }: { readonly availability: Availability }) {
   return <span className={cn("size-2 shrink-0 rounded-full", DOT_COLORS[availability])} />;
 }
 

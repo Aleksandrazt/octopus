@@ -1,10 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+
+import { useSectionMutation } from "@/api/mutations";
 
 import { exporterApi, isActive, type Job, type JobRequest } from "./api";
 
-export const exporterKeys = {
+const exporterKeys = {
   all: ["exporter"] as const,
   blocks: () => [...exporterKeys.all, "blocks"] as const,
   files: () => [...exporterKeys.all, "files"] as const,
@@ -78,38 +79,38 @@ export function useRefreshAfterJobs(jobs: ReadonlyArray<Job> | undefined) {
 /** Поставить задание; список заданий сразу показывает его */
 export function useCreateJob() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (request: JobRequest) => exporterApi.createJob(request),
+  return useSectionMutation((request: JobRequest) => exporterApi.createJob(request), {
     onSuccess: (job) => {
       queryClient.setQueryData<Job[]>(exporterKeys.jobs(), (jobs) => [job, ...(jobs ?? [])]);
       queryClient.setQueryData(exporterKeys.job(job.id), job);
     },
-    onError: (error: Error) => toast.error(error.message),
   });
 }
 
 export function useDeleteFile() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (name: string) => exporterApi.deleteFile(name),
-    onSuccess: (_, name) => toast.success(`Удалён ${name}`),
-    onError: (error: Error) => toast.error(error.message),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: exporterKeys.files() }),
+  return useSectionMutation((name: string) => exporterApi.deleteFile(name), {
+    invalidate: exporterKeys.files(),
+    refreshOnError: true,
+    success: (name) => `Удалён ${name}`,
   });
 }
 
 /** Загрузка архива с другого стенда с долей отправленного */
 export function useUploadArchive() {
-  const queryClient = useQueryClient();
   const [progress, setProgress] = useState<number | null>(null);
-  const mutation = useMutation({
-    mutationFn: (file: File) => exporterApi.upload(file, setProgress),
-    onSuccess: (stored) => toast.success(`Загружен ${stored.name}`),
-    onError: (error: Error) => toast.error(error.message),
-    onSettled: () => {
-      setProgress(null);
-      return queryClient.invalidateQueries({ queryKey: exporterKeys.files() });
+  const mutation = useSectionMutation(
+    async (file: File) => {
+      try {
+        return await exporterApi.upload(file, setProgress);
+      } finally {
+        setProgress(null);
+      }
     },
-  });
+    {
+      invalidate: exporterKeys.files(),
+      refreshOnError: true,
+      success: (_, stored) => `Загружен ${stored.name}`,
+    },
+  );
   return { ...mutation, progress };
 }

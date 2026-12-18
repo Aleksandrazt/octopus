@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { optional } from "@/lib/promises";
+
 const GATEWAY_UNREACHABLE = "Gateway недоступен. Проверь, что стенд запущен";
 
 /** Базовая ошибка обращения к API: интерфейс показывает её message пользователю */
@@ -43,7 +45,7 @@ type QueryValue = string | number | boolean;
 /** Параметры адреса; массив повторяет параметр: status=2&status=3 */
 export type Query = Readonly<Record<string, QueryValue | ReadonlyArray<QueryValue> | undefined>>;
 
-export interface RequestOptions {
+interface RequestOptions {
   readonly query?: Query;
   readonly body?: unknown;
   /** Сигнал отмены, который TanStack Query передаёт в queryFn */
@@ -149,7 +151,8 @@ const STATUS_FALLBACKS: Readonly<Record<number, string>> = {
 /** FastAPI отдаёт detail строкой, а ошибки проверки — списком с полем msg */
 async function errorDetails(response: Response): Promise<{ message: string; code?: string }> {
   const fallback = STATUS_FALLBACKS[response.status] ?? `Ошибка ${response.status}`;
-  const parsed = detailSchema.safeParse(await readJson(response).catch(() => undefined));
+  // Тело ошибки могло не быть JSON: тогда текст ошибки берётся по коду ответа
+  const parsed = detailSchema.safeParse(await optional(readJson(response)));
   if (!parsed.success) {
     return { message: fallback };
   }

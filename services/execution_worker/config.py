@@ -5,12 +5,12 @@
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Self
+from typing import Final, Self
 
-DEFAULT_DEVELOPMENT_URL = "http://development:8000"
-DEFAULT_CODE_ROOT = Path("/code")
-PROTECTED_BRANCHES = frozenset({"main", "master"})
-CODE_ROOTS_SEPARATOR = ";"
+DEFAULT_DEVELOPMENT_URL: Final = "http://development:8000"
+DEFAULT_CODE_ROOT: Final = Path("/code")
+PROTECTED_BRANCHES: Final = frozenset({"main", "master"})
+CODE_ROOTS_SEPARATOR: Final = ";"
 
 
 @dataclass(frozen=True, slots=True)

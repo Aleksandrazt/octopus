@@ -19,15 +19,15 @@ from fastapi import (
     Form,
     HTTPException,
     Query,
-    Request,
     Response,
     UploadFile,
 )
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.common.constant.enums import Service, Status
+from services.common.constant.enums import Service
+from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.db.errors import integrity_error_response
@@ -36,9 +36,10 @@ from services.common.errors import bad_request_response, http_error
 from services.common.files import LocalFileStorage, UploadError
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
+from services.common.responses import error_response, not_found, ok
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
-from services.common.schemas.schema import CreatedRecord, DeletedRecords
+from services.common.schemas.schema import CreatedRecord
 from services.common.uploads import upload_chunks, upload_error_response
 from services.diary.config import DiaryConfig
 from services.diary.contracts import Entries, EntryData, Photos, Templates
@@ -61,15 +62,11 @@ from services.diary.schema.entry import (
     TagUsage,
     UpdateEntry,
     UpdatePhoto,
+    photo_content_url,
 )
-from services.diary.schema.template import (
-    CreateTemplate,
-    InvalidTitlePatternError,
-    InvalidValuesError,
-    ReadTemplate,
-    UpdateTemplate,
-)
+from services.diary.schema.template import CreateTemplate, ReadTemplate, UpdateTemplate
 from services.diary.service import (
+    CalendarDayData,
     DiaryService,
     EntryNotFoundError,
     InvalidFollowUpError,
@@ -79,6 +76,7 @@ from services.diary.service import (
     TemplateService,
     media_rules,
 )
+from services.diary.template_policy import InvalidTitlePatternError, InvalidValuesError
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +86,8 @@ TEMPLATE_NOT_FOUND: Final = "Шаблон записи не найден"
 TEMPLATE_NAME_TAKEN: Final = "Шаблон с таким названием уже есть"
 # Сколько UUID можно сверить за один запрос /diary/entries/existing
 MAX_EXISTING_IDS: Final = 1000
+ENTRIES_PREFIX: Final = "/diary/entries"
+TAG: Final = "Diary"
 
 
 async def fill_missing_sha256(service: DiaryService) -> None:
@@ -137,32 +137,28 @@ DiaryDependency = Annotated[DiaryService, Depends(get_diary_service)]
 get_template_service = state_dependency("template_service", TemplateService)
 TemplateDependency = Annotated[TemplateService, Depends(get_template_service)]
 
-entries = APIRouter(prefix="/diary/entries", tags=["Diary"])
-photos = APIRouter(prefix="/diary/photos", tags=["Diary"])
-templates = APIRouter(prefix="/diary/templates", tags=["Diary"])
-overview = APIRouter(prefix="/diary", tags=["Diary"])
+entries = APIRouter(prefix=ENTRIES_PREFIX, tags=[TAG])
+photos = APIRouter(prefix="/diary/photos", tags=[TAG])
+templates = APIRouter(prefix="/diary/templates", tags=[TAG])
+overview = APIRouter(prefix="/diary", tags=[TAG])
+
+# Значения записи не подходят к полям её шаблона, заголовок — к полям шаблона
+unprocessable_response = error_response(HTTPStatus.UNPROCESSABLE_ENTITY)
+# Запись ссылается на шаблон, которого нет
+template_not_found_response = error_response(HTTPStatus.UNPROCESSABLE_ENTITY, TEMPLATE_NOT_FOUND)
 
 
-def not_found(detail: str) -> HTTPException:
+def calendar_day(day: CalendarDayData) -> CalendarDay:
     """
-    Формирует ответ об отсутствующем объекте дневника
+    День календаря в ответе API с адресом обложки
     """
-    return HTTPException(HTTPStatus.NOT_FOUND, detail)
-
-
-async def unprocessable_response(request: Request, exc: Exception) -> JSONResponse:
-    """
-    Значения записи не подходят к полям её шаблона или заголовок — к полям шаблона
-    """
-    return JSONResponse(status_code=HTTPStatus.UNPROCESSABLE_ENTITY, content={"detail": str(exc)})
-
-
-async def template_not_found_response(request: Request, exc: Exception) -> JSONResponse:
-    """
-    Запись ссылается на шаблон, которого нет
-    """
-    return JSONResponse(
-        status_code=HTTPStatus.UNPROCESSABLE_ENTITY, content={"detail": TEMPLATE_NOT_FOUND}
+    cover_url = None if day.cover_id is None else photo_content_url(day.cover_id)
+    return CalendarDay(
+        entry_date=day.entry_date,
+        entries=day.entries,
+        photos=day.photos,
+        videos=day.videos,
+        cover_url=cover_url,
     )
 
 
@@ -188,7 +184,7 @@ async def calendar(
     """
     Получить дни месяца с записями, числом фотографий и обложкой
     """
-    return await service.calendar(query.year, query.month)
+    return [calendar_day(day) for day in await service.calendar(query.year, query.month)]
 
 
 @overview.get("/memories/on-this-day")
@@ -219,33 +215,6 @@ async def tag_usage(service: DiaryDependency) -> list[TagUsage]:
     return [TagUsage(name=name, count=count) for name, count in await service.tag_usage()]
 
 
-@entries.post("", status_code=HTTPStatus.CREATED)
-async def create(record: CreateEntry, service: DiaryDependency) -> CreatedRecord:
-    """
-    Создать запись за выбранную дату
-    """
-    return CreatedRecord(id=await service.create(record))
-
-
-@entries.get("")
-async def history(query: Annotated[EntryListQuery, Query()], service: DiaryDependency) -> EntryPage:
-    """
-    Получить записи по датам, по умолчанию новые первыми
-    """
-    page = await service.fetch_page(
-        filters=query.filters(), sort=query.sort(), cursor=query.cursor, limit=query.limit
-    )
-    return EntryPage(items=read_entries(page.items), next_cursor=page.next_cursor)
-
-
-@entries.post("/bulk-delete")
-async def delete_many(ids: list[UUID], service: DiaryDependency) -> DeletedRecords:
-    """
-    Удалить записи вместе с фотографиями
-    """
-    return DeletedRecords(deleted=await service.delete_many(ids))
-
-
 @entries.post("/existing")
 async def existing(
     ids: Annotated[list[UUID], Body(max_length=MAX_EXISTING_IDS)], service: DiaryDependency
@@ -256,27 +225,6 @@ async def existing(
     Трекер по ответу убирает ссылки на записи, удалённые в дневнике.
     """
     return await service.existing(ids)
-
-
-@entries.get("/{entry_id}")
-async def read(entry_id: UUID, service: DiaryDependency) -> ReadEntry:
-    """
-    Прочитать запись с фотографиями
-    """
-    entry = await service.get(entry_id)
-    if entry is None:
-        raise not_found(ENTRY_NOT_FOUND)
-    return ReadEntry.model_validate(entry)
-
-
-@entries.patch("/{entry_id}")
-async def update(entry_id: UUID, record: UpdateEntry, service: DiaryDependency) -> OperationStatus:
-    """
-    Изменить дату, заголовок или текст записи
-    """
-    if not await service.update(entry_id, record):
-        raise not_found(ENTRY_NOT_FOUND)
-    return OperationStatus(status=Status.OK)
 
 
 @entries.post("/{entry_id}/photos", status_code=HTTPStatus.CREATED)
@@ -300,7 +248,7 @@ async def add_photo(
         raise not_found(ENTRY_NOT_FOUND) from None
     if added.duplicate:
         response.status_code = HTTPStatus.OK
-    return added
+    return AddedPhoto(id=added.id, duplicate=added.duplicate)
 
 
 @templates.get("")
@@ -341,7 +289,7 @@ async def update_template(
     """
     if not await service.update(template_id, record):
         raise not_found(TEMPLATE_NOT_FOUND)
-    return OperationStatus(status=Status.OK)
+    return ok()
 
 
 @templates.delete("/{template_id}")
@@ -358,7 +306,7 @@ async def delete_template(template_id: UUID, service: TemplateDependency) -> Ope
         ) from None
     if not deleted:
         raise not_found(TEMPLATE_NOT_FOUND)
-    return OperationStatus(status=Status.OK)
+    return ok()
 
 
 @photos.get("")
@@ -391,7 +339,7 @@ async def update_photo(
     """
     if not await service.update_photo(photo_id, record):
         raise not_found(PHOTO_NOT_FOUND)
-    return OperationStatus(status=Status.OK)
+    return ok()
 
 
 @photos.delete("/{photo_id}")
@@ -401,7 +349,7 @@ async def delete_photo(photo_id: UUID, service: DiaryDependency) -> OperationSta
     """
     if not await service.delete_photo(photo_id):
         raise not_found(PHOTO_NOT_FOUND)
-    return OperationStatus(status=Status.OK)
+    return ok()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -415,6 +363,16 @@ app.add_exception_handler(TemplateNotFoundError, template_not_found_response)
 install_monitoring(app, Service.DIARY)
 app.include_router(health_router(Service.DIARY))
 app.include_router(entries)
+app.include_router(
+    crud_router(
+        ENTRIES_PREFIX,
+        TAG,
+        get_diary_service,
+        CrudSchemas(CreateEntry, UpdateEntry, EntryListQuery, ReadEntry, EntryPage),
+        ENTRY_NOT_FOUND,
+        id_name="entry_id",
+    )
+)
 app.include_router(photos)
 app.include_router(templates)
 app.include_router(overview)

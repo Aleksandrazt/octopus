@@ -22,7 +22,7 @@ DEFAULT_TARGET: Final = ".env"
 TARGET_MAX: Final = 256
 # Предел совпадает с ограничением записи .env в Execution Worker
 CONTENT_MAX_BYTES: Final = 256 * 1024
-ENV_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
+ENV_KEY: Final = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 EXPORT_PREFIX: Final = "export "
 # Сравнение без учёта регистра: каталоги с хоста Windows его не различают
 FORBIDDEN_PARTS: Final = frozenset({"..", ".git"})
