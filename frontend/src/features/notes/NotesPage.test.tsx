@@ -234,4 +234,74 @@ describe("раздел заметок", () => {
     await user.click(await screen.findByRole("button", { name: "Удалить папку" }));
     await waitFor(() => expect(stored(spanish.id_).folder_id).toBeNull());
   });
+
+  it("в окне цели меняет папку, отметки, состояние и срок, правит и удаляет шаги", async () => {
+    const { user } = open(`/notes?note=${spanish.id_}`);
+    const dialog = await screen.findByRole("dialog", { name: "Выучить испанский" });
+
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Папка" }), "");
+    await waitFor(() => expect(stored(spanish.id_).folder_id).toBeNull());
+
+    const marks = within(dialog).getByRole("group", { name: "Отметки" });
+    await user.click(within(marks).getByRole("button", { name: /В план дня/ }));
+    await waitFor(() => expect(stored(spanish.id_).day_plan).toBe(true));
+    await user.click(within(marks).getByRole("button", { name: /Закрепить/ }));
+    await waitFor(() => expect(stored(spanish.id_).pinned).toBe(true));
+    await user.click(within(marks).getByRole("button", { name: /В архиве/ }));
+    await waitFor(() => expect(stored(spanish.id_).archived).toBe(true));
+
+    await user.selectOptions(
+      within(dialog).getByRole("combobox", { name: "Состояние цели" }),
+      "paused",
+    );
+    await waitFor(() => expect(stored(spanish.id_).goal_status).toBe("paused"));
+    const deadline = within(dialog).getByLabelText("Срок");
+    await user.clear(deadline);
+    await user.type(deadline, "2027-05-01");
+    await waitFor(() => expect(stored(spanish.id_).target_date).toBe("2027-05-01"));
+
+    const first = spanish.steps[0];
+    if (!first) throw new Error("у цели в фикстуре нет шагов");
+    const row = within(dialog).getByRole("listitem", { name: first.text });
+    const text = within(row).getByRole("textbox", { name: "Текст шага" });
+    await user.clear(text);
+    await user.type(text, "Новый текст шага{Enter}");
+    await waitFor(() => expect(stored(spanish.id_).steps[0]?.text).toBe("Новый текст шага"));
+
+    const renamed = await within(dialog).findByRole("listitem", { name: "Новый текст шага" });
+    const emptied = within(renamed).getByRole("textbox", { name: "Текст шага" });
+    await user.clear(emptied);
+    await user.tab();
+    expect(emptied).toHaveValue("Новый текст шага");
+
+    await user.click(within(renamed).getByRole("button", { name: "Удалить шаг" }));
+    await waitFor(() =>
+      expect(stored(spanish.id_).steps.map((step) => step.text)).not.toContain("Новый текст шага"),
+    );
+  });
+
+  it("переименовывает папку и отменяет новую папку", async () => {
+    const { user } = open();
+    const folders = await screen.findByRole("navigation", { name: "Папки" });
+    await user.click(
+      await within(folders).findByRole("button", { name: "Переименовать папку Путешествия" }),
+    );
+    const name = within(folders).getByRole("textbox", { name: "Новое название папки" });
+    await user.clear(name);
+    await user.type(name, "Поездки{Enter}");
+    expect(await within(folders).findByRole("button", { name: /^Поездки/ })).toBeVisible();
+
+    await user.click(within(folders).getByRole("button", { name: "Новая папка" }));
+    await user.type(within(folders).getByRole("textbox", { name: "Название папки" }), "Черновик");
+    await user.click(within(folders).getByRole("button", { name: "Отменить" }));
+    expect(
+      within(folders).queryByRole("textbox", { name: "Название папки" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(within(folders).getByRole("button", { name: "Новая папка" }));
+    await user.keyboard("{Escape}");
+    expect(
+      within(folders).queryByRole("textbox", { name: "Название папки" }),
+    ).not.toBeInTheDocument();
+  });
 });

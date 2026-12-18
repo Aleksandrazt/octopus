@@ -322,7 +322,7 @@ async def test_import_is_done_once(client):
     assert sorting["done"] is False
 
     exported = (await client.get("/roadmap/export")).json()["markdown"]
-    assert exported.startswith("## Карта этапов")
+    assert exported.startswith("# Этапы и прогресс «Осьминога»\n\n## Карта этапов")
     assert "[в работе] [высокий приоритет]" in exported
 
 
