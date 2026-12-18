@@ -71,6 +71,30 @@ export const routes: RouteObject[] = [
         }),
       },
       {
+        path: "museum",
+        lazy: async () => ({
+          Component: (await import("@/features/museum/CollectionPage")).CollectionPage,
+        }),
+      },
+      {
+        path: "museum/works/:workId",
+        lazy: async () => ({
+          Component: (await import("@/features/museum/WorkPage")).WorkPage,
+        }),
+      },
+      {
+        path: "museum/halls",
+        lazy: async () => ({
+          Component: (await import("@/features/museum/HallsPage")).HallsPage,
+        }),
+      },
+      {
+        path: "museum/halls/:hallId",
+        lazy: async () => ({
+          Component: (await import("@/features/museum/HallPage")).HallPage,
+        }),
+      },
+      {
         path: "media/:tool?",
         lazy: async () => ({
           Component: (await import("@/features/media/MediaPage")).MediaPage,

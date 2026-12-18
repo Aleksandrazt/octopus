@@ -26,6 +26,12 @@ MIGRATIONS = [
     ),
     ("diary", "0001_create_diary", "diary.photos", []),
     (
+        "museum",
+        "0001_create_museum",
+        "museum.hall_works",
+        ["DROP TYPE museum.work_kind"],
+    ),
+    (
         "tracker",
         "0005_item_quotes",
         "tracker.quotes",

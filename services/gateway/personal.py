@@ -1,7 +1,7 @@
 """
 Маршруты личных разделов в Gateway
 
-Wishlist, Notes, Tracker, Diary, Credentials, Publications, Roadmap, Planner и Telegram.
+Wishlist, Notes, Museum, Tracker, Diary, Credentials, Publications, Roadmap, Planner и Telegram.
 
 Внутренние маршруты выдачи секретов и наборов env сервисам (/internal/...) намеренно не открыты.
 """
@@ -178,6 +178,30 @@ publications = service_router(
         Route("/publications/{publication_id}/versions", GET),
         Route("/publications/{publication_id}/versions", POST, CREATED),
         Route("/publications/versions/{version_id}/restore", POST),
+    ],
+)
+
+museum = service_router(
+    Service.MUSEUM,
+    "Museum",
+    [
+        # Постоянные пути идут раньше /museum/works/{record_id}, иначе их перехватит чтение
+        Route("/museum/overview", GET),
+        Route("/museum/works/daily", GET),
+        Route("/museum/works/random", GET),
+        *crud_routes("/museum/works"),
+        Route("/museum/works/{work_id}/images", POST, CREATED, stream=True),
+        Route("/museum/images/{image_id}/content", GET, stream=True),
+        Route("/museum/images/{image_id}", PATCH),
+        Route("/museum/images/{image_id}", DELETE),
+        Route("/museum/halls", GET),
+        Route("/museum/halls", POST, CREATED),
+        Route("/museum/halls/{hall_id}", GET),
+        Route("/museum/halls/{hall_id}", PATCH),
+        Route("/museum/halls/{hall_id}", DELETE),
+        Route("/museum/halls/{hall_id}/works", POST),
+        Route("/museum/halls/{hall_id}/works/{work_id}", PATCH),
+        Route("/museum/halls/{hall_id}/works/{work_id}", DELETE),
     ],
 )
 

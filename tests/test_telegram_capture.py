@@ -118,6 +118,68 @@ class FakeRoadmap:
 
 
 @dataclass
+class FakeMuseum:
+    """
+    Личный музей в памяти: работы с изображениями и залы
+    """
+
+    works: dict = field(default_factory=dict)
+    rooms: dict = field(default_factory=lambda: {str(uuid4()): "Ван Гог", str(uuid4()): "Ночь"})
+    hung: list = field(default_factory=list)
+    failing_upload: bool = False
+
+    async def daily(self, day):
+        return next((work for work in self.works.values() if work["images"]), None)
+
+    async def random(self, exclude):
+        shown = [w for w in self.works.values() if w["images"] and w["id_"] != exclude]
+        return shown[-1] if shown else await self.daily(None)
+
+    async def work(self, work_id):
+        return self.works.get(work_id)
+
+    async def create(self, fields):
+        work_id = str(uuid4())
+        self.works[work_id] = {
+            "id_": work_id,
+            "kind": "painting",
+            "images": [],
+            "hall_ids": [],
+            **fields,
+        }
+        return work_id
+
+    async def add_image(self, work_id, content, content_type):
+        if self.failing_upload:
+            raise SectionUnavailableError("Музей недоступен")
+        if work_id not in self.works:
+            return False
+        images = self.works[work_id]["images"]
+        images.append({"id_": str(uuid4()), "position": len(images), "content": content})
+        return True
+
+    async def image(self, image_id):
+        for work in self.works.values():
+            for image in work["images"]:
+                if image["id_"] == image_id:
+                    return image["content"], "image/jpeg"
+        raise SectionUnavailableError("Нет изображения")
+
+    async def halls(self):
+        return [Place(hall_id, title) for hall_id, title in self.rooms.items()]
+
+    async def hang(self, hall_id, work_id):
+        if hall_id not in self.rooms or work_id not in self.works:
+            return False
+        self.hung.append((hall_id, work_id))
+        self.works[work_id]["hall_ids"].append(hall_id)
+        return True
+
+    async def delete(self, work_id):
+        return self.works.pop(work_id, None) is not None
+
+
+@dataclass
 class World:
     """
     Все разделы бота в памяти
@@ -129,6 +191,7 @@ class World:
     diary: FakeDiary = field(default_factory=FakeDiary)
     planner: FakePlanner = field(default_factory=FakePlanner)
     roadmap: FakeRoadmap = field(default_factory=FakeRoadmap)
+    museum: FakeMuseum = field(default_factory=FakeMuseum)
 
     today: list = field(default_factory=lambda: [TODAY])
 
@@ -137,7 +200,13 @@ class World:
         Бот, которому подключены все разделы быстрой записи; день меняется через today
         """
         sections = Sections(
-            self.tracker, self.notes, self.wishlist, self.diary, self.planner, self.roadmap
+            self.tracker,
+            self.notes,
+            self.wishlist,
+            self.diary,
+            self.planner,
+            self.roadmap,
+            self.museum,
         )
         registry = destinations(sections, lambda: self.today[0], "Europe/Moscow")
         return bot(
@@ -148,6 +217,7 @@ class World:
             wishlist=self.wishlist,
             diary=self.diary,
             roadmap=self.roadmap,
+            museum=self.museum,
         )
 
 
@@ -245,6 +315,7 @@ async def test_plain_text_waits_in_inbox_and_buttons_move_it_to_sections():
         "📔 Дневник",
         "📅 Дело на сегодня",
         "🧭 План развития",
+        "🖼 Музей",
         "📝 Оставить заметкой",
     ]
     (note,) = world.notes.notes.values()

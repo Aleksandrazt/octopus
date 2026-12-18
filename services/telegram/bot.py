@@ -29,6 +29,7 @@ from services.telegram.contracts import (
     Incoming,
     Journal,
     Messenger,
+    Museum,
     Notes,
     Planner,
     Reply,
@@ -49,6 +50,7 @@ from services.telegram.media import (
     item_photos,
     media_upload,
 )
+from services.telegram.museum_screens import MuseumScreens
 from services.telegram.notes_views import goals_reply, hashtags, note_reply, notes_reply
 from services.telegram.pending import PendingInputs, Target
 from services.telegram.screens import SectionScreens
@@ -72,6 +74,7 @@ COMMANDS: Final[Mapping[str, str]] = {
     "buy": "Покупки",
     "diary": "Дневник",
     "plans": "Планы развития",
+    "museum": "Личный музей: работа дня и новая работа",
     "add": "Дело на сегодня: /add текст",
     "find": "Найти заметку: /find слово",
     "goals": "Активные цели с прогрессом шагов",
@@ -98,6 +101,7 @@ MENU_SECTIONS: Final = (
     MenuSection("🛒 Покупки", "buy", "wishlist"),
     MenuSection("📔 Дневник", "diary", "diary"),
     MenuSection("🧭 Планы", "plans", "roadmap"),
+    MenuSection("🖼 Музей", "museum", "museum"),
 )
 HELP_BUTTON: Final = "❓ Помощь"
 MENU_PER_ROW: Final = 2
@@ -113,14 +117,14 @@ HELP_TEXT: Final = "\n\n".join(
         bold("Осьминог"),
         "Кнопки под полем ввода — это разделы. Открой раздел и нажми «➕ …» внизу:"
         " следующее сообщение уйдёт именно туда. В карточке трекера так добавляются"
-        " цитата, мысль и кадр, в дневник можно прислать фото с подписью.",
+        " цитата, мысль и кадр, в дневник и музей можно прислать фото с подписью.",
         "Можно и без разделов: напиши или надиктуй что угодно, запись сохранится во"
         " «Входящие», а кнопки под ней разложат её по разделам. Если раздел не тот,"
         " «↩️ Не туда» вернёт запись к выбору.",
         "Начни с ключевого слова, и запись сразу уйдёт в раздел: <i>Фильм Дюна, посоветовала"
         " Маша</i>, <i>Книга …</i>, <i>Сериал …</i>, <i>Купить …</i>, <i>Идея …</i>,"
-        " <i>Цель …</i>, <i>Дневник …</i>, <i>Дело …</i>, <i>План …</i>. До первой запятой —"
-        " название, дальше — комментарий, #слова становятся тегами.",
+        " <i>Цель …</i>, <i>Дневник …</i>, <i>Дело …</i>, <i>План …</i>, <i>Картина …</i>."
+        " До первой запятой — название, дальше — комментарий, #слова становятся тегами.",
         "\n".join(f"/{name} — {html(text)}" for name, text in COMMANDS.items()),
     ]
 )
@@ -147,6 +151,11 @@ BUTTON_LABELS: Final[Mapping[Action, str]] = {
     Action.ASK: "добавить",
     Action.CANCEL: "отмена",
     Action.PHOTO_DIARY: "фото в дневник",
+    Action.PHOTO_MUSEUM: "фото в музей",
+    Action.ARTWORK: "работа музея",
+    Action.ARTWORK_RANDOM: "другая работа",
+    Action.ARTWORK_HALLS: "выбор зала",
+    Action.ARTWORK_HANG: "работа в зал",
 }
 TITLE_LIMIT: Final = 200
 COMMAND_PREFIX: Final = "/"
@@ -161,7 +170,9 @@ NOTE_RETURNED: Final = "↩️ Снова во «Входящих»"
 RECORD_GONE: Final = "Этой записи больше нет"
 RECORD_REMOVED: Final = "🗑 Запись без текста удалена"
 # Кнопки, после которых бот продолжает ждать ввод; остальные сбрасывают ожидание
-KEEPS_WAITING: Final = frozenset({Action.ASK, Action.CANCEL, Action.PHOTO_DIARY})
+KEEPS_WAITING: Final = frozenset(
+    {Action.ASK, Action.CANCEL, Action.PHOTO_DIARY, Action.PHOTO_MUSEUM}
+)
 VOICE_HINT: Final = (
     "🎙 Голосовые я не слышу — мне нужен текст. Включи расшифровку при записи"
     " в Telegram или продиктуй с микрофона клавиатуры, и я разложу запись по разделам."
@@ -240,6 +251,7 @@ class BotService:
         diary: Diary | None = None,
         roadmap: Roadmap | None = None,
         inputs: PendingInputs | None = None,
+        museum: Museum | None = None,
     ) -> None:
         """
         Запомнить отправку сообщений, разделы, часовой пояс, часы, журнал, выдачу ссылок,
@@ -263,6 +275,13 @@ class BotService:
             notes=notes,
             tracker=tracker,
             diary=diary,
+            museum=museum,
+        )
+        self._museum = MuseumScreens(
+            messenger,
+            museum,
+            lambda: clock(zone),
+            Destination.ARTWORK in self._destinations,
         )
         connected = {
             "planner": planner,
@@ -271,6 +290,7 @@ class BotService:
             "wishlist": wishlist,
             "diary": diary,
             "roadmap": roadmap,
+            "museum": museum,
         }
         labels = [item.label for item in MENU_SECTIONS if connected[item.section] is not None]
         rows = [
@@ -284,7 +304,7 @@ class BotService:
         self._tracker = tracker
         self._zone = zone
         self._clock = clock
-        self._commands: Mapping[str, Callable[[Request, str], Awaitable[Reply]]] = {
+        self._commands: Mapping[str, Callable[[Request, str], Awaitable[Reply | None]]] = {
             "start": self._start,
             "help": self._help,
             "today": self._today,
@@ -297,6 +317,7 @@ class BotService:
             "buy": self._purchases,
             "diary": self._diary_now,
             "plans": self._plans,
+            "museum": self._museum_now,
         }
         self._buttons: Mapping[Action, Callable[[Request, Callback], Awaitable[str | None]]] = {
             Action.DAY: self._show_day,
@@ -319,6 +340,11 @@ class BotService:
             Action.ASK: self._ask,
             Action.CANCEL: self._cancel,
             Action.PHOTO_DIARY: self._photo_to_diary,
+            Action.PHOTO_MUSEUM: self._photo_to_museum,
+            Action.ARTWORK: self._show_artwork,
+            Action.ARTWORK_RANDOM: self._another_artwork,
+            Action.ARTWORK_HALLS: self._artwork_halls,
+            Action.ARTWORK_HANG: self._hang_artwork,
         }
 
     async def handle(self, settings: BotSettings, incoming: Incoming) -> None:
@@ -408,7 +434,7 @@ class BotService:
         pending = self._flow.current(request.chat_id)
         if pending is None:
             return await self._capture(request, text)
-        return await self._flow.take_text(request.chat_id, pending, text)
+        return await self._flow.take_text(request.token, request.chat_id, pending, text)
 
     async def _on_button(self, request: Request) -> None:
         """
@@ -518,6 +544,45 @@ class BotService:
         """
         reply = await self._flow.photo_to_diary(request.token, request.chat_id)
         await self._messenger.edit(request.token, request.incoming.chat, reply)
+
+    async def _photo_to_museum(self, request: Request, callback: Callback) -> None:
+        """
+        Положить в музей фото, присланное без цели
+        """
+        reply = await self._flow.photo_to_museum(request.token, request.chat_id)
+        await self._messenger.edit(request.token, request.incoming.chat, reply)
+
+    async def _museum_now(self, request: Request, argument: str) -> None:
+        """
+        Работа дня картинкой с кнопками «Другая работа», «В зал» и «Работа»
+        """
+        await self._museum.daily(request.token, request.chat_id)
+
+    async def _show_artwork(self, request: Request, callback: Callback) -> str | None:
+        """
+        Прислать карточку работы
+        """
+        return await self._museum.open(request.token, request.chat_id, unpack_id(callback.arg(0)))
+
+    async def _another_artwork(self, request: Request, callback: Callback) -> None:
+        """
+        Прислать случайную работу вместо показанной
+        """
+        await self._museum.another(request.token, request.chat_id, unpack_id(callback.arg(0)))
+
+    async def _artwork_halls(self, request: Request, callback: Callback) -> str | None:
+        """
+        Предложить залы для работы
+        """
+        work_id = unpack_id(callback.arg(0))
+        return await self._museum.halls(request.token, request.chat_id, work_id)
+
+    async def _hang_artwork(self, request: Request, callback: Callback) -> str:
+        """
+        Повесить работу в выбранный зал
+        """
+        work_id, hall_id = unpack_id(callback.arg(0)), unpack_id(callback.arg(1))
+        return await self._museum.hang(request.token, request.incoming.chat, work_id, hall_id)
 
     def _captures(self, text: str) -> bool:
         """

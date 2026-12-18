@@ -19,8 +19,9 @@ from pydantic import (
 
 from services.common.schemas.schema import BaseObject, SortedPagination
 from services.common.schemas.sorting import SortField
+from services.common.schemas.tags import Tag, unique_tags
 from services.notes.enums import GoalStatus, Horizon, NoteKind
-from services.notes.models.note import BODY_LENGTH, STEP_TEXT_LENGTH, TAG_LENGTH, TITLE_LENGTH
+from services.notes.models.note import BODY_LENGTH, STEP_TEXT_LENGTH, TITLE_LENGTH
 
 MAX_TAGS: Final = 20
 MAX_STEPS: Final = 200
@@ -37,32 +38,6 @@ Body = Annotated[str, StringConstraints(max_length=BODY_LENGTH)]
 StepText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=STEP_TEXT_LENGTH)
 ]
-
-
-def clean_tag(tag: str) -> str:
-    """
-    Убрать решётку в начале, как в Telegram и Obsidian: «#идеи» и «идеи» — один тег
-    """
-    cleaned = tag.removeprefix("#").strip()
-    if not cleaned:
-        raise ValueError("Тег не может быть пустым")
-    return cleaned
-
-
-Tag = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=TAG_LENGTH),
-    AfterValidator(clean_tag),
-]
-
-
-def unique_tags(tags: list[str]) -> list[str]:
-    """
-    Убрать повторы тегов, сохранив порядок ввода
-    """
-    return list(dict.fromkeys(tags))
-
-
 Tags = Annotated[list[Tag], Field(max_length=MAX_TAGS), AfterValidator(unique_tags)]
 
 

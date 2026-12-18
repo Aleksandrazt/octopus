@@ -19,6 +19,8 @@ import {
 import { MonthPicker } from "./DatePickers";
 import { DiaryLayout } from "./DiaryLayout";
 import { useCalendar } from "./hooks";
+import { ArtworkOfTheDay } from "@/features/museum/ArtworkOfTheDay";
+
 import { OnThisDay, RandomMemories, RandomQuote } from "./Memories";
 
 /** Календарь месяца и воспоминания: «в этот день» и случайная подборка */
@@ -51,6 +53,7 @@ export function CalendarPage() {
         </section>
         <aside className="flex flex-col gap-6">
           <RandomQuote />
+          <ArtworkOfTheDay />
           <OnThisDay on={today()} title="В этот день" />
           <RandomMemories />
         </aside>
