@@ -303,3 +303,51 @@ class WatchLinkIssuer(Protocol):
         Ссылка на страницу просмотра со сроком действия
         """
         ...
+
+
+class Notes(Protocol):
+    """
+    Заметки глазами бота
+    """
+
+    async def create(self, body: str, tags: Sequence[str]) -> str:
+        """
+        Сохранить текст во «Входящие» и вернуть id записи
+        """
+        ...
+
+    async def note(self, note_id: str) -> Mapping[str, Any] | None:
+        """
+        Запись с шагами или None, если её нет
+        """
+        ...
+
+    async def update(self, note_id: str, fields: Mapping[str, Any]) -> bool:
+        """
+        Изменить поля записи; False, если записи нет
+        """
+        ...
+
+    async def recent(self, limit: int) -> list[Mapping[str, Any]]:
+        """
+        Последние изменённые записи без архива
+        """
+        ...
+
+    async def search(self, text: str, limit: int) -> list[Mapping[str, Any]]:
+        """
+        Найденные записи
+        """
+        ...
+
+    async def goals(self, limit: int) -> list[Mapping[str, Any]]:
+        """
+        Активные цели
+        """
+        ...
+
+    async def draft_post(self, note_id: str) -> bool:
+        """
+        Создать заготовку поста из записи; False, если записи нет
+        """
+        ...

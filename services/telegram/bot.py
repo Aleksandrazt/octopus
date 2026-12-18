@@ -18,6 +18,7 @@ from services.telegram.contracts import (
     Incoming,
     Journal,
     Messenger,
+    Notes,
     Planner,
     Reply,
     SectionUnavailableError,
@@ -33,6 +34,7 @@ from services.telegram.media import (
     item_photos,
     media_upload,
 )
+from services.telegram.notes_views import goals_reply, hashtags, note_reply, notes_reply
 from services.telegram.text import bold, html
 from services.telegram.views import (
     day_reply,
@@ -51,6 +53,9 @@ COMMANDS: Final[Mapping[str, str]] = {
     "tomorrow": "План на завтра",
     "add": "Добавить дело на сегодня: /add текст",
     "tracker": "Что сейчас читаю, смотрю и играю",
+    "notes": "Последние заметки",
+    "find": "Найти заметку: /find слово",
+    "goals": "Активные цели с прогрессом шагов",
     "help": "Что умеет бот",
 }
 # Постоянные кнопки под полем ввода: нажатие присылает их текст, бот понимает его как команду
@@ -58,18 +63,23 @@ MENU_COMMANDS: Final[Mapping[str, str]] = {
     "📅 Сегодня": "today",
     "📆 Завтра": "tomorrow",
     "🎬 Трекер": "tracker",
+    "📝 Заметки": "notes",
     "❓ Помощь": "help",
 }
-MENU_ROWS: Final = (("📅 Сегодня", "📆 Завтра"), ("🎬 Трекер", "❓ Помощь"))
+MENU_ROWS: Final = (("📅 Сегодня", "📆 Завтра"), ("🎬 Трекер", "📝 Заметки"), ("❓ Помощь",))
 HELP_TEXT: Final = "\n".join(
     [
         bold("Осьминог"),
         "",
-        "Кнопки под полем ввода открывают план дня и трекер. Команды:",
+        "Кнопки под полем ввода открывают план дня, трекер и заметки. Команды:",
         *(f"/{name} — {html(text)}" for name, text in COMMANDS.items()),
         "",
         "Под планом дня отмечай дела и листай дни, в карточке трекера — серии, цитаты,",
         "кадры и файлы. Из приложения сюда можно прислать план дня и карточку трекера.",
+        "",
+        "Любой текст без команды сохраняется заметкой во «Входящие», #слова становятся",
+        "тегами. Под заметкой можно взять её в план дня, сделать идеей или целью и создать",
+        "заготовку поста.",
     ]
 )
 GREETING: Final = f"👋 Привет! Я бот «Осьминога».\n\n{HELP_TEXT}"
@@ -83,10 +93,27 @@ BUTTON_LABELS: Final[Mapping[Action, str]] = {
     Action.QUOTES: "цитаты",
     Action.FRAMES: "кадры",
     Action.MEDIA: "файл",
+    Action.NOTE: "заметка",
+    Action.NOTES: "последние заметки",
+    Action.NOTE_DAY: "заметка в план дня",
+    Action.NOTE_KIND: "вид заметки",
+    Action.NOTE_POST: "заготовка поста",
 }
 TITLE_LIMIT: Final = 200
+COMMAND_PREFIX: Final = "/"
+NOTES_LIST_LIMIT: Final = 10
+SEARCH_LIMIT: Final = 200
 NO_PLANNER: Final = "План дня не подключён к боту"
 NO_TRACKER: Final = "Трекер не подключён к боту"
+NO_NOTES: Final = "Заметки не подключены к боту"
+NOTE_GONE: Final = "Этой заметки больше нет"
+NOTE_SAVED: Final = "📥 Сохранено во «Входящие»"
+NOTE_KIND_CHANGED: Final[Mapping[str, str]] = {
+    "note": "Теперь это заметка",
+    "idea": "Теперь это идея",
+    "goal": "Теперь это цель",
+}
+FIND_HINT: Final = "Напиши, что искать: /find осьминог"
 ITEM_GONE: Final = "Позиции больше нет в трекере"
 PLAN_ITEM_GONE: Final = "Этого дела больше нет"
 UNKNOWN_BUTTON: Final = "Кнопка устарела, запроси данные заново"
@@ -148,10 +175,12 @@ class BotService:
         clock: Clock = today_in,
         journal: Journal | None = None,
         links: WatchLinkIssuer | None = None,
+        notes: Notes | None = None,
     ) -> None:
         """
         Запомнить отправку сообщений, разделы, часовой пояс, часы, журнал и выдачу ссылок
         """
+        self._notes = notes
         self._journal = journal or BotJournal()
         self._links = links
         self._messenger = messenger
@@ -166,6 +195,9 @@ class BotService:
             "tomorrow": self._tomorrow,
             "add": self._add,
             "tracker": self._tracker_now,
+            "notes": self._recent_notes,
+            "find": self._find_notes,
+            "goals": self._goals,
         }
         self._buttons: Mapping[Action, Callable[[Request, Callback], Awaitable[str | None]]] = {
             Action.DAY: self._show_day,
@@ -176,6 +208,11 @@ class BotService:
             Action.QUOTES: self._send_quotes,
             Action.FRAMES: self._send_frames,
             Action.MEDIA: self._send_media,
+            Action.NOTE: self._show_note,
+            Action.NOTES: self._show_recent_notes,
+            Action.NOTE_DAY: self._set_note_day_plan,
+            Action.NOTE_KIND: self._set_note_kind,
+            Action.NOTE_POST: self._draft_post,
         }
 
     async def handle(self, settings: BotSettings, incoming: Incoming) -> None:
@@ -198,18 +235,26 @@ class BotService:
 
     async def _on_text(self, request: Request) -> None:
         """
-        Выполнить команду; ошибка раздела становится понятным ответом
+        Выполнить команду или сохранить текст заметкой; ошибка раздела становится понятным
+        ответом
+
+        Текст заметки в журнал не попадает: в нём может быть личное.
         """
         text = (request.incoming.text or "").strip()
-        name, argument = (MENU_COMMANDS[text], "") if text in MENU_COMMANDS else split_command(text)
-        command = self._commands.get(name, self._help)
+        if text in MENU_COMMANDS or text.startswith(COMMAND_PREFIX) or self._notes is None:
+            name, argument = (
+                (MENU_COMMANDS[text], "") if text in MENU_COMMANDS else split_command(text)
+            )
+            action, label = self._commands.get(name, self._help), f"Команда {text}"
+        else:
+            action, argument, label = self._capture, text, "Заметка во «Входящие»"
         try:
-            reply = await command(request, argument)
+            reply = await action(request, argument)
         except IntegrationError as error:
-            self._journal.record(EventKind.ERROR, f"Команда {text}: {error}")
+            self._journal.record(EventKind.ERROR, f"{label}: {error}")
             reply = Reply(f"⚠️ {html(error)}")
         else:
-            self._journal.record(EventKind.COMMAND, f"Команда {text}")
+            self._journal.record(EventKind.COMMAND, label)
         await self._messenger.send(request.token, request.chat_id, reply)
 
     async def _on_button(self, request: Request) -> None:
@@ -277,6 +322,92 @@ class BotService:
         Что сейчас читаю, смотрю и играю
         """
         return tracker_reply(await self._require_tracker().in_progress(), self._clock(self._zone))
+
+    async def _capture(self, request: Request, text: str) -> Reply:
+        """
+        Сохранить текст заметкой во «Входящие»; #слова становятся тегами
+        """
+        notes = self._require_notes()
+        note_id = await notes.create(text, hashtags(text))
+        note = await notes.note(note_id)
+        return note_reply(note, NOTE_SAVED) if note is not None else Reply(NOTE_SAVED)
+
+    async def _recent_notes(self, request: Request, argument: str) -> Reply:
+        """
+        Последние изменённые заметки
+        """
+        notes = await self._require_notes().recent(NOTES_LIST_LIMIT)
+        return notes_reply("Последние заметки", notes, "Заметок пока нет: просто напиши мне.")
+
+    async def _find_notes(self, request: Request, argument: str) -> Reply:
+        """
+        Заметки, найденные по словам, началу слова или тексту шагов
+        """
+        query = argument[:SEARCH_LIMIT].strip()
+        if not query:
+            return Reply(FIND_HINT)
+        notes = await self._require_notes().search(query, NOTES_LIST_LIMIT)
+        return notes_reply(f"Найдено: {query}", notes, "Ничего не нашлось.")
+
+    async def _goals(self, request: Request, argument: str) -> Reply:
+        """
+        Активные цели с прогрессом шагов
+        """
+        return goals_reply(await self._require_notes().goals(NOTES_LIST_LIMIT))
+
+    async def _show_note(self, request: Request, callback: Callback) -> str | None:
+        """
+        Открыть карточку заметки в том же сообщении
+        """
+        note = await self._require_notes().note(unpack_id(callback.arg(0)))
+        if note is None:
+            return NOTE_GONE
+        await self._messenger.edit(request.token, request.incoming.chat, note_reply(note))
+        return None
+
+    async def _show_recent_notes(self, request: Request, callback: Callback) -> None:
+        """
+        Вернуться к последним заметкам в том же сообщении
+        """
+        reply = await self._recent_notes(request, "")
+        await self._messenger.edit(request.token, request.incoming.chat, reply)
+
+    async def _set_note_day_plan(self, request: Request, callback: Callback) -> str | None:
+        """
+        Поставить или снять отметку «в план дня»; кнопка хранит значение, а не «переключить»
+        """
+        day_plan = callback.arg(1) == "1"
+        notice = "Будет в подсказках плана дня" if day_plan else "Убрано из подсказок плана дня"
+        return await self._change_note(request, callback, {"day_plan": day_plan}, notice)
+
+    async def _set_note_kind(self, request: Request, callback: Callback) -> str | None:
+        """
+        Сделать запись заметкой, идеей или целью
+        """
+        kind = callback.arg(1)
+        if kind not in NOTE_KIND_CHANGED:
+            raise CallbackError("Неизвестный вид заметки")
+        return await self._change_note(request, callback, {"kind": kind}, NOTE_KIND_CHANGED[kind])
+
+    async def _draft_post(self, request: Request, callback: Callback) -> str | None:
+        """
+        Создать заготовку поста из записи; повторное нажатие не создаёт вторую
+        """
+        if not await self._require_notes().draft_post(unpack_id(callback.arg(0))):
+            return NOTE_GONE
+        await self._show_note(request, callback)
+        return "Заготовка поста готова в разделе «Публикации»"
+
+    async def _change_note(
+        self, request: Request, callback: Callback, fields: Mapping[str, Any], notice: str
+    ) -> str | None:
+        """
+        Изменить запись и перерисовать карточку
+        """
+        if not await self._require_notes().update(unpack_id(callback.arg(0)), fields):
+            return NOTE_GONE
+        await self._show_note(request, callback)
+        return notice
 
     async def _show_day(self, request: Request, callback: Callback) -> None:
         """
@@ -398,6 +529,14 @@ class BotService:
         if self._planner is None:
             raise SectionUnavailableError(NO_PLANNER)
         return self._planner
+
+    def _require_notes(self) -> Notes:
+        """
+        Заметки или понятный отказ, если их адрес не настроен
+        """
+        if self._notes is None:
+            raise SectionUnavailableError(NO_NOTES)
+        return self._notes
 
     def _require_tracker(self) -> Tracker:
         """

@@ -1,5 +1,7 @@
 """
-Маршруты Wishlist, Tracker, Diary, Credentials, Publications, Roadmap, Planner и Telegram в Gateway
+Маршруты личных разделов в Gateway
+
+Wishlist, Notes, Tracker, Diary, Credentials, Publications, Roadmap, Planner и Telegram.
 
 Внутренние маршруты выдачи секретов и наборов env сервисам (/internal/...) намеренно не открыты.
 """
@@ -61,6 +63,26 @@ wishlist = service_router(
         *crud_routes("/wishlist/items"),
         Route("/wishlist/categories", GET),
         Route("/wishlist/totals", GET),
+    ],
+)
+
+notes = service_router(
+    Service.NOTES,
+    "Notes",
+    [
+        *crud_routes("/notes/items"),
+        Route("/notes/items/{note_id}/steps", POST, CREATED),
+        Route("/notes/steps/{step_id}", PATCH),
+        Route("/notes/steps/{step_id}", DELETE),
+        Route("/notes/folders", GET),
+        Route("/notes/folders", POST, CREATED),
+        Route("/notes/folders/{folder_id}", PATCH),
+        Route("/notes/folders/{folder_id}", DELETE),
+        Route("/notes/tags", GET),
+        Route("/notes/inbox", GET),
+        Route("/notes/features", GET),
+        Route("/notes/items/{note_id}/publication-draft", POST, CREATED),
+        Route("/notes/publication-links/sync", POST),
     ],
 )
 

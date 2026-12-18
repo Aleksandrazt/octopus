@@ -166,6 +166,27 @@ services:
             - secrets-wishlist:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
 
+    # Заметки, идеи и личные долгосрочные планы с шагами
+    notes:
+        <<: *python-service
+        build:
+            context: .
+            dockerfile: ./services/images/python/Dockerfile
+            target: migrated
+            args:
+                SERVICE: notes
+        env_file:
+            - ./services/notes/.env.example
+            - path: ./services/notes/.env
+              required: false
+        environment:
+            <<: *database
+            DB_USER: notes
+            DB_PASSWORD_FILE: /run/octopus/secrets/notes_db_password
+        volumes:
+            - secrets-notes:/run/octopus/secrets:ro
+        depends_on: *postgres-dependency
+
     # Трекер фильмов, сериалов, игр и книг. Кнопка «Добавить в дневник» пишет в Diary
     # через DIARY_URL; без него трекер работает сам по себе
     tracker:
@@ -437,6 +458,7 @@ services:
             - secrets-development:/run/octopus/services/development
             - secrets-diary:/run/octopus/services/diary
             - secrets-execution-worker:/run/octopus/services/execution-worker
+            - secrets-notes:/run/octopus/services/notes
             - secrets-planner:/run/octopus/services/planner
             - secrets-publications:/run/octopus/services/publications
             - secrets-roadmap:/run/octopus/services/roadmap
@@ -580,6 +602,7 @@ volumes:
     secrets-development:
     secrets-diary:
     secrets-execution-worker:
+    secrets-notes:
     secrets-planner:
     secrets-publications:
     secrets-roadmap:

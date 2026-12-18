@@ -14,6 +14,7 @@ from services.gateway.exporter import exporter
 from services.gateway.personal import (
     credentials,
     diary,
+    notes,
     planner,
     publications,
     roadmap,
@@ -32,6 +33,7 @@ router.include_router(workflow)
 router.include_router(exporter)
 for personal_router in (
     wishlist,
+    notes,
     tracker,
     diary,
     credentials,

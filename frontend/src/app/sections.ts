@@ -11,6 +11,7 @@ import {
   Megaphone,
   Send,
   ShoppingBag,
+  StickyNote,
 } from "lucide-react";
 
 import type { ServiceName } from "@/api/services";
@@ -18,6 +19,7 @@ import type { ServiceName } from "@/api/services";
 export const SECTION_IDS = [
   "development",
   "planner",
+  "notes",
   "publications",
   "diary",
   "media",
@@ -63,6 +65,15 @@ export const SECTIONS = {
     tone: "from-orange-300 to-red-500",
     glow: "shadow-orange-500/30",
     services: ["planner"],
+  },
+  notes: {
+    id: "notes",
+    title: "Заметки",
+    description: "Заметки, идеи и долгие цели: папки, теги, поиск, план дня и заготовки постов",
+    icon: StickyNote,
+    tone: "from-yellow-200 to-amber-500",
+    glow: "shadow-yellow-400/30",
+    services: ["notes"],
   },
   publications: {
     id: "publications",

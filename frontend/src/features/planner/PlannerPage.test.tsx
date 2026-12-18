@@ -134,6 +134,23 @@ describe("план дня", () => {
     );
   });
 
+  it("ведёт шаг цели из заметок на окно записи", async () => {
+    const step = mockPlanItem({
+      day: DAY,
+      title: "Найти разговорный клуб",
+      source: "notes",
+      source_ref: "0e0e0000-0000-4000-8000-000000000009:0e0e0000-0000-4000-8000-00000000000a",
+    });
+    resetPlanner([step]);
+    renderApp(`/planner/${DAY}`);
+
+    await screen.findByText("Найти разговорный клуб");
+    expect(within(section("Без времени")).getByRole("link", { name: "Заметки" })).toHaveAttribute(
+      "href",
+      "/notes?note=0e0e0000-0000-4000-8000-000000000009",
+    );
+  });
+
   it("объясняет, как подключить календарь, и показывает его ошибку", async () => {
     open();
     expect(await screen.findByText("Календарь Apple не подключён")).toBeVisible();

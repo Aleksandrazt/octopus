@@ -12,7 +12,7 @@ export interface MockPlanItem {
   end_time: string | null;
   done: boolean;
   position: number;
-  source: "manual" | "tracker" | "publication" | "routine" | "diary" | "roadmap";
+  source: "manual" | "tracker" | "publication" | "routine" | "diary" | "roadmap" | "notes";
   source_ref: string | null;
   routine_id: string | null;
   created_at: string;

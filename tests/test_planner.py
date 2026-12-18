@@ -39,7 +39,7 @@ from services.planner.schema.plan import (
     UpdateRoutine,
 )
 from services.planner.service import ERROR_CALENDAR_SLOW, CalendarDays, SuggestionService
-from services.planner.suggestions import HttpPublications, HttpRoadmap, HttpTracker
+from services.planner.suggestions import HttpNotes, HttpPublications, HttpRoadmap, HttpTracker
 from tests.postgres import migrate_service
 
 MOSCOW = ZoneInfo("Europe/Moscow")
@@ -733,6 +733,59 @@ async def test_roadmap_suggestions_treat_unexpected_answer_as_unavailable():
     ]
 
 
+NOTES_ANSWER = {
+    "notes": [
+        {"id_": "n1", "kind": "idea", "title": "Снять видео про осьминога"},
+        {"id_": "n2", "kind": "unknown", "title": "Длинная " + "мысль " * 60},
+    ],
+    "steps": [
+        {"id_": "s1", "note_id": "g1", "text": "Купить кроссовки", "note_title": "Полумарафон"},
+    ],
+}
+
+
+@pytest.mark.anyio
+async def test_suggestions_from_notes():
+    """
+    Предложить отмеченные записи с их видом и шаги с названием цели; ссылка шага
+    содержит запись и шаг, длинный текст укорочен до поля дела
+    """
+    seen: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        """
+        Ответить отмеченным для плана дня
+        """
+        seen.append(request.url.path)
+        return httpx.Response(200, json=NOTES_ANSWER)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
+        result = await SuggestionService([HttpNotes(http, "http://notes.test")], BUDGET).collect()
+    groups = {group.key: group for group in result.groups}
+    assert seen == ["/notes/day-plan"]
+    assert list(groups) == ["notes", "note_steps"]
+    idea, long = groups["notes"].items
+    assert (idea.title, idea.hint, idea.source_ref) == ("Снять видео про осьминога", "Идея", "n1")
+    assert idea.source == "notes"
+    assert long.hint is None and len(long.title) == TITLE_LENGTH and long.title.endswith("…")
+    (step,) = groups["note_steps"].items
+    assert (step.title, step.hint, step.source_ref) == ("Купить кроссовки", "Полумарафон", "g1:s1")
+
+
+@pytest.mark.anyio
+async def test_notes_suggestions_treat_unexpected_answer_as_unavailable():
+    """
+    Ответ без записей и шагов считается недоступностью раздела «Заметки»
+    """
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"notes": "x"}))
+    async with httpx.AsyncClient(transport=transport) as http:
+        result = await SuggestionService([HttpNotes(http, "http://notes.test")], BUDGET).collect()
+    assert result.groups == []
+    assert [(f.source, f.error) for f in result.failures] == [
+        ("notes", "Заметки прислал непонятный ответ")
+    ]
+
+
 @pytest.mark.anyio
 async def test_suggestions_keep_working_without_a_source():
     """
@@ -892,6 +945,13 @@ async def test_planner_api_diary_reminder_once_per_day(client):
     )
     assert from_roadmap.status_code == 201, from_roadmap.text
     await client.delete(f"/planner/items/{from_roadmap.json()['id']}")
+    # Запись или шаг из заметок тоже берётся в день как подсказка
+    from_notes = await client.post(
+        "/planner/items",
+        json={**reminder, "title": "Шаг цели", "source": "notes", "source_ref": f"{ref}:{ref}"},
+    )
+    assert from_notes.status_code == 201, from_notes.text
+    await client.delete(f"/planner/items/{from_notes.json()['id']}")
     first = await client.post("/planner/items", json=reminder)
     assert first.status_code == 201, first.text
     again = await client.post("/planner/items", json=reminder)

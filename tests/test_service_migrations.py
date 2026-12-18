@@ -18,6 +18,12 @@ MIGRATIONS = [
         "wishlist.items",
         ["DROP TYPE wishlist.wish_status"],
     ),
+    (
+        "notes",
+        "0001_create_notes",
+        "notes.steps",
+        ["DROP TYPE notes.note_kind", "DROP TYPE notes.goal_status"],
+    ),
     ("diary", "0001_create_diary", "diary.photos", []),
     (
         "tracker",

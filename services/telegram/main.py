@@ -22,6 +22,7 @@ from services.telegram.access import CredentialsBotSettings
 from services.telegram.bot import BotService
 from services.telegram.config import TelegramConfig
 from services.telegram.journal import BotJournal
+from services.telegram.notes_client import HttpNotes
 from services.telegram.planner_client import HttpPlanner
 from services.telegram.poller import BotPoller
 from services.telegram.schema import (
@@ -66,13 +67,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         api = TelegramBotApi(telegram_http, config.api_url, config.poll_seconds)
         planner = HttpPlanner(sections_http, config.planner_url) if config.planner_url else None
         tracker = HttpTracker(sections_http, config.tracker_url) if config.tracker_url else None
+        notes = HttpNotes(sections_http, config.notes_url) if config.notes_url else None
         journal = BotJournal()
         links = (
             WatchLinks(WatchTokens(config.watch_link_key.encode()))
             if config.watch_link_key
             else None
         )
-        bot = BotService(api, planner, tracker, zone, journal=journal, links=links)
+        bot = BotService(api, planner, tracker, zone, journal=journal, links=links, notes=notes)
         poller = BotPoller(settings, api, bot, journal=journal)
         app.state.poller = poller
         app.state.journal = journal
