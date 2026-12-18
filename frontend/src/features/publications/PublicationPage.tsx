@@ -4,9 +4,7 @@ import { Tabs } from "radix-ui";
 import { useCallback, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 
-import { Button } from "@/components/ui/Button";
-import { Input, Select } from "@/components/ui/Field";
-import { SaveState } from "@/components/ui/SaveState";
+import { Button, iconButtonClassName, Input, PageHeader, SaveState, Select } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useAutosave, useLeaveWarning } from "@/lib/autosave";
 import { useStoredFlag } from "@/lib/useStoredFlag";
@@ -117,11 +115,11 @@ function Workspace({ publication }: { readonly publication: Publication }) {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
+      <PageHeader>
         <Link
           to="/publications"
           aria-label="К списку публикаций"
-          className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-ink"
+          className={iconButtonClassName({})}
         >
           <ArrowLeft className="size-4" />
         </Link>
@@ -149,7 +147,7 @@ function Workspace({ publication }: { readonly publication: Publication }) {
             </Button>
           ) : null}
         </div>
-      </header>
+      </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div
           className={cn(

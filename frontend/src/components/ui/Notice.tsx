@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 
 const TONES = {
   neutral: { icon: "text-faint bg-raised", title: "text-ink" },
-  error: { icon: "text-red-300 bg-red-500/10", title: "text-ink" },
+  error: { icon: "text-danger bg-danger/10", title: "text-ink" },
 } as const;
 
 type Tone = keyof typeof TONES;
@@ -55,8 +55,8 @@ export function StatePanel({
 }
 
 const INLINE_TONES = {
-  error: { box: "border-red-500/25 bg-red-500/5", icon: CircleAlert, iconTone: "text-red-300" },
-  info: { box: "border-line bg-raised/50", icon: Info, iconTone: "text-sky-300" },
+  error: { box: "border-red-500/25 bg-red-500/5", icon: CircleAlert, iconTone: "text-danger" },
+  info: { box: "border-line bg-raised/50", icon: Info, iconTone: "text-info" },
 } as const;
 
 interface InlineNoticeProps {

@@ -5,7 +5,7 @@ import { Link } from "react-router";
 
 import { useServicesHealth, type Availability } from "@/api/useServicesHealth";
 import { SECTION_LIST, type Section } from "@/app/sections";
-import { SectionIcon } from "@/components/ui/SectionIcon";
+import { Badge, BrandMark, SectionIcon } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 /** Меню входа: выбор раздела карточками, как галерея в Notion */
@@ -18,7 +18,9 @@ export function HomePage() {
         <div className="absolute inset-0 bg-[radial-gradient(#ffffff14_1px,transparent_1px)] bg-size-[18px_18px]" />
       </div>
       <div className="mx-auto max-w-5xl px-5 pb-16 md:px-10">
-        <p className="mt-8 text-sm text-muted first-letter:uppercase">{today}</p>
+        {/* Знак заходит на обложку, как значок страницы в Notion */}
+        <BrandMark size="lg" className="relative -mt-8 block drop-shadow-xl" />
+        <p className="mt-4 text-sm text-muted first-letter:uppercase">{today}</p>
         <h1 className="mt-1 text-3xl font-bold tracking-tight md:text-4xl">С чего начнём?</h1>
         <p className="mt-2 text-muted">Выбери раздел. Его всегда можно сменить в боковой панели.</p>
         <div className="mt-8 grid grid-cols-1 md:mt-10 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -53,7 +55,7 @@ function SectionCard({ section, availability }: SectionCardProps) {
       <div className="flex items-start justify-between">
         <SectionIcon section={section} size="lg" />
         <span className="flex items-center gap-2">
-          {availability === "offline" ? <Badge tone="text-red-300">нет связи</Badge> : null}
+          {availability === "offline" ? <Badge tone="danger">нет связи</Badge> : null}
           <ArrowUpRight className="size-4 text-faint transition group-hover:text-ink" />
         </span>
       </div>
@@ -62,13 +64,5 @@ function SectionCard({ section, availability }: SectionCardProps) {
         <p className="mt-1 text-sm text-muted">{section.description}</p>
       </div>
     </Link>
-  );
-}
-
-function Badge({ tone, children }: { readonly tone: string; readonly children: string }) {
-  return (
-    <span className={cn("rounded-full border border-line px-2 py-0.5 text-[11px]", tone)}>
-      {children}
-    </span>
   );
 }

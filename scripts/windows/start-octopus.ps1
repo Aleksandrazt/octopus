@@ -21,7 +21,8 @@
     Открыть Web UI в браузере после успешного запуска.
 
 .PARAMETER Background
-    Фоновый режим для автозапуска: без ожидания нажатия клавиши, об ошибке сообщает окно.
+    Фоновый режим для автозапуска: без ожидания нажатия клавиши. Об успехе сообщает
+    уведомление Windows, нажатие на него открывает Web UI; об ошибке — окно.
 
 .PARAMETER DockerTimeoutSeconds
     Сколько секунд ждать готовности Docker Desktop.
@@ -47,6 +48,9 @@ $MutexName = 'Local\OctopusQuickStart'
 $MutexWaitMinutes = 30
 $DockerPollSeconds = 5
 $DockerDesktopExe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
+# Уведомление показывается от имени Windows PowerShell: своего ярлыка с AppUserModelID у
+# стенда нет, а без зарегистрированного отправителя Windows уведомление не покажет
+$ToastAppId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
 
 function Initialize-Log {
     <#
@@ -175,6 +179,57 @@ function Enter-StartLock {
     return $mutex
 }
 
+function Format-Elapsed {
+    <#
+    .SYNOPSIS
+        Длительность запуска по-русски: «45 с» или «1 мин 16 с»
+    #>
+    param([Parameter(Mandatory)][TimeSpan]$Elapsed)
+    $seconds = [int][Math]::Round($Elapsed.TotalSeconds)
+    if ($seconds -lt 60) {
+        return "$seconds с"
+    }
+    return '{0} мин {1} с' -f [Math]::Floor($seconds / 60), ($seconds % 60)
+}
+
+function Show-Success {
+    <#
+    .SYNOPSIS
+        Сообщает уведомлением Windows, что стенд поднялся; нажатие открывает Web UI
+
+    .DESCRIPTION
+        Стенд к этому моменту уже работает, поэтому сбой показа уведомления (например,
+        уведомления выключены в настройках Windows) только пишется в журнал
+    #>
+    param([Parameter(Mandatory)][TimeSpan]$Elapsed)
+    $url = [Security.SecurityElement]::Escape($WebUiUrl)
+    $text = [Security.SecurityElement]::Escape("Стенд поднялся за $(Format-Elapsed -Elapsed $Elapsed). Нажми, чтобы открыть Web UI")
+    $toastXml = @"
+<toast activationType="protocol" launch="$url">
+  <visual>
+    <binding template="ToastGeneric">
+      <text>Осьминог запущен</text>
+      <text>$text</text>
+    </binding>
+  </visual>
+  <actions>
+    <action content="Открыть" activationType="protocol" arguments="$url"/>
+  </actions>
+</toast>
+"@
+    try {
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+        $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+        $xml.LoadXml($toastXml)
+        $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
+        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($ToastAppId).Show($toast)
+    }
+    catch {
+        Write-Log "Не удалось показать уведомление о запуске: $($_.Exception.Message)"
+    }
+}
+
 function Show-Failure {
     <#
     .SYNOPSIS
@@ -201,6 +256,7 @@ $lock = $null
 try {
     $lock = Enter-StartLock
     Initialize-Log
+    $startedAt = Get-Date
     Write-Log ('--- Запуск стенда (Build={0}, Background={1}) ---' -f [bool]$Build, [bool]$Background)
     if (-not (Test-DockerEngine)) {
         Start-DockerDesktop
@@ -209,6 +265,9 @@ try {
     Invoke-ComposeUp
     if ($OpenBrowser) {
         Start-Process $WebUiUrl
+    }
+    if ($Background) {
+        Show-Success -Elapsed ((Get-Date) - $startedAt)
     }
 }
 catch {

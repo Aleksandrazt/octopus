@@ -29,12 +29,13 @@ export function WishRow({ wish }: { readonly wish: Wish }) {
         className={cn("size-2.5 shrink-0 rounded-full", priority.tone, done && "opacity-40")}
       />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
+        {/* Метка статуса уходит на вторую строку, если рядом с ней название не помещается */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <button
             type="button"
             onClick={() => setEditing(true)}
             className={cn(
-              "truncate text-left text-sm font-medium hover:underline",
+              "max-w-full truncate text-left text-sm font-medium hover:underline",
               done && "text-muted line-through",
             )}
           >

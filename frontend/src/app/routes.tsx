@@ -9,6 +9,11 @@ export const routes: RouteObject[] = [
     element: <AppShell />,
     children: [
       { index: true, element: <HomePage /> },
+      // Витрина библиотеки компонентов: в меню её нет, открывается по адресу /kit
+      {
+        path: "kit",
+        lazy: async () => ({ Component: (await import("@/pages/KitPage")).KitPage }),
+      },
       {
         path: "credentials/:secretId?",
         // Каждый раздел грузится отдельным чанком, когда пользователь в него заходит

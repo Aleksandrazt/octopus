@@ -1,10 +1,8 @@
 import { FileText, Megaphone, Plus, Trash2 } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router";
 
+import { Button, Confirm, EmptyState, IconButton, SectionHeader } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
-import { Button, IconButton } from "@/components/ui/Button";
-import { Confirm } from "@/components/ui/Dialog";
-import { SectionIcon } from "@/components/ui/SectionIcon";
 import { cn } from "@/lib/cn";
 
 import { illustrationSrc, type Publication } from "./api";
@@ -37,19 +35,19 @@ export function PublicationsPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
-        <SectionIcon section={SECTIONS.publications} />
-        <span className="text-sm font-medium">{SECTIONS.publications.title}</span>
-        <Button
-          variant="primary"
-          className="ml-auto"
-          disabled={create.isPending}
-          onClick={() => void createDraft().catch(() => undefined)}
-        >
-          <Plus className="size-4" />
-          Новая заготовка
-        </Button>
-      </header>
+      <SectionHeader
+        section={SECTIONS.publications}
+        actions={
+          <Button
+            variant="primary"
+            disabled={create.isPending}
+            onClick={() => void createDraft().catch(() => undefined)}
+          >
+            <Plus className="size-4" />
+            Новая заготовка
+          </Button>
+        }
+      />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6 md:px-8">
           <nav aria-label="Статус" className="flex flex-wrap gap-1">
@@ -104,19 +102,19 @@ function PublicationList({
   }
   if (!publications.length) {
     return (
-      <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line px-6 py-12 text-center">
-        <Megaphone className="size-10 text-faint" />
-        <p className="max-w-sm text-sm text-muted">
-          Здесь пусто. Начни заготовку вручную или создай её из трекера, когда отметишь
-          просмотренное.
-        </p>
-        {tab !== "published" ? (
-          <Button variant="primary" onClick={onCreate}>
-            <Plus className="size-4" />
-            Новая заготовка
-          </Button>
-        ) : null}
-      </div>
+      <EmptyState
+        icon={Megaphone}
+        action={
+          tab !== "published" ? (
+            <Button variant="primary" onClick={onCreate}>
+              <Plus className="size-4" />
+              Новая заготовка
+            </Button>
+          ) : null
+        }
+      >
+        Здесь пусто. Начни заготовку вручную или создай её из трекера, когда отметишь просмотренное.
+      </EmptyState>
     );
   }
   return (

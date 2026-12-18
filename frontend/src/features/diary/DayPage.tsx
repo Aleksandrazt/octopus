@@ -2,8 +2,6 @@ import { CalendarDays, ChevronLeft, ChevronRight, History, NotebookPen, Plus } f
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
-import { Button } from "@/components/ui/Button";
-
 import {
   formatDay,
   formatMonth,
@@ -18,6 +16,7 @@ import { DiaryLayout } from "./DiaryLayout";
 import { DraftEntryCard, EntryCard } from "./EntryCard";
 import { useDay } from "./hooks";
 import { OnThisDay } from "./Memories";
+import { Button, EmptyState } from "@/components/ui";
 
 const NAV_LINK =
   "inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-sm text-muted hover:bg-raised hover:text-ink";
@@ -98,16 +97,17 @@ function Day({ date }: { readonly date: Date }) {
           </p>
         ) : null}
         {entries?.length === 0 && !drafting ? (
-          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line px-6 py-12 text-center">
-            <NotebookPen className="size-10 text-faint" />
-            <p className="max-w-sm text-sm text-muted">
-              В этот день записей нет. Добавь заметку, а к ней — фото.
-            </p>
-            <Button variant="primary" onClick={() => setDrafting(true)}>
-              <Plus className="size-4" />
-              Новая запись
-            </Button>
-          </div>
+          <EmptyState
+            icon={NotebookPen}
+            action={
+              <Button variant="primary" onClick={() => setDrafting(true)}>
+                <Plus className="size-4" />
+                Новая запись
+              </Button>
+            }
+          >
+            В этот день записей нет. Добавь заметку, а к ней — фото.
+          </EmptyState>
         ) : null}
         {entries?.map((entry) => (
           <EntryCard key={entry.id} entry={entry} />

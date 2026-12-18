@@ -1,11 +1,17 @@
-import { Plus, Search, ShoppingBag } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Plus, ShoppingBag } from "lucide-react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 
+import {
+  Button,
+  Chip,
+  EmptyState,
+  NoResults,
+  SearchInput,
+  SectionHeader,
+  Select,
+} from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
-import { Button } from "@/components/ui/Button";
-import { Select } from "@/components/ui/Field";
-import { SectionIcon } from "@/components/ui/SectionIcon";
 import { cn } from "@/lib/cn";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
@@ -88,39 +94,38 @@ export function WishlistPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
-        <SectionIcon section={SECTIONS.wishlist} />
-        <span className="text-sm font-medium">{SECTIONS.wishlist.title}</span>
-        <Button
-          variant="primary"
-          className="ml-auto"
-          aria-label="Добавить"
-          onClick={() => setCreating(true)}
-        >
-          <Plus className="size-4" />
-          <span className="hidden sm:inline">Добавить</span>
-        </Button>
-      </header>
+      <SectionHeader
+        section={SECTIONS.wishlist}
+        actions={
+          <Button variant="primary" aria-label="Добавить" onClick={() => setCreating(true)}>
+            <Plus className="size-4" />
+            <span className="hidden sm:inline">Добавить</span>
+          </Button>
+        }
+      />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6 md:px-8">
           <nav aria-label="Статус" className="flex flex-wrap gap-1">
             {(Object.keys(STATUS_TABS) as StatusTab[]).map((key) => (
-              <Chip key={key} active={tab === key} onClick={() => update({ tab: key })}>
+              <Chip
+                size="md"
+                tone="success"
+                key={key}
+                pressed={tab === key}
+                onClick={() => update({ tab: key })}
+              >
                 {STATUS_TABS[key].label}
               </Chip>
             ))}
           </nav>
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex h-8 min-w-48 flex-1 items-center gap-2 rounded-md border border-line bg-canvas px-2.5 focus-within:border-accent">
-              <Search className="size-4 text-faint" />
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Поиск по названию, ссылке, заметке"
-                aria-label="Поиск"
-                className="w-full bg-transparent text-sm outline-none placeholder:text-faint"
-              />
-            </label>
+            <SearchInput
+              value={search}
+              onValueChange={setSearch}
+              placeholder="Поиск по названию, ссылке, заметке"
+              aria-label="Поиск"
+              className="min-w-48 flex-1"
+            />
             <Select
               aria-label="Категория"
               className="w-auto"
@@ -150,8 +155,10 @@ export function WishlistPage() {
           <div role="group" aria-label="Приоритет" className="flex flex-wrap items-center gap-1">
             {PRIORITY_ORDER.map((priority) => (
               <Chip
+                size="md"
+                tone="success"
                 key={priority}
-                active={priorities.includes(priority)}
+                pressed={priorities.includes(priority)}
                 onClick={() => togglePriority(priority)}
               >
                 <span className={cn("size-2 rounded-full", PRIORITY_VIEWS[priority].tone)} />
@@ -160,35 +167,19 @@ export function WishlistPage() {
             ))}
           </div>
           <Totals filter={filter} />
-          <WishList filter={filter} sortKey={sort} onCreate={() => setCreating(true)} />
+          <WishList
+            filter={filter}
+            sortKey={sort}
+            onCreate={() => setCreating(true)}
+            onReset={() => {
+              setSearch("");
+              update({ category: "", priority: "" });
+            }}
+          />
         </div>
       </div>
       {creating ? <CreateWishDialog open onOpenChange={setCreating} /> : null}
     </div>
-  );
-}
-
-function Chip({
-  active,
-  onClick,
-  children,
-}: {
-  readonly active: boolean;
-  readonly onClick: () => void;
-  readonly children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cn(
-        "inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-3 text-sm text-muted hover:text-ink",
-        active && "border-emerald-400/70 bg-emerald-500/15 text-ink",
-      )}
-    >
-      {children}
-    </button>
   );
 }
 
@@ -214,9 +205,11 @@ interface WishListProps {
   readonly filter: WishFilter;
   readonly sortKey: SortKey;
   readonly onCreate: () => void;
+  /** Сбрасывает поиск, категорию и важность; вкладка статуса остаётся */
+  readonly onReset: () => void;
 }
 
-function WishList({ filter, sortKey, onCreate }: WishListProps) {
+function WishList({ filter, sortKey, onCreate, onReset }: WishListProps) {
   const { wishes, isPending, isError, error, hasNextPage, fetchNextPage, isFetchingNextPage } =
     useWishList(filter, SORT_OPTIONS[sortKey].sort);
 
@@ -231,17 +224,21 @@ function WishList({ filter, sortKey, onCreate }: WishListProps) {
     );
   }
   if (!wishes.length) {
+    if (filter.search || filter.category || filter.priorities?.length) {
+      return <NoResults onReset={onReset} />;
+    }
     return (
-      <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line px-6 py-12 text-center">
-        <ShoppingBag className="size-10 text-faint" />
-        <p className="max-w-sm text-sm text-muted">
-          Здесь пусто. Добавь то, что хочется купить: название, цену и ссылку.
-        </p>
-        <Button variant="primary" onClick={onCreate}>
-          <Plus className="size-4" />
-          Добавить покупку
-        </Button>
-      </div>
+      <EmptyState
+        icon={ShoppingBag}
+        action={
+          <Button variant="primary" onClick={onCreate}>
+            <Plus className="size-4" />
+            Добавить покупку
+          </Button>
+        }
+      >
+        Здесь пусто. Добавь то, что хочется купить: название, цену и ссылку.
+      </EmptyState>
     );
   }
   return (

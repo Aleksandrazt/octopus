@@ -1,11 +1,10 @@
-import { Menu, Music4 } from "lucide-react";
+import { Menu } from "lucide-react";
 import { Dialog, VisuallyHidden } from "radix-ui";
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router";
 
 import { SECTION_LIST } from "@/app/sections";
-import { IconButton } from "@/components/ui/Button";
-import { SectionIcon } from "@/components/ui/SectionIcon";
+import { BrandMark, IconButton, SectionIcon } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { GatewayStatus } from "./GatewayStatus";
@@ -99,9 +98,7 @@ function Logo({ onClick }: { readonly onClick?: () => void }) {
       onClick={onClick}
       className="flex items-center gap-2 rounded-md px-2 py-1.5 font-semibold hover:bg-raised"
     >
-      <span className="inline-flex size-6 items-center justify-center rounded-md bg-linear-to-br from-orange-400 to-rose-500">
-        <Music4 className="size-3.5 text-white" />
-      </span>
+      <BrandMark />
       Осьминог
     </NavLink>
   );

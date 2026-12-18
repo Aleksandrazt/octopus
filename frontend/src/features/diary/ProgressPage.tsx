@@ -2,8 +2,7 @@ import { Activity, CalendarPlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, NavLink, useNavigate, useParams } from "react-router";
 
-import { Button, IconButton } from "@/components/ui/Button";
-import { Confirm } from "@/components/ui/Dialog";
+import { Button, Confirm, EmptyState, IconButton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import type { Entry, Template } from "./api";
@@ -65,17 +64,18 @@ export function ProgressPage() {
             followUp={templates?.find(({ id }) => id === selected.followUpTemplateId)}
           />
         ) : templates?.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line px-6 py-12 text-center">
-            <Activity className="size-10 text-faint" />
-            <p className="max-w-md text-sm text-muted">
-              Шаблон — это особый тип записи со своими полями: вес, замеры, рабочие веса и повторы.
-              Записи по шаблону ведутся в дневнике, а здесь видно, как меняются значения.
-            </p>
-            <Button variant="primary" onClick={() => setCreating(true)}>
-              <Plus className="size-4" />
-              Создать шаблон
-            </Button>
-          </div>
+          <EmptyState
+            icon={Activity}
+            action={
+              <Button variant="primary" onClick={() => setCreating(true)}>
+                <Plus className="size-4" />
+                Создать шаблон
+              </Button>
+            }
+          >
+            Шаблон — это особый тип записи со своими полями: вес, замеры, рабочие веса и повторы.
+            Записи по шаблону ведутся в дневнике, а здесь видно, как меняются значения.
+          </EmptyState>
         ) : null}
       </div>
       {creating ? (

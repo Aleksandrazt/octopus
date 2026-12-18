@@ -2,9 +2,8 @@ import { Plus, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
+import { Button, SectionHeader } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
-import { Button } from "@/components/ui/Button";
-import { SectionIcon } from "@/components/ui/SectionIcon";
 import { cn } from "@/lib/cn";
 
 import { CreateSecretDialog } from "./SecretForm";
@@ -20,22 +19,23 @@ export function CredentialsPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
-        <SectionIcon section={SECTIONS.credentials} />
-        <span className="text-sm font-medium">{SECTIONS.credentials.title}</span>
-        <span className="ml-auto flex gap-2">
-          <TransferActions />
-        </span>
-        <Button variant="primary" aria-label="Новая запись" onClick={() => setCreating(true)}>
-          <Plus className="size-4" />
-          <span className="hidden sm:inline">Новая запись</span>
-        </Button>
-      </header>
+      <SectionHeader
+        section={SECTIONS.credentials}
+        actions={
+          <>
+            <TransferActions />
+            <Button variant="primary" aria-label="Новая запись" onClick={() => setCreating(true)}>
+              <Plus className="size-4" />
+              <span className="hidden sm:inline">Новая запись</span>
+            </Button>
+          </>
+        }
+      />
       {/* На узком экране показываем либо список, либо открытую запись */}
       <div className="flex min-h-0 flex-1">
         <SecretList className={secretId ? "hidden md:flex" : "flex"} />
         <div className={cn("min-w-0 flex-1 overflow-y-auto", !secretId && "hidden md:block")}>
-          {secretId ? <SecretDetails key={secretId} secretId={secretId} /> : <EmptyState />}
+          {secretId ? <SecretDetails key={secretId} secretId={secretId} /> : <NothingSelected />}
         </div>
       </div>
       {creating ? (
@@ -49,7 +49,7 @@ export function CredentialsPage() {
   );
 }
 
-function EmptyState() {
+function NothingSelected() {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-muted">
       <ShieldCheck className="size-10 text-faint" />

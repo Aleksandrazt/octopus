@@ -283,6 +283,19 @@ describe("трекер: страница", () => {
     expect(await screen.findByText(/Здесь пусто/)).toBeInTheDocument();
   });
 
+  it("на пустой поиск предлагает сбросить его, а не добавить запись", async () => {
+    const user = userEvent.setup();
+    open("/tracker/movies");
+    await screen.findByRole("listitem", { name: "Сталкер" });
+    await user.type(screen.getByRole("textbox", { name: "Поиск" }), "нет такого фильма");
+    expect(await screen.findByText(/Ничего не нашлось/)).toBeInTheDocument();
+    expect(screen.queryByText(/Здесь пусто/)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Сбросить поиск и фильтры" }));
+    expect(screen.getByRole("textbox", { name: "Поиск" })).toHaveValue("");
+    expect(await screen.findByRole("listitem", { name: "Сталкер" })).toBeInTheDocument();
+  });
+
   it("добавляет книгу с оценкой и мыслями", async () => {
     const user = userEvent.setup();
     open("/tracker/books");

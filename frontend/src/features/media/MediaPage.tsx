@@ -7,13 +7,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { ComponentType } from "react";
-import { NavLink, useParams } from "react-router";
+import { useParams } from "react-router";
 import { toast } from "sonner";
 
+import { Button, HeaderTabs, IconButton, SectionHeader } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
-import { Button, IconButton } from "@/components/ui/Button";
-import { SectionIcon } from "@/components/ui/SectionIcon";
-import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/errors";
 
 import { saveFolder, useSaveFolder } from "./output";
@@ -49,29 +47,23 @@ export function MediaPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
-        <SectionIcon section={SECTIONS.media} />
-        <span className="hidden text-sm font-medium sm:inline">{SECTIONS.media.title}</span>
-        <nav aria-label="Инструменты" className="flex items-center gap-1 sm:ml-3">
-          {TOOL_IDS.map((id) => {
-            const { title, icon: Icon } = TOOLS[id];
-            return (
-              <NavLink
-                key={id}
-                to={`/media/${id}`}
-                className={cn(
-                  "flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted hover:bg-raised hover:text-ink",
-                  id === tool && "bg-raised text-ink",
-                )}
-              >
-                <Icon className="size-4" />
-                <span className="hidden md:inline">{title}</span>
-              </NavLink>
-            );
-          })}
-        </nav>
-        <SaveFolderButton />
-      </header>
+      <SectionHeader
+        section={SECTIONS.media}
+        hideTitleOnMobile
+        tabs={
+          <HeaderTabs
+            label="Инструменты"
+            labelFrom="md"
+            tabs={TOOL_IDS.map((id) => ({
+              to: `/media/${id}`,
+              label: TOOLS[id].title,
+              icon: TOOLS[id].icon,
+              active: id === tool,
+            }))}
+          />
+        }
+        actions={<SaveFolderButton />}
+      />
       <div className="min-h-0 flex-1">
         <Tool key={tool} />
       </div>
@@ -93,7 +85,7 @@ function SaveFolderButton() {
     }
   };
   return (
-    <div className="ml-auto flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 items-center gap-1">
       <Button
         variant="ghost"
         onClick={() => void choose()}
@@ -103,7 +95,7 @@ function SaveFolderButton() {
         className="min-w-0"
       >
         {name ? (
-          <FolderCheck className="size-4 shrink-0 text-emerald-300" />
+          <FolderCheck className="size-4 shrink-0 text-success" />
         ) : (
           <FolderInput className="size-4 shrink-0" />
         )}

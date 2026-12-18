@@ -1,10 +1,8 @@
 import { ArrowUp, Folder, FolderGit2, FolderOpen } from "lucide-react";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/Button";
-import { InlineNotice } from "@/components/ui/Notice";
-
 import { useCodeFolders } from "./folderHooks";
+import { Button, InlineNotice } from "@/components/ui";
 
 interface FolderBrowserProps {
   /** С какой папки начать: обычно уже введённый путь или корень */
@@ -42,7 +40,7 @@ export function FolderBrowser({ start, onPick, onClose }: FolderBrowserProps) {
         <p className="min-w-0 flex-1 truncate font-mono text-xs text-muted" title={current}>
           {current || "Папки с кодом"}
         </p>
-        <Button variant="ghost" className="h-7 px-2 text-xs" onClick={onClose}>
+        <Button variant="ghost" size="sm" onClick={onClose}>
           Скрыть обзор
         </Button>
       </div>
@@ -68,7 +66,7 @@ export function FolderBrowser({ start, onPick, onClose }: FolderBrowserProps) {
               </button>
               {folder.repository ? (
                 <Button
-                  className="h-7 px-2 text-xs"
+                  size="sm"
                   aria-label={`Выбрать ${folder.name}`}
                   onClick={() => onPick(folder.path, folder.name)}
                 >

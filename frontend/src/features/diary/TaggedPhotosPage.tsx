@@ -1,6 +1,7 @@
 import { Tags } from "lucide-react";
 import { Link, useParams } from "react-router";
 
+import { EmptyState } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { formatShortDay } from "./dates";
@@ -36,12 +37,9 @@ function TagCloud({ selected }: { readonly selected: string | undefined }) {
   }
   if (!tags.length) {
     return (
-      <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line px-6 py-12 text-center">
-        <Tags className="size-10 text-faint" />
-        <p className="max-w-sm text-sm text-muted">
-          Тегов пока нет. Открой фото в любом дне и добавь теги — например, «море» или «семья».
-        </p>
-      </div>
+      <EmptyState icon={Tags}>
+        Тегов пока нет. Открой фото в любом дне и добавь теги — например, «море» или «семья».
+      </EmptyState>
     );
   }
   return (

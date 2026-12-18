@@ -9,13 +9,10 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { useParams } from "react-router";
 
-import { Button } from "@/components/ui/Button";
-import { Confirm } from "@/components/ui/Dialog";
-import { Input, Select } from "@/components/ui/Field";
-import { InlineNotice } from "@/components/ui/Notice";
+import { Button, CardSection, Confirm, InlineNotice, Input, Select } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { DevelopmentLayout } from "./DevelopmentLayout";
@@ -93,29 +90,6 @@ function GitPanel({ projectId }: { readonly projectId: string }) {
   );
 }
 
-function Card({
-  title,
-  children,
-  actions,
-}: {
-  readonly title: string;
-  readonly children: ReactNode;
-  readonly actions?: ReactNode;
-}) {
-  return (
-    <section
-      aria-label={title}
-      className="flex flex-col gap-3 rounded-lg border border-line bg-panel p-4"
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="flex-1 text-sm font-medium">{title}</h2>
-        {actions}
-      </div>
-      {children}
-    </section>
-  );
-}
-
 /**
  * Почему Pull недоступен. Отставание не проверяется: git pull сам получает обновления,
  * а счётчик без свежего Fetch устаревает
@@ -142,7 +116,7 @@ function SyncCard({
   const busy = fetch.isPending || pull.isPending || push.isPending;
 
   return (
-    <Card title="Синхронизация">
+    <CardSection title="Синхронизация">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <span className="flex items-center gap-1.5 font-mono">
           <BranchIcon className="size-4 text-sky-300" />
@@ -201,7 +175,7 @@ function SyncCard({
       {status.hasConflicts ? (
         <p className="text-sm text-amber-200">Есть конфликтующие файлы: разреши их в редакторе.</p>
       ) : null}
-    </Card>
+    </CardSection>
   );
 }
 
@@ -222,7 +196,7 @@ function ChangesCard({
     );
   }
   return (
-    <Card
+    <CardSection
       title={`Изменения: ${status.files.length}${status.truncated ? "+" : ""}`}
       actions={
         <Button
@@ -242,7 +216,7 @@ function ChangesCard({
         ))}
       </ul>
       {hidden > 0 ? <p className="text-xs text-faint">и ещё {hidden}</p> : null}
-    </Card>
+    </CardSection>
   );
 }
 
@@ -264,7 +238,7 @@ function BranchesCard({
   const validName = BRANCH_NAME.test(name.trim());
 
   return (
-    <Card title="Ветки">
+    <CardSection title="Ветки">
       {branches.isPending ? <p className="text-sm text-muted">Загрузка веток…</p> : null}
       {branches.isError ? <InlineNotice>{branches.error.message}</InlineNotice> : null}
       <ul aria-label="Локальные ветки" className="flex flex-col gap-0.5">
@@ -282,7 +256,7 @@ function BranchesCard({
               <span className="text-xs text-faint">текущая</span>
             ) : (
               <Button
-                className="h-7 px-2 text-xs"
+                size="sm"
                 variant="ghost"
                 disabled={status.dirty || switchTo.isPending}
                 title={status.dirty ? "Сначала сохрани или убери изменения в stash" : undefined}
@@ -331,7 +305,7 @@ function BranchesCard({
           Создать ветку
         </Button>
       </form>
-    </Card>
+    </CardSection>
   );
 }
 
@@ -363,7 +337,7 @@ function CleanupCard({
     });
 
   return (
-    <Card
+    <CardSection
       title="Очистка слитых веток"
       actions={
         local.length ? (
@@ -453,7 +427,7 @@ function CleanupCard({
         </>
       ) : null}
       {report?.failed.length ? <CleanupFailures failed={report.failed} noun="веток" /> : null}
-    </Card>
+    </CardSection>
   );
 }
 
@@ -507,7 +481,7 @@ function StashCard({ projectId, dirty }: { readonly projectId: string; readonly 
     });
 
   return (
-    <Card title="Stash">
+    <CardSection title="Stash">
       {dirty ? (
         <form
           className="flex flex-wrap items-center gap-2"
@@ -556,11 +530,7 @@ function StashCard({ projectId, dirty }: { readonly projectId: string; readonly 
           </label>
           <Confirm
             trigger={
-              <Button
-                variant="danger"
-                className="h-7 px-2 text-xs"
-                disabled={!picked.length || busy}
-              >
+              <Button variant="danger" size="sm" disabled={!picked.length || busy}>
                 <Trash2 className="size-3.5" />
                 {dropMany.isPending ? "Удаляю…" : `Удалить выбранные (${picked.length})`}
               </Button>
@@ -596,7 +566,7 @@ function StashCard({ projectId, dirty }: { readonly projectId: string; readonly 
             <span className="font-mono text-xs text-faint">{`stash@{${entry.index}}`}</span>
             <span className="min-w-0 flex-1 truncate">{entry.subject}</span>
             <Button
-              className="h-7 px-2 text-xs"
+              size="sm"
               variant="ghost"
               disabled={dirty || busy}
               title={dirty ? "Сначала сохрани текущие изменения" : undefined}
@@ -605,7 +575,7 @@ function StashCard({ projectId, dirty }: { readonly projectId: string; readonly 
               Применить
             </Button>
             <Button
-              className="h-7 px-2 text-xs"
+              size="sm"
               variant="ghost"
               disabled={dirty || busy}
               onClick={() => change.mutate({ action: "stash_pop", entry })}
@@ -614,7 +584,7 @@ function StashCard({ projectId, dirty }: { readonly projectId: string; readonly 
             </Button>
             <Confirm
               trigger={
-                <Button className="h-7 px-2 text-xs" variant="ghost" disabled={busy}>
+                <Button size="sm" variant="ghost" disabled={busy}>
                   Удалить
                 </Button>
               }
@@ -629,6 +599,6 @@ function StashCard({ projectId, dirty }: { readonly projectId: string; readonly 
       {report?.failed.length ? (
         <CleanupFailures failed={report.failed} noun="записей stash" />
       ) : null}
-    </Card>
+    </CardSection>
   );
 }

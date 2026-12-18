@@ -11,6 +11,11 @@
   --color-muted: #9b9b9b;
   --color-faint: #6b6b6b;
   --color-accent: #2f80ed;
+  /* Смысловые цвета состояний: значки, метки и плашки берут их, а не палитру Tailwind напрямую */
+  --color-success: #6ee7b7;
+  --color-warning: #fcd34d;
+  --color-danger: #fca5a5;
+  --color-info: #7dd3fc;
   --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
 }

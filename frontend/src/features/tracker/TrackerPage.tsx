@@ -1,11 +1,17 @@
-import { Plus, Search, Trophy, Upload } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { Plus, Trophy, Upload } from "lucide-react";
+import { useRef, useState } from "react";
 import { NavLink, useParams, useSearchParams } from "react-router";
 
+import {
+  Button,
+  Chip,
+  EmptyState,
+  NoResults,
+  SearchInput,
+  SectionHeader,
+  Select,
+} from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
-import { Button } from "@/components/ui/Button";
-import { Select } from "@/components/ui/Field";
-import { SectionIcon } from "@/components/ui/SectionIcon";
 import { cn } from "@/lib/cn";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
@@ -83,17 +89,18 @@ export function TrackerPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
-        <SectionIcon section={SECTIONS.tracker} />
-        <span className="text-sm font-medium">{SECTIONS.tracker.title}</span>
-        <div className="ml-auto flex items-center gap-2">
-          {shelf.id === "books" ? <LivelibImport /> : null}
-          <Button variant="primary" aria-label="Добавить" onClick={() => setCreating(true)}>
-            <Plus className="size-4" />
-            <span className="hidden sm:inline">Добавить</span>
-          </Button>
-        </div>
-      </header>
+      <SectionHeader
+        section={SECTIONS.tracker}
+        actions={
+          <>
+            {shelf.id === "books" ? <LivelibImport /> : null}
+            <Button variant="primary" aria-label="Добавить" onClick={() => setCreating(true)}>
+              <Plus className="size-4" />
+              <span className="hidden sm:inline">Добавить</span>
+            </Button>
+          </>
+        }
+      />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 md:px-8">
           <nav aria-label="Разделы трекера" className="flex flex-wrap gap-1">
@@ -119,22 +126,25 @@ export function TrackerPage() {
           </nav>
           <div role="group" aria-label="Статус" className="flex flex-wrap gap-1">
             {STATUS_FILTERS.map((key) => (
-              <Chip key={key} active={status === key} onClick={() => update({ status: key })}>
+              <Chip
+                size="md"
+                tone="accent"
+                key={key}
+                pressed={status === key}
+                onClick={() => update({ status: key })}
+              >
                 {key === "all" ? "Все" : shelf.statuses[key]}
               </Chip>
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex h-8 min-w-48 flex-1 items-center gap-2 rounded-md border border-line bg-canvas px-2.5 focus-within:border-accent">
-              <Search className="size-4 text-faint" />
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Поиск по названию, автору, мыслям"
-                aria-label="Поиск"
-                className="w-full bg-transparent text-sm outline-none placeholder:text-faint"
-              />
-            </label>
+            <SearchInput
+              value={search}
+              onValueChange={setSearch}
+              placeholder="Поиск по названию, автору, мыслям"
+              aria-label="Поиск"
+              className="min-w-48 flex-1"
+            />
             <Select
               aria-label="Сортировка"
               className="w-auto"
@@ -172,35 +182,15 @@ export function TrackerPage() {
             filter={filter}
             sortKey={sort}
             onCreate={() => setCreating(true)}
+            onReset={() => {
+              setSearch("");
+              update({ creator: "" });
+            }}
           />
         </div>
       </div>
       {creating ? <CreateItemDialog shelf={shelf} open onOpenChange={setCreating} /> : null}
     </div>
-  );
-}
-
-function Chip({
-  active,
-  onClick,
-  children,
-}: {
-  readonly active: boolean;
-  readonly onClick: () => void;
-  readonly children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cn(
-        "inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-3 text-sm text-muted hover:text-ink",
-        active && "border-indigo-400/70 bg-indigo-500/15 text-ink",
-      )}
-    >
-      {children}
-    </button>
   );
 }
 
@@ -295,9 +285,11 @@ interface ItemGridProps {
   readonly filter: ItemFilter;
   readonly sortKey: SortKey;
   readonly onCreate: () => void;
+  /** Сбрасывает поиск и автора: статус — это вкладка полки, а не фильтр поиска */
+  readonly onReset: () => void;
 }
 
-function ItemGrid({ shelf, filter, sortKey, onCreate }: ItemGridProps) {
+function ItemGrid({ shelf, filter, sortKey, onCreate, onReset }: ItemGridProps) {
   const { items, isPending, isError, error, hasNextPage, fetchNextPage, isFetchingNextPage } =
     useItemList(filter, SORT_OPTIONS[sortKey].sort);
   const Icon = shelf.icon;
@@ -313,17 +305,21 @@ function ItemGrid({ shelf, filter, sortKey, onCreate }: ItemGridProps) {
     );
   }
   if (!items.length) {
+    if (filter.search || filter.creator) {
+      return <NoResults onReset={onReset} />;
+    }
     return (
-      <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line px-6 py-12 text-center">
-        <Icon className="size-10 text-faint" />
-        <p className="max-w-sm text-sm text-muted">
-          Здесь пусто. Добавь то, что хочется, что сейчас идёт или уже позади.
-        </p>
-        <Button variant="primary" onClick={onCreate}>
-          <Plus className="size-4" />
-          Добавить
-        </Button>
-      </div>
+      <EmptyState
+        icon={Icon}
+        action={
+          <Button variant="primary" onClick={onCreate}>
+            <Plus className="size-4" />
+            Добавить
+          </Button>
+        }
+      >
+        Здесь пусто. Добавь то, что хочется, что сейчас идёт или уже позади.
+      </EmptyState>
     );
   }
   return (
