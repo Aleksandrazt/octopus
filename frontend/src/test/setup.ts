@@ -7,6 +7,7 @@ import { resetSecrets } from "@/mocks/credentials";
 import { resetDevelopment, resetDevelopmentWorkspace } from "@/mocks/development";
 import { resetDiary } from "@/mocks/diary";
 import { resetExporter } from "@/mocks/exporter";
+import { resetNotes } from "@/mocks/notes";
 import { resetPlanner } from "@/mocks/planner";
 import { resetPublications } from "@/mocks/publications";
 import { resetRoadmap } from "@/mocks/roadmap";
@@ -39,6 +40,7 @@ afterEach(() => {
   resetTracker([]);
   resetPublications([]);
   resetPlanner([]);
+  resetNotes([], []);
   resetRoadmap();
   resetTelegram();
   resetExporter();

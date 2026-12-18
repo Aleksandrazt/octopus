@@ -39,6 +39,7 @@ ChosenSource = Literal[
     PlanSource.PUBLICATION,
     PlanSource.DIARY,
     PlanSource.ROADMAP,
+    PlanSource.NOTES,
 ]
 
 

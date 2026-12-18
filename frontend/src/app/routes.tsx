@@ -101,6 +101,12 @@ export const routes: RouteObject[] = [
         }),
       },
       {
+        path: "notes",
+        lazy: async () => ({
+          Component: (await import("@/features/notes/NotesPage")).NotesPage,
+        }),
+      },
+      {
         path: "wishlist",
         lazy: async () => ({
           Component: (await import("@/features/wishlist/WishlistPage")).WishlistPage,

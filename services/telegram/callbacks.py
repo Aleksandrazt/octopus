@@ -27,6 +27,11 @@ class Action(StrEnum):
     QUOTES = "q"
     FRAMES = "f"
     MEDIA = "m"
+    NOTE = "n"
+    NOTES = "nl"
+    NOTE_DAY = "nd"
+    NOTE_KIND = "nk"
+    NOTE_POST = "np"
 
 
 class CallbackError(ValueError):

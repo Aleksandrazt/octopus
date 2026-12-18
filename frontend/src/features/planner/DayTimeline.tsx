@@ -31,6 +31,8 @@ const SOURCE_LINKS: Partial<Record<PlanSource, (ref: string, day: string) => str
   tracker: () => "/tracker",
   publication: (ref) => `/publications/${ref}`,
   roadmap: () => "/roadmap",
+  // Запись или шаг цели («запись:шаг») открывают окно записи в разделе заметок
+  notes: (ref) => `/notes?note=${ref.split(":")[0]}`,
   // Напоминание дневника открывает черновик записи нужного типа в день дела
   diary: (ref, day) => `/diary/day/${day}?template=${ref}`,
 };

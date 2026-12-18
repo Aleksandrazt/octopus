@@ -8,8 +8,8 @@ from enum import StrEnum
 class PlanSource(StrEnum):
     """
     Откуда пришло дело: вписано вручную, взято из трекера, публикаций, планов проекта,
-    регулярного дела или поставлено дневником, например заполнить крепатуру на следующий день
-    после тренировки
+    заметок, регулярного дела или поставлено дневником, например заполнить крепатуру
+    на следующий день после тренировки
     """
 
     MANUAL = "manual"
@@ -18,6 +18,7 @@ class PlanSource(StrEnum):
     ROUTINE = "routine"
     DIARY = "diary"
     ROADMAP = "roadmap"
+    NOTES = "notes"
 
 
 class Frequency(StrEnum):

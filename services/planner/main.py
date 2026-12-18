@@ -63,6 +63,7 @@ from services.planner.schema.plan import (
 from services.planner.service import CalendarDays, PlannerService, SuggestionService
 from services.planner.suggestions import (
     SUGGESTIONS_HTTP_TIMEOUT,
+    HttpNotes,
     HttpPublications,
     HttpRoadmap,
     HttpTracker,
@@ -95,6 +96,7 @@ def suggestion_sources(http: httpx.AsyncClient, config: PlannerConfig) -> list[S
         (HttpTracker, config.tracker_url),
         (HttpPublications, config.publications_url),
         (HttpRoadmap, config.roadmap_url),
+        (HttpNotes, config.notes_url),
     )
     return [client(http, url) for client, url in clients if url]
 

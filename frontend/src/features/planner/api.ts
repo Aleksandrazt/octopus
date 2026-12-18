@@ -12,6 +12,7 @@ export const PLAN_SOURCES = [
   "routine",
   "diary",
   "roadmap",
+  "notes",
 ] as const;
 export type PlanSource = (typeof PLAN_SOURCES)[number];
 

@@ -12,6 +12,9 @@ from services.roadmap.parser import PRIORITY_TAGS, STAGES_HEADER, STAGES_PART, S
 from services.roadmap.schema import PlanItem, PlanPart, Roadmap, Stage
 
 CHECKED_STATUSES: Final = frozenset({ItemStatus.DONE, ItemStatus.CANCELLED})
+# Заголовок первого уровня docs/progress.md: выгрузкой заменяют файл целиком, а без
+# заголовка в первой строке markdownlint (MD041) не пропускает коммит
+DOCUMENT_TITLE: Final = "Этапы и прогресс «Осьминога»"
 
 
 def item_line(item: PlanItem) -> str:
@@ -59,9 +62,10 @@ def part_block(part: PlanPart) -> list[str]:
 
 def render_markdown(roadmap: Roadmap) -> str:
     """
-    Карта этапов и части с пунктами по порядку
+    Документ целиком: заголовок, карта этапов и части с пунктами по порядку
     """
-    lines = stages_block(roadmap.stages) if roadmap.stages else []
+    lines = [f"# {DOCUMENT_TITLE}", ""]
+    lines += stages_block(roadmap.stages) if roadmap.stages else []
     for part in roadmap.parts:
         lines += part_block(part)
     return "\n".join(lines).rstrip() + "\n"

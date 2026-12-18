@@ -281,7 +281,7 @@ function ExportButton() {
         open={markdown !== null}
         onOpenChange={(open) => (open ? undefined : setMarkdown(null))}
         title="Планы в Markdown"
-        description="Замени этим текстом части с пунктами в docs/progress.md и закоммить."
+        description="Замени этим текстом docs/progress.md целиком и закоммить."
         closeOnOutsideClick
         wide
       >

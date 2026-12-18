@@ -201,10 +201,12 @@ def test_parse_item_tags(line, expected):
 
 def test_export_round_trips_through_parser():
     """
-    Выгрузка снова разбирается в те же части, разделы, пункты и этапы
+    Выгрузка начинается с заголовка документа и снова разбирается в те же части,
+    разделы, пункты и этапы
     """
     roadmap = as_roadmap(DOCUMENT)
     markdown = render_markdown(roadmap)
+    assert markdown.startswith("# Этапы и прогресс «Осьминога»\n\n## ")
     assert "- [ ] [в работе] [высокий приоритет] Сортировка по цене" in markdown
     assert "- [x] [отменено] Видео" in markdown
     again = as_roadmap(markdown)
@@ -320,7 +322,7 @@ async def test_import_is_done_once(client):
     assert sorting["done"] is False
 
     exported = (await client.get("/roadmap/export")).json()["markdown"]
-    assert exported.startswith("## Карта этапов")
+    assert exported.startswith("# Этапы и прогресс «Осьминога»\n\n## Карта этапов")
     assert "[в работе] [высокий приоритет]" in exported
 
 

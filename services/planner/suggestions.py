@@ -1,5 +1,5 @@
 """
-Подсказки для конструктора дня из трекера, публикаций и планов проекта через их HTTP API
+Подсказки для конструктора дня из трекера, публикаций, планов проекта и заметок через их HTTP API
 """
 
 from collections.abc import Mapping, Sequence
@@ -259,3 +259,57 @@ class HttpRoadmap(ServiceClient):
             SuggestionGroup(*ROADMAP_IN_PROGRESS, [roadmap_suggestion(e) for e in current]),
             SuggestionGroup(*ROADMAP_NEXT, [roadmap_suggestion(e) for e in planned[:PAGE_LIMIT]]),
         ]
+
+
+# Группы подсказок из заметок: отмеченные записи и шаги любых записей, не только целей
+NOTES_GROUP: Final = ("notes", "Из заметок")
+NOTE_STEPS_GROUP: Final = ("note_steps", "Шаги из заметок")
+NOTE_KIND_HINTS: Final[Mapping[str, str]] = {"note": "Заметка", "idea": "Идея", "goal": "Цель"}
+# Ссылка дела на шаг: UUID записи и UUID шага, чтобы по ней можно было открыть запись
+STEP_REF_SEPARATOR: Final = ":"
+
+
+def note_suggestions(picks: Mapping[str, Any]) -> tuple[list[Suggestion], list[Suggestion]]:
+    """
+    Дела из отмеченных записей и шагов; подсказка записи — её вид, шага — его запись
+    """
+    notes = [
+        Suggestion(
+            title=plan_title(note["title"]),
+            source=PlanSource.NOTES,
+            source_ref=note["id_"],
+            hint=NOTE_KIND_HINTS.get(note["kind"]),
+        )
+        for note in picks["notes"]
+    ]
+    steps = [
+        Suggestion(
+            title=plan_title(step["text"]),
+            source=PlanSource.NOTES,
+            source_ref=f"{step['note_id']}{STEP_REF_SEPARATOR}{step['id_']}",
+            hint=step["note_title"],
+        )
+        for step in picks["steps"]
+    ]
+    return notes, steps
+
+
+class HttpNotes(ServiceClient):
+    """
+    Предлагает записи и шаги целей, которые пользователь отметил «в план дня»
+    """
+
+    name: ClassVar[str] = "notes"
+    service_name = "Заметки"
+    unavailable_error = SourceUnavailableError
+
+    async def suggestions(self) -> list[SuggestionGroup]:
+        """
+        Группа «Из заметок» и группа «Шаги из заметок»
+        """
+        response = await self._send("GET", "/notes/day-plan")
+        try:
+            notes, steps = note_suggestions(response.json())
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise SourceUnavailableError(f"{self.service_name} прислал непонятный ответ") from None
+        return [SuggestionGroup(*NOTES_GROUP, notes), SuggestionGroup(*NOTE_STEPS_GROUP, steps)]

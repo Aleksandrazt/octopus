@@ -46,6 +46,12 @@
             "data": ["wishlist"],
             "requires": []
         },
+        "notes": {
+            "title": "Заметки, идеи и долгосрочные планы",
+            "services": ["notes"],
+            "data": ["notes"],
+            "requires": []
+        },
         "roadmap": {
             "title": "Планы проекта: части, разделы и пункты с приоритетами",
             "services": ["roadmap"],

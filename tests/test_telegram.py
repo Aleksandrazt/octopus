@@ -35,6 +35,8 @@ from services.telegram.contracts import (
 )
 from services.telegram.journal import BotJournal, EventKind
 from services.telegram.media import UPLOAD_LIMIT
+from services.telegram.notes_client import HttpNotes
+from services.telegram.notes_views import hashtags, note_heading
 from services.telegram.planner_client import HttpPlanner
 from services.telegram.poller import BotPoller
 from services.telegram.service import ShareService
@@ -188,13 +190,65 @@ def series(**extra) -> dict:
     }
 
 
-def bot(planner=None, tracker=None, journal=None) -> tuple[BotService, FakeMessenger]:
+@dataclass
+class FakeNotes:
+    """
+    Заметки в памяти
+    """
+
+    notes: dict = field(default_factory=dict)
+    drafted: list = field(default_factory=list)
+    publications: bool = True
+
+    async def create(self, body, tags):
+        note_id = str(uuid4())
+        self.notes[note_id] = {
+            "id_": note_id,
+            "kind": "note",
+            "title": None,
+            "body": body,
+            "tags": list(tags),
+            "day_plan": False,
+            "publication_id": None,
+            "steps": [],
+        }
+        return note_id
+
+    async def note(self, note_id):
+        return self.notes.get(note_id)
+
+    async def update(self, note_id, fields):
+        if note_id not in self.notes:
+            return False
+        self.notes[note_id].update(fields)
+        return True
+
+    async def recent(self, limit):
+        return list(self.notes.values())[::-1][:limit]
+
+    async def search(self, text, limit):
+        return [note for note in self.notes.values() if text in note["body"]][:limit]
+
+    async def goals(self, limit):
+        return [note for note in self.notes.values() if note["kind"] == "goal"][:limit]
+
+    async def draft_post(self, note_id):
+        if not self.publications:
+            raise SectionUnavailableError("Публикации не подключены к заметкам")
+        if note_id not in self.notes:
+            return False
+        self.drafted.append(note_id)
+        self.notes[note_id]["publication_id"] = str(uuid4())
+        return True
+
+
+def bot(planner=None, tracker=None, journal=None, notes=None) -> tuple[BotService, FakeMessenger]:
     """
     Бот с фальшивыми разделами и фиксированным «сегодня»
     """
     messenger = FakeMessenger()
     service = BotService(
-        messenger, planner, tracker, ZONE, clock=lambda zone: TODAY, journal=journal
+        messenger, planner, tracker, ZONE, clock=lambda zone: TODAY, journal=journal, notes=notes
     )
     return service, messenger
 
@@ -796,7 +850,8 @@ async def test_start_greets_with_commands_and_menu_buttons_work():
     assert "Привет" in greeting.text and "/today" in greeting.text and "/add" in greeting.text
     assert [list(row) for row in greeting.menu] == [
         ["📅 Сегодня", "📆 Завтра"],
-        ["🎬 Трекер", "❓ Помощь"],
+        ["🎬 Трекер", "📝 Заметки"],
+        ["❓ Помощь"],
     ]
     assert greeting.buttons == ()
 
@@ -922,3 +977,193 @@ async def test_share_is_journaled_with_failures():
         (EventKind.SHARED, "Из приложения: Сообщение: Сборка готова"),
         (EventKind.ERROR, "Из приложения не ушло: Сообщение: ещё. Telegram отказал"),
     ]
+
+
+def test_hashtags_become_tags():
+    """
+    #слова текста — теги в нижнем регистре без повторов; решётка внутри слова не тег
+    """
+    text = "Идея #Пост про #осьминогов и #пост ещё раз, a#b не тег, #план-2027"
+    assert hashtags(text) == ["пост", "осьминогов", "план-2027"]
+    assert hashtags("без тегов") == []
+
+
+def button_with(reply: Reply, text: str) -> Button:
+    """
+    Кнопка сообщения по началу подписи
+    """
+    return next(b for row in reply.buttons for b in row if b.text.startswith(text))
+
+
+async def test_plain_text_is_saved_to_inbox_with_buttons():
+    """
+    Текст без команды сохраняется заметкой с тегами, а в журнал попадает без текста
+    """
+    notes, journal = FakeNotes(), BotJournal(size=10)
+    service, messenger = bot(notes=notes, journal=journal)
+    await service.handle(SETTINGS, message("Снять видео <про> осьминога #Идеи"))
+    (note,) = notes.notes.values()
+    assert note["body"] == "Снять видео <про> осьминога #Идеи" and note["tags"] == ["идеи"]
+    reply = messenger.sent[0][1]
+    assert "Сохранено во «Входящие»" in reply.text
+    assert "Снять видео &lt;про&gt; осьминога" in reply.text and "#идеи" in reply.text
+    assert [b.text for row in reply.buttons for b in row] == [
+        "📌 В план дня",
+        "💡 Идея",
+        "🎯 Цель",
+        "✍️ Заготовка поста",
+        "↩️ Последние заметки",
+    ]
+    assert [entry.text for entry in journal.latest(10)] == ["Заметка во «Входящие»"]
+
+
+async def test_note_buttons_change_note_and_redraw_card():
+    """
+    Кнопки ставят отметку плана дня значением, меняют вид, создают заготовку поста
+    и перерисовывают карточку; исчезнувшая заметка отвечает понятно
+    """
+    notes = FakeNotes()
+    service, messenger = bot(notes=notes)
+    await service.handle(SETTINGS, message("Пробежать полумарафон"))
+    card = messenger.sent[0][1]
+    (note_id,) = notes.notes
+
+    day_plan = button_with(card, "📌").data
+    await service.handle(SETTINGS, press(day_plan))
+    await service.handle(SETTINGS, press(day_plan))
+    assert notes.notes[note_id]["day_plan"] is True
+    assert "📌 в плане дня" in messenger.edited[-1][1].text
+    assert button_with(messenger.edited[-1][1], "📌").text == "📌 В плане дня"
+
+    await service.handle(SETTINGS, press(button_with(card, "🎯").data))
+    assert notes.notes[note_id]["kind"] == "goal"
+    assert messenger.edited[-1][1].text.startswith("🎯 Цель")
+
+    await service.handle(SETTINGS, press(button_with(card, "✍️").data))
+    assert notes.drafted == [note_id]
+    assert "✍️ есть заготовка поста" in messenger.edited[-1][1].text
+    assert messenger.answers == [
+        "Будет в подсказках плана дня",
+        "Будет в подсказках плана дня",
+        "Теперь это цель",
+        "Заготовка поста готова в разделе «Публикации»",
+    ]
+
+    notes.publications = False
+    await service.handle(SETTINGS, press(button_with(card, "✍️").data))
+    assert messenger.answers[-1] == "⚠️ Публикации не подключены к заметкам"
+
+    del notes.notes[note_id]
+    await service.handle(SETTINGS, press(day_plan))
+    assert messenger.answers[-1] == "Этой заметки больше нет"
+    forged = Callback(Action.NOTE_KIND, (pack_id(note_id), "secret")).pack()
+    await service.handle(SETTINGS, press(forged))
+    assert messenger.answers[-1] == "Кнопка устарела, запроси данные заново"
+
+
+async def test_notes_find_and_goals_commands():
+    """
+    /notes и кнопка меню показывают последние заметки, /find ищет, /goals — цели с шагами
+    """
+    notes = FakeNotes()
+    service, messenger = bot(notes=notes)
+    await service.handle(SETTINGS, message("📝 Заметки"))
+    assert "Заметок пока нет" in messenger.sent[-1][1].text
+
+    await service.handle(SETTINGS, message("Купить краски"))
+    await service.handle(SETTINGS, message("Выучить испанский"))
+    goal_id = next(i for i, n in notes.notes.items() if n["body"] == "Выучить испанский")
+    notes.notes[goal_id].update(
+        kind="goal",
+        steps=[{"text": "Учебник", "done": True}, {"text": "Курсы", "done": False}],
+    )
+
+    await service.handle(SETTINGS, message("/notes"))
+    listing = messenger.sent[-1][1]
+    assert [b.text for row in listing.buttons for b in row] == [
+        "🎯 Выучить испанский",
+        "📝 Купить краски",
+    ]
+    await service.handle(SETTINGS, press(listing.buttons[0][0].data))
+    opened = messenger.edited[-1][1]
+    assert "✅ Учебник" in opened.text and "⬜ Курсы" in opened.text
+    await service.handle(SETTINGS, press(button_with(opened, "↩️").data))
+    assert "Последние заметки" in messenger.edited[-1][1].text
+
+    await service.handle(SETTINGS, message("/find"))
+    assert "/find осьминог" in messenger.sent[-1][1].text
+    await service.handle(SETTINGS, message("/find краски"))
+    found = messenger.sent[-1][1]
+    assert "Найдено: краски" in found.text
+    assert [b.text for row in found.buttons for b in row] == ["📝 Купить краски"]
+    await service.handle(SETTINGS, message("/find нет-такого"))
+    assert "Ничего не нашлось" in messenger.sent[-1][1].text
+
+    await service.handle(SETTINGS, message("/goals"))
+    goals = messenger.sent[-1][1]
+    assert "🎯 Выучить испанский · 1/2" in goals.text
+
+
+async def test_notes_without_address_answer_plainly():
+    """
+    Без адреса заметок команды объясняют это, а обычный текст по-прежнему даёт справку
+    """
+    service, messenger = bot()
+    await service.handle(SETTINGS, message("/notes"))
+    await service.handle(SETTINGS, message("просто текст"))
+    assert "Заметки не подключены" in messenger.sent[0][1].text
+    assert "/today" in messenger.sent[1][1].text
+
+
+async def test_notes_client_requests_and_errors():
+    """
+    Заметки: новая запись с тегами, отметки, списки с фильтрами, заготовка поста;
+    нет записи — None или False, выключенные публикации — понятная ошибка
+    """
+    note_id = str(uuid4())
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        path = request.url.path
+        if note_id not in path and path != "/notes/items":
+            return httpx.Response(404, json={"detail": "Запись не найдена"})
+        if path.endswith("/publication-draft"):
+            return httpx.Response(503, json={"detail": "Публикации не подключены к заметкам"})
+        if request.method == "POST":
+            return httpx.Response(201, json={"id": note_id})
+        if request.method == "GET" and path == "/notes/items":
+            return httpx.Response(200, json={"items": [{"id_": note_id}], "next_cursor": None})
+        return httpx.Response(200, json={"id_": note_id})
+
+    notes, http = section_client(handler, HttpNotes)
+    async with http:
+        assert await notes.create("Текст #тег", ["тег"]) == note_id
+        assert await notes.note(note_id) == {"id_": note_id}
+        assert await notes.note(str(uuid4())) is None
+        assert await notes.update(note_id, {"day_plan": True}) is True
+        assert await notes.update(str(uuid4()), {"day_plan": True}) is False
+        assert await notes.recent(10) == [{"id_": note_id}]
+        await notes.search("осьминог", 10)
+        await notes.goals(10)
+        with pytest.raises(SectionUnavailableError, match="Публикации не подключены"):
+            await notes.draft_post(note_id)
+        assert await notes.draft_post(str(uuid4())) is False
+    created = seen[0]
+    assert json.loads(created.content) == {"body": "Текст #тег", "tags": ["тег"]}
+    assert json.loads(seen[3].content) == {"day_plan": True}
+    recent, search, goals = seen[5:8]
+    assert recent.url.params["sort_by"] == "updated_at" and recent.url.params["limit"] == "10"
+    assert search.url.params["search"] == "осьминог"
+    assert (goals.url.params["kind"], goals.url.params["goal_status"]) == ("goal", "active")
+
+
+def test_note_heading_drops_trailing_hashtags():
+    """
+    Название записи в боте — как в сервисе заметок: без #тегов в конце первой строки
+    """
+    assert note_heading({"title": None, "body": "Пробежать полумарафон #спорт"}) == (
+        "Пробежать полумарафон"
+    )
+    assert note_heading({"title": None, "body": "#идея"}) == "#идея"
+    assert note_heading({"title": "Свой #заголовок", "body": "x"}) == "Свой #заголовок"
