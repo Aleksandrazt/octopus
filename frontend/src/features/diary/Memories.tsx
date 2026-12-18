@@ -109,7 +109,8 @@ interface MemoriesSectionProps {
   readonly children: ReactNode;
 }
 
-function MemoriesSection({ icon, title, action, children }: MemoriesSectionProps) {
+/** Блок боковой колонки дневника: значок, заголовок, действие справа и содержимое */
+export function MemoriesSection({ icon, title, action, children }: MemoriesSectionProps) {
   return (
     <section aria-label={title} className="flex flex-col gap-2">
       <h2 className="flex h-8 items-center gap-2 text-sm font-semibold">

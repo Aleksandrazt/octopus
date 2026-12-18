@@ -177,13 +177,14 @@ class TelegramBotApi:
 
     async def send_photos(self, token: str, chat_id: int, photos: Sequence[Photo]) -> None:
         """
-        Отправить картинку или альбомы по десять картинок
+        Отправить картинку с кнопками или альбомы по десять картинок; у альбома кнопок нет
         """
         if len(photos) == 1:
             photo = photos[0]
             data = {"chat_id": str(chat_id), "parse_mode": PARSE_MODE}
             if photo.caption:
                 data["caption"] = fit(photo.caption, CAPTION_LIMIT)
+            data |= keyboard(Reply("", photo.buttons))
             files = {"photo": ("photo", photo.content, photo.content_type)}
             await self._call(token, "sendPhoto", data=data, files=files, timeout=UPLOAD_SECONDS)
             return

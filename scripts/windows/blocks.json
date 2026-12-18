@@ -52,6 +52,12 @@
             "data": ["notes"],
             "requires": []
         },
+        "museum": {
+            "title": "Личный музей: любимые работы и залы-подборки",
+            "services": ["museum"],
+            "data": ["museum"],
+            "requires": []
+        },
         "roadmap": {
             "title": "Планы проекта: части, разделы и пункты с приоритетами",
             "services": ["roadmap"],

@@ -98,12 +98,13 @@ class Reply:
 @dataclass(frozen=True, slots=True)
 class Photo:
     """
-    Картинка для отправки: содержимое, тип и подпись
+    Картинка для отправки: содержимое, тип, подпись и кнопки под одиночной картинкой
     """
 
     content: bytes = field(repr=False)
     content_type: str
     caption: str | None = None
+    buttons: Sequence[Sequence[Button]] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -518,6 +519,66 @@ class Roadmap(Protocol):
     async def delete(self, item_id: str) -> bool:
         """
         Удалить пункт; False, если его нет
+        """
+        ...
+
+
+class Museum(Protocol):
+    """
+    Личный музей глазами бота
+    """
+
+    async def daily(self, day: date) -> Mapping[str, Any] | None:
+        """
+        Работа дня с изображением или None, если таких работ нет
+        """
+        ...
+
+    async def random(self, exclude: str | None) -> Mapping[str, Any] | None:
+        """
+        Случайная работа с изображением, по возможности не exclude
+        """
+        ...
+
+    async def work(self, work_id: str) -> Mapping[str, Any] | None:
+        """
+        Работа с изображениями и залами или None, если её нет
+        """
+        ...
+
+    async def create(self, fields: Mapping[str, Any]) -> str:
+        """
+        Добавить работу и вернуть её id
+        """
+        ...
+
+    async def add_image(self, work_id: str, content: bytes, content_type: str) -> bool:
+        """
+        Добавить изображение в конец работы; False, если работы нет
+        """
+        ...
+
+    async def image(self, image_id: str) -> tuple[bytes, str]:
+        """
+        Содержимое изображения и его тип
+        """
+        ...
+
+    async def halls(self) -> list[Place]:
+        """
+        Залы по порядку
+        """
+        ...
+
+    async def hang(self, hall_id: str, work_id: str) -> bool:
+        """
+        Повесить работу в конец зала; False, если зала или работы нет
+        """
+        ...
+
+    async def delete(self, work_id: str) -> bool:
+        """
+        Удалить работу; False, если её нет
         """
         ...
 

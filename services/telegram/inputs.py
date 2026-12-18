@@ -1,7 +1,7 @@
 """
 Добавление из разделов: кнопка «Добавить» начинает ожидание, следующее сообщение
-кладётся в выбранную цель — раздел, заметку, цитату, мысль или кадр позиции; альбом
-ложится в одну цель целиком
+кладётся в выбранную цель — раздел, заметку, цитату, мысль или кадр позиции, работу
+музея; альбом ложится в одну цель целиком
 """
 
 from collections.abc import Callable, Mapping
@@ -26,12 +26,15 @@ from services.telegram.contracts import (
     DestinationHandler,
     Diary,
     Messenger,
+    Museum,
     Notes,
     Reply,
     Saved,
     SectionUnavailableError,
     Tracker,
 )
+from services.telegram.destinations import create_artwork
+from services.telegram.museum_views import title_prompt
 from services.telegram.notes_views import hashtags, note_reply
 from services.telegram.pending import Expect, Pending, PendingInputs, Target
 from services.telegram.section_views import CANCEL_BUTTON, prompt_reply
@@ -55,10 +58,20 @@ ENTRY_GONE: Final = "Записи дневника больше нет: приш
 WANT_TEXT: Final = "Жду текст: напиши его или нажми «✖️ Отмена»"
 PHOTO_WHERE: Final = "📷 Куда положить фото?"
 PHOTO_NOWHERE: Final = (
-    "📷 Фото можно добавить кадром в карточке трекера («➕ Кадр»), а фото и видео — "
-    "записью дневника. Альбом ложится в одно место целиком."
+    "📷 Фото можно добавить кадром в карточке трекера («➕ Кадр»), работой в музей, а фото"
+    " и видео — записью дневника. Альбом ложится в одно место целиком."
 )
 DIARY_PHOTO_BUTTON: Final = "📔 В дневник за сегодня"
+MUSEUM_PHOTO_BUTTON: Final = "🖼 В музей"
+ARTWORK_NO_VIDEO: Final = "В музей кладутся только фото: пришли фото работы или нажми «✖️ Отмена»"
+WORK_GONE: Final = "Работы больше нет в музее: пришли фото ещё раз"
+# Что принимает раздел, куда можно прислать не только текст
+MEDIA_PROMPTS: Final[Mapping[Destination, str]] = {
+    Destination.DIARY: "текст, фото, видео или альбом с подписью",
+    Destination.ARTWORK: (
+        "фото или альбом с подписью «Название, автор, где увидела, заметка» или только текст"
+    ),
+}
 PHOTO_GONE: Final = "Фото уже не найти: пришли его ещё раз"
 
 
@@ -76,6 +89,7 @@ class InputFlow:
         notes: Notes | None = None,
         tracker: Tracker | None = None,
         diary: Diary | None = None,
+        museum: Museum | None = None,
     ) -> None:
         """
         Запомнить отправку, ожидания, разделы, сегодняшнюю дату и нужные разделы
@@ -87,7 +101,13 @@ class InputFlow:
         self._notes = notes
         self._tracker = tracker
         self._diary = diary
+        self._museum = museum
         self._albums = Albums()
+        # Разделы, которые принимают фото, если клиент раздела подключён
+        self._media_sections: Mapping[Destination, object | None] = {
+            Destination.DIARY: diary,
+            Destination.ARTWORK: museum,
+        }
 
     def current(self, chat_id: int) -> Pending | None:
         """
@@ -116,10 +136,10 @@ class InputFlow:
         if key is Destination.ROADMAP and not args:
             raise CallbackError("Для пункта плана нужен раздел")
         place = self._place(key, args)
-        diary = key is Destination.DIARY and self._diary is not None
-        expect = Expect.TEXT_OR_PHOTO if diary else Expect.TEXT
+        media = self._media_sections.get(key) is not None
+        expect = Expect.TEXT_OR_PHOTO if media else Expect.TEXT
         self._inputs.expect(chat_id, Pending(key.value, (place,) if place else (), expect))
-        what = "текст, фото, видео или альбом с подписью" if diary else "текст"
+        what = MEDIA_PROMPTS[key] if media else "текст"
         return prompt_reply(f"{html(handler.label)}: пришли {what} следующим сообщением.")
 
     @staticmethod
@@ -162,7 +182,7 @@ class InputFlow:
         self._inputs.clear(chat_id)
         return Reply(f"✖️ {CANCELLED}")
 
-    async def take_text(self, chat_id: int, pending: Pending, text: str) -> Reply:
+    async def take_text(self, token: str, chat_id: int, pending: Pending, text: str) -> Reply:
         """
         Положить текст в цель ожидания; фото-цель продолжает ждать
         """
@@ -170,6 +190,9 @@ class InputFlow:
             return Reply(WANT_PHOTO)
         self._inputs.clear(chat_id)
         target = pending.target
+        if target == Target.ARTWORK_TITLE:
+            _, group, *packed = pending.args
+            return await self._artwork(token, chat_id, stashed(group, packed), text)
         if target == Target.NOTE:
             notes = self._require(self._notes)
             note = await notes.note(await notes.create(text, hashtags(text)))
@@ -206,9 +229,19 @@ class InputFlow:
             return Reply(PHOTO_GONE)
         self._inputs.clear(chat_id)
         caption, group, *packed = pending.args
-        files = [MediaInput.unpack(item) for item in packed]
-        files[0] = replace(files[0], group=group or None)
-        return await self._diary_media(token, chat_id, files, caption or None)
+        return await self._diary_media(token, chat_id, stashed(group, packed), caption or None)
+
+    async def photo_to_museum(self, token: str, chat_id: int) -> Reply:
+        """
+        Положить в музей одной работой фото, присланные без цели; без подписи бот
+        спросит название
+        """
+        pending = self._inputs.current(chat_id)
+        if pending is None or pending.target != Target.PHOTO:
+            return Reply(PHOTO_GONE)
+        self._inputs.clear(chat_id)
+        caption, group, *packed = pending.args
+        return await self._artwork_media(token, chat_id, stashed(group, packed), caption or None)
 
     def handler(self, code: str) -> tuple[Destination, DestinationHandler]:
         """
@@ -261,22 +294,33 @@ class InputFlow:
             item_id = pending.args[0]
             self._albums.remember(chat_id, media, AlbumSink(SinkKind.FRAME, item_id))
             return await self._add_frame(token, item_id, media)
+        if pending.target == Destination.ARTWORK and media.video:
+            self._albums.remember(chat_id, media, AlbumSink(SinkKind.SKIP))
+            return Reply(ARTWORK_NO_VIDEO)
         self._inputs.clear(chat_id)
+        if pending.target == Destination.ARTWORK:
+            return await self._artwork_media(token, chat_id, [media], media.caption)
         return await self._diary_media(token, chat_id, [media], media.caption)
 
     def _stash(self, chat_id: int, media: MediaInput) -> Reply:
         """
         Файл без цели: запомнить его и спросить, куда положить
         """
-        if self._diary is None or Destination.DIARY not in self._destinations:
+        choices = {
+            Destination.DIARY: Button(DIARY_PHOTO_BUTTON, Callback(Action.PHOTO_DIARY).pack()),
+            Destination.ARTWORK: Button(MUSEUM_PHOTO_BUTTON, Callback(Action.PHOTO_MUSEUM).pack()),
+        }
+        buttons = [
+            [button]
+            for key, button in choices.items()
+            if key in self._destinations and self._media_sections[key] is not None
+        ]
+        if not buttons:
             return Reply(PHOTO_NOWHERE)
         args = (media.caption or "", media.group or "", media.packed())
         self._inputs.expect(chat_id, Pending(Target.PHOTO, args, Expect.PHOTO))
         self._albums.remember(chat_id, media, AlbumSink(SinkKind.STASH))
-        buttons = [
-            [Button(DIARY_PHOTO_BUTTON, Callback(Action.PHOTO_DIARY).pack())],
-            [Button(CANCEL_BUTTON, Callback(Action.CANCEL).pack())],
-        ]
+        buttons.append([Button(CANCEL_BUTTON, Callback(Action.CANCEL).pack())])
         return Reply(f"{PHOTO_WHERE}\n\n{html(PHOTO_NOWHERE)}", buttons)
 
     async def _album_more(
@@ -288,6 +332,7 @@ class InputFlow:
         more = {
             SinkKind.DIARY: self._more_diary,
             SinkKind.FRAME: self._more_frame,
+            SinkKind.ARTWORK: self._more_artwork,
             SinkKind.STASH: self._more_stash,
             SinkKind.SKIP: self._more_skip,
         }
@@ -326,11 +371,25 @@ class InputFlow:
         Добавить файл альбома к файлам, ждущим выбора; если выбор уже сделан, спросить заново
         """
         pending = self._inputs.current(chat_id)
-        if pending is None or pending.target != Target.PHOTO:
+        if pending is None or pending.target not in (Target.PHOTO, Target.ARTWORK_TITLE):
             return self._stash(chat_id, media)
         caption, group, *packed = pending.args
         args = (caption or media.caption or "", group, *packed, media.packed())
         self._inputs.expect(chat_id, replace(pending, args=args))
+        return None
+
+    async def _more_artwork(
+        self, token: str, chat_id: int, sink: AlbumSink, media: MediaInput
+    ) -> Reply | None:
+        """
+        Добавить фото альбома в работу, созданную первым файлом; видео пропускаются
+        """
+        if media.video:
+            return None
+        museum = self._require(self._museum)
+        content, content_type = await self._messenger.download(token, media.file_id)
+        if not await museum.add_image(sink.record_id, content, content_type):
+            return Reply(WORK_GONE)
         return None
 
     async def _more_skip(
@@ -377,6 +436,40 @@ class InputFlow:
         title = short(caption, TITLE_PREVIEW) if caption else empty
         return saved_reply(key, handler, Saved(entry_id, title))
 
+    async def _artwork_media(
+        self, token: str, chat_id: int, files: list[MediaInput], caption: str | None
+    ) -> Reply:
+        """
+        Работа музея из фото: с подписью — сразу, без подписи — после названия
+
+        Пока бот ждёт название, остальные фото альбома копятся вместе с первым.
+        """
+        photos = [item for item in files if not item.video]
+        if not photos:
+            return Reply(ARTWORK_NO_VIDEO)
+        if caption:
+            return await self._artwork(token, chat_id, photos, caption)
+        group = photos[0].group or ""
+        args = ("", group, *(item.packed() for item in photos))
+        self._inputs.expect(chat_id, Pending(Target.ARTWORK_TITLE, args, Expect.TEXT))
+        self._albums.remember(chat_id, photos[0], AlbumSink(SinkKind.STASH))
+        return prompt_reply(title_prompt())
+
+    async def _artwork(
+        self, token: str, chat_id: int, photos: list[MediaInput], text: str
+    ) -> Reply:
+        """
+        Скачать фото и создать из них работу; остальные фото альбома добавятся в неё же
+        """
+        key, handler = self.handler(Destination.ARTWORK)
+        museum = self._require(self._museum)
+        photos = [item for item in photos if not item.video]
+        downloads = [await self._messenger.download(token, item.file_id) for item in photos]
+        saved = await create_artwork(museum, text, downloads)
+        if photos:
+            self._albums.remember(chat_id, photos[0], AlbumSink(SinkKind.ARTWORK, saved.record_id))
+        return saved_reply(key, handler, saved)
+
     @staticmethod
     def _item_done(item_id: str, text: str) -> Reply:
         """
@@ -393,3 +486,13 @@ class InputFlow:
         if section is None:
             raise SectionUnavailableError(SECTION_OFF)
         return section
+
+
+def stashed(group: str, packed: list[str]) -> list[MediaInput]:
+    """
+    Файлы из ожидания; первому возвращается альбом, чтобы остальные файлы легли туда же
+    """
+    files = [MediaInput.unpack(item) for item in packed]
+    if files:
+        files[0] = replace(files[0], group=group or None)
+    return files

@@ -55,6 +55,7 @@ async def test_menu_lists_connected_sections_two_per_row():
         ["📅 План дня", "🎬 Трекер"],
         ["📝 Заметки", "🛒 Покупки"],
         ["📔 Дневник", "🧭 Планы"],
+        ["🖼 Музей"],
         ["❓ Помощь"],
     ]
     await service.handle(SETTINGS, message("📅 Сегодня"))

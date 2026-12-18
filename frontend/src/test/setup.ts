@@ -7,6 +7,7 @@ import { resetSecrets } from "@/mocks/credentials";
 import { resetDevelopment, resetDevelopmentWorkspace } from "@/mocks/development";
 import { resetDiary } from "@/mocks/diary";
 import { resetExporter } from "@/mocks/exporter";
+import { resetMuseum } from "@/mocks/museum";
 import { resetNotes } from "@/mocks/notes";
 import { resetPlanner } from "@/mocks/planner";
 import { resetPublications } from "@/mocks/publications";
@@ -27,7 +28,11 @@ Range.prototype.getBoundingClientRect ??= () => ({ ...EMPTY_RECT, toJSON: () => 
 configure({ asyncUtilTimeout: 5000 });
 
 // Запрос без обработчика — ошибка теста, а не тихий поход в сеть
-beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+beforeAll(() => {
+  // Демо-работы музея попали бы в «Работу дня» дневника: тесты других разделов их не ждут
+  resetMuseum([]);
+  server.listen({ onUnhandledFrame: "error" });
+});
 
 afterEach(() => {
   cleanup();
@@ -41,6 +46,7 @@ afterEach(() => {
   resetPublications([]);
   resetPlanner([]);
   resetNotes([], []);
+  resetMuseum([]);
   resetRoadmap();
   resetTelegram();
   resetExporter();

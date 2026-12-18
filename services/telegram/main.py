@@ -25,6 +25,7 @@ from services.telegram.contracts import Messenger
 from services.telegram.destinations import Sections, destinations
 from services.telegram.diary_client import HttpDiary
 from services.telegram.journal import BotJournal
+from services.telegram.museum_client import HttpMuseum
 from services.telegram.notes_client import HttpNotes
 from services.telegram.planner_client import HttpPlanner
 from services.telegram.poller import BotPoller
@@ -82,6 +83,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             diary=HttpDiary(sections_http, config.diary_url) if config.diary_url else None,
             planner=planner,
             roadmap=HttpRoadmap(sections_http, config.roadmap_url) if config.roadmap_url else None,
+            museum=HttpMuseum(sections_http, config.museum_url) if config.museum_url else None,
         )
         journal = BotJournal()
         links = (
@@ -127,6 +129,7 @@ def build_bot(
         wishlist=sections.wishlist,
         diary=sections.diary,
         roadmap=sections.roadmap,
+        museum=sections.museum,
     )
 
 

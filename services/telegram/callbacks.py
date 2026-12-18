@@ -39,6 +39,11 @@ class Action(StrEnum):
     ASK = "a"
     CANCEL = "x"
     PHOTO_DIARY = "pd"
+    PHOTO_MUSEUM = "pm"
+    ARTWORK = "w"
+    ARTWORK_RANDOM = "wr"
+    ARTWORK_HALLS = "wh"
+    ARTWORK_HANG = "wg"
 
 
 class CallbackError(ValueError):

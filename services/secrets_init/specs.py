@@ -12,6 +12,7 @@ DATABASE_SERVICES: Final = (
     "credentials",
     "development",
     "diary",
+    "museum",
     "notes",
     "planner",
     "publications",

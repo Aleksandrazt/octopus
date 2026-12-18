@@ -1,5 +1,6 @@
 """
-Разделы, куда бот кладёт быструю запись: трекер, заметки, покупки, дневник, план дня и планы
+Разделы, куда бот кладёт быструю запись: трекер, заметки, покупки, дневник, план дня, планы
+и личный музей
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -12,6 +13,7 @@ from services.telegram.capture import Capture, Destination
 from services.telegram.contracts import (
     DestinationHandler,
     Diary,
+    Museum,
     Notes,
     Place,
     Planner,
@@ -21,6 +23,7 @@ from services.telegram.contracts import (
     Tracker,
     Wishlist,
 )
+from services.telegram.museum_views import artwork_fields
 from services.telegram.notes_views import hashtags, note_heading
 
 PLANNED_STATUS: Final = "planned"
@@ -291,6 +294,61 @@ class RoadmapDestination:
         return await self._roadmap.delete(record_id)
 
 
+class MuseumDestination(BaseDestination):
+    """
+    Работа в личном музее: «Название, автор, где увидела, заметка»
+    """
+
+    label = "🖼 Музей"
+    target = "в личный музей"
+    open_action = Action.ARTWORK
+
+    def __init__(self, museum: Museum) -> None:
+        """
+        Запомнить музей
+        """
+        self._museum = museum
+
+    async def save(self, text: str, place_id: str | None = None) -> Saved:
+        """
+        Добавить работу без изображения
+        """
+        return await create_artwork(self._museum, text, ())
+
+    async def text_of(self, record_id: str, context: Sequence[str] = ()) -> str | None:
+        """
+        Название, автор и место работы
+        """
+        work = await self._museum.work(record_id)
+        if work is None:
+            return None
+        return ", ".join(str(work[key]) for key in ("title", "author", "seen_at") if work.get(key))
+
+    async def remove(self, record_id: str) -> bool:
+        """
+        Удалить работу вместе с изображениями
+        """
+        return await self._museum.delete(record_id)
+
+
+async def create_artwork(museum: Museum, text: str, images: Sequence[tuple[bytes, str]]) -> Saved:
+    """
+    Работа из текста с изображениями по порядку: первое станет обложкой
+
+    Если изображение не легло, работа удаляется: повторная отправка создаст её заново
+    и не оставит пустой копии.
+    """
+    fields = artwork_fields(text)
+    work_id = await museum.create(fields)
+    try:
+        for content, content_type in images:
+            await museum.add_image(work_id, content, content_type)
+    except SectionUnavailableError:
+        await museum.delete(work_id)
+        raise
+    return Saved(work_id, fields["title"])
+
+
 def joined(title: object, details: object) -> str:
     """
     Текст записи из названия и подробностей, как его можно продиктовать заново
@@ -322,6 +380,7 @@ class Sections:
     diary: Diary | None = None
     planner: Planner | None = None
     roadmap: Roadmap | None = None
+    museum: Museum | None = None
 
 
 def destinations(
@@ -349,4 +408,6 @@ def destinations(
         registry[Destination.DAY] = DayPlanDestination(sections.planner, today, tz)
     if sections.roadmap is not None:
         registry[Destination.ROADMAP] = RoadmapDestination(sections.roadmap)
+    if sections.museum is not None:
+        registry[Destination.ARTWORK] = MuseumDestination(sections.museum)
     return registry
