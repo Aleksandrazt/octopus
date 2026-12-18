@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from services.telegram.callbacks import Action, Callback, pack_day, pack_id
 from services.telegram.contracts import Button, Reply
+from services.telegram.pending import Target
 from services.telegram.text import bold, html, short
 from services.telegram.watch_links import WatchLink
 
@@ -268,7 +269,7 @@ def media_label(media: Mapping[str, Any]) -> str:
 
 def item_reply(item: Mapping[str, Any], navigation: bool = True) -> Reply:
     """
-    Карточка позиции с кнопками прогресса, цитат, кадров и файлов
+    Карточка позиции с кнопками прогресса, цитат, кадров, добавления и файлов
     """
     view = kind_view(item)
     item_id = pack_id(item["id_"])
@@ -281,6 +282,13 @@ def item_reply(item: Mapping[str, Any], navigation: bool = True) -> Reply:
     if images := item.get("images"):
         actions.append(button(f"🖼 Кадры ({len(images)})", Action.FRAMES, item_id))
     buttons: list[list[Button]] = [actions] if actions else []
+    buttons.append(
+        [
+            button("➕ Цитата", Action.ASK, Target.QUOTE, item_id),
+            button("➕ Мысль", Action.ASK, Target.COMMENT, item_id),
+            button("➕ Кадр", Action.ASK, Target.FRAME, item_id),
+        ]
+    )
     buttons += [
         [button(f"📎 {media_label(media)}", Action.MEDIA, item_id, pack_id(media["id_"]))]
         for media in (item.get("media") or [])[:MEDIA_BUTTONS_LIMIT]

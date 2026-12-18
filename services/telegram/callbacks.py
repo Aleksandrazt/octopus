@@ -32,6 +32,13 @@ class Action(StrEnum):
     NOTE_DAY = "nd"
     NOTE_KIND = "nk"
     NOTE_POST = "np"
+    SORT = "ns"
+    MOVE = "nm"
+    PLACE = "nr"
+    UNDO = "u"
+    ASK = "a"
+    CANCEL = "x"
+    PHOTO_DIARY = "pd"
 
 
 class CallbackError(ValueError):

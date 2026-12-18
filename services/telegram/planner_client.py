@@ -1,5 +1,5 @@
 """
-Клиент плана дня: собранный день, отметка дел и новое дело
+Клиент плана дня: собранный день, отметка, добавление и удаление дел
 """
 
 from collections.abc import Mapping
@@ -40,12 +40,21 @@ class HttpPlanner(ServiceClient):
         )
         return response.status_code != HTTPStatus.NOT_FOUND
 
-    async def add_item(self, day: date, title: str) -> None:
+    async def add_item(self, day: date, title: str, notes: str | None = None) -> str:
         """
-        Добавить своё дело в конец дня
+        Добавить своё дело в конец дня и вернуть его id
         """
-        await self._send(
-            "POST",
-            "/planner/items",
-            json={"day": day.isoformat(), "title": title, "source": MANUAL_SOURCE},
+        payload = {"day": day.isoformat(), "title": title, "source": MANUAL_SOURCE}
+        response = await self._send(
+            "POST", "/planner/items", json=payload | ({"notes": notes} if notes else {})
         )
+        return response.json()["id"]
+
+    async def delete_item(self, item_id: str) -> bool:
+        """
+        Удалить дело; False, если его нет
+        """
+        response = await self._send(
+            "DELETE", f"/planner/items/{item_id}", expected=(HTTPStatus.NOT_FOUND,)
+        )
+        return response.status_code != HTTPStatus.NOT_FOUND

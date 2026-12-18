@@ -17,6 +17,7 @@ from services.telegram.contracts import (
     TelegramError,
     Upload,
 )
+from services.telegram.files import content_type
 from services.telegram.text import CAPTION_LIMIT, MESSAGE_LIMIT, fit
 
 PARSE_MODE: Final = "HTML"
@@ -27,6 +28,8 @@ REQUEST_SECONDS: Final = 15
 UPLOAD_SECONDS: Final = 300
 MEDIA_GROUP_LIMIT: Final = 10
 ALLOWED_UPDATES: Final = ("message", "callback_query")
+# Поля сообщения с голосом: голосовое, аудиофайл и кружок
+VOICE_KEYS: Final = ("voice", "audio", "video_note")
 # Повторная правка тем же текстом — не ошибка: пользователь нажал кнопку дважды
 NOT_MODIFIED: Final = "message is not modified"
 # Метод Bot API и поле файла: видео со встроенным проигрывателем или документ
@@ -48,6 +51,23 @@ def keyboard(reply: Reply) -> dict[str, str]:
         for row in reply.buttons
     ]
     return {"reply_markup": json.dumps({"inline_keyboard": rows}, ensure_ascii=False)}
+
+
+def largest_photo(sizes: Sequence[Mapping[str, Any]] | None) -> str | None:
+    """
+    Идентификатор самого крупного размера фото; Telegram присылает их по возрастанию
+    """
+    return sizes[-1].get("file_id") if sizes else None
+
+
+def media_size(message: Mapping[str, Any]) -> int | None:
+    """
+    Размер присланного видео или самого крупного фото, если Telegram его указал
+    """
+    if (video := message.get("video")) is not None:
+        return video.get("file_size")
+    sizes = message.get("photo") or []
+    return sizes[-1].get("file_size") if sizes else None
 
 
 def parse_update(update: Mapping[str, Any]) -> Incoming:
@@ -75,6 +95,12 @@ def parse_update(update: Mapping[str, Any]) -> Incoming:
         chat_id=chat.get("id"),
         private=chat.get("type") == PRIVATE_CHAT,
         text=message.get("text"),
+        voice=any(key in message for key in VOICE_KEYS),
+        photo=largest_photo(message.get("photo")),
+        video=(message.get("video") or {}).get("file_id"),
+        caption=message.get("caption"),
+        file_size=media_size(message),
+        media_group=message.get("media_group_id"),
         message_id=message.get("message_id"),
     )
 
@@ -176,6 +202,27 @@ class TelegramBotApi:
             data["caption"] = fit(upload.caption, CAPTION_LIMIT)
         files = {field_name: (upload.file_name, upload.file, upload.content_type)}
         await self._call(token, method, data=data, files=files, timeout=UPLOAD_SECONDS)
+
+    async def download(self, token: str, file_id: str) -> tuple[bytes, str]:
+        """
+        Скачать присланный файл: сначала узнать его путь, затем забрать содержимое
+
+        Bot API отдаёт ботам файлы не больше 20 МБ; больший getFile отклоняет.
+        """
+        path = (await self._call(token, "getFile", data={"file_id": file_id})).get("file_path")
+        if not path:
+            raise TelegramError(HTTPStatus.BAD_GATEWAY, "Telegram не отдал файл")
+        try:
+            response = await self._http.get(
+                f"{self._api_url}/file/bot{token}/{path}", timeout=UPLOAD_SECONDS
+            )
+        except httpx.RequestError:
+            raise TelegramError(HTTPStatus.SERVICE_UNAVAILABLE, "Telegram недоступен") from None
+        if response.is_error:
+            raise TelegramError(
+                HTTPStatus.BAD_GATEWAY, f"Telegram не отдал файл: статус {response.status_code}"
+            )
+        return response.content, content_type(path)
 
     async def _send_album(self, token: str, chat_id: int, photos: Sequence[Photo]) -> None:
         """

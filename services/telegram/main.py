@@ -19,12 +19,16 @@ from services.common.errors import IntegrationError, integration_error_response
 from services.common.health import health_router
 from services.common.secrets import CredentialsSecrets
 from services.telegram.access import CredentialsBotSettings
-from services.telegram.bot import BotService
+from services.telegram.bot import BotService, today_in
 from services.telegram.config import TelegramConfig
+from services.telegram.contracts import Messenger
+from services.telegram.destinations import Sections, destinations
+from services.telegram.diary_client import HttpDiary
 from services.telegram.journal import BotJournal
 from services.telegram.notes_client import HttpNotes
 from services.telegram.planner_client import HttpPlanner
 from services.telegram.poller import BotPoller
+from services.telegram.roadmap_client import HttpRoadmap
 from services.telegram.schema import (
     BotStatus,
     Delivered,
@@ -37,6 +41,7 @@ from services.telegram.service import ShareService
 from services.telegram.telegram_client import TelegramBotApi
 from services.telegram.tracker_client import HttpTracker
 from services.telegram.watch_links import WatchLinks, WatchTokens
+from services.telegram.wishlist_client import HttpWishlist
 
 SECTIONS_HTTP_TIMEOUT: Final = 15
 CREDENTIALS_HTTP_TIMEOUT: Final = 10
@@ -68,13 +73,23 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         planner = HttpPlanner(sections_http, config.planner_url) if config.planner_url else None
         tracker = HttpTracker(sections_http, config.tracker_url) if config.tracker_url else None
         notes = HttpNotes(sections_http, config.notes_url) if config.notes_url else None
+        sections = Sections(
+            tracker=tracker,
+            notes=notes,
+            wishlist=HttpWishlist(sections_http, config.wishlist_url)
+            if config.wishlist_url
+            else None,
+            diary=HttpDiary(sections_http, config.diary_url) if config.diary_url else None,
+            planner=planner,
+            roadmap=HttpRoadmap(sections_http, config.roadmap_url) if config.roadmap_url else None,
+        )
         journal = BotJournal()
         links = (
             WatchLinks(WatchTokens(config.watch_link_key.encode()))
             if config.watch_link_key
             else None
         )
-        bot = BotService(api, planner, tracker, zone, journal=journal, links=links, notes=notes)
+        bot = build_bot(api, sections, zone, journal, links)
         poller = BotPoller(settings, api, bot, journal=journal)
         app.state.poller = poller
         app.state.journal = journal
@@ -88,6 +103,31 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
+
+
+def build_bot(
+    messenger: Messenger,
+    sections: Sections,
+    zone: ZoneInfo,
+    journal: BotJournal,
+    links: WatchLinks | None,
+) -> BotService:
+    """
+    Бот со всеми подключёнными разделами: и для экранов меню, и для быстрой записи
+    """
+    return BotService(
+        messenger,
+        sections.planner,
+        sections.tracker,
+        zone,
+        journal=journal,
+        links=links,
+        notes=sections.notes,
+        destinations=destinations(sections, lambda: today_in(zone), zone.key),
+        wishlist=sections.wishlist,
+        diary=sections.diary,
+        roadmap=sections.roadmap,
+    )
 
 
 def poller_alive(request: Request) -> bool:

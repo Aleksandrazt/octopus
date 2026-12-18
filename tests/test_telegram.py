@@ -96,6 +96,9 @@ class FakeMessenger:
     async def send_file(self, token, chat_id, upload):
         self.files.append((chat_id, upload, upload.file.read()))
 
+    async def download(self, token, file_id):
+        return f"photo:{file_id}".encode(), "image/jpeg"
+
 
 @dataclass
 class FakePlanner:
@@ -129,10 +132,20 @@ class FakePlanner:
         self.items[item_id]["done"] = done
         return True
 
-    async def add_item(self, day, title):
+    async def add_item(self, day, title, notes=None):
         self.added.append((day, title))
         item_id = str(uuid4())
-        self.items[item_id] = {"id_": item_id, "day": day, "title": title, "done": False}
+        self.items[item_id] = {
+            "id_": item_id,
+            "day": day,
+            "title": title,
+            "notes": notes,
+            "done": False,
+        }
+        return item_id
+
+    async def delete_item(self, item_id):
+        return self.items.pop(item_id, None) is not None
 
 
 @dataclass
@@ -155,6 +168,33 @@ class FakeTracker:
         if item_id not in self.items:
             return False
         self.items[item_id]["progress"] = progress
+        return True
+
+    async def add(self, fields):
+        item_id = str(uuid4())
+        self.items[item_id] = {"id_": item_id, **fields}
+        return item_id
+
+    async def delete(self, item_id):
+        return self.items.pop(item_id, None) is not None
+
+    async def update(self, item_id, fields):
+        if item_id not in self.items:
+            return False
+        self.items[item_id].update(fields)
+        return True
+
+    async def add_quote(self, item_id, text):
+        if item_id not in self.items:
+            return False
+        self.items[item_id].setdefault("quotes", []).append({"text": text, "source": None})
+        return True
+
+    async def add_image(self, item_id, content, content_type, caption):
+        if item_id not in self.items:
+            return False
+        image = {"id_": str(uuid4()), "caption": caption, "content": content}
+        self.items[item_id].setdefault("images", []).append(image)
         return True
 
     async def image(self, image_id):
@@ -200,11 +240,11 @@ class FakeNotes:
     drafted: list = field(default_factory=list)
     publications: bool = True
 
-    async def create(self, body, tags):
+    async def create(self, body, tags, kind="note"):
         note_id = str(uuid4())
         self.notes[note_id] = {
             "id_": note_id,
-            "kind": "note",
+            "kind": kind,
             "title": None,
             "body": body,
             "tags": list(tags),
@@ -216,6 +256,9 @@ class FakeNotes:
 
     async def note(self, note_id):
         return self.notes.get(note_id)
+
+    async def delete(self, note_id):
+        return self.notes.pop(note_id, None) is not None
 
     async def update(self, note_id, fields):
         if note_id not in self.notes:
@@ -242,13 +285,23 @@ class FakeNotes:
         return True
 
 
-def bot(planner=None, tracker=None, journal=None, notes=None) -> tuple[BotService, FakeMessenger]:
+def bot(
+    planner=None, tracker=None, journal=None, notes=None, destinations=None, **sections
+) -> tuple[BotService, FakeMessenger]:
     """
     Бот с фальшивыми разделами и фиксированным «сегодня»
     """
     messenger = FakeMessenger()
     service = BotService(
-        messenger, planner, tracker, ZONE, clock=lambda zone: TODAY, journal=journal, notes=notes
+        messenger,
+        planner,
+        tracker,
+        ZONE,
+        clock=lambda zone: TODAY,
+        journal=journal,
+        notes=notes,
+        destinations=destinations,
+        **sections,
     )
     return service, messenger
 
@@ -465,7 +518,7 @@ async def test_media_is_sent_as_video_or_refused_when_too_large():
     )
     tracker = FakeTracker({item["id_"]: item}, files={small_id: b"0123456789"})
     service, messenger = bot(tracker=tracker)
-    card_buttons = [row[0] for row in item_reply(item).buttons[1:3]]
+    card_buttons = [row[0] for row in item_reply(item).buttons[2:4]]
 
     await service.handle(SETTINGS, press(card_buttons[0].data))
     chat, upload, content = messenger.files[0]
@@ -724,15 +777,22 @@ async def test_planner_client_requests_and_missing_item():
             return httpx.Response(404, json={"detail": "Дело не найдено"})
         if request.method == "GET":
             return httpx.Response(200, json={"items": [], "calendar": {}})
-        return httpx.Response(201 if request.method == "POST" else 200, json={"status": "ok"})
+        if request.method == "DELETE" and item_id not in request.url.path:
+            return httpx.Response(404, json={"detail": "Дело не найдено"})
+        if request.method == "POST":
+            return httpx.Response(201, json={"id": item_id, "created": True})
+        return httpx.Response(200, json={"status": "ok"})
 
     planner, http = section_client(handler, HttpPlanner)
     async with http:
         assert await planner.day(TODAY, "Europe/Moscow") == {"items": [], "calendar": {}}
         assert await planner.set_done(item_id, True) is True
         assert await planner.set_done(str(uuid4()), False) is False
-        await planner.add_item(TODAY, "Купить хлеб")
-    day, done, _, added = seen
+        assert await planner.add_item(TODAY, "Купить хлеб") == item_id
+        await planner.add_item(TODAY, "Кроссовки", "до 10 тысяч")
+        assert await planner.delete_item(item_id) is True
+        assert await planner.delete_item(str(uuid4())) is False
+    day, done, _, added, with_notes, deleted, _ = seen
     assert day.url.path == "/planner/days/2026-12-17"
     assert day.url.params["tz"] == "Europe/Moscow"
     assert (done.url.path, json.loads(done.content)) == (
@@ -744,6 +804,8 @@ async def test_planner_client_requests_and_missing_item():
         "title": "Купить хлеб",
         "source": "manual",
     }
+    assert json.loads(with_notes.content)["notes"] == "до 10 тысяч"
+    assert (deleted.method, deleted.url.path) == ("DELETE", f"/planner/items/{item_id}")
 
 
 async def test_planner_client_failure_is_section_error():
@@ -848,11 +910,7 @@ async def test_start_greets_with_commands_and_menu_buttons_work():
     await service.handle(SETTINGS, message("/start"))
     greeting = messenger.sent[0][1]
     assert "Привет" in greeting.text and "/today" in greeting.text and "/add" in greeting.text
-    assert [list(row) for row in greeting.menu] == [
-        ["📅 Сегодня", "📆 Завтра"],
-        ["🎬 Трекер", "📝 Заметки"],
-        ["❓ Помощь"],
-    ]
+    assert [list(row) for row in greeting.menu] == [["📅 План дня"], ["❓ Помощь"]]
     assert greeting.buttons == ()
 
     await service.handle(SETTINGS, message("📆 Завтра"))
@@ -1011,10 +1069,11 @@ async def test_plain_text_is_saved_to_inbox_with_buttons():
         "📌 В план дня",
         "💡 Идея",
         "🎯 Цель",
+        "📂 В раздел",
         "✍️ Заготовка поста",
         "↩️ Последние заметки",
     ]
-    assert [entry.text for entry in journal.latest(10)] == ["Заметка во «Входящие»"]
+    assert [entry.text for entry in journal.latest(10)] == ["Быстрая запись"]
 
 
 async def test_note_buttons_change_note_and_redraw_card():
@@ -1083,6 +1142,7 @@ async def test_notes_find_and_goals_commands():
     assert [b.text for row in listing.buttons for b in row] == [
         "🎯 Выучить испанский",
         "📝 Купить краски",
+        "➕ 📝 Заметка",
     ]
     await service.handle(SETTINGS, press(listing.buttons[0][0].data))
     opened = messenger.edited[-1][1]
@@ -1126,6 +1186,8 @@ async def test_notes_client_requests_and_errors():
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         path = request.url.path
+        if path == "/notes/items/bulk-delete":
+            return httpx.Response(200, json={"deleted": 1})
         if note_id not in path and path != "/notes/items":
             return httpx.Response(404, json={"detail": "Запись не найдена"})
         if path.endswith("/publication-draft"):
@@ -1149,8 +1211,15 @@ async def test_notes_client_requests_and_errors():
         with pytest.raises(SectionUnavailableError, match="Публикации не подключены"):
             await notes.draft_post(note_id)
         assert await notes.draft_post(str(uuid4())) is False
+        await notes.create("Идея", [], "idea")
+        await notes.delete(note_id)
     created = seen[0]
-    assert json.loads(created.content) == {"body": "Текст #тег", "tags": ["тег"]}
+    assert json.loads(created.content) == {"body": "Текст #тег", "tags": ["тег"], "kind": "note"}
+    assert json.loads(seen[-2].content)["kind"] == "idea"
+    assert (seen[-1].url.path, json.loads(seen[-1].content)) == (
+        "/notes/items/bulk-delete",
+        [note_id],
+    )
     assert json.loads(seen[3].content) == {"day_plan": True}
     recent, search, goals = seen[5:8]
     assert recent.url.params["sort_by"] == "updated_at" and recent.url.params["limit"] == "10"
