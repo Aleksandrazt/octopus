@@ -9,7 +9,7 @@ from typing import Protocol
 from uuid import UUID
 
 from services.common.crud import CrudStore
-from services.publications.enums import PublicationStatus, VersionSource
+from services.publications.enums import PublicationKind, PublicationStatus, VersionSource
 from services.publications.schema.publication import (
     CreatePublication,
     IllustrationSlot,
@@ -61,6 +61,7 @@ class PublicationData(Protocol):
     text: str
     plan: Sequence[Mapping[str, object]]
     status: PublicationStatus
+    kind: PublicationKind
     post_url: str | None
     published_at: datetime | None
     diary_entry_id: UUID | None

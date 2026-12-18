@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | База PostgreSQL | `pg_dump --format=custom` базы `POSTGRES_DB` | Данные всех сервисов, схемы и права |
 | Том `secrets` | `/run/octopus/secrets` | Пароли ролей, мастер-ключ Credentials, токены сервисов |
-| Файлы разделов | тома `diary_files`, `tracker_files`, `publication_files`, `museum_files` | Фото дневника, кадры трекера, картинки публикаций, изображения работ музея |
+| Файлы разделов | тома `diary_files`, `tracker_files`, `publication_files`, `museum_files`, `roadmap_files` | Фото дневника, кадры трекера, картинки публикаций, изображения работ музея, скриншоты багов |
 
 Redis в копию не входит: он хранит только очередь фоновых задач, а состояние сценариев
 лежит в PostgreSQL. Тома `secrets-<сервис>` тоже не входят: `secrets-init`
@@ -150,7 +150,7 @@ docker compose up -d --wait
 | --- | --- |
 | `database.dump` | Дамп `pg_dump --format=custom`, читается `pg_restore` версии 18+ |
 | `secrets/<файл>` | Файлы тома `secrets` |
-| `files/<раздел>/...` | Файлы томов `diary`, `tracker`, `publications`, `museum` |
+| `files/<раздел>/...` | Файлы томов `diary`, `tracker`, `publications`, `museum`, `roadmap` |
 | `manifest.json` | Опись, последний элемент архива |
 
 Опись:

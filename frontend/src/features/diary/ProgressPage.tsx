@@ -18,13 +18,17 @@ import { formatValue, progressSeries } from "./templates";
 /** Сколько миниатюр записи показывать в строке истории */
 const THUMBNAILS = 4;
 
+const QUOTE_DISPLAY = "quote";
+
 /** Вкладка «Прогресс»: шаблоны особых записей и развитие по записям выбранного шаблона */
 export function ProgressPage() {
   const { templateId } = useParams();
-  const { data: templates, isPending, isError, error } = useTemplates();
+  const { data: allTemplates, isPending, isError, error } = useTemplates();
+  // Цитаты не про развитие: их тип живёт в дневнике и воспоминаниях, но не в прогрессе
+  const templates = allTemplates?.filter((template) => template.display !== QUOTE_DISPLAY);
   const [creating, setCreating] = useState(false);
   const navigate = useNavigate();
-  const selected = templates?.find(({ id }) => id === templateId) ?? templates?.[0];
+  const selected = allTemplates?.find(({ id }) => id === templateId) ?? templates?.[0];
 
   return (
     <DiaryLayout>
@@ -61,7 +65,7 @@ export function ProgressPage() {
           <TemplateProgress
             key={selected.id}
             template={selected}
-            followUp={templates?.find(({ id }) => id === selected.followUpTemplateId)}
+            followUp={allTemplates?.find(({ id }) => id === selected.followUpTemplateId)}
           />
         ) : templates?.length === 0 ? (
           <EmptyState

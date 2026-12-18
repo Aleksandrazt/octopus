@@ -226,17 +226,13 @@ roadmap = service_router(
     "Roadmap",
     [
         Route("/roadmap", GET),
-        Route("/roadmap/import", POST),
         Route("/roadmap/export", GET),
-        *(
-            route
-            for collection in ("parts", "sections", "items")
-            for route in (
-                Route(f"/roadmap/{collection}", POST, CREATED),
-                Route(f"/roadmap/{collection}/{{record_id}}", PATCH),
-                Route(f"/roadmap/{collection}/{{record_id}}", DELETE),
-            )
-        ),
+        Route("/roadmap/tasks", POST, CREATED),
+        Route("/roadmap/tasks/{task_id}", PATCH),
+        Route("/roadmap/tasks/{task_id}", DELETE),
+        Route("/roadmap/tasks/{task_id}/images", POST, CREATED, stream=True),
+        Route("/roadmap/images/{image_id}/content", GET, stream=True),
+        Route("/roadmap/images/{image_id}", DELETE),
     ],
 )
 

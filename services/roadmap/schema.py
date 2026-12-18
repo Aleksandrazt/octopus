@@ -1,237 +1,83 @@
 """
-Контракты API планов проекта
+Контракты API командного центра: планы и баги по сервисам
 """
 
 from datetime import datetime
-from enum import StrEnum
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import MISSING, BaseModel, Field, StringConstraints, computed_field
+from pydantic import MISSING, BaseModel, Field, StringConstraints
 
 from services.common.schemas.schema import BaseObject
-from services.roadmap.enums import ItemPriority, ItemStatus
-from services.roadmap.limits import TEXT_LENGTH, TITLE_LENGTH
+from services.roadmap.enums import Area, TaskKind
+from services.roadmap.limits import TEXT_LENGTH
 
-Title = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TITLE_LENGTH)
-]
-ItemText = Annotated[
+TaskText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TEXT_LENGTH)
 ]
-# Новое место записи среди соседей; число больше их количества ставит запись в конец
+# Новое место записи среди записей того же вида и сервиса; число больше их количества — конец
 Position = Annotated[int, Field(ge=0)]
 
 
-class Progress(StrEnum):
+class AreaInfo(BaseModel):
     """
-    Состояние раздела по его пунктам
-    """
-
-    DONE = "done"
-    IN_PROGRESS = "in_progress"
-    PLANNED = "planned"
-    # Раздел без пунктов
-    NOTES = "notes"
-
-
-class Counts(BaseModel):
-    """
-    Сколько пунктов сделано из общего числа; отменённые не учитываются
+    Сервис, по которому раскладываются записи
     """
 
-    done: int
-    total: int
-
-    @computed_field
-    @property
-    def percent(self) -> int:
-        """
-        Доля сделанного в процентах, округлённая вниз
-        """
-        return self.done * 100 // self.total if self.total else 0
-
-    def __add__(self, other: "Counts") -> "Counts":
-        """
-        Сложить счётчики разделов или частей
-        """
-        return Counts(done=self.done + other.done, total=self.total + other.total)
+    area: Area
+    title: str
 
 
-NO_ITEMS = Counts(done=0, total=0)
-
-
-class PlanItem(BaseObject):
+class Task(BaseObject):
     """
-    Пункт плана
+    Пункт плана или баг; порядок в списке сервиса задаёт важность
     """
 
+    kind: TaskKind
+    area: Area
     text: str
-    status: ItemStatus
-    priority: ItemPriority | None
-
-    @computed_field
-    @property
-    def done(self) -> bool:
-        """
-        Сделан ли пункт; поле осталось от разбора документа с флажками
-        """
-        return self.status == ItemStatus.DONE
-
-
-class PlanSection(BaseObject):
-    """
-    Раздел с пунктами по порядку
-    """
-
-    title: str
-    items: list[PlanItem]
-
-    @computed_field
-    @property
-    def counts(self) -> Counts:
-        """
-        Сделанные и все неотменённые пункты раздела
-        """
-        active = [item for item in self.items if item.status != ItemStatus.CANCELLED]
-        return Counts(done=sum(item.done for item in active), total=len(active))
-
-    @computed_field
-    @property
-    def progress(self) -> Progress:
-        """
-        Сделан, в работе, впереди или раздел без пунктов
-        """
-        if not self.items:
-            return Progress.NOTES
-        counts = self.counts
-        if counts.done == counts.total:
-            return Progress.DONE
-        started = counts.done or any(item.status == ItemStatus.IN_PROGRESS for item in self.items)
-        return Progress.IN_PROGRESS if started else Progress.PLANNED
-
-
-class PlanPart(BaseObject):
-    """
-    Часть плана: «Что сделано», «Планы развития» и другие
-    """
-
-    title: str
-    sections: list[PlanSection]
-
-    @computed_field
-    @property
-    def counts(self) -> Counts:
-        """
-        Пункты всех разделов части
-        """
-        return sum((section.counts for section in self.sections), NO_ITEMS)
-
-
-class Stage(BaseModel):
-    """
-    Строка карты этапов
-    """
-
-    title: str
-    status: str
-    result: str
+    done: bool
+    # Скриншоты по порядку; файл отдаёт GET /roadmap/images/{id}/content
+    images: list[UUID] = Field(default_factory=list)
 
 
 class Roadmap(BaseModel):
     """
-    Планы проекта
+    Сервисы и все записи по порядку: по сервисам в порядке areas, внутри — сверху вниз
 
-    modified_at — самое позднее время создания или правки части, раздела или пункта;
-    удаление записей и перенос карты этапов его не двигают. У пустых планов его нет.
+    modified_at — самое позднее время создания или правки записи; у пустого центра его нет.
     """
 
     modified_at: datetime | None
-    stages: list[Stage]
-    parts: list[PlanPart]
-
-    @computed_field
-    @property
-    def counts(self) -> Counts:
-        """
-        Пункты всех частей
-        """
-        return sum((part.counts for part in self.parts), NO_ITEMS)
-
-
-class ImportResult(BaseModel):
-    """
-    Итог переноса планов из документа; imported=False, если планы уже были в базе
-    """
-
-    imported: bool
-    parts: int
-    sections: int
-    items: int
+    areas: list[AreaInfo]
+    tasks: list[Task]
 
 
 class RoadmapExport(BaseModel):
     """
-    Планы в формате Markdown для docs/progress.md
+    Планы и баги в формате Markdown
     """
 
     markdown: str
 
 
-class CreatePart(BaseModel):
+class CreateTask(BaseModel):
     """
-    Контракт новой части; она встаёт последней
-    """
-
-    title: Title
-
-
-class UpdatePart(BaseModel):
-    """
-    Контракт изменения части; пропущенные поля сохраняют значения
+    Контракт новой записи; без position она встаёт последней в своём сервисе
     """
 
-    title: Title | MISSING = MISSING
+    kind: TaskKind = TaskKind.PLAN
+    area: Area
+    text: TaskText
     position: Position | MISSING = MISSING
 
 
-class CreateSection(BaseModel):
+class UpdateTask(BaseModel):
     """
-    Контракт нового раздела; он встаёт последним в части
-    """
-
-    part_id: UUID
-    title: Title
-
-
-class UpdateSection(BaseModel):
-    """
-    Контракт изменения раздела; смена части переносит раздел в её конец или на position
+    Контракт изменения записи; смена сервиса переносит её в конец или на position
     """
 
-    title: Title | MISSING = MISSING
-    part_id: UUID | MISSING = MISSING
-    position: Position | MISSING = MISSING
-
-
-class CreateItem(BaseModel):
-    """
-    Контракт нового пункта; он встаёт последним в разделе
-    """
-
-    section_id: UUID
-    text: ItemText
-    status: ItemStatus = ItemStatus.PLANNED
-    priority: ItemPriority | None = None
-
-
-class UpdateItem(BaseModel):
-    """
-    Контракт изменения пункта; смена раздела переносит пункт в его конец или на position
-    """
-
-    text: ItemText | MISSING = MISSING
-    status: ItemStatus | MISSING = MISSING
-    priority: ItemPriority | None | MISSING = MISSING
-    section_id: UUID | MISSING = MISSING
+    text: TaskText | MISSING = MISSING
+    done: bool | MISSING = MISSING
+    area: Area | MISSING = MISSING
     position: Position | MISSING = MISSING

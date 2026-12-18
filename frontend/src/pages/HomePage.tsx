@@ -4,7 +4,7 @@ import { ArrowUpRight } from "lucide-react";
 import { Link } from "react-router";
 
 import { useServicesHealth, type Availability } from "@/api/useServicesHealth";
-import { SECTION_LIST, type Section } from "@/app/sections";
+import { SECTION_LIST, type Section, sectionHome } from "@/app/sections";
 import { Badge, BrandMark, SectionIcon } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
@@ -45,7 +45,7 @@ interface SectionCardProps {
 function SectionCard({ section, availability }: SectionCardProps) {
   return (
     <Link
-      to={`/${section.id}`}
+      to={sectionHome(section)}
       className={cn(
         "group relative flex flex-col gap-4 rounded-xl border border-line bg-panel p-5 transition",
         "hover:-translate-y-0.5 hover:border-white/20 hover:bg-raised hover:shadow-xl",

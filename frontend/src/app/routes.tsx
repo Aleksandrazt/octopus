@@ -167,23 +167,15 @@ export const routes: RouteObject[] = [
         }),
       },
       {
-        path: "telegram",
+        path: "center/:tab?",
         lazy: async () => ({
-          Component: (await import("@/features/telegram/TelegramPage")).TelegramPage,
+          Component: (await import("@/features/center/CenterPage")).CenterPage,
         }),
       },
-      {
-        path: "roadmap",
-        lazy: async () => ({
-          Component: (await import("@/features/roadmap/RoadmapPage")).RoadmapPage,
-        }),
-      },
-      {
-        path: "exporter",
-        lazy: async () => ({
-          Component: (await import("@/features/exporter/ExporterPage")).ExporterPage,
-        }),
-      },
+      // Прежние разделы теперь вкладки командного центра
+      { path: "roadmap", element: <Navigate replace to="/center/plans" /> },
+      { path: "telegram", element: <Navigate replace to="/center/logs?service=telegram" /> },
+      { path: "exporter", element: <Navigate replace to="/center/transfer" /> },
       // Неизвестный раздел, в том числе убранный «Сценарии», возвращает в меню
       { path: "*", element: <Navigate to="/" replace /> },
     ],

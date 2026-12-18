@@ -3,14 +3,18 @@ import { useNavigate, useSearchParams } from "react-router";
 
 import { Button, Confirm, EmptyState, IconButton, SectionHeader } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
+import { WritingTabs } from "@/features/notes/WritingTabs";
 import { cn } from "@/lib/cn";
 
-import { illustrationSrc, type Publication } from "./api";
+import { illustrationSrc, PUBLICATION_KINDS, type Publication, type PublicationKind } from "./api";
 import { useCreatePublication, useDeletePublication, usePublicationList } from "./hooks";
 import {
+  DEFAULT_KIND,
   DEFAULT_TAB,
   formatDateTime,
   isListTab,
+  isPublicationKind,
+  KIND_LABELS,
   LIST_TABS,
   STATUS_LABELS,
   STATUS_TONES,
@@ -25,18 +29,24 @@ export function PublicationsPage() {
   const [params, setParams] = useSearchParams();
   const tabParam = params.get("tab");
   const tab: ListTab = isListTab(tabParam) ? tabParam : DEFAULT_TAB;
+  const kindParam = params.get("kind");
+  const kind: PublicationKind = isPublicationKind(kindParam) ? kindParam : DEFAULT_KIND;
+  const choose = (changes: Record<string, string>) =>
+    setParams({ tab, kind, ...changes }, { replace: true });
   const navigate = useNavigate();
   const create = useCreatePublication();
 
   const createDraft = async () => {
-    const id = await create.mutateAsync();
+    const id = await create.mutateAsync(kind);
     await navigate(`/publications/${id}`);
   };
 
   return (
     <div className="flex h-full flex-col">
       <SectionHeader
-        section={SECTIONS.publications}
+        section={SECTIONS.notes}
+        tabs={<WritingTabs />}
+        hideTitleOnMobile
         actions={
           <Button
             variant="primary"
@@ -50,13 +60,29 @@ export function PublicationsPage() {
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6 md:px-8">
+          <nav aria-label="Вид" className="flex flex-wrap gap-1 border-b border-line pb-2">
+            {PUBLICATION_KINDS.map((key) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={kind === key}
+                onClick={() => choose({ kind: key })}
+                className={cn(
+                  "inline-flex h-8 items-center rounded-md px-3 text-sm text-muted hover:bg-raised hover:text-ink",
+                  kind === key && "bg-raised font-medium text-ink",
+                )}
+              >
+                {KIND_LABELS[key]}
+              </button>
+            ))}
+          </nav>
           <nav aria-label="Статус" className="flex flex-wrap gap-1">
             {(Object.keys(LIST_TABS) as ListTab[]).map((key) => (
               <button
                 key={key}
                 type="button"
                 aria-pressed={tab === key}
-                onClick={() => setParams({ tab: key }, { replace: true })}
+                onClick={() => choose({ tab: key })}
                 className={cn(
                   "inline-flex h-7 items-center rounded-full border border-line px-3 text-sm text-muted hover:text-ink",
                   tab === key && "border-amber-400/70 bg-amber-500/15 text-ink",
@@ -66,7 +92,11 @@ export function PublicationsPage() {
               </button>
             ))}
           </nav>
-          <PublicationList tab={tab} onCreate={() => void createDraft().catch(() => undefined)} />
+          <PublicationList
+            tab={tab}
+            kind={kind}
+            onCreate={() => void createDraft().catch(() => undefined)}
+          />
         </div>
       </div>
     </div>
@@ -75,9 +105,11 @@ export function PublicationsPage() {
 
 function PublicationList({
   tab,
+  kind,
   onCreate,
 }: {
   readonly tab: ListTab;
+  readonly kind: PublicationKind;
   readonly onCreate: () => void;
 }) {
   const {
@@ -88,7 +120,7 @@ function PublicationList({
     hasNextPage,
     fetchNextPage,
     isFetchingNextPage,
-  } = usePublicationList(LIST_TABS[tab].statuses);
+  } = usePublicationList(LIST_TABS[tab].statuses, kind);
 
   if (isPending) {
     return <p className="text-muted">Загрузка…</p>;
@@ -113,7 +145,9 @@ function PublicationList({
           ) : null
         }
       >
-        Здесь пусто. Начни заготовку вручную или создай её из трекера, когда отметишь просмотренное.
+        {kind === "fiction"
+          ? "Здесь пусто. Начни новый текст: рассказ, зарисовку или главу."
+          : "Здесь пусто. Начни заготовку вручную или создай её из трекера, когда отметишь просмотренное."}
       </EmptyState>
     );
   }

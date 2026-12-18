@@ -108,3 +108,6 @@ export function noteSnippet(note: Pick<Note, "title" | "body">): string {
 export function stepsProgress(steps: ReadonlyArray<Step>): string | null {
   return steps.length ? `${steps.filter((step) => step.done).length}/${steps.length}` : null;
 }
+
+/** Тип данных перетаскивания записи на папку */
+export const NOTE_DRAG_TYPE = "application/x-octopus-note";

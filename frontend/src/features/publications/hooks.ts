@@ -5,6 +5,7 @@ import {
   publicationsApi,
   type Illustration,
   type PublicationChanges,
+  type PublicationKind,
   type PublicationStatus,
   type PublishRequest,
   type QuoteDraft,
@@ -12,8 +13,8 @@ import {
 
 export const publicationKeys = {
   all: ["publications"] as const,
-  list: (statuses: ReadonlyArray<PublicationStatus>) =>
-    [...publicationKeys.all, "list", statuses] as const,
+  list: (statuses: ReadonlyArray<PublicationStatus>, kind: PublicationKind) =>
+    [...publicationKeys.all, "list", kind, statuses] as const,
   detail: (id: string) => [...publicationKeys.all, "detail", id] as const,
   versions: (id: string) => [...publicationKeys.all, "versions", id] as const,
   features: () => [...publicationKeys.all, "features"] as const,
@@ -23,10 +24,13 @@ function notifyError(error: Error) {
   toast.error(error.message);
 }
 
-export function usePublicationList(statuses: ReadonlyArray<PublicationStatus>) {
+export function usePublicationList(
+  statuses: ReadonlyArray<PublicationStatus>,
+  kind: PublicationKind,
+) {
   const query = useInfiniteQuery({
-    queryKey: publicationKeys.list(statuses),
-    queryFn: ({ pageParam, signal }) => publicationsApi.list(statuses, pageParam, signal),
+    queryKey: publicationKeys.list(statuses, kind),
+    queryFn: ({ pageParam, signal }) => publicationsApi.list(statuses, kind, pageParam, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
@@ -65,7 +69,7 @@ function useInvalidatePublications() {
 export function useCreatePublication() {
   const invalidate = useInvalidatePublications();
   return useMutation({
-    mutationFn: () => publicationsApi.create(),
+    mutationFn: (kind: PublicationKind) => publicationsApi.create(null, "", kind),
     onSuccess: invalidate,
     onError: notifyError,
   });
@@ -80,7 +84,11 @@ export function useUpdatePublication(id: string) {
   return useMutation({
     mutationFn: (changes: PublicationChanges) => publicationsApi.update(id, changes),
     onSuccess: (_, changes) => {
-      if (changes.status !== undefined || changes.postUrl !== undefined) {
+      if (
+        changes.status !== undefined ||
+        changes.kind !== undefined ||
+        changes.postUrl !== undefined
+      ) {
         void queryClient.invalidateQueries({ queryKey: publicationKeys.detail(id) });
       }
       return queryClient.invalidateQueries({

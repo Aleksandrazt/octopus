@@ -1,259 +1,102 @@
 """
-Проверки сервиса планов проекта
+Проверки сервиса командного центра: планы и баги по сервисам
 """
 
+from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
 import pytest
+from alembic import command
+from alembic.config import Config
+from pydantic import ValidationError
 from sqlalchemy import create_engine, text
 
 from services.common.db.config import database_url
-from services.roadmap.config import ROADMAP_FILE
-from services.roadmap.enums import ItemPriority, ItemStatus
-from services.roadmap.export import item_line, render_markdown
+from services.roadmap.enums import Area, TaskKind
+from services.roadmap.export import render_markdown
 from services.roadmap.main import app
-from services.roadmap.parser import parse_item, parse_roadmap
-from services.roadmap.schema import (
-    PlanItem,
-    PlanPart,
-    PlanSection,
-    Progress,
-    Roadmap,
-    Stage,
-    UpdateItem,
-)
+from services.roadmap.schema import CreateTask, UpdateTask
+from services.roadmap.service import build_roadmap
 from tests.postgres import migrate_service
 
-DOCUMENT = """# Этапы и прогресс
-
-Обновлено: 15 декабря 2026 года.
-
-## Где остановились
-
-Просто текст без пунктов.
-
-## Карта этапов
-
-| Этап | Статус | Результат |
-| --- | --- | --- |
-| 1. Инфраструктура | Реализовано | Приложения и **CI** |
-| 2. Данные | Частично | [Миграции](docs/x.md) |
-
-## Что сделано
-
-- [x] Пункт части без раздела
-
-### Покупки
-
-- [x] Список с ценой
-- [ ] [в работе] [высокий приоритет] Сортировка по цене
-  с учётом валюты и [ссылкой](a.md)
-
-```text
-- [ ] Это пример в блоке кода, не пункт
-```
-
-### Дневник
-
-- [x] Календарь
-- [X] [отменено] Видео
-
-## Планы развития
-
-### Дела на день
-
-- [ ] Список дел
-- [ ] [низкий приоритет] ChatGPT
-
-### Только текст
-
-Описание без флажков.
-"""
+ROOT = Path(__file__).resolve().parents[1]
 
 
-def outline(roadmap: Roadmap) -> list:
+def record(area: str, text_: str, *, kind: str = "plan", done: bool = False, minute: int = 0):
     """
-    Части, разделы и пункты без идентификаторов для сравнения
+    Запись хранилища в том виде, в каком её отдаёт репозиторий
     """
-    return [
-        (
-            part.title,
-            [
-                (section.title, [(i.text, i.status, i.priority) for i in section.items])
-                for section in part.sections
-            ],
-        )
-        for part in roadmap.parts
-    ]
-
-
-def as_roadmap(markdown: str) -> Roadmap:
-    """
-    Разобрать документ и собрать из него планы так, как их вернул бы сервис
-    """
-    parsed = parse_roadmap(markdown)
-    return Roadmap(
-        modified_at=None,
-        stages=[Stage(title=s.title, status=s.status, result=s.result) for s in parsed.stages],
-        parts=[
-            PlanPart(
-                id_=uuid4(),
-                title=part.title,
-                sections=[
-                    PlanSection(
-                        id_=uuid4(),
-                        title=section.title,
-                        items=[
-                            PlanItem(id_=uuid4(), text=i.text, status=i.status, priority=i.priority)
-                            for i in section.items
-                        ],
-                    )
-                    for section in part.sections
-                ],
-            )
-            for part in parsed.parts
-        ],
-    )
-
-
-def test_parse_reads_parts_sections_tags_and_stages():
-    """
-    Разобрать части, разделы, метки, этапы, продолжение пункта и пропустить блок кода
-    """
-    roadmap = as_roadmap(DOCUMENT)
-
-    assert [(s.title, s.status, s.result) for s in roadmap.stages] == [
-        ("1. Инфраструктура", "Реализовано", "Приложения и CI"),
-        ("2. Данные", "Частично", "Миграции"),
-    ]
-    assert outline(roadmap) == [
-        (
-            "Что сделано",
-            [
-                ("Что сделано", [("Пункт части без раздела", ItemStatus.DONE, None)]),
-                (
-                    "Покупки",
-                    [
-                        ("Список с ценой", ItemStatus.DONE, None),
-                        (
-                            "Сортировка по цене с учётом валюты и ссылкой",
-                            ItemStatus.IN_PROGRESS,
-                            ItemPriority.HIGH,
-                        ),
-                    ],
-                ),
-                (
-                    "Дневник",
-                    [("Календарь", ItemStatus.DONE, None), ("Видео", ItemStatus.CANCELLED, None)],
-                ),
-            ],
-        ),
-        (
-            "Планы развития",
-            [
-                (
-                    "Дела на день",
-                    [
-                        ("Список дел", ItemStatus.PLANNED, None),
-                        ("ChatGPT", ItemStatus.PLANNED, ItemPriority.LOW),
-                    ],
-                ),
-                ("Только текст", []),
-            ],
-        ),
-    ]
-
-
-def test_progress_ignores_cancelled_items():
-    """
-    Отменённые пункты не входят в счётчики; начатый пункт делает раздел «в работе»
-    """
-    done, plans = as_roadmap(DOCUMENT).parts
-    purchases, diary = done.sections[1], done.sections[2]
-    assert purchases.progress is Progress.IN_PROGRESS
-    assert diary.progress is Progress.DONE and diary.counts.total == 1
-    assert plans.sections[0].progress is Progress.PLANNED
-    assert plans.sections[1].progress is Progress.NOTES
-    assert (done.counts.done, done.counts.total, done.counts.percent) == (3, 4, 75)
-    assert as_roadmap("").counts.percent == 0
-
-
-@pytest.mark.parametrize(
-    ("line", "expected"),
-    [
-        ("[в работе] Текст", ("Текст", ItemStatus.IN_PROGRESS, None)),
-        (
-            "[Высокий приоритет] [отменено] Текст",
-            ("Текст", ItemStatus.CANCELLED, ItemPriority.HIGH),
-        ),
-        ("[черновик] Текст", ("[черновик] Текст", ItemStatus.PLANNED, None)),
-    ],
-)
-def test_parse_item_tags(line, expected):
-    """
-    Метки состояния и приоритета снимаются с начала текста, незнакомые остаются в тексте
-    """
-    item = parse_item(line, checked=False)
-    assert (item.text, item.status, item.priority) == expected
-
-
-def test_export_round_trips_through_parser():
-    """
-    Выгрузка начинается с заголовка документа и снова разбирается в те же части,
-    разделы, пункты и этапы
-    """
-    roadmap = as_roadmap(DOCUMENT)
-    markdown = render_markdown(roadmap)
-    assert markdown.startswith("# Этапы и прогресс «Осьминога»\n\n## ")
-    assert "- [ ] [в работе] [высокий приоритет] Сортировка по цене" in markdown
-    assert "- [x] [отменено] Видео" in markdown
-    again = as_roadmap(markdown)
-    assert outline(again) == outline(roadmap)
-    assert again.stages == roadmap.stages
-
-
-def test_export_keeps_section_named_like_part_after_others():
-    """
-    Раздел с именем части не первым получает заголовок, иначе пункты слились бы с соседом
-    """
-    item = PlanItem(id_=uuid4(), text="Пункт", status=ItemStatus.PLANNED, priority=None)
-    part = PlanPart(
+    return SimpleNamespace(
         id_=uuid4(),
-        title="Часть",
-        sections=[
-            PlanSection(id_=uuid4(), title="Другой", items=[item]),
-            PlanSection(id_=uuid4(), title="Часть", items=[item]),
-        ],
+        kind=kind,
+        area=area,
+        text=text_,
+        done=done,
+        updated_at=datetime(2026, 12, 18, 10, minute, tzinfo=UTC),
     )
-    roadmap = Roadmap(modified_at=None, stages=[], parts=[part])
-    assert outline(as_roadmap(render_markdown(roadmap))) == outline(roadmap)
-    assert item_line(item) == "- [ ] Пункт"
 
 
-def test_project_progress_document_parses_and_round_trips():
+def test_build_orders_by_area_and_keeps_order_inside():
     """
-    Настоящий docs/progress.md разбирается без повторов разделов и без потерь при выгрузке
+    Сервисы идут в порядке перечисления, внутри сервиса порядок хранилища не меняется
     """
-    document = (Path(__file__).parents[1] / "docs" / "progress.md").read_text("utf-8")
-    roadmap = as_roadmap(document)
-    plans = next(part for part in roadmap.parts if part.title == "Планы развития")
-    assert plans.counts.total > 0 and roadmap.stages
-    for part in roadmap.parts:
-        titles = [section.title for section in part.sections]
-        assert len(titles) == len(set(titles)), part.title
-    assert outline(as_roadmap(render_markdown(roadmap))) == outline(roadmap)
+    records = [
+        record("tracker", "Трекер первый"),
+        record("notes", "Заметки первый", minute=5),
+        record("tracker", "Трекер второй", done=True),
+        record("general", "Общее"),
+    ]
+    roadmap = build_roadmap(records)
+    assert [task.text for task in roadmap.tasks] == [
+        "Общее",
+        "Заметки первый",
+        "Трекер первый",
+        "Трекер второй",
+    ]
+    assert roadmap.modified_at == datetime(2026, 12, 18, 10, 5, tzinfo=UTC)
+    assert [info.area for info in roadmap.areas] == list(Area)
+    assert build_roadmap([]).modified_at is None
 
 
-def test_update_item_rejects_null_for_required_fields():
+def test_export_groups_plans_and_bugs_by_area():
     """
-    Текст и состояние нельзя стереть, приоритет можно снять
+    Выгрузка: планы и баги отдельно, сервисы без записей пропускаются
     """
-    for field in ("text", "status", "section_id", "position"):
-        with pytest.raises(ValueError):
-            UpdateItem(**{field: None})
-    assert UpdateItem(priority=None).model_dump(exclude_unset=True) == {"priority": None}
+    roadmap = build_roadmap(
+        [
+            record("notes", "Перенос между папками"),
+            record("notes", "Поиск", done=True),
+            record("credentials", "Не сохраняется группа", kind="bug"),
+        ]
+    )
+    assert render_markdown(roadmap) == (
+        "# Командный центр «Осьминога»\n\n"
+        "## Планы\n\n### Заметки\n\n- [ ] Перенос между папками\n- [x] Поиск\n\n"
+        "## Баги\n\n### Учётные данные\n\n- [ ] Не сохраняется группа\n"
+    )
+
+
+@pytest.mark.parametrize("field", ["text", "done", "area", "position"])
+def test_update_rejects_null_for_required_fields(field):
+    """
+    null не сбрасывает обязательные поля: их можно только пропустить
+    """
+    with pytest.raises(ValidationError):
+        UpdateTask(**{field: None})
+
+
+def test_create_requires_known_area_and_text():
+    """
+    Неизвестный сервис и пустой текст не проходят контракт
+    """
+    with pytest.raises(ValidationError):
+        CreateTask(area="unknown", text="Пункт")
+    with pytest.raises(ValidationError):
+        CreateTask(area=Area.NOTES, text="   ")
+    assert CreateTask(area=Area.NOTES, text=" Пункт ").kind == TaskKind.PLAN
 
 
 @pytest.fixture(scope="module")
@@ -264,27 +107,43 @@ def migrated_postgres():
     migrate_service("roadmap", "roadmap")
 
 
-@pytest.fixture
-def empty_roadmap(migrated_postgres):
+def execute(*statements: str) -> None:
     """
-    Очистить планы: перенос из документа работает только с пустым хранилищем
+    Выполнить SQL в тестовой базе
     """
     engine = create_engine(database_url())
     try:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE roadmap.parts, roadmap.stages CASCADE"))
+            for statement in statements:
+                connection.execute(text(statement))
     finally:
         engine.dispose()
 
 
 @pytest.fixture
-async def client(empty_roadmap, monkeypatch, tmp_path):
+def empty_roadmap(migrated_postgres):
     """
-    Запустить приложение Roadmap с реальной базой и тестовым документом
+    Очистить записи командного центра
     """
-    document = tmp_path / "progress.md"
-    document.write_text(DOCUMENT, "utf-8")
-    monkeypatch.setenv(ROADMAP_FILE, str(document))
+    execute("TRUNCATE roadmap.tasks CASCADE")
+
+
+@pytest.fixture
+def files_dir(tmp_path, monkeypatch):
+    """
+    Отдельный каталог скриншотов и маленький предел размера файла
+    """
+    folder = tmp_path / "roadmap"
+    monkeypatch.setenv("FILES_DIR", str(folder))
+    monkeypatch.setenv("MAX_IMAGE_BYTES", "1024")
+    return folder
+
+
+@pytest.fixture
+async def client(empty_roadmap, files_dir):
+    """
+    Запустить приложение Roadmap с реальной базой
+    """
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(
@@ -294,163 +153,170 @@ async def client(empty_roadmap, monkeypatch, tmp_path):
         yield client
 
 
-async def section_items(client, part: int, section: int) -> list[str]:
+async def add(client, area: str, text_: str, **fields) -> str:
     """
-    Тексты пунктов раздела по порядку
+    Добавить запись и вернуть её id
     """
-    roadmap = (await client.get("/roadmap")).json()
-    return [item["text"] for item in roadmap["parts"][part]["sections"][section]["items"]]
+    response = await client.post("/roadmap/tasks", json={"area": area, "text": text_, **fields})
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+async def texts(client, area: str, kind: str = "plan") -> list[str]:
+    """
+    Тексты записей сервиса сверху вниз
+    """
+    tasks = (await client.get("/roadmap")).json()["tasks"]
+    return [task["text"] for task in tasks if task["area"] == area and task["kind"] == kind]
 
 
 @pytest.mark.anyio
-async def test_import_is_done_once(client):
+async def test_add_reorder_mark_and_move_tasks(client):
     """
-    Перенести документ в пустую базу, а повторный перенос ничего не меняет
+    Новая запись встаёт в конец, position поднимает её, смена сервиса переносит в конец
     """
-    empty = (await client.get("/roadmap")).json()
-    assert empty["parts"] == [] and empty["modified_at"] is None
+    first = await add(client, "notes", "Первый")
+    await add(client, "notes", "Второй")
+    third = await add(client, "notes", "Третий")
+    await add(client, "notes", "Баг заметок", kind="bug")
 
-    first = (await client.post("/roadmap/import")).json()
-    assert first == {"imported": True, "parts": 2, "sections": 5, "items": 7}
-    assert (await client.post("/roadmap/import")).json()["imported"] is False
+    assert (await client.patch(f"/roadmap/tasks/{third}", json={"position": 0})).status_code == 200
+    assert await texts(client, "notes") == ["Третий", "Первый", "Второй"]
+    assert await texts(client, "notes", "bug") == ["Баг заметок"]
 
+    await client.patch(f"/roadmap/tasks/{first}", json={"done": True, "text": "Первый готов"})
+    await client.patch(f"/roadmap/tasks/{third}", json={"area": "tracker"})
+    assert await texts(client, "notes") == ["Первый готов", "Второй"]
+    assert await texts(client, "tracker") == ["Третий"]
+
+    top = await add(client, "tracker", "Сверху", position=0)
+    assert await texts(client, "tracker") == ["Сверху", "Третий"]
     roadmap = (await client.get("/roadmap")).json()
-    assert roadmap["counts"] == {"done": 3, "total": 6, "percent": 50}
-    assert len(roadmap["stages"]) == 2 and roadmap["modified_at"] is not None
-    sorting = roadmap["parts"][0]["sections"][1]["items"][1]
-    assert sorting["status"] == "in_progress" and sorting["priority"] == "high"
-    assert sorting["done"] is False
+    assert {task["id_"]: task["done"] for task in roadmap["tasks"]}[first] is True
+    assert roadmap["modified_at"] is not None
+    assert top in {task["id_"] for task in roadmap["tasks"]}
 
-    exported = (await client.get("/roadmap/export")).json()["markdown"]
-    assert exported.startswith("# Этапы и прогресс «Осьминога»\n\n## Карта этапов")
-    assert "[в работе] [высокий приоритет]" in exported
+    assert (await client.delete(f"/roadmap/tasks/{top}")).status_code == 200
+    assert await texts(client, "tracker") == ["Третий"]
+    markdown = (await client.get("/roadmap/export")).json()["markdown"]
+    assert "- [x] Первый готов" in markdown
 
 
 @pytest.mark.anyio
-async def test_edit_reorder_and_move_items(client):
+async def test_reports_missing_and_invalid_tasks(client):
     """
-    Добавить, изменить, переставить, перенести и удалить пункт и раздел
+    Нет записи — 404, неизвестный сервис — 422
     """
-    part = (await client.post("/roadmap/parts", json={"title": "Планы"})).json()["id"]
-    first = (await client.post("/roadmap/sections", json={"part_id": part, "title": "A"})).json()
-    second = (await client.post("/roadmap/sections", json={"part_id": part, "title": "B"})).json()
-    ids = [
-        (
-            await client.post(
-                "/roadmap/items", json={"section_id": first["id"], "text": f" {text} "}
-            )
-        ).json()["id"]
-        for text in ("один", "два", "три")
-    ]
-    assert await section_items(client, 0, 0) == ["один", "два", "три"]
-
-    url = f"/roadmap/items/{ids[2]}"
-    patch = {"position": 0, "status": "done", "priority": "high", "text": "три!"}
-    assert (await client.patch(url, json=patch)).status_code == 200
-    assert await section_items(client, 0, 0) == ["три!", "один", "два"]
-    assert (await client.patch(url, json={"priority": None})).status_code == 200
-
-    moved = await client.patch(f"/roadmap/items/{ids[0]}", json={"section_id": second["id"]})
-    assert moved.status_code == 200
-    assert await section_items(client, 0, 0) == ["три!", "два"]
-    assert await section_items(client, 0, 1) == ["один"]
-
-    assert (
-        await client.patch(f"/roadmap/items/{ids[1]}", json={"position": 99})
-    ).status_code == 200
-    assert await section_items(client, 0, 0) == ["три!", "два"]
-
-    rename = await client.patch(f"/roadmap/sections/{second['id']}", json={"title": "A"})
-    assert rename.status_code == 409
-    assert (await client.delete(f"/roadmap/sections/{first['id']}")).status_code == 200
-    roadmap = (await client.get("/roadmap")).json()
-    assert [s["title"] for s in roadmap["parts"][0]["sections"]] == ["B"]
-    assert (await client.patch(url, json={"text": "x"})).status_code == 404
-
-
-async def part_titles(client) -> list[tuple[str, list[str]]]:
-    """
-    Части по порядку с названиями своих разделов
-    """
-    roadmap = (await client.get("/roadmap")).json()
-    return [(p["title"], [s["title"] for s in p["sections"]]) for p in roadmap["parts"]]
-
-
-@pytest.mark.anyio
-async def test_reorder_parts_and_move_section_between_parts(client):
-    """
-    Переставить части и перенести раздел с пунктами в другую часть на нужное место
-    """
-    first, second, third = [
-        (await client.post("/roadmap/parts", json={"title": title})).json()["id"]
-        for title in ("Первая", "Вторая", "Третья")
-    ]
-    assert (await client.patch(f"/roadmap/parts/{third}", json={"position": 0})).status_code == 200
-    assert [title for title, _ in await part_titles(client)] == ["Третья", "Первая", "Вторая"]
-
-    sections = {}
-    for part, title in ((first, "A"), (second, "B"), (second, "C")):
-        body = {"part_id": part, "title": title}
-        sections[title] = (await client.post("/roadmap/sections", json=body)).json()["id"]
-    await client.post("/roadmap/items", json={"section_id": sections["A"], "text": "пункт"})
-
-    moved = await client.patch(
-        f"/roadmap/sections/{sections['A']}", json={"part_id": second, "position": 1}
-    )
-    assert moved.status_code == 200
-    assert await part_titles(client) == [
-        ("Третья", []),
-        ("Первая", []),
-        ("Вторая", ["B", "A", "C"]),
-    ]
-    roadmap = (await client.get("/roadmap")).json()
-    assert roadmap["parts"][2]["sections"][1]["items"][0]["text"] == "пункт"
-
-    duplicate = await client.post("/roadmap/sections", json={"part_id": third, "title": "B"})
-    assert duplicate.status_code == 201
-    conflict = await client.patch(
-        f"/roadmap/sections/{duplicate.json()['id']}", json={"part_id": second}
-    )
-    assert conflict.status_code == 409
-    gone = await client.patch(f"/roadmap/sections/{sections['B']}", json={"part_id": str(uuid4())})
-    assert gone.status_code == 422 and gone.json()["detail"] == "Часть не найдена"
-
-
-@pytest.mark.anyio
-async def test_import_rejects_too_long_record_without_partial_data(client, tmp_path):
-    """
-    Слишком длинная запись документа — 422 с её началом, а в базе ничего не остаётся
-    """
-    long_text = "Очень длинный пункт " * 120
-    (tmp_path / "progress.md").write_text(DOCUMENT + f"\n- [ ] {long_text}\n", "utf-8")
-    response = await client.post("/roadmap/import")
+    missing = uuid4()
+    assert (await client.patch(f"/roadmap/tasks/{missing}", json={"done": True})).status_code == 404
+    assert (await client.delete(f"/roadmap/tasks/{missing}")).status_code == 404
+    response = await client.post("/roadmap/tasks", json={"area": "nowhere", "text": "Пункт"})
     assert response.status_code == 422
-    assert response.json()["detail"].startswith("Запись «Очень длинный пункт")
-    assert (await client.get("/roadmap")).json()["parts"] == []
+
+
+def test_migration_moves_items_into_areas(migrated_postgres):
+    """
+    Переход на список по сервисам сохраняет id, сервис угадывается по разделу, порядок —
+    несделанные выше, затем приоритет; разделы без сервиса уходят в «Общее» с названием
+    """
+    config = Config(str(ROOT / "services/roadmap/alembic.ini"))
+    command.downgrade(config, "0001_create_roadmap")
+    try:
+        execute(
+            "INSERT INTO roadmap.parts (id, title, position) VALUES "
+            "('00000000-0000-0000-0000-000000000001', 'Планы развития', 0)",
+            "INSERT INTO roadmap.sections (id, part_id, title, position) VALUES "
+            "('00000000-0000-0000-0000-000000000011', '00000000-0000-0000-0000-000000000001',"
+            " 'Web UI: дневник', 0),"
+            "('00000000-0000-0000-0000-000000000012', '00000000-0000-0000-0000-000000000001',"
+            " 'Ачивки', 1)",
+            "INSERT INTO roadmap.items (id, section_id, text, status, priority, position) VALUES "
+            "('00000000-0000-0000-0000-000000000101', '00000000-0000-0000-0000-000000000011',"
+            " 'Сделанное', 'done', NULL, 0),"
+            "('00000000-0000-0000-0000-000000000102', '00000000-0000-0000-0000-000000000011',"
+            " 'Обычное', 'planned', NULL, 1),"
+            "('00000000-0000-0000-0000-000000000103', '00000000-0000-0000-0000-000000000011',"
+            " 'Важное', 'in_progress', 'high', 2),"
+            "('00000000-0000-0000-0000-000000000104', '00000000-0000-0000-0000-000000000012',"
+            " 'Значки', 'cancelled', NULL, 0)",
+        )
+    finally:
+        command.upgrade(config, "head")
+    engine = create_engine(database_url())
+    try:
+        with engine.connect() as connection:
+            rows = connection.execute(
+                text("SELECT id::text, area, text, done FROM roadmap.tasks ORDER BY area, position")
+            ).all()
+    finally:
+        engine.dispose()
+    execute("TRUNCATE roadmap.tasks CASCADE")
+    assert [tuple(row) for row in rows] == [
+        ("00000000-0000-0000-0000-000000000103", "diary", "Важное", False),
+        ("00000000-0000-0000-0000-000000000102", "diary", "Обычное", False),
+        ("00000000-0000-0000-0000-000000000101", "diary", "Сделанное", True),
+        ("00000000-0000-0000-0000-000000000104", "general", "Ачивки: Значки", True),
+    ]
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+
+async def attach(client, task_id: str, content: bytes = PNG) -> httpx.Response:
+    """
+    Прикрепить скриншот к записи
+    """
+    return await client.post(
+        f"/roadmap/tasks/{task_id}/images", files={"file": ("shot.png", content)}
+    )
+
+
+async def images_of(client, task_id: str) -> list[str]:
+    """
+    Id скриншотов записи по порядку
+    """
+    tasks = (await client.get("/roadmap")).json()["tasks"]
+    return next(task["images"] for task in tasks if task["id_"] == task_id)
 
 
 @pytest.mark.anyio
-async def test_reports_missing_parents_and_records(client):
+async def test_bug_keeps_screenshots_in_order_and_drops_them_with_itself(client, files_dir):
     """
-    Ссылка на несуществующий раздел — 422, на несуществующую запись — 404
+    Скриншоты идут по порядку, отдаются файлом и удаляются вместе с записью
     """
-    missing = str(uuid4())
-    created = await client.post("/roadmap/items", json={"section_id": missing, "text": "x"})
-    assert created.status_code == 422 and created.json()["detail"] == "Раздел не найден"
-    section = await client.post("/roadmap/sections", json={"part_id": missing, "title": "x"})
-    assert section.status_code == 422
-    assert (await client.delete(f"/roadmap/parts/{missing}")).status_code == 404
-    assert (await client.patch(f"/roadmap/items/{missing}", json={})).status_code == 404
-    blank = await client.post("/roadmap/parts", json={"title": "  "})
-    assert blank.status_code == 422
+    bug = await add(client, "notes", "Не двигается заметка", kind="bug")
+    first = (await attach(client, bug)).json()["id"]
+    second = (await attach(client, bug)).json()["id"]
+    assert await images_of(client, bug) == [first, second]
+
+    content = await client.get(f"/roadmap/images/{first}/content")
+    assert content.status_code == 200
+    assert content.headers["content-type"] == "image/png"
+    assert content.content == PNG
+
+    assert (await client.delete(f"/roadmap/images/{first}")).status_code == 200
+    assert await images_of(client, bug) == [second]
+    assert not (files_dir / first).exists()
+
+    assert (await client.delete(f"/roadmap/tasks/{bug}")).status_code == 200
+    assert not (files_dir / second).exists()
+    assert (await client.get(f"/roadmap/images/{second}/content")).status_code == 404
 
 
 @pytest.mark.anyio
-async def test_import_reports_unavailable_document(client, tmp_path):
+async def test_screenshot_upload_rejects_bad_files_and_missing_task(client, files_dir, monkeypatch):
     """
-    Без документа перенос отвечает 503 с понятной причиной
+    Не картинка и слишком большой файл — 4xx без файла на диске; записи нет — 404
     """
-    (tmp_path / "progress.md").unlink()
-    response = await client.post("/roadmap/import")
-    assert response.status_code == 503
-    assert "Документ планов недоступен" in response.json()["detail"]
+    bug = await add(client, "notes", "Баг", kind="bug")
+    assert (await attach(client, bug, b"not an image at all, just text")).status_code == 415
+    assert (await attach(client, bug, PNG + b"\x00" * 2048)).status_code == 413
+    assert (await attach(client, str(uuid4()))).status_code == 404
+    assert (await client.delete(f"/roadmap/images/{uuid4()}")).status_code == 404
+    assert await images_of(client, bug) == []
+    assert not any(path.suffix != ".part" for path in files_dir.iterdir())
+
+    monkeypatch.setattr("services.roadmap.service.MAX_IMAGES_PER_TASK", 1)
+    assert (await attach(client, bug)).status_code == 201
+    assert (await attach(client, bug)).status_code == 409
+    assert len(list(files_dir.iterdir())) == 1

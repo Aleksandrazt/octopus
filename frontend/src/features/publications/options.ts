@@ -1,4 +1,16 @@
-import type { PublicationStatus, VersionSource } from "./api";
+import type { PublicationKind, PublicationStatus, VersionSource } from "./api";
+
+/** Виды публикаций: по форме похожи, по смыслу разные, поэтому списки раздельные */
+export const KIND_LABELS: Readonly<Record<PublicationKind, string>> = {
+  post: "Посты для канала",
+  fiction: "Художественное",
+};
+
+export const DEFAULT_KIND: PublicationKind = "post";
+
+export function isPublicationKind(value: string | null): value is PublicationKind {
+  return value !== null && Object.hasOwn(KIND_LABELS, value);
+}
 
 export const STATUS_LABELS: Readonly<Record<PublicationStatus, string>> = {
   draft: "Заготовка",

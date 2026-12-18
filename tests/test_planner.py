@@ -652,42 +652,28 @@ async def test_suggestions_treat_unexpected_answer_as_unavailable():
     assert [failure.error for failure in result.failures] == ["Трекер прислал непонятный ответ"]
 
 
-def roadmap_item(id_: str, text: str, status: str, priority: str | None = None) -> dict:
+def roadmap_task(id_: str, area: str, text: str, *, done: bool = False, kind: str = "plan"):
     """
-    Пункт планов проекта в ответе GET /roadmap
+    Запись командного центра в ответе GET /roadmap
     """
-    return {"id_": id_, "text": text, "status": status, "priority": priority, "done": False}
+    return {"id_": id_, "kind": kind, "area": area, "text": text, "done": done}
 
 
 ROADMAP_ANSWER = {
     "modified_at": None,
-    "stages": [],
-    "parts": [
-        {
-            "id_": "part",
-            "title": "Планы развития",
-            "sections": [
-                {
-                    "id_": "ideas",
-                    "title": "Идеи",
-                    "items": [
-                        roadmap_item("r1", "Без приоритета", "planned"),
-                        roadmap_item("r2", "Сделанное", "done", "high"),
-                        roadmap_item("r3", "Низкий", "planned", "low"),
-                        roadmap_item("r4", "Отменённое", "cancelled", "high"),
-                    ],
-                },
-                {
-                    "id_": "bot",
-                    "title": "Бот",
-                    "items": [
-                        roadmap_item("r5", "Важное с `кодом`", "planned", "high"),
-                        roadmap_item("r6", "В работе", "in_progress"),
-                        roadmap_item("r7", "Длинный " + "текст " * 60, "planned", "medium"),
-                    ],
-                },
-            ],
-        }
+    "areas": [
+        {"area": "general", "title": "Общее"},
+        {"area": "notes", "title": "Заметки"},
+        {"area": "telegram", "title": "Telegram"},
+        {"area": "tracker", "title": "Трекер"},
+    ],
+    "tasks": [
+        roadmap_task("r1", "notes", "Сделанное", done=True),
+        roadmap_task("r2", "notes", "Важное с `кодом`"),
+        roadmap_task("r3", "notes", "Следующее после важного"),
+        roadmap_task("r4", "telegram", "Баг бота", kind="bug"),
+        roadmap_task("r5", "telegram", "Длинный " + "текст " * 60),
+        roadmap_task("r6", "tracker", "Всё сделано", done=True),
     ],
 }
 
@@ -695,14 +681,14 @@ ROADMAP_ANSWER = {
 @pytest.mark.anyio
 async def test_suggestions_from_roadmap():
     """
-    Предложить пункты планов в работе и несделанные по важности; сделанные и отменённые
-    не предлагаются, код без обратных кавычек, длинный текст укорочен до поля дела
+    Предложить верхний несделанный пункт плана каждого сервиса; баги и сделанное не
+    предлагаются, код без обратных кавычек, длинный текст укорочен до поля дела
     """
     seen: list[str] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
         """
-        Ответить деревом планов
+        Ответить записями командного центра
         """
         seen.append(request.url.path)
         return httpx.Response(200, json=ROADMAP_ANSWER)
@@ -713,20 +699,19 @@ async def test_suggestions_from_roadmap():
         ).collect()
     groups = {group.key: group for group in result.groups}
     assert seen == ["/roadmap"]
-    assert list(groups) == ["roadmap_in_progress", "roadmap_next"]
-    assert [item.source_ref for item in groups["roadmap_in_progress"].items] == ["r6"]
-    assert [item.source_ref for item in groups["roadmap_next"].items] == ["r5", "r7", "r3", "r1"]
-    important, long, low, plain = groups["roadmap_next"].items
+    assert list(groups) == ["roadmap_next"]
+    important, long = groups["roadmap_next"].items
+    assert (important.source_ref, long.source_ref) == ("r2", "r5")
     assert important.title == "Важное с кодом"
-    assert important.hint == "Бот · высокий приоритет" and important.source == "roadmap"
+    assert important.hint == "Заметки" and important.source == "roadmap"
     assert len(long.title) == TITLE_LENGTH and long.title.endswith("…")
-    assert (low.hint, plain.hint) == ("Идеи · низкий приоритет", "Идеи")
+    assert long.hint == "Telegram"
 
 
 @pytest.mark.anyio
 async def test_roadmap_suggestions_treat_unexpected_answer_as_unavailable():
     """
-    Ответ без дерева планов считается недоступностью раздела «Планы»
+    Ответ без записей считается недоступностью командного центра
     """
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"oops": 1}))
     async with httpx.AsyncClient(transport=transport) as http:
@@ -735,7 +720,7 @@ async def test_roadmap_suggestions_treat_unexpected_answer_as_unavailable():
         ).collect()
     assert result.groups == []
     assert [(f.source, f.error) for f in result.failures] == [
-        ("roadmap", "Раздел «Планы» прислал непонятный ответ")
+        ("roadmap", "Командный центр прислал непонятный ответ")
     ]
 
 

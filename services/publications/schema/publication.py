@@ -20,7 +20,7 @@ from pydantic import (
 
 from services.common.schemas.schema import BaseObject, SortedPagination
 from services.common.schemas.sorting import SortField
-from services.publications.enums import PublicationStatus, VersionSource
+from services.publications.enums import PublicationKind, PublicationStatus, VersionSource
 
 # Предел размера HTML поста: с запасом для длинного текста с разметкой
 TEXT_LIMIT = 200_000
@@ -68,6 +68,7 @@ class CreatePublication(BaseModel):
     title: Title | None = None
     text: PublicationText = ""
     plan: Plan = []
+    kind: PublicationKind = PublicationKind.POST
     source_key: SourceKey | None = None
 
 
@@ -81,6 +82,7 @@ class UpdatePublication(BaseModel):
     text: PublicationText | MISSING = MISSING
     plan: Plan | MISSING = MISSING
     status: EditableStatus | MISSING = MISSING
+    kind: PublicationKind | MISSING = MISSING
     post_url: PostUrl | None | MISSING = MISSING
 
 
@@ -150,10 +152,11 @@ class UpdateQuote(BaseModel):
 
 class PublicationFilter(BaseModel):
     """
-    Отбор публикаций по стадии
+    Отбор публикаций по стадии и виду
     """
 
     status: list[PublicationStatus] | None = None
+    kind: PublicationKind | None = None
 
 
 class PublicationSortField(SortField):
@@ -174,7 +177,7 @@ class PublicationListQuery(PublicationFilter, SortedPagination[PublicationSortFi
         """
         Выделить фильтры из параметров списка
         """
-        return PublicationFilter(status=self.status)
+        return PublicationFilter(status=self.status, kind=self.kind)
 
 
 class ReadIllustration(BaseObject):
@@ -223,6 +226,7 @@ class ReadPublication(BaseObject):
     text: str
     plan: list[PlanPoint]
     status: PublicationStatus
+    kind: PublicationKind
     post_url: str | None
     published_at: datetime | None
     diary_entry_id: UUID | None

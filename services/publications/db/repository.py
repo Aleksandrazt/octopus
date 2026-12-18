@@ -155,6 +155,8 @@ class PublicationRepository(
         """
         if filters.status:
             statement = statement.where(self.table.status.in_(filters.status))
+        if filters.kind is not None:
+            statement = statement.where(self.table.kind == filters.kind)
         return statement
 
 

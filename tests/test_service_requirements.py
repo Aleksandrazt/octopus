@@ -33,6 +33,9 @@ DISTRIBUTIONS: Final = {
     "sqlalchemy": "sqlalchemy",
     "uvicorn": "uvicorn",
 }
+# Формы FastAPI разбирает python-multipart, хотя код его не импортирует: без пакета
+# приложение падает при старте
+FORM_PARAMETERS: Final = frozenset({"File", "Form", "UploadFile"})
 
 
 def service_dirs() -> list[Path]:
@@ -73,6 +76,8 @@ def imported_modules(path: Path) -> Iterator[str]:
         if isinstance(node, ast.Import):
             yield from (alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            if node.module == "fastapi" and FORM_PARAMETERS & {alias.name for alias in node.names}:
+                yield "multipart"
             yield node.module
             # from services.common import files — files может быть подмодулем
             yield from (f"{node.module}.{alias.name}" for alias in node.names)

@@ -52,7 +52,7 @@ test.describe("учётные данные", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const command = "ssh -p 2763 ops@198.51.100.7";
 
-    await page.getByRole("button", { name: "Новая запись" }).click();
+    await page.getByRole("button", { name: "Новая запись", exact: true }).click();
     const form = page.getByRole("dialog");
     await form.getByLabel("Название").fill("Стенд E2E");
     await form.getByLabel("Вид").selectOption("Сервер");
@@ -81,7 +81,7 @@ test.describe("учётные данные", () => {
   });
 
   test("создаёт, меняет и удаляет запись", async ({ page }) => {
-    await page.getByRole("button", { name: "Новая запись" }).click();
+    await page.getByRole("button", { name: "Новая запись", exact: true }).click();
     const form = page.getByRole("dialog");
     await form.getByLabel("Название").fill("E2E запись");
     await form.getByLabel("Пароль", { exact: true }).fill("e2e-secret");
@@ -100,7 +100,7 @@ test.describe("учётные данные", () => {
   });
 
   test("не сохраняет форму с ошибками", async ({ page }) => {
-    await page.getByRole("button", { name: "Новая запись" }).click();
+    await page.getByRole("button", { name: "Новая запись", exact: true }).click();
     const form = page.getByRole("dialog");
     await form.getByLabel("Адрес").fill("javascript:alert(1)");
     await form.getByRole("button", { name: "Сохранить" }).click();

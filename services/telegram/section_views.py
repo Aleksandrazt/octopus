@@ -7,7 +7,7 @@ from dataclasses import replace
 from itertools import batched
 from typing import Any, Final
 
-from services.telegram.callbacks import Action, Callback, pack_id
+from services.telegram.callbacks import Action, Callback, pack_place
 from services.telegram.capture import Destination
 from services.telegram.contracts import Button, Place, Reply
 from services.telegram.text import bold, html, short
@@ -82,14 +82,18 @@ def diary_reply(entries: Sequence[Mapping[str, Any]]) -> Reply:
 
 def plans_reply(places: Sequence[Place]) -> Reply:
     """
-    Разделы планов развития; кнопка у каждого добавляет в него пункт
+    Сервисы командного центра; кнопка у каждого добавляет пункт в его план
     """
     if not places:
-        return Reply(f"{bold('🧭 Планы развития')}\n\nРазделов пока нет: добавь их в приложении.")
+        return Reply(f"{bold('🧭 Планы развития')}\n\nСервисов пока нет.")
     lines = [bold("🧭 Планы развития"), "", *(f"• {html(place.title)}" for place in places)]
-    lines += ["", "Кнопка с разделом добавит в него пункт."]
+    lines += [
+        "",
+        "Кнопка с сервисом добавит пункт в его план.",
+        "Баг запиши сообщением «Баг …»: бот спросит, к какому сервису он относится.",
+    ]
     buttons = [
-        ask_button(f"➕ {place.title}", Destination.ROADMAP.value, pack_id(place.place_id))
+        ask_button(f"➕ {place.title}", Destination.ROADMAP.value, pack_place(place.place_id))
         for place in places
     ]
     return Reply("\n".join(lines), ask_rows(buttons))

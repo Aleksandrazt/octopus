@@ -2,8 +2,9 @@
 Журнал работы бота: последние события для раздела «Telegram» в интерфейсе
 """
 
+import logging
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -11,6 +12,8 @@ from typing import Final
 
 # Журнал живёт в памяти сервиса: последних событий хватает, чтобы понять, что с ботом
 JOURNAL_SIZE: Final = 200
+
+logger = logging.getLogger(__name__)
 
 
 class EventKind(StrEnum):
@@ -24,6 +27,13 @@ class EventKind(StrEnum):
     IGNORED = "ignored"
     ERROR = "error"
     CONNECTED = "connected"
+
+
+# Уровень logging события бота в общем журнале сервиса; текст события уже говорит, что это
+KIND_LEVELS: Final[Mapping[EventKind, int]] = {
+    EventKind.IGNORED: logging.WARNING,
+    EventKind.ERROR: logging.ERROR,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,9 +63,10 @@ class BotJournal:
 
     def record(self, kind: EventKind, text: str) -> None:
         """
-        Записать событие
+        Записать событие и передать его в общий журнал сервиса
         """
         self._entries.append(JournalEntry(self._now(), kind, text))
+        logger.log(KIND_LEVELS.get(kind, logging.INFO), text)
 
     def latest(self, limit: int) -> list[JournalEntry]:
         """

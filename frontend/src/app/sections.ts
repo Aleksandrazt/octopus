@@ -1,17 +1,14 @@
 import {
-  ArrowLeftRight,
   BookHeart,
   CalendarCheck,
   Camera,
   Clapperboard,
   FolderGit2,
+  Gauge,
   KeyRound,
   HeartPulse,
   Landmark,
-  ListChecks,
   type LucideIcon,
-  Megaphone,
-  Send,
   ShoppingBag,
   StickyNote,
 } from "lucide-react";
@@ -22,7 +19,6 @@ export const SECTION_IDS = [
   "development",
   "planner",
   "notes",
-  "publications",
   "diary",
   "museum",
   "care",
@@ -30,9 +26,7 @@ export const SECTION_IDS = [
   "tracker",
   "wishlist",
   "credentials",
-  "telegram",
-  "roadmap",
-  "exporter",
+  "center",
 ] as const;
 
 export type SectionId = (typeof SECTION_IDS)[number];
@@ -47,6 +41,15 @@ export interface Section {
   readonly glow: string;
   /** Сервисы за Gateway, без которых раздел не работает */
   readonly services: ReadonlyArray<ServiceName>;
+  /** Адреса вкладок вне /<id>, при которых пункт меню тоже подсвечен */
+  readonly paths?: ReadonlyArray<string>;
+  /** Куда ведёт пункт меню, если первой открывается не /<id> */
+  readonly home?: string;
+}
+
+/** Адрес, который открывает пункт меню или карточка раздела */
+export function sectionHome(section: Section): string {
+  return section.home ?? `/${section.id}`;
 }
 
 /** Реестр разделов: меню входа и боковая панель строятся по нему, новый раздел — новая запись */
@@ -72,21 +75,15 @@ export const SECTIONS = {
   },
   notes: {
     id: "notes",
-    title: "Заметки",
-    description: "Заметки, идеи и долгие цели: папки, теги, поиск, план дня и заготовки постов",
+    title: "Заметки и публикации",
+    description:
+      "Заметки, идеи и цели по папкам и тегам, заготовки постов с редактором, цитатами и версиями",
     icon: StickyNote,
     tone: "from-yellow-200 to-amber-500",
     glow: "shadow-yellow-400/30",
-    services: ["notes"],
-  },
-  publications: {
-    id: "publications",
-    title: "Публикации",
-    description: "Заготовки постов: редактор, картинки, цитаты, план и версии текста",
-    icon: Megaphone,
-    tone: "from-amber-300 to-orange-500",
-    glow: "shadow-amber-500/30",
-    services: ["publications"],
+    services: ["notes", "publications"],
+    paths: ["/publications"],
+    home: "/publications",
   },
   diary: {
     id: "diary",
@@ -153,33 +150,14 @@ export const SECTIONS = {
     glow: "shadow-cyan-500/30",
     services: ["credentials"],
   },
-  telegram: {
-    id: "telegram",
-    title: "Telegram",
-    description:
-      "Бот для плана дня и трекера с телефона: состояние, журнал работы и пробное сообщение",
-    icon: Send,
-    tone: "from-sky-300 to-cyan-600",
-    glow: "shadow-sky-400/30",
-    services: ["telegram"],
-  },
-  roadmap: {
-    id: "roadmap",
-    title: "Планы",
-    description: "Что сделано, что в работе и что впереди по документу прогресса проекта",
-    icon: ListChecks,
+  center: {
+    id: "center",
+    title: "Командный центр",
+    description: "Планы и баги по сервисам, логи и нагрузка сервисов, перенос данных",
+    icon: Gauge,
     tone: "from-lime-300 to-green-600",
     glow: "shadow-lime-500/30",
     services: ["roadmap"],
-  },
-  exporter: {
-    id: "exporter",
-    title: "Перенос данных",
-    description: "Архивы данных, импорт без дублей и установщик для переноса на другой компьютер",
-    icon: ArrowLeftRight,
-    tone: "from-violet-300 to-fuchsia-600",
-    glow: "shadow-violet-500/30",
-    services: ["exporter"],
   },
 } as const satisfies Record<SectionId, Section>;
 

@@ -1,28 +1,13 @@
-import {
-  AlertTriangle,
-  Link2,
-  type LucideIcon,
-  MousePointerClick,
-  Send,
-  ShieldOff,
-  Terminal,
-  Upload,
-} from "lucide-react";
+import { Send } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { Button, Field, SectionHeader, Textarea } from "@/components/ui";
-import { SECTIONS } from "@/app/sections";
+import { Button, Field, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-import { telegramApi, type BotStatus, type EventKind, type JournalEntry } from "./api";
-import { useJournal, useLiveBotStatus, useSendToTelegram } from "./hooks";
+import { telegramApi, type BotStatus } from "./api";
+import { useLiveBotStatus, useSendToTelegram } from "./hooks";
 
-const timeFormat = new Intl.DateTimeFormat("ru-RU", {
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-});
 const dateTimeFormat = new Intl.DateTimeFormat("ru-RU", {
   day: "numeric",
   month: "long",
@@ -31,42 +16,23 @@ const dateTimeFormat = new Intl.DateTimeFormat("ru-RU", {
   second: "2-digit",
 });
 
-interface KindView {
-  readonly label: string;
-  readonly icon: LucideIcon;
-  readonly tone: string;
-}
-
-/** Как показать вид события журнала */
-const KIND_VIEWS: Record<EventKind, KindView> = {
-  command: { label: "Команда", icon: Terminal, tone: "text-sky-300" },
-  button: { label: "Кнопка", icon: MousePointerClick, tone: "text-sky-300" },
-  shared: { label: "Из приложения", icon: Upload, tone: "text-emerald-300" },
-  ignored: { label: "Чужой", icon: ShieldOff, tone: "text-amber-300" },
-  error: { label: "Ошибка", icon: AlertTriangle, tone: "text-red-300" },
-  connected: { label: "Связь", icon: Link2, tone: "text-emerald-300" },
-};
-
-/** Раздел «Telegram»: состояние бота, пробное сообщение и журнал работы */
-export function TelegramPage() {
+/**
+ * Бот Telegram в командном центре: состояние, как подключить и пробное сообщение.
+ * События бота лежат в общем журнале сервиса telegram рядом с этой панелью
+ */
+export function BotPanel() {
   const status = useLiveBotStatus();
   return (
-    <div className="flex h-full flex-col">
-      <SectionHeader section={SECTIONS.telegram} />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-6 md:px-8">
-          {status.isPending ? <p className="text-sm text-faint">Узнаю, что с ботом…</p> : null}
-          {status.isError ? (
-            <p role="alert" className="text-sm text-red-300">
-              Сервис бота не отвечает: {status.error.message}
-            </p>
-          ) : null}
-          {status.data ? <StatusCard status={status.data} /> : null}
-          {status.data && !status.data.configured ? <SetupSteps /> : null}
-          {status.data?.configured ? <TestMessage /> : null}
-          <Journal />
-        </div>
-      </div>
+    <div className="flex flex-col gap-4">
+      {status.isPending ? <p className="text-sm text-faint">Узнаю, что с ботом…</p> : null}
+      {status.isError ? (
+        <p role="alert" className="text-sm text-red-300">
+          Сервис бота не отвечает: {status.error.message}
+        </p>
+      ) : null}
+      {status.data ? <StatusCard status={status.data} /> : null}
+      {status.data && !status.data.configured ? <SetupSteps /> : null}
+      {status.data?.configured ? <TestMessage /> : null}
     </div>
   );
 }
@@ -184,55 +150,5 @@ function TestMessage() {
         {send.isPending ? "Отправляю…" : "Отправить"}
       </Button>
     </form>
-  );
-}
-
-function Journal() {
-  const journal = useJournal();
-  return (
-    <section aria-label="Журнал" className="flex flex-col gap-2">
-      <div className="flex items-baseline gap-2">
-        <h2 className="text-base font-semibold">Журнал</h2>
-        <span className="text-xs text-faint">
-          последние события, обновляется сам; после перезапуска сервиса начинается заново
-        </span>
-      </div>
-      {journal.isError ? (
-        <p role="alert" className="text-sm text-red-300">
-          Журнал не загрузился: {journal.error.message}
-        </p>
-      ) : null}
-      {journal.data?.length === 0 ? (
-        <p className="text-sm text-faint">Пока ничего не происходило</p>
-      ) : null}
-      {journal.data?.length ? (
-        <ul className="flex flex-col divide-y divide-line rounded-lg border border-line">
-          {journal.data.map((entry, index) => (
-            <JournalRow key={`${entry.at.getTime()}-${index}`} entry={entry} />
-          ))}
-        </ul>
-      ) : null}
-    </section>
-  );
-}
-
-function JournalRow({ entry }: { readonly entry: JournalEntry }) {
-  const view = KIND_VIEWS[entry.kind];
-  const Icon = view.icon;
-  return (
-    <li className="flex items-start gap-3 px-3 py-2 text-sm">
-      <time
-        className="w-16 shrink-0 font-mono text-xs leading-5 text-faint"
-        dateTime={entry.at.toISOString()}
-        title={dateTimeFormat.format(entry.at)}
-      >
-        {timeFormat.format(entry.at)}
-      </time>
-      <span className={cn("flex w-32 shrink-0 items-center gap-1.5 text-xs leading-5", view.tone)}>
-        <Icon className="size-3.5" aria-hidden />
-        {view.label}
-      </span>
-      <span className="min-w-0 break-words">{entry.text}</span>
-    </li>
   );
 }

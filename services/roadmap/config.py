@@ -1,17 +1,35 @@
 """
-Настройки сервиса планов
+Конфигурация внешних границ Roadmap
 """
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, Self
 
-ROADMAP_FILE: Final = "ROADMAP_FILE"
-DEFAULT_ROADMAP_FILE: Final = "docs/progress.md"
+DEFAULT_FILES_DIR: Final = "/var/lib/octopus/files"
+# Скриншот экрана весит до нескольких мегабайт
+DEFAULT_MAX_IMAGE_BYTES: Final = 10 * 1024 * 1024
 
 
-def roadmap_file() -> Path:
+@dataclass(frozen=True, slots=True)
+class RoadmapConfig:
     """
-    Путь к документу с планами; по умолчанию docs/progress.md от рабочего каталога
+    Каталог скриншотов записей и предел размера одного файла
     """
-    return Path(os.environ.get(ROADMAP_FILE) or DEFAULT_ROADMAP_FILE)
+
+    files_dir: Path
+    max_image_bytes: int
+
+    @classmethod
+    def from_env(cls) -> Self:
+        """
+        Загрузить настройки при старте приложения
+        """
+        max_bytes = int(os.getenv("MAX_IMAGE_BYTES") or DEFAULT_MAX_IMAGE_BYTES)
+        if max_bytes <= 0:
+            raise ValueError("MAX_IMAGE_BYTES должен быть больше нуля")
+        return cls(
+            files_dir=Path(os.getenv("FILES_DIR") or DEFAULT_FILES_DIR),
+            max_image_bytes=max_bytes,
+        )

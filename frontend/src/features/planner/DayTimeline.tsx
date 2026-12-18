@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ArrowUp,
   CalendarDays,
+  ChevronDown,
   MapPin,
   Pencil,
   RefreshCw,
@@ -16,21 +17,23 @@ import { Link } from "react-router";
 
 import { Button, IconButton } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
+import { ProgressBar } from "@/components/ui/ProgressBar";
 import { toIsoDate, parseIsoDate, shiftDay } from "@/features/diary/dates";
 import { cn } from "@/lib/cn";
+import { useStoredSet } from "@/lib/useStoredSet";
 
 import type { CalendarEvent, CalendarState, DayPlan, PlanItem, PlanSource } from "./api";
 import { useDeleteItem, useSyncCalendar, useUpdateItem } from "./hooks";
 import { ItemFields } from "./ItemFields";
 import { fromDraft, toDraft, validateItem, type ItemErrors, type ItemValues } from "./itemForm";
-import { eventRange, timedEntries } from "./timeline";
+import { eventRange, groupItems, timedEntries } from "./timeline";
 import { SOURCE_LABELS, timeRange } from "./schedule";
 
 /** Куда ведёт отметка источника дела */
 const SOURCE_LINKS: Partial<Record<PlanSource, (ref: string, day: string) => string>> = {
   tracker: () => "/tracker",
   publication: (ref) => `/publications/${ref}`,
-  roadmap: () => "/roadmap",
+  roadmap: () => "/center/plans",
   // Запись или шаг цели («запись:шаг») открывают окно записи в разделе заметок
   notes: (ref) => `/notes?note=${ref.split(":")[0]}`,
   // Рецепт открывается в разделе «Здоровье и уход»
@@ -39,16 +42,20 @@ const SOURCE_LINKS: Partial<Record<PlanSource, (ref: string, day: string) => str
   diary: (ref, day) => `/diary/day/${day}?template=${ref}`,
 };
 
-/** План дня: состояние календаря, события на весь день, лента по времени и дела без времени */
+/** План дня: прогресс, события на весь день, лента по времени, дела по группам и сделанное */
 export function DayTimeline({ plan }: { readonly plan: DayPlan }) {
   const allDay = plan.calendar.events.filter((event) => event.allDay);
-  const timed = timedEntries(plan);
-  const untimed = plan.items.filter((item) => item.startTime === null);
-  const empty = timed.length === 0 && untimed.length === 0 && allDay.length === 0;
+  const timed = timedEntries(plan).filter((entry) => entry.kind === "event" || !entry.item.done);
+  const groups = groupItems(plan.items.filter((item) => item.startTime === null && !item.done));
+  const done = plan.items.filter((item) => item.done);
+  const empty = plan.items.length === 0 && plan.calendar.events.length === 0;
+  const collapsed = useStoredSet(COLLAPSED_KEY);
+  const isOpen = (key: string) => !collapsed.values.has(key);
 
   return (
     <div className="flex flex-col gap-5">
       <CalendarNotice calendar={plan.calendar} day={plan.day} />
+      {plan.items.length > 0 ? <ProgressBar done={done.length} total={plan.items.length} /> : null}
       {allDay.length > 0 ? (
         <ul aria-label="На весь день" className="flex flex-wrap gap-2">
           {allDay.map((event) => (
@@ -82,17 +89,61 @@ export function DayTimeline({ plan }: { readonly plan: DayPlan }) {
           )}
         </Section>
       ) : null}
-      {untimed.length > 0 ? (
-        <Section title="Без времени">
-          {untimed.map((item, index) => (
-            <ItemRow
-              key={item.id}
-              item={item}
-              previous={untimed[index - 1]}
-              next={untimed[index + 1]}
-            />
+      {groups.length > 0 ? (
+        <section aria-label="Без времени" className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="flex-1 text-xs font-semibold tracking-wide text-muted uppercase">
+              Без времени
+            </h2>
+            {groups.length > 1 ? (
+              <button
+                type="button"
+                onClick={() =>
+                  collapsed.replace(
+                    groups.every((group) => isOpen(group.key))
+                      ? [...collapsed.values, ...groups.map((group) => group.key)]
+                      : [...collapsed.values].filter(
+                          (key) => !groups.some((group) => group.key === key),
+                        ),
+                  )
+                }
+                className="text-xs text-muted hover:text-ink"
+              >
+                {groups.every((group) => isOpen(group.key)) ? "Свернуть всё" : "Развернуть всё"}
+              </button>
+            ) : null}
+          </div>
+          {groups.map((group) => (
+            <Group
+              key={group.key}
+              title={group.title}
+              count={group.items.length}
+              open={isOpen(group.key)}
+              onToggle={() => collapsed.toggle(group.key)}
+            >
+              {group.items.map((item, index) => (
+                <ItemRow
+                  key={item.id}
+                  item={item}
+                  previous={group.items[index - 1]}
+                  next={group.items[index + 1]}
+                />
+              ))}
+            </Group>
           ))}
-        </Section>
+        </section>
+      ) : null}
+      {done.length > 0 ? (
+        <Group
+          title="Сделано"
+          count={done.length}
+          open={collapsed.values.has(DONE_KEY)}
+          onToggle={() => collapsed.toggle(DONE_KEY)}
+        >
+          {done.map((item) => (
+            <ItemRow key={item.id} item={item} />
+          ))}
+        </Group>
       ) : null}
     </div>
   );
@@ -103,6 +154,46 @@ function Section({ title, children }: { readonly title: string; readonly childre
     <section aria-label={title} className="flex flex-col gap-2">
       <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">{title}</h2>
       <ul className="flex flex-col gap-1.5">{children}</ul>
+    </section>
+  );
+}
+
+/** Ключ localStorage со свёрнутыми группами дня */
+const COLLAPSED_KEY = "planner.collapsedGroups";
+/**
+ * Сделанное по умолчанию свёрнуто: в наборе хранится не «свёрнуто», а «раскрыто»,
+ * поэтому ключ означает, что блок открыли
+ */
+const DONE_KEY = "done-open";
+
+interface GroupProps {
+  readonly title: string;
+  readonly count: number;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+  readonly children: ReactNode;
+}
+
+/** Сворачиваемая группа дел: заголовок с числом, по нажатию прячет и показывает дела */
+function Group({ title, count, open, onToggle, children }: GroupProps) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-1.5">
+      <h3>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={onToggle}
+          className="flex w-full items-center gap-1.5 rounded-md py-1 text-left text-sm font-medium text-muted hover:text-ink"
+        >
+          <ChevronDown
+            aria-hidden
+            className={cn("size-4 shrink-0 transition-transform", !open && "-rotate-90")}
+          />
+          <span className="flex-1">{title}</span>
+          <span className="text-xs text-faint tabular-nums">{count}</span>
+        </button>
+      </h3>
+      {open ? <ul className="flex flex-col gap-1.5">{children}</ul> : null}
     </section>
   );
 }

@@ -6,7 +6,7 @@ import {
   Button,
   buttonClassName,
   Chip,
-  Confirm,
+  ConfirmButton,
   Dialog,
   Field,
   Input,
@@ -217,18 +217,16 @@ function NoteForm({ note, onClose }: NoteFormProps) {
         <StepsEditor note={note} />
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
           <PostDraftButton note={note} />
-          <Confirm
-            title="Удалить запись?"
-            description="Запись и её шаги удалятся без возможности вернуть. Заготовка поста останется в «Публикациях»."
-            confirmLabel="Удалить"
-            onConfirm={() => remove.mutate(note.id, { onSuccess: onClose })}
-            trigger={
-              <Button variant="ghost" className="ml-auto">
-                <Trash2 className="size-4" />
-                Удалить
-              </Button>
-            }
-          />
+          <span className="ml-auto">
+            <ConfirmButton
+              label="Удалить запись"
+              confirmLabel="Точно удалить запись и её шаги? Нажми ещё раз"
+              disabled={remove.isPending}
+              onConfirm={() => remove.mutate(note.id, { onSuccess: onClose })}
+            >
+              <Trash2 className="size-4" />
+            </ConfirmButton>
+          </span>
         </div>
       </div>
     </Dialog>

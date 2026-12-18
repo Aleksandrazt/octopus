@@ -337,10 +337,10 @@ describe("план дня", () => {
     );
   });
 
-  it("берёт в день пункт планов проекта со ссылкой на раздел «Планы»", async () => {
+  it("берёт в день пункт планов со ссылкой на командный центр", async () => {
     const { user } = open();
-    const roadmap = await screen.findByRole("region", { name: "Планы в работе" });
-    expect(within(roadmap).getByText("Планы развития · высокий приоритет")).toBeVisible();
+    const roadmap = await screen.findByRole("region", { name: "Следующее по планам" });
+    expect(within(roadmap).getByText("План дня")).toBeVisible();
 
     await user.click(
       within(roadmap).getByRole("button", {
@@ -357,7 +357,7 @@ describe("план дня", () => {
     const added = untimed.find((row) => row.textContent?.includes("Связать планы проекта"));
     expect(added && within(added).getByRole("link", { name: "Планы" })).toHaveAttribute(
       "href",
-      "/roadmap",
+      "/center/plans",
     );
   });
 
@@ -510,18 +510,37 @@ describe("план дня", () => {
     await user.click(screen.getByRole("button", { name: "Очистить" }));
   });
 
-  it("отмечает сделанным, переносит на завтра, меняет порядок и удаляет", async () => {
+  it("раскладывает дела по группам, прячет сделанное вниз и считает прогресс", async () => {
     const { user } = open();
-    const untimed = await screen.findByRole("region", { name: "Без времени" });
+    const progress = await screen.findByRole("region", { name: "Прогресс" });
+    expect(progress).toHaveTextContent("Сделано 0 из 4 · 0%");
+    const untimed = screen.getByRole("region", { name: "Без времени" });
+    expect(
+      within(untimed)
+        .getAllByRole("button", { expanded: true })
+        .map((button) => button.textContent),
+    ).toEqual(["Своё1", "Регулярное1", "Трекер1"]);
 
     await user.click(within(untimed).getByRole("checkbox", { name: "Сделано: Разобрать почту" }));
-    await waitFor(() => expect(plannerItems()[1]?.done).toBe(true));
+    await waitFor(() => expect(progress).toHaveTextContent("Сделано 1 из 4 · 25%"));
+    expect(within(untimed).queryByText("Разобрать почту")).toBeNull();
+    const done = screen.getByRole("region", { name: "Сделано" });
+    const doneToggle = within(done).getByRole("button", { name: /Сделано/ });
+    expect(doneToggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(doneToggle);
+    expect(within(done).getByText("Разобрать почту")).toBeVisible();
 
-    const rows = within(untimed).getAllByRole("listitem");
-    await user.click(within(nth(rows, 1)).getByRole("button", { name: "Выше" }));
-    await waitFor(() => expect(cleaningItem().position).toBe(0));
-
-    await user.click(within(nth(rows, 2)).getByRole("button", { name: "Перенести на завтра" }));
+    await user.click(within(untimed).getByRole("button", { name: /Трекер/ }));
+    expect(within(untimed).queryByText("Почитать «Дюна»")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("planner.collapsedGroups") ?? "[]")).toContain(
+      "tracker",
+    );
+    await user.click(within(untimed).getByRole("button", { name: /Трекер/ }));
+    await user.click(
+      within(screen.getByRole("region", { name: "Трекер" })).getByRole("button", {
+        name: "Перенести на завтра",
+      }),
+    );
     await waitFor(() =>
       expect(plannerItems().find((item) => item.title === "Почитать «Дюна»")?.day).toBe(
         "2026-12-17",
@@ -532,6 +551,19 @@ describe("план дня", () => {
     await user.click(within(timed).getByRole("button", { name: "Удалить" }));
     await waitFor(() =>
       expect(plannerItems().some((item) => item.title === "Тренировка")).toBe(false),
+    );
+  });
+
+  it("меняет порядок внутри группы", async () => {
+    const call = mockPlanItem({ day: DAY, title: "Позвонить", position: 3 });
+    resetPlanner([mail, call, cleaning]);
+    const { user } = renderApp(`/planner/${DAY}`);
+    const mine = await screen.findByRole("region", { name: "Своё" });
+    const rows = within(mine).getAllByRole("listitem");
+    expect(within(nth(rows, 0)).queryByRole("button", { name: "Выше" })).toBeNull();
+    await user.click(within(nth(rows, 1)).getByRole("button", { name: "Выше" }));
+    await waitFor(() =>
+      expect(plannerItems().find((item) => item.title === "Позвонить")?.position).toBe(0),
     );
   });
 
@@ -647,10 +679,6 @@ describe("план дня", () => {
     });
   });
 });
-
-function cleaningItem() {
-  return plannerItems().find((item) => item.title === "Генуборка") as { position: number };
-}
 
 describe("расписание и проверки", () => {
   it.each([

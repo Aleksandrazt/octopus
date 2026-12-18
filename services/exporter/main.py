@@ -22,6 +22,7 @@ from services.backup.passphrase import MIN_PASSPHRASE_LENGTH
 from services.common.constant.enums import Service
 from services.common.dependencies import state_dependency
 from services.common.health import health_router
+from services.common.monitoring import install_monitoring
 from services.exporter.config import ExporterSettings
 from services.exporter.database import ExchangeError, PostgresExchange
 from services.exporter.installer import GitRepository, InstallerBuilder, InstallerError
@@ -298,6 +299,7 @@ def create_app(factory: Callable[[], ExporterComponents] = components_from_env) 
             components.runner.shutdown()
 
     app = FastAPI(lifespan=lifespan)
+    install_monitoring(app, Service.EXPORTER)
     app.include_router(health_router(Service.EXPORTER))
     app.include_router(router)
     return app

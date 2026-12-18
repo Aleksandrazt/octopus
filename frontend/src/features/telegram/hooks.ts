@@ -6,14 +6,12 @@ import { telegramApi } from "./api";
 export const telegramKeys = {
   all: ["telegram"] as const,
   status: () => [...telegramKeys.all, "status"] as const,
-  journal: () => [...telegramKeys.all, "journal"] as const,
 };
 
 /** Настройка бота меняется редко: состояние не перечитывается при каждом открытии окна */
 const STATUS_STALE_MS = 5 * 60_000;
-/** На странице бота состояние и журнал обновляются сами, чтобы видеть нажатия с телефона */
+/** В командном центре состояние бота обновляется само, чтобы видеть связь с телефоном */
 const LIVE_REFRESH_MS = 5_000;
-const JOURNAL_LIMIT = 100;
 
 function useBotStatus(live: boolean) {
   return useQuery({
@@ -37,15 +35,6 @@ export function useLiveBotStatus() {
   return useBotStatus(true);
 }
 
-/** Журнал работы бота, обновляется сам */
-export function useJournal() {
-  return useQuery({
-    queryKey: telegramKeys.journal(),
-    queryFn: ({ signal }) => telegramApi.journal(JOURNAL_LIMIT, signal),
-    refetchInterval: LIVE_REFRESH_MS,
-  });
-}
-
 /** Отправка в бота с итогом во всплывающем сообщении; журнал сразу показывает отправку */
 export function useSendToTelegram(send: () => Promise<number>) {
   const queryClient = useQueryClient();
@@ -53,6 +42,6 @@ export function useSendToTelegram(send: () => Promise<number>) {
     mutationFn: send,
     onSuccess: () => toast.success("Отправлено в Telegram"),
     onError: (error: Error) => toast.error(error.message),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: telegramKeys.journal() }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["monitoring"] }),
   });
 }

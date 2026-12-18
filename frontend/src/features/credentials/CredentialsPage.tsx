@@ -15,7 +15,8 @@ import { TransferActions } from "./TransferActions";
 export function CredentialsPage() {
   const { secretId } = useParams();
   const navigate = useNavigate();
-  const [creating, setCreating] = useState(false);
+  // null — окно закрыто; строка — группа новой записи, пустая — без группы
+  const [creating, setCreating] = useState<string | null>(null);
 
   return (
     <div className="flex h-full flex-col">
@@ -24,7 +25,7 @@ export function CredentialsPage() {
         actions={
           <>
             <TransferActions />
-            <Button variant="primary" aria-label="Новая запись" onClick={() => setCreating(true)}>
+            <Button variant="primary" aria-label="Новая запись" onClick={() => setCreating("")}>
               <Plus className="size-4" />
               <span className="hidden sm:inline">Новая запись</span>
             </Button>
@@ -33,15 +34,19 @@ export function CredentialsPage() {
       />
       {/* На узком экране показываем либо список, либо открытую запись */}
       <div className="flex min-h-0 flex-1">
-        <SecretList className={secretId ? "hidden md:flex" : "flex"} />
+        <SecretList
+          className={secretId ? "hidden md:flex" : "flex"}
+          onCreateInGroup={setCreating}
+        />
         <div className={cn("min-w-0 flex-1 overflow-y-auto", !secretId && "hidden md:block")}>
           {secretId ? <SecretDetails key={secretId} secretId={secretId} /> : <NothingSelected />}
         </div>
       </div>
-      {creating ? (
+      {creating !== null ? (
         <CreateSecretDialog
           open
-          onOpenChange={setCreating}
+          group={creating}
+          onOpenChange={(open) => setCreating(open ? creating : null)}
           onCreated={(id) => void navigate(`/credentials/${id}`)}
         />
       ) : null}

@@ -1,0 +1,116 @@
+import { ImagePlus, Trash2, X } from "lucide-react";
+import { useRef } from "react";
+
+import { ConfirmButton, IconButton } from "@/components/ui";
+
+import { imageFiles, taskImageSrc } from "./api";
+import { useRemoveTaskImage } from "./hooks";
+
+interface PickImagesProps {
+  readonly label: string;
+  readonly onFiles: (files: File[]) => void;
+  readonly disabled?: boolean;
+}
+
+/** Кнопка выбора скриншотов с диска */
+export function PickImages({ label, onFiles, disabled }: PickImagesProps) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <IconButton
+        label={label}
+        size="sm"
+        disabled={disabled}
+        onClick={() => input.current?.click()}
+      >
+        <ImagePlus className="size-3.5" />
+      </IconButton>
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        aria-label={label}
+        onChange={(event) => {
+          const files = imageFiles(event.target.files);
+          event.target.value = "";
+          if (files.length) onFiles(files);
+        }}
+      />
+    </>
+  );
+}
+
+/** Скриншоты записи: миниатюры, по нажатию — во весь размер в новой вкладке */
+export function TaskImages({
+  images,
+  text,
+}: {
+  readonly images: ReadonlyArray<string>;
+  readonly text: string;
+}) {
+  const remove = useRemoveTaskImage();
+  if (images.length === 0) return null;
+  return (
+    <ul aria-label={`Скриншоты: ${text}`} className="mt-1.5 flex flex-wrap gap-1.5">
+      {images.map((id, index) => (
+        <li key={id} className="group/shot relative">
+          <a
+            href={taskImageSrc(id)}
+            target="_blank"
+            rel="noreferrer"
+            title="Открыть во весь размер"
+          >
+            <img
+              src={taskImageSrc(id)}
+              alt={`Скриншот ${index + 1}`}
+              loading="lazy"
+              className="h-16 max-w-28 rounded border border-line object-cover hover:border-accent"
+            />
+          </a>
+          <span className="absolute -top-1.5 -right-1.5 rounded-full bg-panel opacity-0 group-hover/shot:opacity-100 focus-within:opacity-100">
+            <ConfirmButton
+              label={`Удалить скриншот ${index + 1}`}
+              confirmLabel="Точно удалить скриншот? Нажми ещё раз"
+              disabled={remove.isPending}
+              onConfirm={() => remove.mutate(id)}
+            >
+              <Trash2 className="size-3" />
+            </ConfirmButton>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Скриншоты новой записи до её сохранения */
+export function PendingImages({
+  files,
+  onRemove,
+}: {
+  readonly files: ReadonlyArray<File>;
+  readonly onRemove: (index: number) => void;
+}) {
+  if (files.length === 0) return null;
+  return (
+    <ul aria-label="Скриншоты новой записи" className="flex w-full flex-wrap gap-1.5">
+      {files.map((file, index) => (
+        <li
+          key={`${file.name}-${index}`}
+          className="flex items-center gap-1 rounded-md border border-line bg-raised/40 py-0.5 pr-0.5 pl-2 text-xs text-muted"
+        >
+          Скриншот {index + 1}
+          <IconButton
+            label={`Убрать скриншот ${index + 1}`}
+            size="sm"
+            onClick={() => onRemove(index)}
+          >
+            <X className="size-3" />
+          </IconButton>
+        </li>
+      ))}
+    </ul>
+  );
+}

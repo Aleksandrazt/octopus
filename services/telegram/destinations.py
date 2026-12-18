@@ -35,7 +35,7 @@ PLANNED_STATUS: Final = "planned"
 POST_TITLE_LIMIT: Final = 200
 # Пункт плана развития длиннее не принимает сервис Roadmap
 ROADMAP_TEXT_LIMIT: Final = 2000
-NO_ROADMAP_SECTIONS: Final = "В планах развития нет разделов: добавь раздел в приложении"
+NO_ROADMAP_SECTIONS: Final = "Выбери сервис, к которому относится запись"
 ROADMAP_TEXT_TOO_LONG: Final = (
     f"Пункт плана длиннее {ROADMAP_TEXT_LIMIT} символов: сократи запись во «Входящих»"
 )
@@ -257,35 +257,43 @@ class DayPlanDestination(BaseDestination):
 
 class RoadmapDestination:
     """
-    Пункт планов развития в разделе, выбранном кнопкой
+    Пункт плана или баг сервиса, выбранного кнопкой
     """
 
-    label = "🧭 План развития"
-    target = "в планы развития"
     needs_place = True
     open_action: Action | None = None
 
-    def __init__(self, roadmap: Roadmap) -> None:
+    def __init__(
+        self,
+        roadmap: Roadmap,
+        kind: str = "plan",
+        label: str = "🧭 План развития",
+        target: str = "в планы развития",
+    ) -> None:
         """
-        Запомнить планы развития
+        Запомнить командный центр и вид записи: пункт плана или баг
         """
         self._roadmap = roadmap
+        self._kind = kind
+        self.label = label
+        self.target = target
 
     async def places(self) -> Sequence[Place]:
         """
-        Разделы планов на выбор
+        Сервисы на выбор
         """
         return await self._roadmap.places()
 
     async def save(self, text: str, place_id: str | None = None) -> Saved:
         """
-        Добавить пункт в выбранный раздел; без раздела или слишком длинный текст — отказ
+        Добавить пункт в план выбранного сервиса; без сервиса или слишком длинный текст — отказ
         """
         if place_id is None:
             raise SectionUnavailableError(NO_ROADMAP_SECTIONS)
         if len(text) > ROADMAP_TEXT_LIMIT:
             raise SectionUnavailableError(ROADMAP_TEXT_TOO_LONG)
-        return Saved(await self._roadmap.add(place_id, text), Capture.parse(text).title)
+        saved = await self._roadmap.add(place_id, text, self._kind)
+        return Saved(saved, Capture.parse(text).title)
 
     async def text_of(self, record_id: str, context: Sequence[str] = ()) -> str | None:
         """
@@ -454,6 +462,9 @@ def destinations(
         registry[Destination.DAY] = DayPlanDestination(sections.planner, today, tz)
     if sections.roadmap is not None:
         registry[Destination.ROADMAP] = RoadmapDestination(sections.roadmap)
+        registry[Destination.BUG] = RoadmapDestination(
+            sections.roadmap, "bug", "🐞 Баг", "в баги командного центра"
+        )
     if sections.museum is not None:
         registry[Destination.ARTWORK] = MuseumDestination(sections.museum)
     if sections.publications is not None:

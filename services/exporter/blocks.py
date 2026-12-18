@@ -147,6 +147,6 @@ BLOCKS: Final[dict[str, BlockSpec]] = {
         BlockSpec("notes", "notes"),
         BlockSpec("museum", "museum", files="museum"),
         BlockSpec("care", "care"),
-        BlockSpec("roadmap", "roadmap"),
+        BlockSpec("roadmap", "roadmap", files="roadmap"),
     )
 }

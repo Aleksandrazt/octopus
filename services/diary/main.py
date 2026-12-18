@@ -35,6 +35,7 @@ from services.common.dependencies import state_dependency
 from services.common.errors import bad_request_response, http_error
 from services.common.files import LocalFileStorage, UploadError
 from services.common.health import health_router
+from services.common.monitoring import install_monitoring
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord, DeletedRecords
@@ -411,6 +412,7 @@ app.add_exception_handler(InvalidValuesError, unprocessable_response)
 app.add_exception_handler(InvalidTitlePatternError, unprocessable_response)
 app.add_exception_handler(InvalidFollowUpError, unprocessable_response)
 app.add_exception_handler(TemplateNotFoundError, template_not_found_response)
+install_monitoring(app, Service.DIARY)
 app.include_router(health_router(Service.DIARY))
 app.include_router(entries)
 app.include_router(photos)

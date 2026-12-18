@@ -12,6 +12,7 @@ import {
   type MockHall,
   type MockWork,
 } from "@/mocks/museum";
+import { mockPublication, publicationItems, resetPublications } from "@/mocks/publications";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
 
@@ -489,5 +490,48 @@ describe("работа дня в дневнике", () => {
     await waitFor(() =>
       expect(screen.queryByRole("region", { name: "Работа дня" })).not.toBeInTheDocument(),
     );
+  });
+});
+
+describe("музей: в публикацию", () => {
+  it("одним выбором кладёт все изображения работы в картинки публикации без повторов", async () => {
+    const draft = mockPublication({ title: "Ван Гог осенью" });
+    resetPublications([draft]);
+    const { user } = open(`/museum/works/${night.id_}`);
+
+    await user.click(await screen.findByRole("button", { name: "В публикацию" }));
+    const dialog = await screen.findByRole("dialog", { name: "В публикацию" });
+    await user.click(await within(dialog).findByRole("button", { name: /Ван Гог осенью/ }));
+    await waitFor(() =>
+      expect(publicationItems()[0]?.illustrations.map((it) => it.caption)).toEqual([
+        "Звёздная ночь, Винсент Ван Гог, 1889",
+        "Табличка",
+      ]),
+    );
+    expect(await screen.findByText("2 изображения в публикации")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "В публикацию" }));
+    const again = await screen.findByRole("dialog", { name: "В публикацию" });
+    await user.click(await within(again).findByRole("button", { name: /Ван Гог осенью/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(publicationItems()[0]?.illustrations).toHaveLength(2);
+  });
+
+  it("создаёт новую заготовку с названием работы", async () => {
+    resetPublications([]);
+    const { user } = open(`/museum/works/${irises.id_}`);
+    await user.click(await screen.findByRole("button", { name: "В публикацию" }));
+    await user.click(await screen.findByRole("button", { name: "Новая заготовка" }));
+    await waitFor(() =>
+      expect(publicationItems().map((item) => [item.title, item.illustrations.length])).toEqual([
+        ["Ирисы", 1],
+      ]),
+    );
+  });
+
+  it("не предлагает перенос работы без изображений", async () => {
+    open(`/museum/works/${lunch.id_}`);
+    expect(await screen.findByRole("heading", { name: "Обед на небоскрёбе" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "В публикацию" })).toBeNull();
   });
 });

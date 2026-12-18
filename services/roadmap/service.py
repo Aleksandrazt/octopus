@@ -1,262 +1,178 @@
 """
-Сценарии планов проекта: просмотр, правка, перенос из документа и выгрузка
+Сценарии командного центра: просмотр, правка планов и багов и выгрузка
 """
 
-from collections.abc import Callable
+from collections import defaultdict
+from collections.abc import AsyncIterable, Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
-from uuid import UUID
-
-from pydantic import BaseModel, ValidationError
+from uuid import UUID, uuid4
 
 from services.common.db.transactions import Transactions
 from services.common.db.unit_of_work import UnitOfWork
-from services.roadmap.contracts import OrderedStore, RoadmapStores
+from services.common.files import MediaFiles, StoredFile, UploadRules, save_then_record
+from services.roadmap.contracts import ImageData, RoadmapStores, TaskData
+from services.roadmap.enums import AREA_TITLES, Area
 from services.roadmap.export import render_markdown
-from services.roadmap.limits import STAGE_FIELD_LENGTH
-from services.roadmap.parser import ParsedRoadmap, ParsedStage, parse_roadmap
-from services.roadmap.schema import (
-    CreateItem,
-    CreatePart,
-    CreateSection,
-    ImportResult,
-    Roadmap,
-    UpdateItem,
-    UpdatePart,
-    UpdateSection,
-)
-from services.roadmap.view import build_roadmap
+from services.roadmap.limits import MAX_IMAGES_PER_TASK
+from services.roadmap.schema import AreaInfo, CreateTask, Roadmap, Task, UpdateTask
 
-# Сколько символов записи показать в сообщении о том, что она не переносится
-QUOTE_LENGTH: Final = 60
+AREAS = [AreaInfo(area=area, title=AREA_TITLES[area]) for area in Area]
+AREA_ORDER = {area: index for index, area in enumerate(Area)}
 
 
-class RoadmapUnavailable(Exception):
+class TaskNotFoundError(LookupError):
     """
-    Документ планов для переноса не найден или не читается
+    Записи нет: к ней нельзя добавить скриншот
     """
 
 
-class DocumentInvalid(Exception):
+class TooManyImagesError(ValueError):
     """
-    Запись документа не подходит под ограничения планов, например слишком длинная
+    У записи уже MAX_IMAGES_PER_TASK скриншотов
     """
 
 
-class ParentNotFound(Exception):
+@dataclass(frozen=True, slots=True)
+class ImageContent:
     """
-    Часть или раздел, куда кладут запись, не найдены
+    Файл скриншота и его тип для ответа
     """
+
+    path: Path
+    content_type: str
+
+
+def build_roadmap(records: Sequence[TaskData], images: Sequence[ImageData] = ()) -> Roadmap:
+    """
+    Записи по сервисам в порядке перечисления; внутри сервиса порядок хранилища сохраняется
+    """
+    by_task: defaultdict[UUID, list[UUID]] = defaultdict(list)
+    for image in images:
+        by_task[image.task_id].append(image.id_)
+    ordered = sorted(records, key=lambda record: AREA_ORDER.get(Area(record.area), len(AREA_ORDER)))
+    return Roadmap(
+        modified_at=max((record.updated_at for record in records), default=None),
+        areas=AREAS,
+        tasks=[
+            Task(
+                id_=record.id_,
+                kind=record.kind,
+                area=record.area,
+                text=record.text,
+                done=record.done,
+                images=by_task[record.id_],
+            )
+            for record in ordered
+        ],
+    )
 
 
 class RoadmapService[Session]:
     """
-    Управляет частями, разделами и пунктами плана в одной транзакции на сценарий
+    Управляет записями командного центра в одной транзакции на сценарий
     """
 
     def __init__(
         self,
         engine: Transactions[Session],
         stores_factory: Callable[[Session], RoadmapStores],
-        document: Path,
+        files: MediaFiles,
+        max_image_bytes: int,
     ) -> None:
         """
-        Сохранить движок, фабрику репозиториев и путь к документу для переноса
+        Сохранить движок, фабрику хранилищ и каталог скриншотов
         """
         self._stores = UnitOfWork(engine, stores_factory)
-        self._document = document
+        self._files = files
+        self._max_image_bytes = max_image_bytes
 
     async def read(self) -> Roadmap:
         """
-        Вернуть все планы по порядку
+        Вернуть сервисы и все записи по порядку
         """
         async with self._stores() as stores:
-            return build_roadmap(
-                await stores.parts.all(),
-                await stores.sections.all(),
-                await stores.items.all(),
-                await stores.stages.all(),
-            )
+            return build_roadmap(await stores.tasks.all(), await stores.images.all())
 
     async def export(self) -> str:
         """
-        Вернуть планы в формате Markdown для docs/progress.md
+        Вернуть планы и баги в формате Markdown
         """
         return render_markdown(await self.read())
 
-    async def import_document(self) -> ImportResult:
+    async def create(self, record: CreateTask) -> UUID:
         """
-        Перенести планы из документа в пустое хранилище; уже заполненное не меняется
-
-        Повторный или одновременный вызов безопасен: перенос идёт под блокировкой и
-        только пока частей нет.
+        Добавить запись в свой сервис
         """
-        document = self._parse_document()
         async with self._stores() as stores:
-            await stores.parts.lock_import()
-            if await stores.parts.all():
-                return ImportResult(imported=False, parts=0, sections=0, items=0)
-            return await self._fill(stores, document)
+            return (await stores.tasks.create(record)).id_
 
-    def _parse_document(self) -> ParsedRoadmap:
+    async def update(self, task_id: UUID, record: UpdateTask) -> bool:
         """
-        Прочитать и разобрать документ планов
+        Изменить текст или отметку, переставить или перенести запись в другой сервис
         """
-        try:
-            text = self._document.read_text("utf-8")
-        except OSError as error:
-            raise RoadmapUnavailable(f"Документ планов недоступен: {self._document}") from error
-        return parse_roadmap(text)
+        async with self._stores() as stores:
+            return await stores.tasks.update(task_id, record) is not None
 
-    @staticmethod
-    async def _fill(stores: RoadmapStores, document: ParsedRoadmap) -> ImportResult:
+    async def delete(self, task_id: UUID) -> bool:
         """
-        Записать части, разделы, пункты и этапы документа по порядку
+        Удалить запись вместе с файлами её скриншотов
+        """
+        async with self._stores() as stores:
+            images = await stores.images.of_task(task_id)
+            if not await stores.tasks.delete(task_id):
+                return False
+        await self._files.delete(str(image.id_) for image in images)
+        return True
 
-        Запись, не прошедшая проверку, останавливает перенос, и транзакция откатывается.
+    async def add_image(self, task_id: UUID, chunks: AsyncIterable[bytes]) -> UUID:
         """
-        sections = items = 0
-        for parsed_part in document.parts:
-            record = _checked(parsed_part.title, CreatePart, title=parsed_part.title)
-            part = await stores.parts.create(record)
-            for parsed_section in parsed_part.sections:
-                section = await stores.sections.create(
-                    _checked(
-                        parsed_section.title,
-                        CreateSection,
-                        part_id=part.id_,
-                        title=parsed_section.title,
-                    )
+        Сохранить скриншот в конец записи
+
+        Файл пишется первым: метаданные не ссылаются на отсутствующий файл.
+        """
+        image_id = uuid4()
+
+        async def record(stored: StoredFile) -> UUID:
+            """
+            Записать метаданные; запись блокируется, чтобы два файла не заняли одно место
+            """
+            async with self._stores() as stores:
+                if not await stores.tasks.locked(task_id):
+                    raise TaskNotFoundError(task_id)
+                present = await stores.images.of_task(task_id)
+                if len(present) >= MAX_IMAGES_PER_TASK:
+                    raise TooManyImagesError(task_id)
+                await stores.images.add(
+                    image_id, task_id, stored.content_type, stored.size, len(present)
                 )
-                sections += 1
-                for item in parsed_section.items:
-                    await stores.items.create(
-                        _checked(
-                            item.text,
-                            CreateItem,
-                            section_id=section.id_,
-                            text=item.text,
-                            status=item.status,
-                            priority=item.priority,
-                        )
-                    )
-                    items += 1
-        await stores.stages.replace([_checked_stage(stage) for stage in document.stages])
-        return ImportResult(
-            imported=True, parts=len(document.parts), sections=sections, items=items
+            return image_id
+
+        return await save_then_record(
+            self._files,
+            str(image_id),
+            chunks,
+            UploadRules.images(self._max_image_bytes),
+            record,
         )
 
-    async def create_part(self, record: CreatePart) -> UUID:
+    async def image_content(self, image_id: UUID) -> ImageContent | None:
         """
-        Добавить часть последней
-        """
-        async with self._stores() as stores:
-            return (await stores.parts.create(record)).id_
-
-    async def update_part(self, part_id: UUID, record: UpdatePart) -> bool:
-        """
-        Переименовать или переставить часть
+        Найти файл скриншота и его тип
         """
         async with self._stores() as stores:
-            return await stores.parts.update(part_id, record) is not None
+            image = await stores.images.get(image_id)
+        if image is None:
+            return None
+        path = self._files.path(str(image.id_))
+        return ImageContent(path, image.content_type) if path.is_file() else None
 
-    async def delete_part(self, part_id: UUID) -> bool:
+    async def delete_image(self, image_id: UUID) -> bool:
         """
-        Удалить часть со всеми разделами и пунктами
-        """
-        async with self._stores() as stores:
-            return await stores.parts.delete(part_id)
-
-    async def create_section(self, record: CreateSection) -> UUID:
-        """
-        Добавить раздел последним в существующую часть
+        Удалить скриншот и его файл
         """
         async with self._stores() as stores:
-            await _require(stores.parts, record.part_id, "Часть не найдена")
-            return (await stores.sections.create(record)).id_
-
-    async def update_section(self, section_id: UUID, record: UpdateSection) -> bool:
-        """
-        Переименовать, переставить или перенести раздел в другую часть
-        """
-        async with self._stores() as stores:
-            await _require_new_parent(stores.parts, record, "part_id", "Часть не найдена")
-            return await stores.sections.update(section_id, record) is not None
-
-    async def delete_section(self, section_id: UUID) -> bool:
-        """
-        Удалить раздел с пунктами
-        """
-        async with self._stores() as stores:
-            return await stores.sections.delete(section_id)
-
-    async def create_item(self, record: CreateItem) -> UUID:
-        """
-        Добавить пункт последним в существующий раздел
-        """
-        async with self._stores() as stores:
-            await _require(stores.sections, record.section_id, "Раздел не найден")
-            return (await stores.items.create(record)).id_
-
-    async def update_item(self, item_id: UUID, record: UpdateItem) -> bool:
-        """
-        Изменить пункт, его состояние и приоритет, переставить или перенести в другой раздел
-        """
-        async with self._stores() as stores:
-            await _require_new_parent(stores.sections, record, "section_id", "Раздел не найден")
-            return await stores.items.update(item_id, record) is not None
-
-    async def delete_item(self, item_id: UUID) -> bool:
-        """
-        Удалить пункт
-        """
-        async with self._stores() as stores:
-            return await stores.items.delete(item_id)
-
-
-def _quote(text: str) -> str:
-    """
-    Начало записи для сообщения об ошибке
-    """
-    return text if len(text) <= QUOTE_LENGTH else f"{text[:QUOTE_LENGTH]}…"
-
-
-def _checked[RecordT: BaseModel](source: str, contract: type[RecordT], **fields: object) -> RecordT:
-    """
-    Проверить запись документа контрактом API и назвать её, если она не подходит
-    """
-    try:
-        return contract.model_validate(fields)
-    except ValidationError as error:
-        reason = error.errors()[0]["msg"]
-        raise DocumentInvalid(f"Запись «{_quote(source)}» не переносится: {reason}") from error
-
-
-def _checked_stage(stage: ParsedStage) -> ParsedStage:
-    """
-    Проверить, что название и статус этапа помещаются в таблицу
-    """
-    for value in (stage.title, stage.status):
-        if len(value) > STAGE_FIELD_LENGTH:
-            raise DocumentInvalid(
-                f"Этап «{_quote(value)}» не переносится: длиннее {STAGE_FIELD_LENGTH} символов"
-            )
-    return stage
-
-
-async def _require(store: OrderedStore, record_id: UUID, message: str) -> None:
-    """
-    Убедиться, что родитель существует
-    """
-    if await store.get(record_id) is None:
-        raise ParentNotFound(message)
-
-
-async def _require_new_parent(
-    store: OrderedStore, record: BaseModel, field: str, message: str
-) -> None:
-    """
-    Проверить родителя, если запрос переносит запись
-    """
-    if field in record.model_fields_set:
-        await _require(store, getattr(record, field), message)
+            if not await stores.images.delete(image_id):
+                return False
+        await self._files.delete([str(image_id)])
+        return True

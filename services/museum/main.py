@@ -32,6 +32,7 @@ from services.common.dependencies import state_dependency
 from services.common.errors import bad_request_response
 from services.common.files import LocalFileStorage, UploadError
 from services.common.health import health_router
+from services.common.monitoring import install_monitoring
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord, DeletedRecords
@@ -403,6 +404,7 @@ ERROR_HANDLERS: Final[
 app = FastAPI(lifespan=lifespan)
 for error, handler in ERROR_HANDLERS.items():
     app.add_exception_handler(error, handler)
+install_monitoring(app, Service.MUSEUM)
 app.include_router(health_router(Service.MUSEUM))
 app.include_router(overview)
 app.include_router(works)

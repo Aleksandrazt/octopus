@@ -8,133 +8,102 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from pydantic import BaseModel
-
-from services.roadmap.enums import ItemPriority, ItemStatus
-from services.roadmap.parser import ParsedStage
-from services.roadmap.schema import (
-    CreateItem,
-    CreatePart,
-    CreateSection,
-    UpdateItem,
-    UpdatePart,
-    UpdateSection,
-)
+from services.roadmap.schema import CreateTask, UpdateTask
 
 
-class Changed(Protocol):
+class TaskData(Protocol):
     """
-    Запись с идентификатором и временем последней правки
+    Поля записи независимо от способа хранения
     """
 
     id_: UUID
+    kind: str
+    area: str
+    text: str
+    done: bool
     updated_at: datetime
 
 
-class PartData(Changed, Protocol):
+class Tasks(Protocol):
     """
-    Поля части независимо от способа хранения
-    """
-
-    title: str
-
-
-class SectionData(Changed, Protocol):
-    """
-    Поля раздела независимо от способа хранения
+    Записи, упорядоченные внутри вида и сервиса: новая встаёт последней, position переставляет
     """
 
-    part_id: UUID
-    title: str
-
-
-class ItemData(Changed, Protocol):
-    """
-    Поля пункта независимо от способа хранения
-    """
-
-    section_id: UUID
-    text: str
-    status: ItemStatus
-    priority: ItemPriority | None
-
-
-class StageData(Protocol):
-    """
-    Поля строки карты этапов
-    """
-
-    title: str
-    status: str
-    result: str
-
-
-class OrderedStore[EntityT, CreateT: BaseModel, UpdateT: BaseModel](Protocol):
-    """
-    Записи, упорядоченные внутри родителя: новая встаёт последней, position переставляет
-    """
-
-    async def all(self) -> Sequence[EntityT]:
+    async def all(self) -> Sequence[TaskData]:
         """
-        Возвращает все записи по порядку
+        Возвращает все записи по порядку внутри сервиса
         """
         ...
 
-    async def get(self, record_id: UUID) -> EntityT | None:
+    async def create(self, record: CreateTask) -> TaskData:
         """
-        Читает запись
-        """
-        ...
-
-    async def create(self, record: CreateT) -> EntityT:
-        """
-        Создаёт запись в конце родителя
+        Создаёт запись в конце сервиса или на position
         """
         ...
 
-    async def update(self, record_id: UUID, record: UpdateT) -> EntityT | None:
+    async def update(self, record_id: UUID, record: UpdateTask) -> TaskData | None:
         """
-        Меняет поля и при смене родителя или position переставляет запись
+        Меняет поля и при смене сервиса или position переставляет запись
         """
         ...
 
     async def delete(self, record_id: UUID) -> bool:
         """
-        Удаляет запись вместе с вложенными и сообщает, была ли она
+        Удаляет запись и сообщает, была ли она
+        """
+        ...
+
+    async def locked(self, record_id: UUID) -> bool:
+        """
+        Блокирует запись до конца транзакции и сообщает, есть ли она
         """
         ...
 
 
-class Parts(OrderedStore[PartData, CreatePart, UpdatePart], Protocol):
+class ImageData(Protocol):
     """
-    Операции хранения частей
+    Скриншот записи независимо от способа хранения
     """
 
-    async def lock_import(self) -> None:
+    id_: UUID
+    task_id: UUID
+    content_type: str
+
+
+class Images(Protocol):
+    """
+    Скриншоты записей по порядку добавления
+    """
+
+    async def all(self) -> Sequence[ImageData]:
         """
-        Не даёт двум переносам из документа идти одновременно до конца транзакции
+        Возвращает все скриншоты по записям и порядку
         """
         ...
 
-
-Sections = OrderedStore[SectionData, CreateSection, UpdateSection]
-Items = OrderedStore[ItemData, CreateItem, UpdateItem]
-
-
-class Stages(Protocol):
-    """
-    Операции хранения карты этапов
-    """
-
-    async def all(self) -> Sequence[StageData]:
+    async def get(self, image_id: UUID) -> ImageData | None:
         """
-        Возвращает этапы по порядку
+        Возвращает скриншот или None
         """
         ...
 
-    async def replace(self, stages: Sequence[ParsedStage]) -> None:
+    async def of_task(self, task_id: UUID) -> Sequence[ImageData]:
         """
-        Заменяет карту этапов
+        Возвращает скриншоты одной записи
+        """
+        ...
+
+    async def add(
+        self, image_id: UUID, task_id: UUID, content_type: str, size: int, position: int
+    ) -> None:
+        """
+        Записывает скриншот на место position
+        """
+        ...
+
+    async def delete(self, image_id: UUID) -> bool:
+        """
+        Удаляет скриншот и сообщает, был ли он
         """
         ...
 
@@ -142,10 +111,8 @@ class Stages(Protocol):
 @dataclass(frozen=True, slots=True)
 class RoadmapStores:
     """
-    Репозитории Roadmap одной транзакции
+    Хранилища одной транзакции командного центра
     """
 
-    parts: Parts
-    sections: Sections
-    items: Items
-    stages: Stages
+    tasks: Tasks
+    images: Images

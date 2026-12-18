@@ -1,26 +1,57 @@
 """
-Перечисления пунктов плана
+Перечисления командного центра: виды записей и сервисы, по которым они разложены
 """
 
+from collections.abc import Mapping
 from enum import StrEnum
+from typing import Final
 
 
-class ItemStatus(StrEnum):
+class TaskKind(StrEnum):
     """
-    Состояние пункта плана
-    """
-
-    PLANNED = "planned"
-    IN_PROGRESS = "in_progress"
-    DONE = "done"
-    CANCELLED = "cancelled"
-
-
-class ItemPriority(StrEnum):
-    """
-    Приоритет пункта; порядок объявления задаёт порядок сортировки в PostgreSQL
+    Вид записи: пункт плана или замеченный баг
     """
 
-    LOW = "low"
-    MEDIUM = "medium"
-    HIGH = "high"
+    PLAN = "plan"
+    BUG = "bug"
+
+
+class Area(StrEnum):
+    """
+    Сервис «Осьминога», к которому относится запись; порядок объявления — порядок в списке
+    """
+
+    GENERAL = "general"
+    CENTER = "center"
+    DEVELOPMENT = "development"
+    PLANNER = "planner"
+    NOTES = "notes"
+    PUBLICATIONS = "publications"
+    DIARY = "diary"
+    MUSEUM = "museum"
+    CARE = "care"
+    MEDIA = "media"
+    TRACKER = "tracker"
+    WISHLIST = "wishlist"
+    CREDENTIALS = "credentials"
+    TELEGRAM = "telegram"
+    EXPORTER = "exporter"
+
+
+AREA_TITLES: Final[Mapping[Area, str]] = {
+    Area.GENERAL: "Общее",
+    Area.CENTER: "Командный центр",
+    Area.DEVELOPMENT: "Разработка",
+    Area.PLANNER: "План дня",
+    Area.NOTES: "Заметки",
+    Area.PUBLICATIONS: "Публикации",
+    Area.DIARY: "Дневник",
+    Area.MUSEUM: "Личный музей",
+    Area.CARE: "Здоровье и уход",
+    Area.MEDIA: "Фото и видео",
+    Area.TRACKER: "Трекер",
+    Area.WISHLIST: "Покупки",
+    Area.CREDENTIALS: "Учётные данные",
+    Area.TELEGRAM: "Telegram",
+    Area.EXPORTER: "Перенос данных",
+}

@@ -134,12 +134,12 @@ const SUGGESTIONS = {
       ],
     },
     {
-      key: "roadmap_in_progress",
-      title: "Планы в работе",
+      key: "roadmap_next",
+      title: "Следующее по планам",
       items: [
         {
           title: "Связать планы проекта с планом дня",
-          hint: "Планы развития · высокий приоритет",
+          hint: "План дня",
           source: "roadmap",
           source_ref: "r1",
         },

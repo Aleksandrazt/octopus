@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from itertools import batched
 from typing import Final
 
-from services.telegram.callbacks import Action, Callback, pack_id
+from services.telegram.callbacks import Action, Callback, pack_id, pack_place
 from services.telegram.capture import Destination
 from services.telegram.contracts import Button, DestinationHandler, Place, Reply, Saved
 from services.telegram.text import bold, html, short
@@ -49,30 +49,27 @@ def choose_reply(
 
 
 def places_reply(
-    note_id: str, text: str, handler: DestinationHandler, places: Sequence[Place]
+    note_id: str,
+    text: str,
+    key: Destination,
+    handler: DestinationHandler,
+    places: Sequence[Place],
 ) -> Reply:
     """
     Места внутри раздела кнопками и возврат к выбору раздела
     """
     packed = pack_id(note_id)
-    rows = [
-        [
-            Button(
-                short(place.title), Callback(Action.PLACE, (packed, pack_id(place.place_id))).pack()
-            )
-        ]
-        for place in places
-    ]
+    rows = [[Button(short(place.title), place_data(packed, place, key))] for place in places]
     rows.append([Button(BACK_BUTTON, Callback(Action.SORT, (packed,)).pack())])
     question = "куда именно?" if places else html(NO_PLACES)
     return Reply(f"{html(handler.label)}: {question}\n\n{preview(text)}", rows)
 
 
-def place_data(packed_note: str, place: Place) -> str:
+def place_data(packed_note: str, place: Place, key: Destination) -> str:
     """
-    Данные кнопки места: запись «Входящих» и выбранное место
+    Данные кнопки места: запись «Входящих», выбранное место и раздел, куда она уйдёт
     """
-    return Callback(Action.PLACE, (packed_note, pack_id(place.place_id))).pack()
+    return Callback(Action.PLACE, (packed_note, pack_place(place.place_id), key.value)).pack()
 
 
 def saved_reply(key: Destination, handler: DestinationHandler, saved: Saved) -> Reply:

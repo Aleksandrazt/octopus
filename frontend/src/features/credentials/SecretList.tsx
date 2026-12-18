@@ -1,4 +1,4 @@
-import { ChevronDown, Copy, Link2, SquareTerminal, UserRound } from "lucide-react";
+import { ChevronDown, Copy, Link2, Plus, SquareTerminal, UserRound } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
 import { toast } from "sonner";
@@ -21,7 +21,14 @@ const SEARCH_DELAY_MS = 300;
 const ACTIONS_PADDING = { 1: "pr-11", 2: "pr-20", 3: "pr-28" } as const;
 const ALL_GROUPS = "";
 /** Колонка со списком записей: поиск, фильтры по группе и виду, подгрузка страниц */
-export function SecretList({ className }: { readonly className?: string }) {
+export function SecretList({
+  className,
+  onCreateInGroup,
+}: {
+  readonly className?: string;
+  /** Новая запись сразу в группе; пустая строка — без группы */
+  readonly onCreateInGroup: (group: string) => void;
+}) {
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<SecretKind>();
   const [group, setGroup] = useState(ALL_GROUPS);
@@ -76,6 +83,16 @@ export function SecretList({ className }: { readonly className?: string }) {
         </div>
       </div>
       <div className="flex-1 overflow-y-auto p-2">
+        {group ? (
+          <Button
+            variant="ghost"
+            className="mb-1 w-full justify-start text-muted"
+            onClick={() => onCreateInGroup(group)}
+          >
+            <Plus className="size-4" />
+            Новая запись в «{group}»
+          </Button>
+        ) : null}
         {isPending ? <ListMessage>Загрузка…</ListMessage> : null}
         {isError ? <ListMessage>Не удалось загрузить: {error.message}</ListMessage> : null}
         {!isPending && !isError && secrets.length === 0 ? (
@@ -89,6 +106,7 @@ export function SecretList({ className }: { readonly className?: string }) {
                 count={section.secrets.length}
                 collapsed={isCollapsed(section.title)}
                 onToggle={() => toggle(section.title)}
+                onCreate={() => onCreateInGroup(section.title === NO_GROUP ? "" : section.title)}
               />
             ) : null}
             {isCollapsed(section.title) ? null : (
@@ -123,12 +141,13 @@ interface GroupTitleProps {
   readonly count: number;
   readonly collapsed: boolean;
   readonly onToggle: () => void;
+  readonly onCreate: () => void;
 }
 
-/** Заголовок группы: нажатие сворачивает и разворачивает её записи */
-function GroupTitle({ title, count, collapsed, onToggle }: GroupTitleProps) {
+/** Заголовок группы: нажатие сворачивает и разворачивает её записи, «+» добавляет в неё */
+function GroupTitle({ title, count, collapsed, onToggle, onCreate }: GroupTitleProps) {
   return (
-    <h3>
+    <h3 className="group/title flex items-center gap-0.5">
       <button
         type="button"
         aria-expanded={!collapsed}
@@ -143,6 +162,14 @@ function GroupTitle({ title, count, collapsed, onToggle }: GroupTitleProps) {
         <span className="min-w-0 flex-1 truncate">{title}</span>
         <span className="tabular-nums normal-case">{count}</span>
       </button>
+      <IconButton
+        label={`Новая запись в «${title}»`}
+        size="sm"
+        onClick={onCreate}
+        className="mt-1 md:opacity-0 md:group-hover/title:opacity-100 md:focus-visible:opacity-100"
+      >
+        <Plus className="size-3.5" />
+      </IconButton>
     </h3>
   );
 }
