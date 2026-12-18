@@ -22,6 +22,7 @@ KIND_LABELS: Final[Mapping[str, str]] = {"note": "Заметка", "idea": "Ид
 DAY_PLAN_ON: Final = "📌 В плане дня"
 DAY_PLAN_OFF: Final = "📌 В план дня"
 POST_BUTTON: Final = "✍️ Заготовка поста"
+SORT_BUTTON: Final = "📂 В раздел"
 RECENT_BUTTON: Final = "↩️ Последние заметки"
 STEP_DONE: Final = "✅"
 STEP_OPEN: Final = "⬜"
@@ -91,7 +92,7 @@ def note_text(note: Mapping[str, Any]) -> str:
 
 def note_reply(note: Mapping[str, Any], intro: str | None = None) -> Reply:
     """
-    Карточка записи с кнопками: план дня, смена вида, заготовка поста и список
+    Карточка записи с кнопками: план дня, смена вида, выбор раздела, заготовка поста и список
     """
     packed = pack_id(note["id_"])
     day_plan = bool(note.get("day_plan"))
@@ -111,7 +112,10 @@ def note_reply(note: Mapping[str, Any], intro: str | None = None) -> Reply:
             )
         ],
         kinds,
-        [Button(POST_BUTTON, Callback(Action.NOTE_POST, (packed,)).pack())],
+        [
+            Button(SORT_BUTTON, Callback(Action.SORT, (packed,)).pack()),
+            Button(POST_BUTTON, Callback(Action.NOTE_POST, (packed,)).pack()),
+        ],
         [Button(RECENT_BUTTON, Callback(Action.NOTES).pack())],
     ]
     text = note_text(note)

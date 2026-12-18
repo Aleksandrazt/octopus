@@ -27,6 +27,8 @@ REQUEST_SECONDS: Final = 15
 UPLOAD_SECONDS: Final = 300
 MEDIA_GROUP_LIMIT: Final = 10
 ALLOWED_UPDATES: Final = ("message", "callback_query")
+# Поля сообщения с голосом: голосовое, аудиофайл и кружок
+VOICE_KEYS: Final = ("voice", "audio", "video_note")
 # Повторная правка тем же текстом — не ошибка: пользователь нажал кнопку дважды
 NOT_MODIFIED: Final = "message is not modified"
 # Метод Bot API и поле файла: видео со встроенным проигрывателем или документ
@@ -75,6 +77,7 @@ def parse_update(update: Mapping[str, Any]) -> Incoming:
         chat_id=chat.get("id"),
         private=chat.get("type") == PRIVATE_CHAT,
         text=message.get("text"),
+        voice=any(key in message for key in VOICE_KEYS),
         message_id=message.get("message_id"),
     )
 

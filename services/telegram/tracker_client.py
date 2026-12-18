@@ -1,5 +1,5 @@
 """
-Клиент трекера: позиции в процессе, карточка позиции, кадры и файлы
+Клиент трекера: позиции в процессе, карточка, новая позиция, кадры и файлы
 """
 
 from collections.abc import AsyncIterator, Mapping
@@ -67,6 +67,20 @@ class HttpTracker(ServiceClient):
             expected=(HTTPStatus.NOT_FOUND,),
         )
         return response.status_code != HTTPStatus.NOT_FOUND
+
+    async def add(self, fields: Mapping[str, Any]) -> str:
+        """
+        Добавить позицию и вернуть её id
+        """
+        response = await self._send("POST", "/tracker/items", json=dict(fields))
+        return response.json()["id"]
+
+    async def delete(self, item_id: str) -> bool:
+        """
+        Удалить позицию; повторное удаление сообщает, что её уже нет
+        """
+        response = await self._send("POST", "/tracker/items/bulk-delete", json=[item_id])
+        return bool(response.json().get("deleted"))
 
     async def image(self, image_id: str) -> tuple[bytes, str]:
         """

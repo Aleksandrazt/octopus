@@ -13,6 +13,7 @@ ITEMS_PATH: Final = "/notes/items"
 NEWEST_FIRST: Final = {"sort_by": "updated_at", "direction": "desc"}
 ACTIVE_GOAL: Final = "active"
 GOAL_KIND: Final = "goal"
+NOTE_KIND: Final = "note"
 POST_UNAVAILABLE: Final = "Заготовку поста сейчас не создать"
 
 
@@ -24,12 +25,20 @@ class HttpNotes(ServiceClient):
     service_name = "Заметки"
     unavailable_error = SectionUnavailableError
 
-    async def create(self, body: str, tags: Sequence[str]) -> str:
+    async def create(self, body: str, tags: Sequence[str], kind: str = NOTE_KIND) -> str:
         """
-        Сохранить текст во «Входящие» и вернуть id записи
+        Сохранить текст во «Входящие» заметкой, идеей или целью и вернуть id записи
         """
-        response = await self._send("POST", ITEMS_PATH, json={"body": body, "tags": list(tags)})
+        payload = {"body": body, "tags": list(tags), "kind": kind}
+        response = await self._send("POST", ITEMS_PATH, json=payload)
         return response.json()["id"]
+
+    async def delete(self, note_id: str) -> bool:
+        """
+        Удалить запись; повторное удаление сообщает, что её уже нет
+        """
+        response = await self._send("POST", f"{ITEMS_PATH}/bulk-delete", json=[note_id])
+        return bool(response.json().get("deleted"))
 
     async def note(self, note_id: str) -> Mapping[str, Any] | None:
         """

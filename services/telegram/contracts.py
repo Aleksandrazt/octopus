@@ -10,6 +10,7 @@ from http import HTTPStatus
 from typing import IO, Any, Final, Protocol
 
 from services.common.errors import IntegrationError
+from services.telegram.callbacks import Action
 from services.telegram.journal import EventKind
 from services.telegram.watch_links import WatchLink
 
@@ -139,6 +140,8 @@ class Incoming:
     chat_id: int | None
     private: bool
     text: str | None = None
+    # Голосовое, аудио или кружок: бот текст из них не получает
+    voice: bool = False
     callback_id: str | None = None
     callback_data: str | None = None
     message_id: int | None = None
@@ -240,9 +243,15 @@ class Planner(Protocol):
         """
         ...
 
-    async def add_item(self, day: date, title: str) -> None:
+    async def add_item(self, day: date, title: str, notes: str | None = None) -> str:
         """
-        Добавить своё дело на день
+        Добавить своё дело на день и вернуть его id
+        """
+        ...
+
+    async def delete_item(self, item_id: str) -> bool:
+        """
+        Удалить дело; False, если его нет
         """
         ...
 
@@ -267,6 +276,18 @@ class Tracker(Protocol):
     async def set_progress(self, item_id: str, progress: int) -> bool:
         """
         Записать, на какой серии или странице остановилась; False, если позиции нет
+        """
+        ...
+
+    async def add(self, fields: Mapping[str, Any]) -> str:
+        """
+        Добавить позицию и вернуть её id
+        """
+        ...
+
+    async def delete(self, item_id: str) -> bool:
+        """
+        Удалить позицию; False, если её нет
         """
         ...
 
@@ -310,9 +331,15 @@ class Notes(Protocol):
     Заметки глазами бота
     """
 
-    async def create(self, body: str, tags: Sequence[str]) -> str:
+    async def create(self, body: str, tags: Sequence[str], kind: str = "note") -> str:
         """
-        Сохранить текст во «Входящие» и вернуть id записи
+        Сохранить текст во «Входящие» заметкой, идеей или целью и вернуть id записи
+        """
+        ...
+
+    async def delete(self, note_id: str) -> bool:
+        """
+        Удалить запись; False, если её нет
         """
         ...
 
@@ -349,5 +376,144 @@ class Notes(Protocol):
     async def draft_post(self, note_id: str) -> bool:
         """
         Создать заготовку поста из записи; False, если записи нет
+        """
+        ...
+
+
+class Wishlist(Protocol):
+    """
+    Планируемые покупки глазами бота
+    """
+
+    async def add(self, title: str, description: str | None) -> str:
+        """
+        Добавить покупку и вернуть её id
+        """
+        ...
+
+    async def item(self, item_id: str) -> Mapping[str, Any] | None:
+        """
+        Покупка или None, если её нет
+        """
+        ...
+
+    async def delete(self, item_id: str) -> bool:
+        """
+        Удалить покупку; False, если её нет
+        """
+        ...
+
+
+class Diary(Protocol):
+    """
+    Дневник глазами бота
+    """
+
+    async def add(self, day: date, text: str) -> str:
+        """
+        Добавить запись за день и вернуть её id
+        """
+        ...
+
+    async def entry(self, entry_id: str) -> Mapping[str, Any] | None:
+        """
+        Запись или None, если её нет
+        """
+        ...
+
+    async def delete(self, entry_id: str) -> bool:
+        """
+        Удалить запись; False, если её нет
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Place:
+    """
+    Место внутри раздела, которое выбирают кнопкой, например раздел планов развития
+    """
+
+    place_id: str
+    title: str
+
+
+class Roadmap(Protocol):
+    """
+    Планы развития проекта глазами бота
+    """
+
+    async def places(self) -> list[Place]:
+        """
+        Разделы планов, куда можно добавить пункт
+        """
+        ...
+
+    async def add(self, section_id: str, text: str) -> str:
+        """
+        Добавить пункт в конец раздела и вернуть его id
+        """
+        ...
+
+    async def item_text(self, item_id: str) -> str | None:
+        """
+        Текст пункта или None, если его нет
+        """
+        ...
+
+    async def delete(self, item_id: str) -> bool:
+        """
+        Удалить пункт; False, если его нет
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Saved:
+    """
+    Запись, положенная в раздел: её id там и название для ответа
+    """
+
+    record_id: str
+    title: str
+    # Что ещё нужно разделу, чтобы найти запись для «Не туда», например день дела
+    context: tuple[str, ...] = ()
+
+
+class DestinationHandler(Protocol):
+    """
+    Раздел, куда бот кладёт быструю запись, и чтение и удаление записи для «Не туда»
+    """
+
+    # Подпись кнопки выбора раздела, например «🎬 Фильм»
+    label: str
+    # Куда положено, для ответа: «в трекер, «Хочу»»
+    target: str
+    # Место внутри раздела выбирается кнопкой, например раздел планов развития
+    needs_place: bool
+    # Кнопка, которая открывает положенную запись в боте; None — открыть нельзя
+    open_action: Action | None
+
+    async def places(self) -> Sequence[Place]:
+        """
+        Места внутри раздела на выбор; у раздела без выбора места — пусто
+        """
+        ...
+
+    async def save(self, text: str, place_id: str | None = None) -> Saved:
+        """
+        Положить текст в раздел, при необходимости в выбранное место
+        """
+        ...
+
+    async def text_of(self, record_id: str, context: Sequence[str] = ()) -> str | None:
+        """
+        Текст записи, как его можно продиктовать заново; None, если записи уже нет
+        """
+        ...
+
+    async def remove(self, record_id: str) -> bool:
+        """
+        Удалить запись из раздела; False, если её уже нет
         """
         ...

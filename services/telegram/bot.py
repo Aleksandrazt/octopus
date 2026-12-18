@@ -12,8 +12,11 @@ from zoneinfo import ZoneInfo
 from services.common.errors import IntegrationError
 from services.telegram.access import allows
 from services.telegram.callbacks import Action, Callback, CallbackError, unpack_day, unpack_id
+from services.telegram.capture import FIRST_WORDS, Destination, route
+from services.telegram.capture_views import choose_reply, places_reply, saved_reply
 from services.telegram.contracts import (
     BotSettings,
+    DestinationHandler,
     FileTooLargeError,
     Incoming,
     Journal,
@@ -26,6 +29,7 @@ from services.telegram.contracts import (
     Tracker,
     WatchLinkIssuer,
 )
+from services.telegram.destinations import joined
 from services.telegram.journal import BotJournal, EventKind
 from services.telegram.media import (
     READY_PLAYBACK,
@@ -77,9 +81,18 @@ HELP_TEXT: Final = "\n".join(
         "Под планом дня отмечай дела и листай дни, в карточке трекера — серии, цитаты,",
         "кадры и файлы. Из приложения сюда можно прислать план дня и карточку трекера.",
         "",
-        "Любой текст без команды сохраняется заметкой во «Входящие», #слова становятся",
-        "тегами. Под заметкой можно взять её в план дня, сделать идеей или целью и создать",
-        "заготовку поста.",
+        bold("Быстрая запись"),
+        "Напиши или надиктуй что угодно — запись сохранится во «Входящие», а кнопки",
+        "под ней разложат её по разделам: трекер, идеи и цели, покупки, дневник, план дня,",
+        "планы развития. Если раздел не тот, «↩️ Не туда» вернёт запись к выбору.",
+        "",
+        "Если начать с ключевого слова, запись сразу уйдёт в раздел:",
+        "<i>Фильм Дюна, посоветовала Маша</i> · <i>Книга Мастер и Маргарита</i>",
+        "<i>Купить кроссовки, до 10 тысяч</i> · <i>Идея …</i> · <i>Цель …</i>",
+        "<i>Дневник …</i> · <i>Дело …</i> · <i>План …</i>",
+        f"Все слова: {html(', '.join(FIRST_WORDS))}.",
+        "",
+        "До первой запятой — название, дальше — комментарий, #слова становятся тегами.",
     ]
 )
 GREETING: Final = f"👋 Привет! Я бот «Осьминога».\n\n{HELP_TEXT}"
@@ -98,6 +111,10 @@ BUTTON_LABELS: Final[Mapping[Action, str]] = {
     Action.NOTE_DAY: "заметка в план дня",
     Action.NOTE_KIND: "вид заметки",
     Action.NOTE_POST: "заготовка поста",
+    Action.SORT: "выбор раздела",
+    Action.MOVE: "запись в раздел",
+    Action.PLACE: "место в разделе",
+    Action.UNDO: "не туда",
 }
 TITLE_LIMIT: Final = 200
 COMMAND_PREFIX: Final = "/"
@@ -108,11 +125,19 @@ NO_TRACKER: Final = "Трекер не подключён к боту"
 NO_NOTES: Final = "Заметки не подключены к боту"
 NOTE_GONE: Final = "Этой заметки больше нет"
 NOTE_SAVED: Final = "📥 Сохранено во «Входящие»"
+NOTE_RETURNED: Final = "↩️ Снова во «Входящих»"
+RECORD_GONE: Final = "Этой записи больше нет"
+SECTION_OFF: Final = "Этот раздел не подключён к боту"
+VOICE_HINT: Final = (
+    "🎙 Голосовые я не слышу — мне нужен текст. Включи расшифровку при записи"
+    " в Telegram или продиктуй с микрофона клавиатуры, и я разложу запись по разделам."
+)
 NOTE_KIND_CHANGED: Final[Mapping[str, str]] = {
     "note": "Теперь это заметка",
     "idea": "Теперь это идея",
     "goal": "Теперь это цель",
 }
+CHOOSE_INTRO: Final = "📂 Запись из «Входящих»"
 FIND_HINT: Final = "Напиши, что искать: /find осьминог"
 ITEM_GONE: Final = "Позиции больше нет в трекере"
 PLAN_ITEM_GONE: Final = "Этого дела больше нет"
@@ -176,11 +201,14 @@ class BotService:
         journal: Journal | None = None,
         links: WatchLinkIssuer | None = None,
         notes: Notes | None = None,
+        destinations: Mapping[Destination, DestinationHandler] | None = None,
     ) -> None:
         """
-        Запомнить отправку сообщений, разделы, часовой пояс, часы, журнал и выдачу ссылок
+        Запомнить отправку сообщений, разделы, часовой пояс, часы, журнал, выдачу ссылок
+        и разделы для быстрой записи
         """
         self._notes = notes
+        self._destinations = destinations or {}
         self._journal = journal or BotJournal()
         self._links = links
         self._messenger = messenger
@@ -213,6 +241,10 @@ class BotService:
             Action.NOTE_DAY: self._set_note_day_plan,
             Action.NOTE_KIND: self._set_note_kind,
             Action.NOTE_POST: self._draft_post,
+            Action.SORT: self._show_choice,
+            Action.MOVE: self._move_note,
+            Action.PLACE: self._move_note_to_place,
+            Action.UNDO: self._undo,
         }
 
     async def handle(self, settings: BotSettings, incoming: Incoming) -> None:
@@ -232,6 +264,9 @@ class BotService:
             await self._on_button(request)
         elif incoming.text:
             await self._on_text(request)
+        elif incoming.voice:
+            self._journal.record(EventKind.COMMAND, "Голосовое: подсказка про текст")
+            await self._messenger.send(request.token, request.chat_id, Reply(VOICE_HINT))
 
     async def _on_text(self, request: Request) -> None:
         """
@@ -241,13 +276,13 @@ class BotService:
         Текст заметки в журнал не попадает: в нём может быть личное.
         """
         text = (request.incoming.text or "").strip()
-        if text in MENU_COMMANDS or text.startswith(COMMAND_PREFIX) or self._notes is None:
+        if text in MENU_COMMANDS or text.startswith(COMMAND_PREFIX) or not self._captures(text):
             name, argument = (
                 (MENU_COMMANDS[text], "") if text in MENU_COMMANDS else split_command(text)
             )
             action, label = self._commands.get(name, self._help), f"Команда {text}"
         else:
-            action, argument, label = self._capture, text, "Заметка во «Входящие»"
+            action, argument, label = self._capture, text, "Быстрая запись"
         try:
             reply = await action(request, argument)
         except IntegrationError as error:
@@ -323,14 +358,122 @@ class BotService:
         """
         return tracker_reply(await self._require_tracker().in_progress(), self._clock(self._zone))
 
+    def _captures(self, text: str) -> bool:
+        """
+        Сохранит ли бот текст: есть «Входящие» или раздел по первому слову
+        """
+        return self._notes is not None or route(text)[0] in self._destinations
+
     async def _capture(self, request: Request, text: str) -> Reply:
         """
-        Сохранить текст заметкой во «Входящие»; #слова становятся тегами
+        Положить текст в раздел по первому слову, а иначе во «Входящие» с выбором раздела
+
+        Разделу, где нужно выбрать место, текст сначала сохраняется во «Входящие»,
+        чтобы он не потерялся, пока выбор не сделан.
         """
+        key, rest = route(text)
+        if key is not None and (handler := self._destinations.get(key)) is not None:
+            if not handler.needs_place:
+                return saved_reply(key, handler, await handler.save(rest))
+            note_id = await self._require_notes().create(rest, hashtags(rest))
+            return places_reply(note_id, rest, handler, await handler.places())
         notes = self._require_notes()
         note_id = await notes.create(text, hashtags(text))
+        if self._destinations:
+            return choose_reply(note_id, text, self._destinations, NOTE_SAVED)
         note = await notes.note(note_id)
         return note_reply(note, NOTE_SAVED) if note is not None else Reply(NOTE_SAVED)
+
+    async def _note_text(self, note_id: str) -> str | None:
+        """
+        Текст записи «Входящих» для раздела; None, если записи нет
+        """
+        note = await self._require_notes().note(note_id)
+        return None if note is None else joined(note.get("title"), note.get("body"))
+
+    def _handler(self, code: str) -> tuple[Destination, DestinationHandler]:
+        """
+        Раздел по коду кнопки; неизвестный код — устаревшая кнопка
+        """
+        try:
+            key = Destination(code)
+        except ValueError as error:
+            raise CallbackError("Неизвестный раздел") from error
+        if (handler := self._destinations.get(key)) is None:
+            raise SectionUnavailableError(SECTION_OFF)
+        return key, handler
+
+    async def _show_choice(self, request: Request, callback: Callback) -> str | None:
+        """
+        Показать выбор раздела для записи «Входящих» в том же сообщении
+        """
+        note_id = unpack_id(callback.arg(0))
+        if (text := await self._note_text(note_id)) is None:
+            return NOTE_GONE
+        reply = choose_reply(note_id, text, self._destinations, CHOOSE_INTRO)
+        await self._messenger.edit(request.token, request.incoming.chat, reply)
+        return None
+
+    async def _move_note(self, request: Request, callback: Callback) -> str | None:
+        """
+        Переложить запись «Входящих» в раздел или предложить выбрать место внутри него
+        """
+        note_id = unpack_id(callback.arg(0))
+        key, handler = self._handler(callback.arg(1))
+        if (text := await self._note_text(note_id)) is None:
+            return NOTE_GONE
+        if handler.needs_place:
+            reply = places_reply(note_id, text, handler, await handler.places())
+            await self._messenger.edit(request.token, request.incoming.chat, reply)
+            return None
+        return await self._file(request, note_id, text, key, handler, None)
+
+    async def _move_note_to_place(self, request: Request, callback: Callback) -> str | None:
+        """
+        Переложить запись «Входящих» в выбранное место планов развития
+        """
+        note_id, place_id = unpack_id(callback.arg(0)), unpack_id(callback.arg(1))
+        key, handler = self._handler(Destination.ROADMAP)
+        if (text := await self._note_text(note_id)) is None:
+            return NOTE_GONE
+        return await self._file(request, note_id, text, key, handler, place_id)
+
+    async def _file(
+        self,
+        request: Request,
+        note_id: str,
+        text: str,
+        key: Destination,
+        handler: DestinationHandler,
+        place_id: str | None,
+    ) -> str:
+        """
+        Сохранить текст в раздел, затем убрать его из «Входящих» и показать итог
+
+        Порядок защищает от потери: при сбое удаления запись останется в обоих местах.
+        """
+        saved = await handler.save(text, place_id)
+        await self._require_notes().delete(note_id)
+        await self._messenger.edit(
+            request.token, request.incoming.chat, saved_reply(key, handler, saved)
+        )
+        return "Готово"
+
+    async def _undo(self, request: Request, callback: Callback) -> str | None:
+        """
+        «Не туда»: вернуть запись во «Входящие» и снова предложить разделы
+
+        Запись сначала сохраняется во «Входящие» и только потом удаляется из раздела.
+        """
+        key, handler = self._handler(callback.arg(0))
+        record_id = unpack_id(callback.arg(1))
+        if (text := await handler.text_of(record_id, callback.args[2:])) is None:
+            return RECORD_GONE
+        note_id = await self._require_notes().create(text, hashtags(text))
+        await handler.remove(record_id)
+        reply = choose_reply(note_id, text, self._destinations, NOTE_RETURNED)
+        await self._messenger.edit(request.token, request.incoming.chat, reply)
+        return NOTE_RETURNED
 
     async def _recent_notes(self, request: Request, argument: str) -> Reply:
         """

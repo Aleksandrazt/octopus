@@ -1,0 +1,350 @@
+"""
+Разделы, куда бот кладёт быструю запись: трекер, заметки, покупки, дневник, план дня и планы
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+from typing import Any, Final
+
+from services.telegram.callbacks import Action, pack_day, unpack_day
+from services.telegram.capture import Capture, Destination
+from services.telegram.contracts import (
+    DestinationHandler,
+    Diary,
+    Notes,
+    Place,
+    Planner,
+    Roadmap,
+    Saved,
+    SectionUnavailableError,
+    Tracker,
+    Wishlist,
+)
+from services.telegram.notes_views import hashtags, note_heading
+
+PLANNED_STATUS: Final = "planned"
+# Пункт плана развития длиннее не принимает сервис Roadmap
+ROADMAP_TEXT_LIMIT: Final = 2000
+NO_ROADMAP_SECTIONS: Final = "В планах развития нет разделов: добавь раздел в приложении"
+ROADMAP_TEXT_TOO_LONG: Final = (
+    f"Пункт плана длиннее {ROADMAP_TEXT_LIMIT} символов: сократи запись во «Входящих»"
+)
+
+
+class BaseDestination:
+    """
+    Раздел без выбора места внутри; наследник задаёт подписи, сохранение и возврат
+    """
+
+    label: str
+    target: str
+    needs_place = False
+    open_action: Action | None = None
+
+    async def places(self) -> Sequence[Place]:
+        """
+        Место выбирать не нужно
+        """
+        return ()
+
+
+class TrackerDestination(BaseDestination):
+    """
+    Позиция трекера в статусе «Хочу»: название, комментарий и кто посоветовал
+    """
+
+    open_action = Action.ITEM
+
+    def __init__(self, tracker: Tracker, kind: str, label: str) -> None:
+        """
+        Запомнить трекер, вид позиции и подпись кнопки
+        """
+        self._tracker = tracker
+        self._kind = kind
+        self.label = label
+        self.target = f"в трекер, «Хочу» · {label}"
+
+    async def save(self, text: str, place_id: str | None = None) -> Saved:
+        """
+        Добавить позицию: название до первой запятой, остальное — комментарий
+        """
+        capture = Capture.parse(text)
+        fields: dict[str, Any] = {
+            "kind": self._kind,
+            "title": capture.title,
+            "status": PLANNED_STATUS,
+        }
+        if capture.details:
+            fields["comment"] = capture.details
+        if capture.recommended_by:
+            fields["recommended_by"] = capture.recommended_by
+        return Saved(await self._tracker.add(fields), capture.title)
+
+    async def text_of(self, record_id: str, context: Sequence[str] = ()) -> str | None:
+        """
+        Текст из названия и комментария позиции
+        """
+        item = await self._tracker.item(record_id)
+        return None if item is None else joined(item.get("title"), item.get("comment"))
+
+    async def remove(self, record_id: str) -> bool:
+        """
+        Удалить позицию
+        """
+        return await self._tracker.delete(record_id)
+
+
+class NoteDestination(BaseDestination):
+    """
+    Идея или цель в заметках; #слова становятся тегами
+    """
+
+    open_action = Action.NOTE
+
+    def __init__(self, notes: Notes, kind: str, label: str, target: str) -> None:
+        """
+        Запомнить заметки, вид записи и подписи
+        """
+        self._notes = notes
+        self._kind = kind
+        self.label = label
+        self.target = target
+
+    async def save(self, text: str, place_id: str | None = None) -> Saved:
+        """
+        Создать запись нужного вида
+        """
+        note_id = await self._notes.create(text, hashtags(text), self._kind)
+        return Saved(note_id, note_heading({"body": text}))
+
+    async def text_of(self, record_id: str, context: Sequence[str] = ()) -> str | None:
+        """
+        Заголовок и текст записи
+        """
+        note = await self._notes.note(record_id)
+        return None if note is None else joined(note.get("title"), note.get("body"))
+
+    async def remove(self, record_id: str) -> bool:
+        """
+        Удалить запись
+        """
+        return await self._notes.delete(record_id)
+
+
+class PurchaseDestination(BaseDestination):
+    """
+    Планируемая покупка: название и подробности
+    """
+
+    label = "🛒 Покупка"
+    target = "в покупки"
+
+    def __init__(self, wishlist: Wishlist) -> None:
+        """
+        Запомнить покупки
+        """
+        self._wishlist = wishlist
+
+    async def save(self, text: str, place_id: str | None = None) -> Saved:
+        """
+        Добавить покупку: название до первой запятой, остальное — описание
+        """
+        capture = Capture.parse(text)
+        return Saved(await self._wishlist.add(capture.title, capture.details), capture.title)
+
+    async def text_of(self, record_id: str, context: Sequence[str] = ()) -> str | None:
+        """
+        Текст из названия и описания покупки
+        """
+        item = await self._wishlist.item(record_id)
+        return None if item is None else joined(item.get("title"), item.get("description"))
+
+    async def remove(self, record_id: str) -> bool:
+        """
+        Удалить покупку
+        """
+        return await self._wishlist.delete(record_id)
+
+
+class DiaryDestination(BaseDestination):
+    """
+    Запись в дневнике за сегодня
+    """
+
+    label = "📔 Дневник"
+    target = "в дневник за сегодня"
+
+    def __init__(self, diary: Diary, today: Callable[[], date]) -> None:
+        """
+        Запомнить дневник и то, как узнать сегодняшнюю дату
+        """
+        self._diary = diary
+        self._today = today
+
+    async def save(self, text: str, place_id: str | None = None) -> Saved:
+        """
+        Добавить запись с текстом как есть
+        """
+        return Saved(await self._diary.add(self._today(), text), Capture.parse(text).title)
+
+    async def text_of(self, record_id: str, context: Sequence[str] = ()) -> str | None:
+        """
+        Заголовок и текст записи дневника
+        """
+        entry = await self._diary.entry(record_id)
+        return None if entry is None else joined(entry.get("title"), entry.get("text"))
+
+    async def remove(self, record_id: str) -> bool:
+        """
+        Удалить запись
+        """
+        return await self._diary.delete(record_id)
+
+
+class DayPlanDestination(BaseDestination):
+    """
+    Дело в плане на сегодня: название и подробности в заметке дела
+    """
+
+    label = "📅 Дело на сегодня"
+    target = "в план на сегодня"
+
+    def __init__(self, planner: Planner, today: Callable[[], date], tz: str) -> None:
+        """
+        Запомнить план дня, сегодняшнюю дату и часовой пояс
+        """
+        self._planner = planner
+        self._today = today
+        self._tz = tz
+
+    async def save(self, text: str, place_id: str | None = None) -> Saved:
+        """
+        Добавить дело в конец сегодняшнего дня; день запоминается для «Не туда»
+        """
+        capture = Capture.parse(text)
+        day = self._today()
+        item_id = await self._planner.add_item(day, capture.title, capture.details)
+        return Saved(item_id, capture.title, (pack_day(day),))
+
+    async def text_of(self, record_id: str, context: Sequence[str] = ()) -> str | None:
+        """
+        Название и заметка дела; дело ищется в дне из кнопки, а без него — в сегодняшнем
+        """
+        day = unpack_day(context[0]) if context else self._today()
+        plan = await self._planner.day(day, self._tz)
+        items = plan.get("items") or []
+        item = next((item for item in items if str(item.get("id_")) == record_id), None)
+        return None if item is None else joined(item.get("title"), item.get("notes"))
+
+    async def remove(self, record_id: str) -> bool:
+        """
+        Удалить дело
+        """
+        return await self._planner.delete_item(record_id)
+
+
+class RoadmapDestination:
+    """
+    Пункт планов развития в разделе, выбранном кнопкой
+    """
+
+    label = "🧭 План развития"
+    target = "в планы развития"
+    needs_place = True
+    open_action: Action | None = None
+
+    def __init__(self, roadmap: Roadmap) -> None:
+        """
+        Запомнить планы развития
+        """
+        self._roadmap = roadmap
+
+    async def places(self) -> Sequence[Place]:
+        """
+        Разделы планов на выбор
+        """
+        return await self._roadmap.places()
+
+    async def save(self, text: str, place_id: str | None = None) -> Saved:
+        """
+        Добавить пункт в выбранный раздел; без раздела или слишком длинный текст — отказ
+        """
+        if place_id is None:
+            raise SectionUnavailableError(NO_ROADMAP_SECTIONS)
+        if len(text) > ROADMAP_TEXT_LIMIT:
+            raise SectionUnavailableError(ROADMAP_TEXT_TOO_LONG)
+        return Saved(await self._roadmap.add(place_id, text), Capture.parse(text).title)
+
+    async def text_of(self, record_id: str, context: Sequence[str] = ()) -> str | None:
+        """
+        Текст пункта
+        """
+        return await self._roadmap.item_text(record_id)
+
+    async def remove(self, record_id: str) -> bool:
+        """
+        Удалить пункт
+        """
+        return await self._roadmap.delete(record_id)
+
+
+def joined(title: object, details: object) -> str:
+    """
+    Текст записи из названия и подробностей, как его можно продиктовать заново
+    """
+    parts = [str(part).strip() for part in (title, details) if part and str(part).strip()]
+    return ", ".join(parts)
+
+
+# Виды позиций трекера и подписи их кнопок
+TRACKER_KINDS: Final[Mapping[Destination, tuple[str, str]]] = {
+    Destination.MOVIE: ("movie", "🎬 Фильм"),
+    Destination.SERIES: ("series", "📺 Сериал"),
+    Destination.ANIME: ("anime", "🍥 Аниме"),
+    Destination.CARTOON: ("cartoon", "🧸 Мультфильм"),
+    Destination.BOOK: ("book", "📚 Книга"),
+    Destination.GAME: ("game", "🎮 Игра"),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Sections:
+    """
+    Подключённые к боту разделы; None — адрес раздела не настроен
+    """
+
+    tracker: Tracker | None = None
+    notes: Notes | None = None
+    wishlist: Wishlist | None = None
+    diary: Diary | None = None
+    planner: Planner | None = None
+    roadmap: Roadmap | None = None
+
+
+def destinations(
+    sections: Sections, today: Callable[[], date], tz: str
+) -> dict[Destination, DestinationHandler]:
+    """
+    Реестр разделов для быстрой записи в порядке кнопок; ненастроенные разделы пропущены
+    """
+    registry: dict[Destination, DestinationHandler] = {}
+    if sections.tracker is not None:
+        for key, (kind, label) in TRACKER_KINDS.items():
+            registry[key] = TrackerDestination(sections.tracker, kind, label)
+    if sections.notes is not None:
+        registry[Destination.IDEA] = NoteDestination(
+            sections.notes, "idea", "💡 Идея", "в заметки идеей"
+        )
+        registry[Destination.GOAL] = NoteDestination(
+            sections.notes, "goal", "🎯 Цель", "в заметки целью"
+        )
+    if sections.wishlist is not None:
+        registry[Destination.PURCHASE] = PurchaseDestination(sections.wishlist)
+    if sections.diary is not None:
+        registry[Destination.DIARY] = DiaryDestination(sections.diary, today)
+    if sections.planner is not None:
+        registry[Destination.DAY] = DayPlanDestination(sections.planner, today, tz)
+    if sections.roadmap is not None:
+        registry[Destination.ROADMAP] = RoadmapDestination(sections.roadmap)
+    return registry
