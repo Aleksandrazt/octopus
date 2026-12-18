@@ -3,6 +3,7 @@
 """
 
 import json
+import re
 import tarfile
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
@@ -16,6 +17,8 @@ FORMAT_VERSION: Final = 1
 DATABASE_NAME: Final = "database.dump"
 SECRETS_DIR: Final = "secrets"
 FILES_DIR: Final = "files"
+# Имя раздела — имя каталога тома; точки и разделители пути не допускаются
+SECTION_NAME: Final = re.compile(r"[a-z0-9_-]+")
 
 
 class ArchiveError(Exception):
@@ -55,15 +58,26 @@ class Manifest:
                 raise ArchiveError("Архив не является копией «Осьминога»")
             if raw.get("version") != FORMAT_VERSION:
                 raise ArchiveError(f"Версия формата копии {raw.get('version')} не поддерживается")
+            sections = {name: SectionStats(**stats) for name, stats in raw["sections"].items()}
+            _check_section_names(sections)
             return cls(
                 created_at=raw["created_at"],
                 database=raw["database"],
                 postgres_version=raw["postgres_version"],
                 secrets=SectionStats(**raw["secrets"]),
-                sections={name: SectionStats(**stats) for name, stats in raw["sections"].items()},
+                sections=sections,
             )
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise ArchiveError(f"Опись копии повреждена: {error}") from error
+
+
+def _check_section_names(sections: Mapping[str, SectionStats]) -> None:
+    """
+    Отклонить опись с именем раздела, которое выводит за каталог томов
+    """
+    invalid = sorted(name for name in sections if not SECTION_NAME.fullmatch(name))
+    if invalid:
+        raise ArchiveError(f"Недопустимые имена разделов в описи: {', '.join(map(repr, invalid))}")
 
 
 @dataclass(frozen=True, slots=True)

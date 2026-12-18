@@ -32,6 +32,7 @@ from services.common.errors import (
     bad_request_response,
     integration_error_response,
 )
+from services.common.file_responses import image_response
 from services.common.files import LocalFileStorage, UploadError
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
@@ -214,10 +215,9 @@ async def illustration_content(
     """
     Отдать файл картинки
     """
-    content = await service.illustration_content(illustration_id)
-    if content is None:
-        raise not_found(ILLUSTRATION_NOT_FOUND)
-    return FileResponse(content.path, media_type=content.content_type)
+    return image_response(
+        await service.illustration_content(illustration_id), ILLUSTRATION_NOT_FOUND
+    )
 
 
 @router.patch("/illustrations/{illustration_id}")

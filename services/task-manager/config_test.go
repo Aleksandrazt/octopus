@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
@@ -61,5 +63,34 @@ func TestReadTimeout(t *testing.T) {
 				t.Fatalf("получено %v, ожидалось %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestLoadConfigReadsSecrets проверяет чтение пароля Redis и токена Worker из переменных и файлов
+func TestLoadConfigReadsSecrets(t *testing.T) {
+	tokenFile := filepath.Join(t.TempDir(), "worker_token")
+	if err := os.WriteFile(tokenFile, []byte("worker-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REDIS_PASSWORD", "redis-secret")
+	t.Setenv("WORKER_TOKEN", "")
+	t.Setenv("WORKER_TOKEN_FILE", tokenFile)
+
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.redisPassword != "redis-secret" || cfg.workerToken != "worker-secret" {
+		t.Fatalf("получено redis=%q worker=%q", cfg.redisPassword, cfg.workerToken)
+	}
+}
+
+// TestLoadConfigRejectsMissingSecretFile проверяет ошибку, если указанный файл секрета не прочитать
+func TestLoadConfigRejectsMissingSecretFile(t *testing.T) {
+	t.Setenv("REDIS_PASSWORD", "")
+	t.Setenv("REDIS_PASSWORD_FILE", filepath.Join(t.TempDir(), "missing"))
+
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("ожидалась ошибка чтения файла секрета")
 	}
 }

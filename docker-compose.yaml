@@ -49,6 +49,7 @@ services:
         <<: *python-service
         environment:
             <<: *verification-timeouts
+            CREDENTIALS_TOKEN_FILE: /run/octopus/secrets/gateway_credentials_token
         build:
             context: .
             dockerfile: ./services/images/python/Dockerfile
@@ -62,6 +63,18 @@ services:
             - *blocks-env
             - path: ./services/gateway/.env
               required: false
+        # Токен Credentials, с которым Gateway передаёт запросы пользователя
+        volumes:
+            - secrets-gateway:/run/octopus/secrets:ro
+        depends_on:
+            secrets-init:
+                condition: service_completed_successfully
+        networks:
+            - frontend
+            - apps
+            - secrets-access
+            - tasks
+            - gateway-outside
 
     development:
         <<: *python-service
@@ -84,6 +97,12 @@ services:
         volumes:
             - secrets-development:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
+        networks:
+            - apps
+            - secrets-access
+            - tasks
+            - database
+            - development-outside
 
     workflow:
         <<: *python-service
@@ -91,6 +110,7 @@ services:
             <<: [*verification-timeouts, *database]
             DB_USER: workflow
             DB_PASSWORD_FILE: /run/octopus/secrets/workflow_db_password
+            REDIS_PASSWORD_FILE: /run/octopus/secrets/redis_password
         volumes:
             - secrets-workflow:/run/octopus/secrets:ro
         build:
@@ -107,6 +127,10 @@ services:
             <<: *postgres-dependency
             redis:
                 condition: service_healthy
+        networks:
+            - apps
+            - queue
+            - database
 
     publications:
         <<: *python-service
@@ -129,6 +153,9 @@ services:
             - publication_files:/var/lib/octopus/files
             - secrets-publications:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
+        networks:
+            - apps
+            - database
 
     diary:
         <<: *python-service
@@ -150,6 +177,9 @@ services:
             - diary_files:/var/lib/octopus/files
             - secrets-diary:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
+        networks:
+            - apps
+            - database
 
     wishlist:
         <<: *python-service
@@ -170,6 +200,9 @@ services:
         volumes:
             - secrets-wishlist:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
+        networks:
+            - apps
+            - database
 
     # Заметки, идеи и личные долгосрочные планы с шагами
     notes:
@@ -192,6 +225,9 @@ services:
         volumes:
             - secrets-notes:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
+        networks:
+            - apps
+            - database
 
     # Личный музей: понравившиеся работы с изображениями и залы-подборки
     museum:
@@ -214,6 +250,9 @@ services:
             - museum_files:/var/lib/octopus/files
             - secrets-museum:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
+        networks:
+            - apps
+            - database
 
     # Здоровье и уход: расписание ухода за кожей, лекарства и витамины с отметками, рецепты
     care:
@@ -235,6 +274,9 @@ services:
         volumes:
             - secrets-care:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
+        networks:
+            - apps
+            - database
 
     # Трекер фильмов, сериалов, игр и книг. Кнопка «Добавить в дневник» пишет в Diary
     # через DIARY_URL; без него трекер работает сам по себе
@@ -247,6 +289,10 @@ services:
             args:
                 SERVICE: tracker
                 SYSTEM_PACKAGES: ffmpeg
+        # ffmpeg разбирает загруженные файлы: лимиты не дают ему занять всю машину
+        mem_limit: ${TRACKER_MEM_LIMIT:-4g}
+        cpus: ${TRACKER_CPUS:-2}
+        pids_limit: ${TRACKER_PIDS_LIMIT:-512}
         env_file:
             - ./services/tracker/.env.example
             - *blocks-env
@@ -262,6 +308,10 @@ services:
             - ${TRACKER_MEDIA_DIR:-tracker_media}:/var/lib/octopus/media
             - secrets-tracker:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
+        networks:
+            - apps
+            - database
+            - watch
 
     # Планы на день: свои дела, регулярные дела, события календаря iCloud и подсказки
     # из трекера, публикаций и планов проекта. Apple ID и пароль приложения берутся из Credentials
@@ -289,6 +339,11 @@ services:
             <<: *postgres-dependency
             credentials:
                 condition: service_healthy
+        networks:
+            - apps
+            - secrets-access
+            - database
+            - planner-outside
 
     # Бот Telegram: отвечает только пользователям из Credentials, получает события длинным
     # опросом без открытого порта и шлёт в чат план дня и карточки трекера
@@ -315,10 +370,15 @@ services:
                 condition: service_completed_successfully
             credentials:
                 condition: service_healthy
+        networks:
+            - apps
+            - secrets-access
+            - telegram-outside
 
     # Просмотр больших файлов трекера с телефона по подписанной ссылке из бота.
-    # Единственный сервис, открытый в домашнюю сеть: без действующей ссылки отвечает 404.
-    # WATCH_BIND=127.0.0.1 закрывает его снова
+    # По умолчанию слушает только 127.0.0.1; в домашнюю сеть или VPN его открывает явный
+    # WATCH_BIND с адресом компьютера в этой сети. Без действующей ссылки отвечает 404.
+    # Ссылка работает как пароль, поэтому журнал запросов uvicorn выключен
     telegram-watch:
         <<: *python-service
         build:
@@ -335,8 +395,9 @@ services:
             - 0.0.0.0
             - --port
             - "8000"
+            - --no-access-log
         ports:
-            - "${WATCH_BIND:-0.0.0.0}:${WATCH_PORT:-8090}:8000"
+            - "${WATCH_BIND:-127.0.0.1}:${WATCH_PORT:-8090}:8000"
         # Свои файлы вместо .env бота: открытому в сеть сервису настройки бота не нужны
         env_file:
             - ./services/telegram/watch.env.example
@@ -350,6 +411,9 @@ services:
         depends_on:
             secrets-init:
                 condition: service_completed_successfully
+        networks:
+            - watch
+            - watch-public
 
     # Планы проекта в PostgreSQL; docs/progress.md подключён только для переноса планов в базу
     roadmap:
@@ -372,6 +436,9 @@ services:
             - roadmap_files:/var/lib/octopus/files
             - secrets-roadmap:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
+        networks:
+            - apps
+            - database
 
     credentials:
         <<: *python-service
@@ -394,6 +461,9 @@ services:
         volumes:
             - secrets-credentials:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
+        networks:
+            - secrets-access
+            - credentials-database
 
     execution-worker:
         <<: *python-service
@@ -416,20 +486,28 @@ services:
             GIT_CONFIG_KEY_3: core.filemode
             GIT_CONFIG_VALUE_3: "false"
             # Ключи SSH хоста из GIT_SSH_DIR (~/.ssh Worker) для fetch, pull и push. Чужой
-            # config хоста не читается, сервер проверяется по known_hosts хоста, новый
-            # запоминается только на время жизни контейнера. Пароль к ключу не запрашивается
+            # config хоста не читается, сервер проверяется только по known_hosts хоста:
+            # незнакомый сервер отклоняется, его ключ добавляют на хосте (docs/local-development.md).
+            # Пароль к ключу не запрашивается
             GIT_SSH_COMMAND: >-
                 ssh -F /dev/null -o BatchMode=yes
-                -o "UserKnownHostsFile=~/.ssh/known_hosts /tmp/known_hosts"
-                -o StrictHostKeyChecking=accept-new
+                -o UserKnownHostsFile=/home/worker/.ssh/known_hosts
+                -o StrictHostKeyChecking=yes
+                -o UpdateHostKeys=no
+            # Задачи принимаются только с токеном Task Manager
+            WORKER_TOKEN_FILE: /run/octopus/secrets/worker_token
         build:
             context: .
             dockerfile: ./services/execution_worker/Dockerfile
+        # git и хуки репозиториев выполняются здесь: лимиты сдерживают зависший или вредный процесс
+        mem_limit: ${WORKER_MEM_LIMIT:-2g}
+        cpus: ${WORKER_CPUS:-2}
+        pids_limit: ${WORKER_PIDS_LIMIT:-512}
         env_file:
             - ./services/execution_worker/.env.example
             - path: ./services/execution_worker/.env
               required: false
-        # Токен Credentials с доступом только к наборам env проектов
+        # Токен Credentials с доступом только к наборам env проектов и токен задач
         volumes:
             - secrets-execution-worker:/run/octopus/secrets:ro
             # Незаданный слот монтирует пустую заглушку, Worker его пропускает
@@ -441,11 +519,20 @@ services:
         depends_on:
             secrets-init:
                 condition: service_completed_successfully
+        networks:
+            - tasks
+            - secrets-access
+            - execution-worker-outside
 
     # go сервисы
     task-manager:
         environment:
             <<: *worker-timeouts
+            REDIS_PASSWORD_FILE: /run/octopus/secrets/redis_password
+            WORKER_TOKEN_FILE: /run/octopus/secrets/worker_token
+        # Пароль Redis и токен, с которым задачи уходят в Worker
+        volumes:
+            - secrets-task-manager:/run/octopus/secrets:ro
         build:
             context: .
             dockerfile: ./services/images/go/Dockerfile
@@ -457,6 +544,8 @@ services:
             - path: ./services/task-manager/.env
               required: false
         depends_on:
+            secrets-init:
+                condition: service_completed_successfully
             redis:
                 condition: service_healthy
             execution-worker:
@@ -470,6 +559,9 @@ services:
             retries: 3
             start_period: 5s
         stop_grace_period: 15s
+        networks:
+            - tasks
+            - queue
 
     # Веб-интерфейс: собранный фронтенд и прокси /api в Gateway
     web:
@@ -488,11 +580,15 @@ services:
             timeout: 3s
             retries: 3
             start_period: 5s
+        networks:
+            - frontend
+            - web-outside
 
     # хранилища
     # Одноразовый запуск: создаёт недостающие пароли, мастер-ключ и токены в томе secrets
     # и раскладывает каждому сервису в его том secrets-<сервис> только нужные ему файлы.
-    # Значения из .env в корне используются только при первом создании файла
+    # Значения из .env в корне используются только при первом создании файла. Каталоги,
+    # куда exporter дописывает ключи Credentials, отдаются пользователю сервисов 10001
     secrets-init:
         build:
             context: .
@@ -514,11 +610,15 @@ services:
             - secrets-development:/run/octopus/services/development
             - secrets-diary:/run/octopus/services/diary
             - secrets-execution-worker:/run/octopus/services/execution-worker
+            - secrets-gateway:/run/octopus/services/gateway
             - secrets-museum:/run/octopus/services/museum
             - secrets-notes:/run/octopus/services/notes
             - secrets-planner:/run/octopus/services/planner
+            - secrets-postgres:/run/octopus/services/postgres
             - secrets-publications:/run/octopus/services/publications
+            - secrets-redis:/run/octopus/services/redis
             - secrets-roadmap:/run/octopus/services/roadmap
+            - secrets-task-manager:/run/octopus/services/task-manager
             - secrets-telegram:/run/octopus/services/telegram
             - secrets-telegram-watch:/run/octopus/services/telegram-watch
             - secrets-tracker:/run/octopus/services/tracker
@@ -547,12 +647,19 @@ services:
             postgres:
                 condition: service_healthy
         restart: "no"
+        networks:
+            - database
 
+    # Разовый запуск от root: восстановление заменяет файлы в томах независимо от их
+    # владельца и отдаёт их пользователю сервисов 10001, см. docs/backup.md
     backup:
         build:
             context: .
             dockerfile: ./services/images/backup/Dockerfile
         profiles: ["tools"]
+        mem_limit: ${BACKUP_MEM_LIMIT:-1g}
+        cpus: ${BACKUP_CPUS:-1}
+        pids_limit: ${BACKUP_PIDS_LIMIT:-128}
         environment:
             DB_HOST: postgres
             DB_PORT: "5432"
@@ -573,14 +680,21 @@ services:
             postgres:
                 condition: service_healthy
         restart: "no"
+        networks:
+            - database
 
-    # Перенос данных блоков между стендами без дублей, см. docs/export.md
+    # Перенос данных блоков между стендами без дублей, см. docs/export.md.
+    # Работает от пользователя сервисов 10001: каталоги секретов, куда он дописывает
+    # ключи Credentials, отдаёт ему secrets-init
     exporter:
         <<: *python-service
         build:
             context: .
             dockerfile: ./services/images/exporter/Dockerfile
         command: ["serve"]
+        mem_limit: ${EXPORTER_MEM_LIMIT:-2g}
+        cpus: ${EXPORTER_CPUS:-1}
+        pids_limit: ${EXPORTER_PIDS_LIMIT:-256}
         environment:
             DB_HOST: postgres
             DB_PORT: "5432"
@@ -602,13 +716,18 @@ services:
             - publication_files:/var/lib/octopus/volumes/publications
             - museum_files:/var/lib/octopus/volumes/museum
             - roadmap_files:/var/lib/octopus/volumes/roadmap
-            # Код для сборки установщика: только чтение, в установщик идёт git archive HEAD
+            # Код для сборки установщика: только чтение, в установщик идёт git archive HEAD.
+            # Нужна вся рабочая копия, а не только .git: git status проверяет, что в ней нет
+            # незакоммиченных изменений, которые не попадут в установщик
             - .:/repo:ro
         depends_on:
             secrets-init:
                 condition: service_completed_successfully
             postgres:
                 condition: service_healthy
+        networks:
+            - apps
+            - database
 
     postgres:
         image: postgres:18-alpine
@@ -618,9 +737,10 @@ services:
             POSTGRES_PASSWORD_FILE: /run/octopus/secrets/postgres_password
         ports:
             - "127.0.0.1:15432:5432"
+        # Из секретов PostgreSQL нужен только пароль администратора: свой том с одним файлом
         volumes:
             - postgres_data:/var/lib/postgresql
-            - secrets:/run/octopus/secrets:ro
+            - secrets-postgres:/run/octopus/secrets:ro
         depends_on:
             secrets-init:
                 condition: service_completed_successfully
@@ -633,27 +753,39 @@ services:
             retries: 5
             start_period: 10s
         stop_grace_period: 30s
+        networks:
+            - database
+            - credentials-database
+            - postgres-outside
+    # Пароль из тома secrets-redis передаётся в конфигурации через stdin (аргумент «-»
+    # стоит первым: entrypoint дописывает модули в конец), а не в аргументах процесса.
+    # docker-entrypoint.sh, как и без sh, запускает сервер от пользователя redis
     redis:
         image: redis:8.4-alpine
         command:
-            - redis-server
-            - --appendonly
-            - "yes"
-            - --appendfsync
-            - everysec
-            - --maxmemory-policy
-            - noeviction
+            - sh
+            - -c
+            - |
+              exec docker-entrypoint.sh redis-server - --appendonly yes --appendfsync everysec --maxmemory-policy noeviction <<CONFIG
+              requirepass $$(cat /run/octopus/secrets/redis_password)
+              CONFIG
         volumes:
             - redis_data:/data
+            - secrets-redis:/run/octopus/secrets:ro
+        depends_on:
+            secrets-init:
+                condition: service_completed_successfully
         healthcheck:
             test:
                 - CMD-SHELL
-                - 'test "$$(redis-cli ping)" = PONG'
+                - 'test "$$(REDISCLI_AUTH="$$(cat /run/octopus/secrets/redis_password)" redis-cli --no-auth-warning ping)" = PONG'
             interval: 10s
             timeout: 3s
             retries: 5
             start_period: 5s
         stop_grace_period: 30s
+        networks:
+            - queue
 
 volumes:
     # Пароли, мастер-ключ Credentials и токены сервисов; удаление тома теряет доступ к данным
@@ -664,11 +796,15 @@ volumes:
     secrets-development:
     secrets-diary:
     secrets-execution-worker:
+    secrets-gateway:
     secrets-museum:
     secrets-notes:
     secrets-planner:
+    secrets-postgres:
     secrets-publications:
+    secrets-redis:
     secrets-roadmap:
+    secrets-task-manager:
     secrets-telegram:
     secrets-telegram-watch:
     secrets-tracker:
@@ -682,3 +818,43 @@ volumes:
     publication_files:
     museum_files:
     roadmap_files:
+
+# Сети по реальным связям сервисов. internal: true — без выхода в интернет и без
+# публикации портов, поэтому у сервисов с портами или внешними API есть ещё своя сеть
+# <сервис>-outside
+networks:
+    # Web UI → Gateway
+    frontend:
+        internal: true
+    # Gateway и прикладные сервисы, которые вызывают друг друга по *_URL
+    apps:
+        internal: true
+    # Credentials и только его потребители: Gateway, Development, Worker, Planner, Telegram
+    secrets-access:
+        internal: true
+    # Gateway, Task Manager и Execution Worker; Development — источник проектов для Worker
+    tasks:
+        internal: true
+    # Redis и его клиенты: Workflow и Task Manager
+    queue:
+        internal: true
+    # PostgreSQL, сервисы с ролями в базе, db-init, backup и exporter
+    database:
+        internal: true
+    # Credentials ходит в базу по своей сети: соседи по общей сети базы его не видят
+    credentials-database:
+        internal: true
+    # Сервис просмотра видит только трекер
+    watch:
+        internal: true
+    # Выход в интернет и опубликованные порты: у каждого сервиса своя сеть без соседей.
+    # Общая внешняя сеть давала бы второй адрес того же имени, недоступный соседям
+    development-outside:
+    execution-worker-outside:
+    gateway-outside:
+    planner-outside:
+    postgres-outside:
+    telegram-outside:
+    web-outside:
+    # Порт сервиса просмотра, открываемый в домашнюю сеть: отдельная сеть без соседей
+    watch-public:

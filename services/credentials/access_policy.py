@@ -12,6 +12,10 @@ from services.common.constant.enums import Service
 
 # Сервисы с узким доступом: только наборы env проектов, обычные записи им не выдаются
 ENV_SET_READERS: Final = frozenset({Service.EXECUTION_WORKER.value})
+# Gateway передаёт запросы пользователя: ему открыты пользовательские маршруты, а не /internal
+GATEWAY_SERVICE: Final = "gateway"
+# Эти сервисы не получают значения записей через /internal/secrets
+NO_SERVICE_VALUES: Final = ENV_SET_READERS | {GATEWAY_SERVICE}
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,7 +65,7 @@ class ServiceAccess:
         """
         Сообщить, разрешено ли сервису читать значение записи
         """
-        return service not in ENV_SET_READERS and service in allowed_services
+        return service not in NO_SERVICE_VALUES and service in allowed_services
 
     @staticmethod
     def reads_env_sets(service: str) -> bool:
@@ -69,3 +73,10 @@ class ServiceAccess:
         Сообщить, может ли сервис читать и записывать наборы env проектов
         """
         return service in ENV_SET_READERS
+
+    @staticmethod
+    def is_gateway(service: str) -> bool:
+        """
+        Сообщить, что запрос пришёл от Gateway, то есть от пользователя
+        """
+        return service == GATEWAY_SERVICE

@@ -9,6 +9,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
+from services.common.backup_format.volumes import FILES_OWNER
 from services.secrets_init.specs import (
     CREDENTIALS_CONSUMERS,
     SERVICE_TOKENS_FILE,
@@ -75,6 +76,18 @@ class SecretStore:
         Прочитать значение секрета
         """
         return (self.directory / file).read_text("utf-8").strip()
+
+    @staticmethod
+    def grant_writer(directory: Path, owner: int = FILES_OWNER) -> None:
+        """
+        Отдать каталог секретов пользователю сервисов, чтобы exporter работал без root
+
+        Файлы остаются у root с режимом 0644: владелец каталога может заменить их
+        переименованием, но не изменить на месте. Без прав root (в тестах) ничего не делает.
+        """
+        if not hasattr(os, "geteuid") or os.geteuid() != 0:
+            return
+        os.chown(directory, owner, owner)
 
     @staticmethod
     def _write(path: Path, value: str) -> None:

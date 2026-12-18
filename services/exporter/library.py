@@ -20,6 +20,11 @@ from services.common.backup_format.storage import BackupStorage
 ARCHIVE_NAME: Final = re.compile(r"^octopus-export-\d{8}-\d{6}(?:-\d+)?\.cexp$")
 INSTALLER_NAME: Final = re.compile(r"^octopus-installer-\d{8}-\d{6}-[0-9a-f]{4,40}(?:-\d+)?\.zip$")
 BUSY_DELETE: Final = "Дождись конца текущего задания: оно может читать этот файл"
+NOT_ARCHIVE: Final = "Файл не является архивом экспорта «Осьминога»"
+# Архив несёт базы и файлы разделов (кадры, фото), но не фильмы трекера
+DEFAULT_MAX_UPLOAD_BYTES: Final = 64 * 1024**3
+# Столько места оставляем свободным, чтобы загрузка не остановила базу и другие сервисы
+FREE_SPACE_RESERVE_BYTES: Final = 1024**3
 
 # Брошенные временные файлы загрузки и сборки установщика старше суток удаляются при запуске
 STALE_AGE: Final = timedelta(days=1)
@@ -65,6 +70,41 @@ class UploadRejectedError(Exception):
     """
 
 
+class UploadTooLargeError(UploadRejectedError):
+    """
+    Загруженный файл больше допустимого размера архива
+    """
+
+
+class NoSpaceError(UploadRejectedError):
+    """
+    На диске не хватает места для загружаемого архива
+    """
+
+
+@dataclass(frozen=True, slots=True)
+class UploadLimit:
+    """
+    Сколько байт можно принять: предел размера архива и свободное место на диске
+    """
+
+    max_bytes: int
+    free_bytes: int
+
+    def check(self, size: int) -> None:
+        """
+        Остановить загрузку, как только принятый размер вышел за предел
+
+        Raises:
+            UploadTooLargeError: архив больше настроенного предела
+            NoSpaceError: архив не помещается на диск с запасом
+        """
+        if size > self.max_bytes:
+            raise UploadTooLargeError(f"Архив больше {self.max_bytes} байт")
+        if size > self.free_bytes:
+            raise NoSpaceError("На диске не хватает места для архива")
+
+
 @dataclass(frozen=True, slots=True)
 class StoredFile:
     """
@@ -97,13 +137,16 @@ class ExportLibrary:
         storage: BackupStorage,
         clock: Callable[[], datetime],
         busy: Callable[[], bool] = lambda: False,
+        max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
     ) -> None:
         """
-        Запомнить каталог архивов, часы для имён загруженных файлов и признак задания
+        Запомнить каталог архивов, часы для имён загруженных файлов, признак задания
+        и предельный размер загрузки
         """
         self._storage = storage
         self._clock = clock
         self._busy = busy
+        self._max_upload_bytes = max_upload_bytes
 
     @property
     def directory(self) -> Path:
@@ -160,7 +203,7 @@ class ExportLibrary:
         os.close(handle)
         partial = Path(name)
         try:
-            await _receive(partial, chunks)
+            await _receive(partial, chunks, self._upload_limit())
             free = file_kind(filename) is FileKind.ARCHIVE
             path = self.directory / filename if free else self._storage.new_path(self._clock())
             if free and path.exists():
@@ -170,6 +213,13 @@ class ExportLibrary:
             partial.unlink(missing_ok=True)
             raise
         return _stored(path, FileKind.ARCHIVE)
+
+    def _upload_limit(self) -> UploadLimit:
+        """
+        Предел загрузки: настроенный размер и свободное место за вычетом запаса
+        """
+        free = shutil.disk_usage(self.directory).free - FREE_SPACE_RESERVE_BYTES
+        return UploadLimit(self._max_upload_bytes, max(free, 0))
 
     def remove_stale(self) -> list[Path]:
         """
@@ -195,19 +245,26 @@ class ExportLibrary:
         return stale
 
 
-async def _receive(target: Path, chunks: AsyncIterator[bytes]) -> None:
+async def _receive(target: Path, chunks: AsyncIterator[bytes], limit: UploadLimit) -> None:
     """
-    Записать тело запроса в файл и проверить заголовок архива
+    Записать тело запроса в файл, проверив заголовок архива по первым байтам и размер
+
+    Чужой файл и слишком большой архив отклоняются сразу, а не после записи всего тела.
     """
     head = b""
+    size = 0
     with target.open("wb") as output:
         async for chunk in chunks:
             if len(head) < len(MAGIC):
                 head += chunk[: len(MAGIC) - len(head)]
+                if not MAGIC.startswith(head):
+                    raise UploadRejectedError(NOT_ARCHIVE)
+            size += len(chunk)
+            limit.check(size)
             # Запись на диск в потоке: загрузка в гигабайты не останавливает ответы сервиса
             await asyncio.to_thread(output.write, chunk)
     if head != MAGIC:
-        raise UploadRejectedError("Файл не является архивом экспорта «Осьминога»")
+        raise UploadRejectedError(NOT_ARCHIVE)
 
 
 def _describe(path: Path) -> StoredFile | None:

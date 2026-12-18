@@ -4,7 +4,7 @@ import { NavLink } from "react-router";
 import { toast } from "sonner";
 
 import { Button, IconButton, SearchInput, Select } from "@/components/ui";
-import { copyText } from "@/lib/clipboard";
+import { copyText, SECRET_COPY } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/errors";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
@@ -221,7 +221,7 @@ function quickFieldValue(secret: Secret): string | undefined {
 
 async function copyOpenText(text: string, done: string) {
   try {
-    await copyText(text);
+    await copyText(text, SECRET_COPY);
     toast.success(done);
   } catch (error) {
     toast.error(errorText(error, "Не удалось скопировать"));

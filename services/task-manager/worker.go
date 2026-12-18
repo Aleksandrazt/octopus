@@ -16,6 +16,9 @@ import (
 // executePath задаёт путь исполнения команды на воркере
 const executePath = "/execute"
 
+// bearerPrefix начинает заголовок Authorization с токеном Worker
+const bearerPrefix = "Bearer "
+
 // ErrInvalidOutcome сообщает, что воркер вернул исход, не соответствующий контракту
 var ErrInvalidOutcome = errors.New("некорректный исход задачи")
 
@@ -48,6 +51,7 @@ func (r workerResponse) toOutcome(taskID string) (outcome, error) {
 type httpWorker struct {
 	client  *http.Client
 	url     string
+	token   string
 	timeout time.Duration
 }
 
@@ -77,6 +81,9 @@ func (w httpWorker) post(ctx context.Context, command task.Task) ([]byte, error)
 		return nil, fmt.Errorf("формирование запроса к воркеру %s: %w", w.url, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if w.token != "" {
+		req.Header.Set("Authorization", bearerPrefix+w.token)
+	}
 	response, err := w.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("запрос к воркеру: %w", err)

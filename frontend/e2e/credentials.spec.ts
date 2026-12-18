@@ -37,14 +37,21 @@ test.describe("учётные данные", () => {
     await expect(page).toHaveURL(/\/credentials$/);
   });
 
-  test("выгружает записи в JSON и загружает их обратно", async ({ page }) => {
-    await page.getByRole("button", { name: "Экспорт в JSON" }).click();
+  test("выгружает записи в зашифрованный файл и загружает их обратно", async ({ page }) => {
+    const passphrase = "пароль-выгрузки-e2e";
+    await page.getByRole("button", { name: "Экспорт в файл" }).click();
+    const form = page.getByRole("dialog");
+    await form.getByLabel("Пароль файла").fill(passphrase);
+    await form.getByLabel("Пароль ещё раз").fill(passphrase);
     const download = page.waitForEvent("download");
-    await page.getByRole("alertdialog").getByRole("button", { name: "Выгрузить" }).click();
+    await form.getByRole("button", { name: "Выгрузить" }).click();
     const file = await download;
-    expect(file.suggestedFilename()).toMatch(/^credentials-\d{4}-\d{2}-\d{2}\.json$/);
+    expect(file.suggestedFilename()).toMatch(/^credentials-\d{4}-\d{2}-\d{2}\.encrypted\.json$/);
 
     await page.getByLabel("Файл импорта").setInputFiles(await file.path());
+    const unlock = page.getByRole("dialog");
+    await unlock.getByLabel("Пароль файла").fill(passphrase);
+    await unlock.getByRole("button", { name: "Импортировать" }).click();
     await expect(page.getByText("Импорт завершён: создано 0, обновлено 9")).toBeVisible();
   });
 

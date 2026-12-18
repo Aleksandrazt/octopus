@@ -11,7 +11,14 @@ from pydantic import JsonValue
 
 from services.common.constant.enums import TaskStatus
 from services.common.db.transactions import Transactions
-from services.common.schemas.task import Task, TaskInput, TaskState
+from services.common.queue_contract import WorkerTask
+from services.common.schemas.task import (
+    CONFIRMED_TASKS,
+    Task,
+    TaskInput,
+    TaskState,
+    check_confirmation,
+)
 from services.workflow.contracts import (
     OutcomeClassifier,
     Publication,
@@ -29,10 +36,30 @@ from services.workflow.errors import (
 from services.workflow.pause_policy import PausePolicy, fallback_pause_policy, pause_policies
 from services.workflow.run_types import Decision, PauseReason, RunStatus, StepFailure
 from services.workflow.scenario import ScenarioState
-from services.workflow.scenario_models import Scenario
+from services.workflow.scenario_models import Action, Command, LiteralStep, Scenario
 
 LOST_STATE_ERROR: Final = "Состояние опубликованной команды потеряно"
 FINISHED_STATUSES: Final = frozenset({TaskStatus.SUCCEEDED, TaskStatus.FAILED})
+WORKER_TASKS: Final = frozenset(WorkerTask)
+
+
+def check_command(command: Command) -> None:
+    """
+    Пропускает в новый сценарий только команды Worker с явным подтверждением записи
+
+    Аргументы команды записи нельзя брать из результата другого шага: подтверждение
+    должно быть в определении сценария, присланном пользователем.
+    """
+    if command.type not in WORKER_TASKS:
+        raise InvalidScenario(f"Неизвестный тип задачи {command.type} в шаге {command.id}")
+    if command.type not in CONFIRMED_TASKS:
+        return
+    if not isinstance(command, LiteralStep | Action):
+        raise InvalidScenario(f"Шаг записи {command.id} должен задавать аргументы явно")
+    try:
+        check_confirmation(command.type, command.input)
+    except ValueError as error:
+        raise InvalidScenario(f"Шаг {command.id}: {error}") from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +80,8 @@ class WorkflowService[Session]:
         Регистрирует самостоятельную команду
         """
         async with self.engine.transaction() as db:
-            if not await self.task_repository(db).save(Task(id=task_id, **body.model_dump())):
+            task = Task(id=task_id, **body.model_dump(mode="json"))
+            if not await self.task_repository(db).save(task):
                 raise WorkflowConflict
         return task_id
 
@@ -78,6 +106,8 @@ class WorkflowService[Session]:
         """
         if scenario.category is not None:
             raise InvalidScenario("Неизвестная категория сценария")
+        for command in scenario.commands():
+            check_command(command)
         state = ScenarioState(run_id=run_id, step=scenario.steps[0].id, task_id=None)
         task = state.schedule(scenario)
         if task is None:

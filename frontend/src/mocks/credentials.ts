@@ -207,6 +207,33 @@ function importSecrets(items: ReadonlyArray<ImportedSecret>) {
   return { created, updated };
 }
 
+/** Файл экспорта всех записей в формате SecretsExport */
+function exportFile() {
+  return {
+    format: "octopus.credentials",
+    version: 1,
+    exported_at: new Date().toISOString(),
+    items: [...store.values()].map(
+      ({ id_: _id, created_at: _created, updated_at: _updated, ...item }) => ({
+        ...item,
+        value: item.kind === "link" ? null : item.value,
+      }),
+    ),
+  };
+}
+
+/**
+ * Поддельное «шифрование»: пароль и файл в base64. Настоящий сервер шифрует AES-GCM,
+ * моку достаточно, чтобы файл открывался только тем же паролем
+ */
+function sealMock(passphrase: string, file: unknown): string {
+  return btoa(encodeURIComponent(JSON.stringify({ passphrase, file })));
+}
+
+function openMock(data: string): { passphrase: string; file: { items: ImportedSecret[] } } {
+  return JSON.parse(decodeURIComponent(atob(data))) as ReturnType<typeof openMock>;
+}
+
 const notFound = () => HttpResponse.json({ detail: "Запись не найдена" }, { status: 404 });
 
 const url = (path: string) => apiUrl(`/credentials${path}`);
@@ -223,22 +250,28 @@ export const credentialsHandlers = [
   }),
   // Постоянные пути объявлены раньше /:id, как в Gateway
   http.get(url("/groups"), () => HttpResponse.json(groups())),
-  http.get(url("/export"), () =>
-    HttpResponse.json({
-      format: "octopus.credentials",
+  http.get(url("/export"), () => HttpResponse.json(exportFile())),
+  http.post(url("/export/encrypted"), async ({ request }) => {
+    const { passphrase } = (await request.json()) as { passphrase: string };
+    const file = exportFile();
+    return HttpResponse.json({
+      format: "octopus.credentials.encrypted",
       version: 1,
-      exported_at: new Date().toISOString(),
-      items: [...store.values()].map(
-        ({ id_: _id, created_at: _created, updated_at: _updated, ...item }) => ({
-          ...item,
-          value: item.kind === "link" ? null : item.value,
-        }),
-      ),
-    }),
-  ),
+      exported_at: file.exported_at,
+      data: sealMock(passphrase, file),
+    });
+  }),
   http.post(url("/import"), async ({ request }) => {
     const body = (await request.json()) as { items: ImportedSecret[] };
     return HttpResponse.json(importSecrets(body.items));
+  }),
+  http.post(url("/import/encrypted"), async ({ request }) => {
+    const body = (await request.json()) as { passphrase: string; file: { data: string } };
+    const opened = openMock(body.file.data);
+    if (opened.passphrase !== body.passphrase) {
+      return HttpResponse.json({ detail: "Пароль не подходит к файлу экспорта" }, { status: 422 });
+    }
+    return HttpResponse.json(importSecrets(opened.file.items));
   }),
   http.get(url("/:id"), ({ params }) => {
     const item = store.get(String(params.id));

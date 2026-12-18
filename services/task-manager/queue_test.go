@@ -147,3 +147,29 @@ func TestWorkerReadsWireFormat(t *testing.T) {
 		})
 	}
 }
+
+// TestWorkerSendsToken проверяет заголовок Authorization с токеном и без него
+func TestWorkerSendsToken(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		token string
+		want  string
+	}{
+		{"с токеном", "secret", "Bearer secret"},
+		{"без токена", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.Header.Get("Authorization"); got != tc.want {
+					t.Errorf("Authorization: получено %q, ожидалось %q", got, tc.want)
+				}
+				_, _ = io.WriteString(w, `{"status":"succeeded","result":{}}`)
+			}))
+			defer server.Close()
+			worker := httpWorker{client: server.Client(), url: server.URL, token: tc.token, timeout: time.Second}
+			if _, err := worker.execute(context.Background(), task.Task{}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

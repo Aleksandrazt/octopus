@@ -1,4 +1,5 @@
-FROM golang:1.25.1-alpine AS build
+# Последний патч Go 1.25: исправления уязвимостей стандартной библиотеки
+FROM golang:1.25.14-alpine AS build
 ARG SERVICE
 WORKDIR /src
 COPY services/common_go ./common_go

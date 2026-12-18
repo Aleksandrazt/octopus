@@ -26,6 +26,9 @@ ENV_KEY: Final = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 EXPORT_PREFIX: Final = "export "
 # Сравнение без учёта регистра: каталоги с хоста Windows его не различают
 FORBIDDEN_PARTS: Final = frozenset({"..", ".git"})
+# То же правило, что у Execution Worker: набор пишется только в файл .env или .env.<имя>
+ENV_FILE_NAME: Final = re.compile(r"\.env(\.[\w-]+)?", re.IGNORECASE | re.ASCII)
+NOT_ENV_FILE: Final = "Путь должен вести к файлу .env или .env.<имя>, например api/.env.dev"
 
 
 def env_keys(content: str) -> list[str]:
@@ -47,7 +50,9 @@ def env_keys(content: str) -> list[str]:
 
 def validate_target(value: str) -> str:
     """
-    Проверить, что путь файла относительный и не выходит за пределы репозитория
+    Проверить, что путь ведёт к файлу .env внутри репозитория и не выходит за его пределы
+
+    Проверяются только создание и изменение: прочитанные из базы записи схема не проверяет.
     """
     windows = PureWindowsPath(value)
     path = PurePosixPath(value)
@@ -56,6 +61,8 @@ def validate_target(value: str) -> str:
     parts = {part.casefold() for part in path.parts}
     if not path.parts or value.endswith("/") or FORBIDDEN_PARTS.intersection(parts):
         raise ValueError("Путь не должен указывать на каталог, .git или выходить через ..")
+    if not ENV_FILE_NAME.fullmatch(path.name):
+        raise ValueError(NOT_ENV_FILE)
     return str(path)
 
 

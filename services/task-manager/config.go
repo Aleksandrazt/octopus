@@ -19,6 +19,10 @@ const (
 	defaultWorkerURLs = "http://execution-worker:8000"
 	// workerURLSeparator разделяет адреса воркеров в WORKER_URLS
 	workerURLSeparator = ","
+	// redisPasswordVariable задаёт секрет пароля Redis (или путь в REDIS_PASSWORD_FILE)
+	redisPasswordVariable = "REDIS_PASSWORD"
+	// workerTokenVariable задаёт секрет токена Worker (или путь в WORKER_TOKEN_FILE)
+	workerTokenVariable = "WORKER_TOKEN"
 )
 
 var (
@@ -32,7 +36,9 @@ var (
 type config struct {
 	port          string
 	redisAddress  string
+	redisPassword string
 	workerURLs    []string
+	workerToken   string
 	workerTimeout time.Duration
 }
 
@@ -49,6 +55,12 @@ func loadConfig() (config, error) {
 	}
 	result.workerTimeout, err = loadWorkerTimeout()
 	if err != nil {
+		return config{}, err
+	}
+	if result.redisPassword, err = app.SecretSetting(redisPasswordVariable); err != nil {
+		return config{}, err
+	}
+	if result.workerToken, err = app.SecretSetting(workerTokenVariable); err != nil {
 		return config{}, err
 	}
 	return result, nil

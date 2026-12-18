@@ -24,6 +24,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from services.common.backup_format.passphrase import MIN_PASSPHRASE_LENGTH
 from services.common.constant.enums import Service
 from services.common.schemas.schema import BaseObject, FilteredQuery, SortedPagination
 from services.common.schemas.sorting import SortField
@@ -39,8 +40,12 @@ FieldValue = Annotated[str, StringConstraints(max_length=4096)]
 MAX_FIELDS: Final = 50
 
 EXPORT_FORMAT: Final = "octopus.credentials"
+ENCRYPTED_EXPORT_FORMAT: Final = "octopus.credentials.encrypted"
 EXPORT_VERSION: Final = 1
 MAX_IMPORT_ITEMS: Final = 5000
+MAX_PASSPHRASE_LENGTH: Final = 1024
+# Зашифрованный файл в base64: с запасом больше выгрузки из MAX_IMPORT_ITEMS обычных записей
+MAX_ENCRYPTED_CHARS: Final = 64 * 1024 * 1024
 
 
 class SecretField(BaseModel):
@@ -288,6 +293,39 @@ class SecretsImport(BaseModel):
                 {"keys": ", ".join(repeated)},
             )
         return self
+
+
+class ExportPassphrase(BaseModel):
+    """
+    Пароль, которым шифруется файл выгрузки; короткий пароль не принимается
+    """
+
+    passphrase: Annotated[
+        SecretStr, Field(min_length=MIN_PASSPHRASE_LENGTH, max_length=MAX_PASSPHRASE_LENGTH)
+    ]
+
+
+class EncryptedSecretsExport(BaseModel):
+    """
+    Зашифрованный файл экспорта: внутри data в base64 — файл SecretsExport
+
+    Шифрование то же, что у резервных копий: AES-256-GCM по блокам, ключ из пароля
+    через scrypt. Открыто видно только формат и время выгрузки.
+    """
+
+    format: Literal["octopus.credentials.encrypted"] = ENCRYPTED_EXPORT_FORMAT
+    version: Literal[1] = EXPORT_VERSION
+    exported_at: datetime | None = None
+    data: Annotated[str, StringConstraints(min_length=1, max_length=MAX_ENCRYPTED_CHARS)]
+
+
+class EncryptedSecretsImport(BaseModel):
+    """
+    Зашифрованный файл экспорта и пароль к нему для импорта
+    """
+
+    passphrase: Annotated[SecretStr, Field(min_length=1, max_length=MAX_PASSPHRASE_LENGTH)]
+    file: EncryptedSecretsExport
 
 
 class ImportResult(BaseModel):

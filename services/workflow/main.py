@@ -17,7 +17,6 @@ from redis.exceptions import RedisError
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.common.config import redis_url
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.errors import http_error
@@ -26,7 +25,7 @@ from services.common.monitoring import install_monitoring
 from services.common.queue_contract import WorkerTask
 from services.common.scheduling import LoopHealth, periodically
 from services.common.schemas.task import AcceptedTask, TaskInput, TaskState
-from services.common.task_queue import TaskQueueRepository
+from services.common.task_queue import TaskQueueRepository, connect_redis
 from services.common.timeouts import verification_timeout
 from services.workflow.errors import (
     DecisionConflict,
@@ -122,7 +121,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """
     engine = DatabaseEngine(database_url())
     try:
-        async with Redis.from_url(redis_url(), decode_responses=True) as redis:
+        async with connect_redis() as redis:
             services = build_services(engine, redis)
             app.state.service = services.workflow
             async with background_loops(services.operations) as loops:

@@ -4,13 +4,20 @@
 
 import stat
 from base64 import urlsafe_b64decode
+from pathlib import Path
 
 import pytest
 
 from services.common.config import secret_setting
+from services.common.db.admin import password_file
 from services.credentials.access_policy import ServiceAccess
 from services.credentials.cipher import SecretCipher
-from services.secrets_init.__main__ import DIRECTORY_VARIABLE, SERVICES_VARIABLE, main
+from services.secrets_init.__main__ import (
+    DIRECTORY_VARIABLE,
+    SERVICES_VARIABLE,
+    exporter_writable,
+    main,
+)
 from services.secrets_init.specs import database_services, master_key, secret_specs
 from services.secrets_init.store import Outcome, SecretStore
 
@@ -20,11 +27,15 @@ STAND_SERVICES = (
     "development",
     "diary",
     "execution-worker",
+    "gateway",
     "museum",
     "notes",
     "planner",
+    "postgres",
     "publications",
+    "redis",
     "roadmap",
+    "task-manager",
     "telegram",
     "telegram-watch",
     "tracker",
@@ -120,8 +131,11 @@ def test_each_service_gets_only_its_secrets(tmp_path, monkeypatch):
     assert files("diary") == {"diary_db_password"}
     assert files("telegram") == {"telegram_credentials_token", "watch_link_key"}
     assert files("telegram-watch") == {"watch_link_key"}
+    assert files("postgres") == {"postgres_password"}
     assert not any(
-        (services / service / "postgres_password").exists() for service in STAND_SERVICES
+        (services / service / "postgres_password").exists()
+        for service in STAND_SERVICES
+        if service != "postgres"
     )
     assert (services / "credentials" / "credentials_keys").read_text() == (
         secrets / "credentials_keys"
@@ -215,12 +229,94 @@ def test_secret_setting_reads_file(tmp_path):
 
 def test_execution_worker_gets_only_its_credentials_token(tmp_path, monkeypatch):
     """
-    Worker получает в свой том только токен Credentials, Credentials знает этот токен
+    Worker получает в свой том токен Credentials и свой токен задач, Credentials знает
+    токен Worker
     """
     assert run(monkeypatch, tmp_path, EXECUTION_WORKER_CREDENTIALS_TOKEN="worker-seed") == 0
 
     services = tmp_path.parent / f"{tmp_path.name}-services"
     worker_files = sorted(path.name for path in (services / "execution-worker").iterdir())
-    assert worker_files == ["execution-worker_credentials_token"]
+    assert worker_files == ["execution-worker_credentials_token", "worker_token"]
     access = ServiceAccess.from_setting((tmp_path / "credentials_service_tokens").read_text())
     assert access.identify("worker-seed") == "execution-worker"
+
+
+def service_volumes(directory: Path) -> Path:
+    """
+    Каталог томов сервисов, который создаёт run рядом с каталогом секретов
+    """
+    return directory.parent / f"{directory.name}-services"
+
+
+def test_infrastructure_volumes_get_no_database_roles(tmp_path, monkeypatch):
+    """
+    Тома Gateway, PostgreSQL, Redis и Task Manager не создают ролей в базе
+    """
+    assert run(monkeypatch, tmp_path) == 0
+
+    infrastructure = ("gateway", "postgres", "redis", "task-manager")
+
+    assert not set(infrastructure) & set(database_services(STAND_SERVICES))
+    assert not any((tmp_path / password_file(service)).exists() for service in infrastructure)
+
+
+def test_redis_password_reaches_broker_and_its_clients(tmp_path, monkeypatch):
+    """
+    Пароль Redis одинаков у брокера, Task Manager и Workflow и больше никому не выдаётся
+    """
+    assert run(monkeypatch, tmp_path, REDIS_PASSWORD="seeded-redis") == 0
+
+    volumes = service_volumes(tmp_path)
+    owners = {
+        service for service in STAND_SERVICES if (volumes / service / "redis_password").exists()
+    }
+    assert owners == {"redis", "task-manager", "workflow"}
+    assert {(volumes / service / "redis_password").read_text() for service in owners} == {
+        "seeded-redis"
+    }
+    assert {path.name for path in (volumes / "redis").iterdir()} == {"redis_password"}
+
+
+def test_worker_token_is_shared_by_task_manager_and_worker(tmp_path, monkeypatch):
+    """
+    Токен Worker получают только Task Manager и Execution Worker, значения совпадают
+    """
+    assert run(monkeypatch, tmp_path) == 0
+
+    volumes = service_volumes(tmp_path)
+    owners = {
+        service for service in STAND_SERVICES if (volumes / service / "worker_token").exists()
+    }
+    assert owners == {"execution-worker", "task-manager"}
+    assert (volumes / "task-manager" / "worker_token").read_text() == (
+        volumes / "execution-worker" / "worker_token"
+    ).read_text()
+    assert {path.name for path in (volumes / "task-manager").iterdir()} == {
+        "redis_password",
+        "worker_token",
+    }
+
+
+def test_gateway_gets_own_credentials_token(tmp_path, monkeypatch):
+    """
+    Gateway получает только свой токен Credentials, и Credentials узнаёт его по токену
+    """
+    assert run(monkeypatch, tmp_path, GATEWAY_CREDENTIALS_TOKEN="gateway-seed") == 0
+
+    volumes = service_volumes(tmp_path)
+    assert {path.name for path in (volumes / "gateway").iterdir()} == {"gateway_credentials_token"}
+    access = ServiceAccess.from_setting((tmp_path / "credentials_service_tokens").read_text())
+    assert access.identify("gateway-seed") == "gateway"
+
+
+def test_exporter_writes_only_shared_and_credentials_secrets(tmp_path):
+    """
+    Exporter без root получает запись в общий том секретов и в копию Credentials
+    """
+    volumes = tmp_path / "services"
+
+    assert exporter_writable(tmp_path, volumes, ["credentials", "diary"]) == [
+        tmp_path,
+        volumes / "credentials",
+    ]
+    assert exporter_writable(tmp_path, volumes, ["diary"]) == [tmp_path]

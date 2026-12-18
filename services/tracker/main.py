@@ -41,6 +41,7 @@ from services.common.diary.client import (
 )
 from services.common.diary.delivery import DiaryDelivery
 from services.common.errors import bad_request_response
+from services.common.file_responses import image_response, stored_file_response
 from services.common.files import LocalFileStorage, StoredContent, UploadError, UploadRules
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
@@ -64,7 +65,7 @@ from services.tracker.db.repository import (
 )
 from services.tracker.diary_sync import DiaryWriter, ItemNotCompletedError, QuoteNotFoundError
 from services.tracker.ffmpeg import FfmpegTools
-from services.tracker.media_formats import media_rules
+from services.tracker.media_formats import INLINE_MEDIA_TYPES, media_rules
 from services.tracker.media_service import (
     MediaNotFoundError,
     MediaPreparer,
@@ -150,7 +151,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     engine = DatabaseEngine(database_url())
     files = LocalFileStorage(config.files_dir)
     media_files = LocalFileStorage(config.media_dir)
-    tools = FfmpegTools(config.ffprobe, config.ffmpeg)
+    tools = FfmpegTools(
+        config.ffprobe, config.ffmpeg, config.ffprobe_seconds, config.ffmpeg_seconds
+    )
     # На экземплярах ORM поля Mapped возвращают значения, описанные в контрактах.
     items_factory = cast(Callable[[AsyncSession], Items], ItemRepository)
     quotes_factory = cast(Callable[[AsyncSession], Quotes], QuoteRepository)
@@ -405,16 +408,11 @@ async def delete_media(media_id: UUID, service: MediaDependency) -> OperationSta
 
 def file_response(content: StoredContent | None, detail: str) -> FileResponse:
     """
-    Отдать файл с поддержкой перемотки (Range) или ответить 404
+    Отдать файл позиции с поддержкой перемотки (Range) или ответить 404
+
+    Видео, PDF и субтитры открываются в браузере, остальные книги скачиваются.
     """
-    if content is None:
-        raise not_found(detail)
-    return FileResponse(
-        content.path,
-        media_type=content.content_type,
-        filename=content.file_name,
-        content_disposition_type="inline",
-    )
+    return stored_file_response(content, detail, INLINE_MEDIA_TYPES)
 
 
 @media.get("/{media_id}/content")
@@ -446,10 +444,7 @@ async def image_content(image_id: UUID, service: TrackerDependency) -> FileRespo
     """
     Отдать файл изображения
     """
-    content = await service.image_content(image_id)
-    if content is None:
-        raise not_found(IMAGE_NOT_FOUND)
-    return FileResponse(content.path, media_type=content.content_type)
+    return image_response(await service.image_content(image_id), IMAGE_NOT_FOUND)
 
 
 @images.patch("/{image_id}")

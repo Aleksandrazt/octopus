@@ -2,6 +2,7 @@
 Модели определения сценария и результатов шагов
 """
 
+from collections.abc import Iterator
 from typing import Self
 from uuid import UUID
 
@@ -77,6 +78,13 @@ class Scenario(BaseModel):
     steps: list[LiteralStep | ResultStep] = Field(min_length=1)
     approval_step: str | None = None
     category: str | None = None
+
+    def commands(self) -> Iterator[Command]:
+        """
+        Перебирает основные шаги, обработчики ошибок и команды отмены по порядку
+        """
+        for step in self.steps:
+            yield from step.commands()
 
     @model_validator(mode="after")
     def validate_order(self) -> Self:

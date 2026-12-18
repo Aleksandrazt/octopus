@@ -10,9 +10,11 @@ from uuid import UUID, uuid4
 
 from services.common.crud import CrudService
 from services.common.db.transactions import Transactions
+from services.credentials.access_journal import AccessLog, AccessRecord
 from services.credentials.access_policy import ServiceAccess
 from services.credentials.cipher import Cipher, Sealed
 from services.credentials.contracts import SecretData, Secrets
+from services.credentials.enums import AccessAction, AccessOutcome
 from services.credentials.schema.secret import (
     KIND_VALUE_ERRORS,
     CreateSecret,
@@ -113,13 +115,15 @@ class SecretService[Session](
         repository_factory: Callable[[Session], Secrets],
         cipher: Cipher,
         access: ServiceAccess,
+        journal: AccessLog,
     ) -> None:
         """
-        Сохранить движок, фабрику репозиториев, шифр и правила доступа сервисов
+        Сохранить движок, фабрику репозиториев, шифр, правила доступа сервисов и журнал выдачи
         """
         super().__init__(engine, repository_factory)
         self._cipher = cipher
         self._access = access
+        self._journal = journal
 
     @override
     async def create(self, record: CreateSecret) -> UUID:
@@ -180,14 +184,20 @@ class SecretService[Session](
         async with self._repository() as repository:
             return list(await repository.groups())
 
-    async def export_all(self) -> list[OpenedSecret]:
+    async def export_all(
+        self, caller: str, action: AccessAction = AccessAction.EXPORT
+    ) -> list[OpenedSecret]:
         """
-        Расшифровать все записи для файла экспорта
+        Расшифровать все записи для файла экспорта и записать выгрузку в журнал
         """
         async with self._repository() as repository:
             secrets = await repository.all_secrets()
-        logger.info("Экспортированы значения %d записей", len(secrets))
-        return [self._opened(secret) for secret in secrets]
+        opened = [self._opened(secret) for secret in secrets]
+        await self._journal.record(
+            AccessRecord(action, AccessOutcome.GRANTED, caller, items=len(opened))
+        )
+        logger.info("Экспортированы значения %d записей", len(opened))
+        return opened
 
     async def import_many(self, records: Sequence[CreateSecret]) -> ImportCounts:
         """
@@ -215,15 +225,19 @@ class SecretService[Session](
         logger.info("Импорт: создано %d, обновлено %d записей", created, updated)
         return ImportCounts(created=created, updated=updated)
 
-    async def reveal(self, record_id: UUID) -> str:
+    async def reveal(self, record_id: UUID, caller: str) -> str:
         """
-        Расшифровать значение по запросу пользователя
+        Расшифровать значение по запросу пользователя и записать выдачу в журнал
         """
         secret = await self.get(record_id)
         if secret is None:
             raise SecretNotFoundError(record_id)
+        value = self._cipher.open(secret.id_, sealed_of(secret))
+        await self._journal.record(
+            AccessRecord(AccessAction.REVEAL, AccessOutcome.GRANTED, caller, secret.id_, secret.key)
+        )
         logger.info("Значение записи %s выдано пользователю", record_id)
-        return self._cipher.open(secret.id_, sealed_of(secret))
+        return value
 
     def _seal(self, record_id: UUID, record: CreateSecret) -> dict[str, str | bytes]:
         """
@@ -271,11 +285,22 @@ class SecretService[Session](
         if secret is None or not secret.kind.has_value:
             raise SecretNotFoundError(key)
         if not self._access.allows(service, secret.allowed_services):
+            await self._journal.record(
+                AccessRecord(
+                    AccessAction.SERVICE_VALUE, AccessOutcome.DENIED, service, secret.id_, key
+                )
+            )
             logger.warning("Сервису %s отказано в доступе к ключу %s", service, key)
             raise AccessDeniedError(key)
-        logger.info("Значение ключа %s выдано сервису %s", key, service)
-        return ServiceValue(
+        value = ServiceValue(
             value=self._cipher.open(secret.id_, sealed_of(secret)),
             username=secret.username,
             fields={field["name"]: field["value"] for field in secret.fields},
         )
+        await self._journal.record(
+            AccessRecord(
+                AccessAction.SERVICE_VALUE, AccessOutcome.GRANTED, service, secret.id_, key
+            )
+        )
+        logger.info("Значение ключа %s выдано сервису %s", key, service)
+        return value

@@ -8,8 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from services.execution_worker.config import WorkerConfig
-from services.execution_worker.main import create_app
-from tests.test_execution_worker import LocalProjects, git, submit
+from tests.test_execution_worker import LocalProjects, git, submit, worker_app
 
 HOST_ROOT = r"F:\Code"
 JOB_ROOT = r"F:\job"
@@ -40,7 +39,7 @@ def client_for(root, host_root=HOST_ROOT):
     Worker с двумя папками с кодом: первая из root, вторая — соседний слот с папкой crm
     """
     config = WorkerConfig(code_roots_host=(host_root, JOB_ROOT), code_root=root.parent)
-    return TestClient(create_app(config, LocalProjects(root)))
+    return TestClient(worker_app(config, LocalProjects(root)))
 
 
 def test_code_folders_lists_roots_then_their_folders(code_root):
@@ -111,7 +110,7 @@ def test_code_folders_requires_code_root(tmp_path):
     """
     Без общей папки Worker объясняет, что её нужно подключить
     """
-    client = TestClient(create_app(WorkerConfig(), LocalProjects(tmp_path)))
+    client = TestClient(worker_app(WorkerConfig(), LocalProjects(tmp_path)))
     response = submit(client, "code_folders", {})
     assert response["status"] == "failed"
     assert "CODE_ROOT_1" in response["error"]

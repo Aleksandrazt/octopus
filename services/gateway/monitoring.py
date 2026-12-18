@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ValidationError
 
 from services.common.monitoring import LogEntry, LogQuery, ServiceJournal, ServiceSnapshot
-from services.gateway.dependencies import Dependencies
+from services.gateway.dependencies import Dependencies, GatewayDependencies
 from services.gateway.proxy import forward_request
 from services.gateway.service_name import GATEWAY, Service
 
@@ -36,12 +36,16 @@ def own_journal(request: Request) -> ServiceJournal:
     return request.app.state.journal_monitor
 
 
-async def service_state(client: httpx.AsyncClient, service: Service, url: str) -> ServiceState:
+async def service_state(
+    dependencies: GatewayDependencies, service: Service, url: str
+) -> ServiceState:
     """
     Снимок нагрузки сервиса; недоступный или старый сервис отмечается ошибкой
     """
     try:
-        response = await client.get(f"{url.rstrip('/')}/monitoring")
+        response = await dependencies.client.get(
+            f"{url.rstrip('/')}/monitoring", headers=dependencies.headers_for(service)
+        )
         response.raise_for_status()
         return ServiceState(
             service=service, snapshot=ServiceSnapshot.model_validate_json(response.content)
@@ -60,10 +64,7 @@ async def services(request: Request, dependencies: Dependencies) -> list[Service
     Нагрузка, память и ошибки Gateway и всех подключённых сервисов
     """
     states = await asyncio.gather(
-        *(
-            service_state(dependencies.client, service, url)
-            for service, url in dependencies.urls.items()
-        )
+        *(service_state(dependencies, service, url) for service, url in dependencies.urls.items())
     )
     return [ServiceState(service=GATEWAY, snapshot=own_journal(request).snapshot()), *states]
 

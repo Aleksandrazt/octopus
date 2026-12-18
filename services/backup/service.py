@@ -200,11 +200,15 @@ class BackupService:
         Убедиться до начала работы, что том secrets и тома разделов смонтированы
 
         Без этой проверки копия пустого каталога молча потеряла бы файлы раздела.
+        Раздел описи принимается, только если его том смонтирован подкаталогом
+        каталога томов: имя из чужой описи не выведет восстановление за его пределы.
         """
-        targets = [self._settings.secrets_dir, *map(self._settings.section_dir, sections)]
-        missing = [str(path) for path in targets if not path.is_dir()]
+        mounted = set(mounted_sections(self._settings.volumes_dir))
+        secrets = self._settings.secrets_dir
+        missing = [] if secrets.is_dir() else [secrets]
+        missing += [self._settings.section_dir(name) for name in sections if name not in mounted]
         if missing:
-            raise BackupMountError(f"Не смонтированы тома: {', '.join(missing)}")
+            raise BackupMountError(f"Не смонтированы тома: {', '.join(map(str, missing))}")
 
 
 @contextmanager

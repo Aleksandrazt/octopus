@@ -5,13 +5,19 @@ HTTP-интерфейс выполнения фоновых задач
 import logging
 from typing import Final
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from pydantic import JsonValue
 
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
 from services.common.queue_contract import WorkerTask
 from services.common.schemas.task import Task, TaskFailure, TaskSuccess
+from services.execution_worker.auth import (
+    DEFAULT_TOKEN_FILE,
+    TOKEN_VARIABLE,
+    TokenSource,
+    require_token,
+)
 from services.execution_worker.code_folders import code_folders, repository_info
 from services.execution_worker.config import WorkerConfig
 from services.execution_worker.env_set_contract import EnvSetStore
@@ -31,6 +37,7 @@ from services.execution_worker.git_read import (
     git_verify_merge,
 )
 from services.execution_worker.git_write import git_write
+from services.execution_worker.lazy_secret import LazySecret
 from services.execution_worker.project_env import project_env, project_env_set
 from services.execution_worker.projects import DevelopmentProjectResolver, ProjectResolver
 from services.execution_worker.task_context import Handler, RepositoryLocks, TaskContext
@@ -65,15 +72,21 @@ HANDLERS: Final[dict[WorkerTask, Handler]] = {
 
 
 def create_app(
-    config: WorkerConfig, resolver: ProjectResolver, env_sets: EnvSetStore | None = None
+    config: WorkerConfig,
+    resolver: ProjectResolver,
+    env_sets: EnvSetStore | None = None,
+    *,
+    token: TokenSource,
 ) -> FastAPI:
     """
     Создаёт Worker и внедряет его зависимости
+
+    token — источник токена Task Manager; без токена исполнение задач закрыто.
     """
     app = FastAPI()
     write_locks = RepositoryLocks()
 
-    @app.post("/execute")
+    @app.post("/execute", dependencies=[Depends(require_token(token))])
     def execute(task: Task) -> TaskSuccess | TaskFailure:
         """
         Выполняет задачу и возвращает терминальный исход при ошибке обработчика
@@ -96,4 +109,9 @@ def create_app(
 
 
 config = WorkerConfig.from_env()
-app = create_app(config, DevelopmentProjectResolver(config), CredentialsEnvSets.from_env())
+app = create_app(
+    config,
+    DevelopmentProjectResolver(config),
+    CredentialsEnvSets.from_env(),
+    token=LazySecret.from_env(TOKEN_VARIABLE, DEFAULT_TOKEN_FILE),
+)

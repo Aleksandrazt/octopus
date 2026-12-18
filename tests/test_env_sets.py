@@ -29,11 +29,11 @@ from services.credentials.schema.env_set import CreateEnvSet, UpdateEnvSet, env_
 from services.execution_worker import env_sets
 from services.execution_worker.config import WorkerConfig
 from services.execution_worker.env_sets import CredentialsEnvSets
-from services.execution_worker.main import create_app
+from services.execution_worker.lazy_secret import LazySecret
 from services.gateway.dependencies import GatewayDependencies
 from services.gateway.main import app as gateway_app
 from tests.postgres import migrate_service
-from tests.test_execution_worker import LocalProjects, git, submit
+from tests.test_execution_worker import LocalProjects, git, submit, worker_app
 from tests.test_gateway_health import gateway_client  # noqa: F401
 from tests.test_gateway_personal import upstream_response
 
@@ -41,6 +41,9 @@ KEY = urlsafe_b64encode(b"e" * 32).decode()
 WORKER_TOKEN = "execution-worker-test-token"
 LOOKUP_SECONDS = 3
 PUBLICATIONS_TOKEN = "publications-test-token"
+GATEWAY_TOKEN = "gateway-test-token"
+# Пустой заголовок заменяет токен Gateway, который клиент отправляет по умолчанию
+NO_TOKEN = {"Authorization": ""}
 SECRET = "очень-секретный-пароль"
 CONTENT = f"""\
 # База
@@ -74,6 +77,25 @@ def test_create_rejects_unsafe_targets(target):
     """
     with pytest.raises(ValidationError):
         CreateEnvSet(name="n", project_id=uuid4(), target=target, content="")
+
+
+@pytest.mark.parametrize("target", ["package.json", "src/settings.py", "api/.envrc", "x.env"])
+def test_create_and_update_reject_non_env_files(target):
+    """
+    Набор пишется только в файл .env или .env.<имя>, как требует Execution Worker
+    """
+    with pytest.raises(ValidationError, match=r"\.env или \.env\.<имя>"):
+        CreateEnvSet(name="n", project_id=uuid4(), target=target, content="")
+    with pytest.raises(ValidationError, match=r"\.env или \.env\.<имя>"):
+        UpdateEnvSet(target=target)
+
+
+@pytest.mark.parametrize("target", [".env", "api/.env.dev", "web/.ENV.Local", ".env.test-2"])
+def test_create_accepts_env_files(target):
+    """
+    Корневой и вложенный .env и варианты .env.<имя> без учёта регистра принимаются
+    """
+    assert CreateEnvSet(name="n", project_id=uuid4(), target=target, content="").target == target
 
 
 def test_create_limits_content_and_defaults_target():
@@ -113,15 +135,23 @@ def migrated_postgres():
 @pytest.fixture
 async def client(migrated_postgres, monkeypatch):
     """
-    Запустить Credentials с тестовым ключом и токенами Worker и Publications
+    Запустить Credentials с тестовым ключом и токенами Worker, Publications и Gateway
+
+    Клиент по умолчанию ходит с токеном Gateway, как пользовательские запросы стенда.
     """
     monkeypatch.setenv("CREDENTIALS_KEYS", f"k1:{KEY}")
     monkeypatch.setenv(
-        "SERVICE_TOKENS", f"execution-worker:{WORKER_TOKEN},publications:{PUBLICATIONS_TOKEN}"
+        "SERVICE_TOKENS",
+        f"execution-worker:{WORKER_TOKEN},publications:{PUBLICATIONS_TOKEN},"
+        f"gateway:{GATEWAY_TOKEN}",
     )
     async with (
         app.router.lifespan_context(app),
-        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+            headers=bearer(GATEWAY_TOKEN),
+        ) as client,
     ):
         yield client
 
@@ -147,6 +177,37 @@ def stored_row(env_set_id: str) -> tuple[bytes, list[str]]:
     finally:
         engine.dispose()
     return bytes(row.ciphertext), list(row.keys)
+
+
+@pytest.mark.anyio
+async def test_legacy_non_env_target_stays_readable(client):
+    """
+    Набор, сохранённый до правила .env, читается и переименовывается, но новый путь проверяется
+    """
+    body = {"name": "legacy", "project_id": str(uuid4()), "content": CONTENT}
+    created = await client.post("/credentials/env-sets", json=body)
+    env_set_id = created.json()["id"]
+    engine = create_engine(database_url())
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text("UPDATE credentials.env_sets SET target = 'config.json' WHERE id = :id"),
+                {"id": env_set_id},
+            )
+    finally:
+        engine.dispose()
+    try:
+        url = f"/credentials/env-sets/{env_set_id}"
+        assert (await client.get(url)).json()["target"] == "config.json"
+        listed = await client.get(
+            "/credentials/env-sets", params={"project_id": body["project_id"]}
+        )
+        assert listed.json()["items"][0]["target"] == "config.json"
+        assert (await client.patch(url, json={"name": "renamed"})).status_code == 200
+        refused = await client.patch(url, json={"target": "config.json"})
+        assert refused.status_code == 422 and ".env или .env.<имя>" in refused.text
+    finally:
+        await client.post("/credentials/env-sets/bulk-delete", json=[env_set_id])
 
 
 @pytest.mark.anyio
@@ -218,7 +279,9 @@ async def test_internal_env_set_routes_accept_only_worker_token(client):
     project_id = str(uuid4())
     body = {"name": "captured", "project_id": project_id, "content": CONTENT}
 
-    assert (await client.post("/internal/env-sets", json=body)).status_code == 401
+    assert (await client.post("/internal/env-sets", json=body, headers=NO_TOKEN)).status_code == 401
+    gateway = await client.post("/internal/env-sets", json=body)
+    assert gateway.status_code == 403
     refused = await client.post("/internal/env-sets", json=body, headers=bearer(PUBLICATIONS_TOKEN))
     assert refused.status_code == 403
 
@@ -436,7 +499,7 @@ def run_task(
     Выполнить задачу наборов env через HTTP-интерфейс Worker
     """
     config = WorkerConfig(project_path="/projects/demo", allow_write=allow_write)
-    app = create_app(config, LocalProjects(repository), worker_store(credentials))
+    app = worker_app(config, LocalProjects(repository), worker_store(credentials))
     client = TestClient(app)
     return submit(client, task, {"project_id": PROJECT_ID, "confirmed": True, **payload})
 
@@ -484,7 +547,9 @@ def test_capture_creates_and_updates_set_without_values_in_result(repository, cr
         ({"name": "x", "target": "../.env"}, "target"),
         ({"name": "x", "target": "/etc/passwd"}, "target"),
         ({"name": "x", "target": ".GIT/hooks/post-checkout"}, "target"),
-        ({"name": "x", "target": "missing.env"}, "нет"),
+        ({"name": "x", "target": "src/settings.py"}, ".env или .env.<имя>"),
+        ({"name": "x", "target": "missing.env"}, ".env или .env.<имя>"),
+        ({"name": "x", "target": ".env.missing"}, "нет"),
         ({"env_set_id": str(uuid4())}, "не найден"),
     ],
 )
@@ -586,6 +651,8 @@ def test_apply_creates_new_file_owner_only_in_set_target(repository, credentials
         ({}, False, "GIT_ALLOW_WRITE"),
         ({"confirmed": False}, True, "разрешение записи"),
         ({"target": ".git/config"}, True, "target"),
+        ({"target": "package.json"}, True, ".env или .env.<имя>"),
+        ({"target": "api/.envrc"}, True, ".env или .env.<имя>"),
         ({"target": "nested/dir/.env"}, True, "Каталога"),
         ({"foreign": True}, True, "не найден"),
     ],
@@ -623,12 +690,12 @@ def test_worker_store_without_token_fails_clearly(monkeypatch, tmp_path):
         store.read(UUID(ENV_SET_ID), uuid4())
 
 
-def test_worker_token_rereads_missing_file(tmp_path):
+def test_credentials_token_rereads_missing_file(tmp_path):
     """
-    Пустой токен не запоминается: выпущенный позже токен подхватится без перезапуска
+    Пустой токен Credentials не запоминается: выпущенный позже токен подхватится без перезапуска
     """
     token_file = tmp_path / "token"
-    token = env_sets.WorkerToken({"CREDENTIALS_TOKEN_FILE": str(token_file)})
+    token = LazySecret("CREDENTIALS_TOKEN", {"CREDENTIALS_TOKEN_FILE": str(token_file)})
 
     assert token() == ""
     token_file.write_text(WORKER_TOKEN, encoding="utf-8")
@@ -642,7 +709,7 @@ def test_worker_without_store_reports_missing_credentials(repository):
     Worker, собранный без клиента Credentials, отвечает, что не подключён к нему
     """
     config = WorkerConfig(project_path="/projects/demo", allow_write=True)
-    client = TestClient(create_app(config, LocalProjects(repository)))
+    client = TestClient(worker_app(config, LocalProjects(repository)))
 
     response = submit(
         client,
@@ -665,3 +732,23 @@ def test_env_set_ciphertext_does_not_open_as_record():
     assert cipher.open(record_id, sealed, ENV_SET_DOMAIN) == "SECRET=1"
     with pytest.raises(CipherError):
         cipher.open(record_id, sealed)
+
+
+@pytest.mark.parametrize("target", [".env", "api/.env.local", "web/.ENV.Prod", ".env.dev-1"])
+def test_requested_target_accepts_env_files(target):
+    """
+    Снимок и запись принимают .env и .env.<имя> в любом каталоге репозитория
+    """
+    assert str(env_sets.requested_target(target)) == target
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["README.md", ".env.", ".env.local/x", "api/.env.local.bak/", ".envrc", "env", ".env.a b"],
+)
+def test_requested_target_rejects_other_files(target):
+    """
+    Любой другой файл репозитория не читается в набор и не перезаписывается
+    """
+    with pytest.raises(env_sets.EnvSetError, match="target"):
+        env_sets.requested_target(target)

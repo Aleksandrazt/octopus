@@ -7,6 +7,7 @@
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from html import escape
 from http import HTTPStatus
 from typing import Final
 from zoneinfo import ZoneInfo
@@ -18,7 +19,6 @@ from starlette.background import BackgroundTask
 
 from services.common.health import health_router
 from services.telegram.config import WatchConfig
-from services.telegram.text import html
 from services.telegram.watch_links import WatchGrant, WatchTokens
 
 SERVICE_NAME: Final = "telegram-watch"
@@ -35,6 +35,7 @@ PASSED_HEADERS: Final = (
 )
 PRIVATE_HEADERS: Final = {
     "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "X-Robots-Tag": "noindex, nofollow",
 }
@@ -53,13 +54,21 @@ TRACKER_OFF_PAGE: Final = f"""<!doctype html>
 <p>{TRACKER_OFF}: файлы смотреть неоткуда.</p></body></html>"""
 
 
+def attribute_safe(value: object) -> str:
+    """
+    Текст, безопасный и в содержимом HTML, и в значении атрибута в кавычках
+    """
+    return escape(str(value), quote=True)
+
+
 def watch_page(file_url: str, grant: WatchGrant, zone: ZoneInfo) -> str:
     """
     Страница с плеером для видео или ссылкой на скачивание для остальных файлов
 
     Ссылка на файл полная, с адресом компьютера: её копируют в VLC на телефоне.
+    file_url уже экранирован для атрибута, название экранируется здесь.
     """
-    title = html(grant.title)
+    title = attribute_safe(grant.title)
     until = grant.expires_at.astimezone(zone).strftime("%d.%m %H:%M")
     player = (
         f'<video src="{file_url}" controls autoplay playsinline preload="metadata"'
@@ -125,7 +134,7 @@ def create_watch_app(
             return HTMLResponse(
                 TRACKER_OFF_PAGE, HTTPStatus.SERVICE_UNAVAILABLE, headers=PRIVATE_HEADERS
             )
-        file_url = html(str(request.url_for("watch_file", token=token)))
+        file_url = attribute_safe(request.url_for("watch_file", token=token))
         return HTMLResponse(watch_page(file_url, grant, zone), headers=PRIVATE_HEADERS)
 
     @router.api_route("/watch/{token}/file", methods=["GET", "HEAD"], name="watch_file")

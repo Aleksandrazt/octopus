@@ -11,7 +11,9 @@ from uuid import UUID, uuid4
 
 from services.common.db.transactions import Transactions
 from services.common.db.unit_of_work import UnitOfWork
+from services.credentials.access_journal import AccessLog, AccessRecord
 from services.credentials.cipher import Cipher, Sealed
+from services.credentials.enums import AccessAction, AccessOutcome
 from services.credentials.schema.env_set import CreateEnvSet, UpdateEnvSet, env_keys
 
 logger = logging.getLogger(__name__)
@@ -105,12 +107,14 @@ class EnvSetService[Session]:
         engine: Transactions[Session],
         repository_factory: Callable[[Session], EnvSets],
         cipher: Cipher,
+        journal: AccessLog,
     ) -> None:
         """
-        Сохранить движок транзакций, фабрику репозитория и шифр
+        Сохранить движок транзакций, фабрику репозитория, шифр и журнал выдачи
         """
         self._repository = UnitOfWork(engine, repository_factory)
         self._cipher = cipher
+        self._journal = journal
 
     def _sealed_content(self, env_set_id: UUID, content: str) -> dict[str, object]:
         """
@@ -172,11 +176,15 @@ class EnvSetService[Session]:
         if not found:
             raise EnvSetNotFoundError(env_set_id)
 
-    async def reveal(self, env_set_id: UUID) -> str:
+    async def reveal(self, env_set_id: UUID, caller: str) -> str:
         """
-        Расшифровать содержимое набора для пользователя
+        Расшифровать содержимое набора для пользователя и записать выдачу в журнал
         """
-        return (await self._open(env_set_id)).content
+        opened = await self._open(env_set_id)
+        await self._journal.record(
+            AccessRecord(AccessAction.ENV_SET_REVEAL, AccessOutcome.GRANTED, caller, env_set_id)
+        )
+        return opened.content
 
     async def project_env_set(self, env_set_id: UUID, project_id: UUID) -> EnvSetData:
         """
@@ -187,13 +195,16 @@ class EnvSetService[Session]:
             raise EnvSetNotFoundError(env_set_id)
         return env_set
 
-    async def for_worker(self, env_set_id: UUID, project_id: UUID) -> OpenedEnvSet:
+    async def for_worker(self, env_set_id: UUID, project_id: UUID, caller: str) -> OpenedEnvSet:
         """
         Выдать набор проекта с содержимым Execution Worker для записи в файл проекта
         """
         opened = await self._open(env_set_id)
         if opened.env_set.project_id != project_id:
             raise EnvSetNotFoundError(env_set_id)
+        await self._journal.record(
+            AccessRecord(AccessAction.ENV_SET_ISSUE, AccessOutcome.GRANTED, caller, env_set_id)
+        )
         logger.info("Набор env %s выдан Execution Worker", env_set_id)
         return opened
 

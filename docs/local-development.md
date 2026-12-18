@@ -2,7 +2,9 @@
 
 ## Требования
 
-- Docker Desktop с запущенным Linux-движком и Docker Compose с поддержкой `--wait`.
+- Docker Desktop с запущенным Linux-движком и Docker Compose 2.24.7 или новее (`docker compose
+  version`). В Compose 2.24.6 контейнер с несколькими сетями иногда не подключается к одной из
+  них, и сервисы стенда не находят друг друга.
 - PowerShell для приведённых ниже команд.
 - Для локальных Python-тестов — Python 3.13; для Go-тестов — Go 1.25.1 или новее.
 
@@ -26,13 +28,16 @@ docker compose up -d --build --wait
 При первом запуске всё необходимое создаётся автоматически:
 
 1. `secrets-init` создаёт в томе `secrets` случайные пароль администратора PostgreSQL,
-   пароли ролей сервисов с базой, мастер-ключ Credentials и токены, по которым
-   Development, Planner, Telegram и Execution Worker читают значения из Credentials.
+   пароли ролей сервисов с базой, мастер-ключ Credentials, токены, по которым Gateway,
+   Development, Planner, Telegram и Execution Worker обращаются к Credentials, пароль
+   Redis и токен, по которому Execution Worker принимает задачи от Task Manager.
    Существующие файлы он не меняет. Состав стенда secrets-init берёт из смонтированных
-   томов `secrets-<сервис>`: роль в базе получает каждый такой сервис, кроме Telegram и
-   Execution Worker. Затем он раскладывает каждому сервису в его том только нужные
-   ему файлы: пароль своей роли, а Credentials ещё мастер-ключ и список токенов.
-   Остальные сервисы не видят ни чужих паролей, ни мастер-ключа, ни пароля
+   томов `secrets-<сервис>`: роль в базе получает каждый такой сервис, кроме перечисленных
+   в `SERVICES_WITHOUT_DATABASE` (Gateway, Telegram, Execution Worker, Task Manager,
+   PostgreSQL и Redis). Затем он раскладывает каждому сервису в его том только нужные
+   ему файлы: пароль своей роли и свои токены, Credentials ещё мастер-ключ и список
+   токенов, Redis, Task Manager и Workflow — пароль Redis, PostgreSQL — только пароль
+   администратора. Остальные сервисы не видят ни чужих паролей, ни мастер-ключа, ни пароля
    администратора. Тома сервисов пересобираются при каждом запуске, удалять их можно.
 2. PostgreSQL инициализирует базу с паролем администратора из тома.
 3. `db-init` создаёт роли и схемы сервисов.
@@ -108,6 +113,69 @@ Credentials — в `services/credentials/.env`. Чтобы существующ�
    запуска `secrets-init`, а из `.env` сервисов удали.
 4. Файл `infrastructure/.env` больше не читается, его можно удалить.
 
+### Обновление стенда после аудита безопасности
+
+После обновления кода пересобери образы и пересоздай контейнеры:
+`docker compose up -d --build --wait`. Что меняется на уже работающем стенде:
+
+- `secrets-init` при следующем запуске создаст недостающие секреты: токен Credentials для
+  Gateway, пароль Redis и токен Worker. Существующие пароли и ключи остаются прежними. Redis
+  с этого запуска требует пароль, поэтому Workflow и Task Manager нужно пересоздать вместе
+  с ним, что и делает команда выше.
+- Контейнеры разнесены по сетям Compose (см. «Сети стенда» ниже). Старая сеть `default`
+  после пересоздания не используется; `docker compose up` удаляет её сам или предупреждает
+  об осиротевших контейнерах.
+- PostgreSQL получает свой том `secrets-postgres` только с паролем администратора, а не
+  весь том `secrets`.
+- Exporter работает не от root, а от пользователя сервисов `10001`. На Windows папка
+  `EXPORT_DIR` доступна ему без настройки; на Linux дай этому uid запись в неё.
+- Сервис просмотра `telegram-watch` по умолчанию слушает только `127.0.0.1`. Если ссылки из
+  бота открывались с телефона, задай `WATCH_BIND` явно (см. «Большие файлы: просмотр по
+  ссылке»).
+- Worker больше не запоминает незнакомые SSH-серверы. Сервер Git должен быть в
+  `known_hosts` хоста (см. «Отправка ветки (push)»).
+- Worker, трекер, exporter и backup получили ограничения памяти, процессора и числа
+  процессов. Значения меняются переменными в корневом `.env`:
+
+| Сервис | Память | Процессор | Процессы |
+| --- | --- | --- | --- |
+| execution-worker | `WORKER_MEM_LIMIT=2g` | `WORKER_CPUS=2` | `WORKER_PIDS_LIMIT=512` |
+| tracker | `TRACKER_MEM_LIMIT=4g` | `TRACKER_CPUS=2` | `TRACKER_PIDS_LIMIT=512` |
+| exporter | `EXPORTER_MEM_LIMIT=2g` | `EXPORTER_CPUS=1` | `EXPORTER_PIDS_LIMIT=256` |
+| backup | `BACKUP_MEM_LIMIT=1g` | `BACKUP_CPUS=1` | `BACKUP_PIDS_LIMIT=128` |
+
+Docker не запускает контейнер, если `*_CPUS` больше числа процессоров, выделенных Docker
+Desktop: на машине с одним процессором задай `1`.
+
+Gateway и Web UI принимают запросы только по адресам `localhost` и `127.0.0.1`. Другое имя
+хоста (например, IP компьютера в сети для Vite) добавь в `GATEWAY_ALLOWED_HOSTS` в
+`services/gateway/.env`. Запросы `POST`, `PUT`, `PATCH` и `DELETE` с заголовком `Origin`
+чужого хоста получают 403, а запросы без `Origin` (`curl`, `Invoke-RestMethod`) проходят.
+Документация API `/docs` включается переменной `GATEWAY_DOCS=1`. Тело обычного запроса
+ограничено `GATEWAY_MAX_BODY_BYTES` (25 МиБ). У загрузок свои лимиты: видео дневника
+520 МиБ, медиа трекера 101 ГиБ, архивы переноса 100 ГиБ.
+
+### Сети стенда
+
+Контейнеры видят друг друга только там, где есть реальный вызов. Сети с `internal: true` не
+выходят в интернет и не публикуют порты:
+
+| Сеть | Кто в ней | Зачем |
+| --- | --- | --- |
+| `frontend` | web, gateway | Web UI проксирует `/api` в Gateway |
+| `apps` | gateway, прикладные сервисы, exporter | Gateway и вызовы сервисов друг к другу по `*_URL` |
+| `secrets-access` | credentials, gateway, development, execution-worker, planner, telegram | Credentials видят только его потребители |
+| `tasks` | gateway, task-manager, execution-worker, development | Задачи Worker и поиск проектов в Development |
+| `queue` | redis, workflow, task-manager | Очередь задач |
+| `database` | postgres, сервисы с ролями, db-init, backup, exporter | Подключение к базе |
+| `credentials-database` | postgres, credentials | База Credentials без соседей по общей сети базы |
+| `watch` | telegram-watch, tracker | Сервис просмотра видит только трекер |
+| `<сервис>-outside` | по одному: web, gateway, postgres, development, execution-worker, planner, telegram | Опубликованные порты и выход в интернет (Битрикс24, Git, iCloud, Telegram). У каждого сервиса своя сеть: общая дала бы имени сервиса второй адрес, недоступный соседям |
+| `watch-public` | telegram-watch | Порт сервиса просмотра |
+
+`secrets-init` запускается без сети. Новый сервис подключай только к сетям, где есть его
+вызовы; связи проверяет `tests/test_service_catalog.py`.
+
 Порт Go-сервиса и соответствующая настройка Gateway:
 
 | Сервис | Настройка в его `.env` | Настройка в `services/gateway/.env` |
@@ -148,7 +216,9 @@ docker compose logs secrets-init db-init
 `DB_PASSWORD_FILE` и том `secrets-<сервис>` только для чтения. Тот же том нужно
 подключить к `secrets-init` в `/run/octopus/services/<сервис>` и объявить в `volumes`.
 Сервис без базы дополнительно добавляется в `SERVICES_WITHOUT_DATABASE` в
-`services/secrets_init/specs.py`. Состав томов сверяет `tests/test_service_catalog.py`.
+`services/secrets_init/specs.py`. Общий секрет нескольких сервисов (как пароль Redis)
+описывается в `SHARED_FILES` там же. Состав томов, сети и пути `*_FILE` к файлам из тома
+сервиса сверяет `tests/test_service_catalog.py`.
 
 Проверь конфигурацию, собери образы и дождись готовности контейнеров:
 
@@ -549,8 +619,12 @@ Worker не хранит учётные данные и использует н�
 remote по SSH укажи в корневом `.env` каталог ключей хоста, например
 `GIT_SSH_DIR=C:\Users\<имя>\.ssh`, и перезапусти Worker. Compose монтирует его только для
 чтения в `~/.ssh` пользователя `worker` (uid `10001`), а `GIT_SSH_COMMAND` использует
-стандартные ключи без пароля, не читает `config` хоста и проверяет сервер по `known_hosts`
-хоста; незнакомый сервер запоминается только до пересоздания контейнера. Без
+стандартные ключи без пароля, не читает `config` хоста и проверяет сервер только по
+`known_hosts` хоста (`StrictHostKeyChecking=yes`). Незнакомый сервер Worker отклоняет:
+каталог смонтирован только для чтения, и подменённый ключ сервера не запоминается молча.
+Чтобы добавить сервер, один раз подключись к нему на хосте и подтверди отпечаток, например
+`ssh -T git@github.com` в PowerShell: OpenSSH Windows допишет ключ в
+`C:\Users\<имя>\.ssh\known_hosts`, и Worker увидит его без перезапуска. Без
 `GIT_SSH_DIR` монтируется пустая заглушка, и fetch, pull и push по SSH получают отказ.
 Ключ с паролем и ssh-agent Windows не поддерживаются. Для HTTPS настрой credential
 helper. Интерактивный запрос пароля отключён (`GIT_TERMINAL_PROMPT=0`).
@@ -1139,10 +1213,16 @@ Telegram принимает от бота файлы до 50 МБ. Файл бо
 `services/telegram/watch.env` для своих значений. Без блока трекера `.env.blocks` гасит
 адрес, и действующая ссылка получает ответ 503.
 
-1. Сервис просмотра слушает порт `8090` во всех сетях компьютера: это единственная часть
-   стенда, доступная с телефона. Порт меняет `WATCH_PORT`, `WATCH_BIND=127.0.0.1` закрывает
-   его. Windows при первом запуске может спросить разрешение для Docker в брандмауэре:
-   разреши для частных сетей.
+1. Сервис просмотра слушает порт `8090` только на `127.0.0.1`, пока его не открыли явно.
+   Чтобы телефон его видел, задай в корневом `.env` адрес компьютера в той сети, через
+   которую подключается телефон, и пересоздай сервис командой
+   `docker compose up -d telegram-watch`. Лучше всего — адрес VPN вроде Tailscale
+   (`WATCH_BIND=100.x.y.z`): тогда сервис не виден в домашней сети. Для домашней сети
+   подойдёт IPv4 из `ipconfig` (`WATCH_BIND=192.168.1.10`), а `WATCH_BIND=0.0.0.0` открывает
+   порт во всех сетях компьютера. Это единственная часть стенда, которую можно открыть
+   наружу; ссылки идут по обычному HTTP, поэтому не пробрасывай порт на роутере. Порт
+   меняет `WATCH_PORT`. Windows при первом запуске может спросить разрешение для Docker в
+   брандмауэре: разреши только для частных сетей.
 2. Узнай адрес компьютера, с которым его видит телефон: в домашней сети — IPv4 из
    `ipconfig`, например `192.168.1.10`; вне дома — адрес из бесплатного VPN вроде Tailscale,
    установленного на компьютер и телефон.
@@ -1151,7 +1231,8 @@ Telegram принимает от бота файлы до 50 МБ. Файл бо
    Запись подхватывается без перезапуска; вместо неё можно задать `TELEGRAM_WATCH_URL`.
 
 Ссылка подписана ключом `watch_link_key`, который создаёт `secrets-init`, и действует
-12 часов. Без действующей подписи сервис просмотра отвечает `404` и в трекер не ходит,
+12 часов. Ссылка работает как пароль, поэтому сервис запущен без журнала запросов
+uvicorn и ссылки в логи не попадают. Без действующей подписи сервис просмотра отвечает `404` и в трекер не ходит,
 остальные разделы с телефона недоступны. Пока адрес не задан, бот вместо ссылки объясняет,
 что настроить. Компьютер со стендом должен быть включён.
 
@@ -1462,12 +1543,14 @@ SELECT * FROM infra_smoke.persistence_check;
 
 ### Проверка Redis Streams
 
-В PowerShell:
+Redis требует пароль из тома `secrets-redis`, поэтому `redis-cli` получает его внутри
+контейнера через `REDISCLI_AUTH`, не показывая в командной строке. В PowerShell:
 
 ```powershell
-docker compose exec redis redis-cli PING
-docker compose exec redis redis-cli XADD octopus:infra-smoke '*' message hello
-docker compose exec redis redis-cli XRANGE octopus:infra-smoke - +
+$redis = 'REDISCLI_AUTH=$(cat /run/octopus/secrets/redis_password) redis-cli --no-auth-warning'
+docker compose exec redis sh -c "$redis PING"
+docker compose exec redis sh -c "$redis XADD octopus:infra-smoke \* message hello"
+docker compose exec redis sh -c "$redis XRANGE octopus:infra-smoke - +"
 ```
 
 Ожидаются `PONG`, идентификатор созданного сообщения и сообщение с полем `message=hello`.
@@ -1480,7 +1563,7 @@ docker compose exec redis redis-cli XRANGE octopus:infra-smoke - +
 ```powershell
 docker compose up -d --force-recreate --wait postgres redis
 docker compose exec postgres psql -U octopus_admin -d octopus -c 'SELECT * FROM infra_smoke.persistence_check;'
-docker compose exec redis redis-cli XRANGE octopus:infra-smoke - +
+docker compose exec redis sh -c "$redis XRANGE octopus:infra-smoke - +"
 ```
 
 Данные должны сохраниться: именованные volumes существуют независимо от контейнеров.

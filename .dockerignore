@@ -1,8 +1,26 @@
 .git
+# Секреты и локальные настройки: образы получают их только через тома и env_file Compose
 **/.env
 **/.env.*
+**/*.env
 !**/.env.example
+!**/*.env.example
+/CONSOLE.local.md
+/.local
+# Копии, архивы экспорта и заглушки папок с кодом стенда
+/backups
+/exports
+/.code-roots
+# Окружения, кэши и артефакты сборки
 **/.venv
 **/__pycache__
 **/.pytest_cache
 **/.ruff_cache
+**/.mypy_cache
+**/node_modules
+**/.coverage
+**/htmlcov
+/dist
+# Фронтенд собирается из своего контекста ./frontend, ручные проверки в образы не входят
+/frontend
+/manual-qa

@@ -19,6 +19,7 @@ import {
 import { useEffect } from "react";
 
 import { cn } from "@/lib/cn";
+import { safeHref } from "@/lib/safeHref";
 
 interface TextEditorProps {
   /** HTML текста; новое значение снаружи (возврат версии) заменяет содержимое */
@@ -109,8 +110,9 @@ function toggleLink(editor: Editor) {
     editor.chain().focus().unsetLink().run();
     return;
   }
-  const href = window.prompt("Адрес ссылки", "https://");
-  if (href && href !== "https://") {
+  const answer = window.prompt("Адрес ссылки", "https://");
+  const href = answer === "https://" ? null : safeHref(answer);
+  if (href) {
     editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
   }
 }
