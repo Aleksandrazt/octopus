@@ -20,8 +20,7 @@ from services.execution_worker.env_files import (
     render_value,
     set_values,
 )
-from services.execution_worker.main import create_app
-from tests.test_execution_worker import LocalProjects, git, submit
+from tests.test_execution_worker import LocalProjects, git, submit, worker_app
 
 TEMPLATE = """\
 # Адрес базы
@@ -87,7 +86,7 @@ def run_check(repository: Path) -> dict:
     Выполнить задачу сверки через HTTP-интерфейс Worker
     """
     client = TestClient(
-        create_app(WorkerConfig(project_path="/projects/demo"), LocalProjects(repository))
+        worker_app(WorkerConfig(project_path="/projects/demo"), LocalProjects(repository))
     )
     response = submit(client, WorkerTask.PROJECT_ENV, {"project_id": str(uuid4())})
     assert response["status"] == "succeeded", response
@@ -189,7 +188,7 @@ def set_env(repository: Path, payload: dict, *, allow_write: bool = True) -> dic
     Выполнить задачу записи .env через HTTP-интерфейс Worker
     """
     config = WorkerConfig(project_path="/projects/demo", allow_write=allow_write)
-    client = TestClient(create_app(config, LocalProjects(repository)))
+    client = TestClient(worker_app(config, LocalProjects(repository)))
     return submit(
         client,
         WorkerTask.PROJECT_ENV_SET,

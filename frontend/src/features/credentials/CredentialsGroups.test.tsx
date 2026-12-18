@@ -169,14 +169,51 @@ describe("быстрое копирование", () => {
 });
 
 describe("экспорт и импорт", () => {
-  it("выгружает все записи в JSON после подтверждения", async () => {
+  it("выгружает зашифрованный файл и загружает его обратно с паролем", async () => {
+    const { user } = openList();
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:export");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const passphrase = "пароль-выгрузки-1";
+
+    await user.click(await screen.findByRole("button", { name: "Экспорт в файл" }));
+    const exportForm = await screen.findByRole("dialog", { name: "Выгрузить все записи" });
+    const save = within(exportForm).getByRole("button", { name: "Выгрузить" });
+    await user.type(within(exportForm).getByLabelText("Пароль файла"), "короткий");
+    expect(save).toBeDisabled();
+    await user.clear(within(exportForm).getByLabelText("Пароль файла"));
+    await user.type(within(exportForm).getByLabelText("Пароль файла"), passphrase);
+    await user.type(within(exportForm).getByLabelText("Пароль ещё раз"), passphrase);
+    await user.click(save);
+
+    expect(await screen.findByText("Записи выгружены в зашифрованный файл")).toBeInTheDocument();
+    const blob = createUrl.mock.calls[0]?.[0] as Blob;
+    const text = await blob.text();
+    expect(text).not.toContain("portal-pass");
+    expect(JSON.parse(text)).toMatchObject({ format: "octopus.credentials.encrypted" });
+
+    await user.upload(
+      screen.getByLabelText("Файл импорта"),
+      new File([text], "credentials.encrypted.json", { type: "application/json" }),
+    );
+    const unlock = await screen.findByRole("dialog", { name: "Импорт зашифрованного файла" });
+    await user.type(within(unlock).getByLabelText("Пароль файла"), "чужой-пароль-12");
+    await user.click(within(unlock).getByRole("button", { name: "Импортировать" }));
+    expect(await screen.findByText("Пароль не подходит к файлу экспорта")).toBeInTheDocument();
+    await user.clear(within(unlock).getByLabelText("Пароль файла"));
+    await user.type(within(unlock).getByLabelText("Пароль файла"), passphrase);
+    await user.click(within(unlock).getByRole("button", { name: "Импортировать" }));
+    expect(await screen.findByText("Импорт завершён: создано 0, обновлено 3")).toBeInTheDocument();
+  });
+
+  it("выгружает открытый JSON только по отдельной кнопке", async () => {
     const { user } = openList();
     const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:export");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
-    await user.click(await screen.findByRole("button", { name: "Экспорт в JSON" }));
-    await user.click(await screen.findByRole("button", { name: "Выгрузить" }));
+    await user.click(await screen.findByRole("button", { name: "Экспорт в файл" }));
+    await user.click(await screen.findByRole("button", { name: "Без шифрования" }));
 
     expect(await screen.findByText("Выгружено записей: 3")).toBeInTheDocument();
     expect(click).toHaveBeenCalledOnce();

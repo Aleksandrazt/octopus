@@ -3,6 +3,10 @@
 """
 
 import asyncio
+import shutil
+import subprocess
+import sys
+import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -15,7 +19,7 @@ from services.common.db.engine import DatabaseEngine
 from services.common.files import LocalFileStorage, VideoType
 from services.tracker import main as tracker_main
 from services.tracker.episodes import EpisodeNumber, parse_episode
-from services.tracker.ffmpeg import parse_probe, remux_args
+from services.tracker.ffmpeg import FfmpegTools, VideoToolError, parse_probe, remux_args
 from services.tracker.main import app
 from services.tracker.media_formats import BookType, MovieType, media_rules
 from services.tracker.models.item import TrackedImage
@@ -380,6 +384,9 @@ async def test_book_file_and_rejected_formats(client):
         content = await client.get(body["content_url"])
         assert content.headers["content-type"] == "application/pdf"
         assert content.headers["content-disposition"].startswith("inline")
+        assert content.headers["x-content-type-options"] == "nosniff"
+        # Читалка PDF в Chrome не работает в песочнице CSP
+        assert "content-security-policy" not in content.headers
 
         rejected = await upload(client, item_id, "notes.txt", b"plain text " * 10)
         assert rejected.status_code == 415
@@ -467,3 +474,106 @@ async def test_fill_missing_image_sha256(client):
     finally:
         await client.post("/tracker/items/bulk-delete", json=[item_id])
         await engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_fb2_is_downloaded_not_rendered(client):
+    """
+    FB2 со скриптом скачивается вложением как octet-stream в песочнице и без угадывания типа
+    """
+    created = await client.post("/tracker/items", json={"kind": "book", "title": "Скрипт"})
+    item_id = created.json()["id"]
+    book = (
+        b'<?xml version="1.0"?>\n<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">'
+        b'<script xmlns="http://www.w3.org/1999/xhtml">alert(1)</script></FictionBook>'
+    )
+    try:
+        added = await upload(client, item_id, "книга.fb2", book)
+        assert added.status_code == 201, added.text
+        content = await client.get(added.json()["content_url"])
+        assert content.content == book
+        assert content.headers["content-type"] == "application/octet-stream"
+        assert content.headers["content-disposition"].startswith("attachment")
+        assert content.headers["x-content-type-options"] == "nosniff"
+        assert content.headers["content-security-policy"] == "sandbox"
+        stream = await client.get(added.json()["stream_url"])
+        assert stream.headers["content-type"] == "application/octet-stream"
+        assert stream.headers["content-disposition"].startswith("attachment")
+    finally:
+        await client.post("/tracker/items/bulk-delete", json=[item_id])
+
+
+def test_remux_reads_only_local_files_of_supported_formats():
+    """
+    ffmpeg открывает загруженный файл только с диска и только демультиплексорами видео
+    """
+    args = remux_args(Path("in.mkv"), PlaybackPlan(0, 1, True, False, True))
+    source = args.index("-i")
+    assert args[args.index("-protocol_whitelist") + 1] == "file"
+    assert "hls" not in args[args.index("-format_whitelist") + 1].split(",")
+    assert args.index("-protocol_whitelist") < source
+
+
+def test_ffmpeg_process_is_stopped_on_timeout():
+    """
+    Зависший процесс снимается по таймауту, а ошибка объясняет причину
+
+    Процессы запускаются в цикле по умолчанию: на Windows он умеет подпроцессы.
+    """
+    started = time.monotonic()
+    hanging = FfmpegTools()._run(sys.executable, ["-c", "import time; time.sleep(30)"], 0.5)
+    with pytest.raises(VideoToolError, match="не уложился"):
+        asyncio.run(hanging)
+    assert time.monotonic() - started < 10
+
+
+@pytest.fixture
+def real_ffmpeg(tmp_path):
+    """
+    Настоящие ffmpeg и ffprobe и короткий MKV с субтитрами; без ffmpeg тест пропускается
+    """
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+        pytest.skip("Требуется ffmpeg")
+    subtitles = tmp_path / "s.srt"
+    subtitles.write_text("1\n00:00:00,000 --> 00:00:01,000\nПривет\n", encoding="utf-8")
+    movie = tmp_path / "movie"
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc=duration=1:size=64x64:rate=5",
+            "-f", "lavfi", "-i", "sine=duration=1",
+            "-i", str(subtitles),
+            "-map", "0", "-map", "1", "-map", "2", "-shortest", "-f", "matroska", str(movie),
+        ],
+        check=True,
+    )  # fmt: skip
+    return movie
+
+
+def test_real_ffmpeg_reads_remuxes_and_refuses_playlists(real_ffmpeg, tmp_path):
+    """
+    Белые списки протоколов и форматов не мешают MKV без расширения, но отсекают HLS
+    """
+    asyncio.run(check_real_ffmpeg(real_ffmpeg, tmp_path))
+
+
+async def check_real_ffmpeg(movie: Path, tmp_path: Path) -> None:
+    """
+    Прочитать дорожки, достать субтитры, перепаковать фильм и отказаться от плейлиста
+    """
+    tools = FfmpegTools()
+    probe = await tools.probe(movie)
+    assert probe.video is not None and len(probe.audio) == 1 and len(probe.subtitles) == 1
+
+    vtt = tmp_path / "out.vtt"
+    await tools.extract_subtitle(movie, probe.subtitles[0].index, vtt)
+    assert "Привет" in vtt.read_text(encoding="utf-8")
+    mp4 = tmp_path / "out.mp4"
+    plan = PlaybackPlan(probe.video.index, probe.audio[0].index, False, False, False)
+    await tools.remux(movie, plan, mp4)
+    assert mp4.stat().st_size > 0
+
+    playlist = tmp_path / "playlist"
+    playlist.write_text("#EXTM3U\n#EXTINF:1,\nhttp://127.0.0.1:9/x.ts\n#EXT-X-ENDLIST\n")
+    with pytest.raises(VideoToolError):
+        await tools.probe(playlist)

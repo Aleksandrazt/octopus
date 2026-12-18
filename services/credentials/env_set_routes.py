@@ -12,8 +12,10 @@ from services.common.dependencies import state_dependency
 from services.common.responses import not_found, ok
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord, DeletedRecords
+from services.credentials.access_journal import AccessJournal, AccessRecord
 from services.credentials.access_policy import ServiceAccess
-from services.credentials.auth import calling_service, get_service_access, no_store
+from services.credentials.auth import GatewayCaller, calling_service, get_service_access, no_store
+from services.credentials.enums import AccessAction, AccessOutcome
 from services.credentials.env_set_service import (
     EnvSetData,
     EnvSetNotFoundError,
@@ -35,6 +37,7 @@ from services.credentials.schema.env_set import (
 ENV_SET_NOT_FOUND: Final = "Набор env не найден"
 
 get_env_sets = state_dependency("env_set_service", EnvSetService)
+get_access_journal = state_dependency("access_journal", AccessJournal)
 EnvSetDependency = Annotated[EnvSetService, Depends(get_env_sets)]
 
 router = APIRouter(prefix="/credentials/env-sets", tags=["Наборы env"])
@@ -50,12 +53,14 @@ def env_set_not_found() -> HTTPException:
 
 async def env_set_reader(
     access: Annotated[ServiceAccess, Depends(get_service_access)],
+    journal: Annotated[AccessJournal, Depends(get_access_journal)],
     caller: Annotated[str, Depends(calling_service)],
 ) -> str:
     """
-    Пропустить только сервис с доступом к наборам env
+    Пропустить только сервис с доступом к наборам env; отказ записать в журнал выдачи
     """
     if not access.reads_env_sets(caller):
+        await journal.record(AccessRecord(AccessAction.ENV_SET_ISSUE, AccessOutcome.DENIED, caller))
         raise HTTPException(HTTPStatus.FORBIDDEN, "Сервису не разрешён доступ к наборам env")
     return caller
 
@@ -132,13 +137,13 @@ async def update_env_set(
 
 @router.post("/{env_set_id}/reveal")
 async def reveal_env_set(
-    env_set_id: UUID, service: EnvSetDependency, response: Response
+    env_set_id: UUID, service: EnvSetDependency, caller: GatewayCaller, response: Response
 ) -> EnvSetContent:
     """
     Расшифровать содержимое набора для пользователя
     """
     try:
-        content = await service.reveal(env_set_id)
+        content = await service.reveal(env_set_id, caller)
     except EnvSetNotFoundError:
         raise env_set_not_found() from None
     no_store(response)
@@ -160,7 +165,7 @@ async def worker_read(
     env_set_id: UUID,
     query: Annotated[WorkerEnvSetQuery, Query()],
     service: EnvSetDependency,
-    _: WorkerDependency,
+    caller: WorkerDependency,
     response: Response,
 ) -> ServiceEnvSet | ReadEnvSet:
     """
@@ -169,7 +174,7 @@ async def worker_read(
     try:
         if not query.include_content:
             return env_set_response(await service.project_env_set(env_set_id, query.project_id))
-        opened = await service.for_worker(env_set_id, query.project_id)
+        opened = await service.for_worker(env_set_id, query.project_id, caller)
     except EnvSetNotFoundError:
         raise env_set_not_found() from None
     no_store(response)

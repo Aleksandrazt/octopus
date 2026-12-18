@@ -7,6 +7,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -171,5 +173,36 @@ func TestListenAddressUsesConfiguredHost(t *testing.T) {
 				t.Fatalf("ListenAddress() = %q, want %q", got, test.want)
 			}
 		})
+	}
+}
+
+// TestSecretSetting проверяет приоритет переменной, чтение файла и пустой секрет
+func TestSecretSetting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(path, []byte(" from-file \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		value string
+		file  string
+		want  string
+	}{
+		{"переменная важнее файла", "from-env", path, "from-env"},
+		{"файл", "", path, "from-file"},
+		{"не задан", "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("APP_TEST_SECRET", tc.value)
+			t.Setenv("APP_TEST_SECRET_FILE", tc.file)
+			got, err := SecretSetting("APP_TEST_SECRET")
+			if err != nil || got != tc.want {
+				t.Fatalf("получено %q, %v, ожидалось %q", got, err, tc.want)
+			}
+		})
+	}
+	t.Setenv("APP_TEST_SECRET_FILE", filepath.Join(t.TempDir(), "missing"))
+	if _, err := SecretSetting("APP_TEST_SECRET"); err == nil {
+		t.Fatal("ожидалась ошибка чтения отсутствующего файла")
 	}
 }

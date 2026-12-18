@@ -447,6 +447,58 @@ def test_archive_cannot_write_outside_staging(tmp_path):
     assert not (tmp_path / "escape.txt").exists()
 
 
+def manifest_with_sections(sections: dict[str, dict[str, int]]) -> bytes:
+    """
+    Опись без секретов с заданными разделами
+    """
+    raw = json.loads(manifest_bytes(0))
+    raw["sections"] = sections
+    return json.dumps(raw).encode()
+
+
+@pytest.mark.parametrize("name", ["../..", "..", "diary/../..", ".hidden", "Diary", ""])
+def test_manifest_rejects_section_outside_volumes(tmp_path, name):
+    """
+    Имя раздела из описи, которое выводит за каталог томов, отклоняется при распаковке
+    """
+    data = tar_bytes(
+        {
+            "database.dump": DUMP_BYTES,
+            "manifest.json": manifest_with_sections({name: {"files": 0, "bytes": 0}}),
+        }
+    )
+
+    with pytest.raises(ArchiveError, match="Недопустимые имена разделов"):
+        extract(io.BytesIO(data), tmp_path)
+
+
+def test_restore_with_escaping_section_changes_nothing(tmp_path):
+    """
+    Копия с разделом «../..» в описи не меняет ни базу, ни каталоги вне томов разделов
+    """
+    settings = make_stand(tmp_path / "stand")
+    database = FakeDatabase()
+    service, _ = make_service(settings, database)
+    outside = tmp_path / "keep.txt"
+    outside.write_bytes(b"keep me")
+    data = tar_bytes(
+        {
+            "database.dump": DUMP_BYTES,
+            "manifest.json": manifest_with_sections({"../..": {"files": 0, "bytes": 0}}),
+        }
+    )
+    settings.backup_dir.mkdir()
+    name = "octopus-20261217-030000.cbak"
+    (settings.backup_dir / name).write_bytes(encrypt(data, chunk_bytes=64))
+
+    with pytest.raises(ArchiveError, match="Недопустимые имена разделов"):
+        service.restore(name, PASSPHRASE)
+
+    assert database.replaced == []
+    assert outside.read_bytes() == b"keep me"
+    assert (settings.section_dir("diary") / "2026" / "12" / "photo.jpg").exists()
+
+
 def test_keep_must_be_positive(monkeypatch):
     """
     BACKUP_KEEP=0 отклоняется: иначе новая копия сразу удалялась бы

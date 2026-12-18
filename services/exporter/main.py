@@ -31,8 +31,10 @@ from services.exporter.library import (
     ExportLibrary,
     FileBusyError,
     FileKind,
+    NoSpaceError,
     StoredFileNotFoundError,
     UploadRejectedError,
+    UploadTooLargeError,
     file_kind,
 )
 from services.exporter.schema import (
@@ -79,7 +81,9 @@ def components_from_env() -> ExporterComponents:
     runner = JobRunner(JOB_ERRORS)
     return ExporterComponents(
         service=ExportService(settings, PostgresExchange(settings.admin), storage, clock=clock),
-        library=ExportLibrary(storage, clock, lambda: runner.busy),
+        library=ExportLibrary(
+            storage, clock, lambda: runner.busy, max_upload_bytes=settings.max_upload_bytes
+        ),
         runner=runner,
         builder=(
             InstallerBuilder(GitRepository(repository), settings.export_dir, clock)
@@ -88,6 +92,12 @@ def components_from_env() -> ExporterComponents:
         ),
     )
 
+
+# Чужой файл — 422, слишком большой архив — 413, нехватка места — 507
+UPLOAD_STATUSES: Final[dict[type[UploadRejectedError], HTTPStatus]] = {
+    UploadTooLargeError: HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+    NoSpaceError: HTTPStatus.INSUFFICIENT_STORAGE,
+}
 
 get_components = state_dependency("exporter", ExporterComponents)
 Components = Annotated[ExporterComponents, Depends(get_components)]
@@ -130,7 +140,8 @@ async def upload_file(
     try:
         stored = await components.library.save_upload(Path(name).name, request.stream())
     except UploadRejectedError as error:
-        raise HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from error
+        status = UPLOAD_STATUSES.get(type(error), HTTPStatus.UNPROCESSABLE_ENTITY)
+        raise HTTPException(status, str(error)) from error
     return StoredFileView.of(stored)
 
 

@@ -34,7 +34,11 @@ func main() {
 func run(parent context.Context, cfg config) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	client := redis.NewClient(&redis.Options{Addr: cfg.redisAddress, ContextTimeoutEnabled: true})
+	client := redis.NewClient(&redis.Options{
+		Addr:                  cfg.redisAddress,
+		Password:              cfg.redisPassword,
+		ContextTimeoutEnabled: true,
+	})
 	defer client.Close()
 	host, err := os.Hostname()
 	if err != nil {
@@ -47,7 +51,7 @@ func run(parent context.Context, cfg config) error {
 	for _, url := range cfg.workerURLs {
 		repo := newQueueRepository(client, host+"/"+url, minIdle)
 		group.Go(func() {
-			dispatch(ctx, repo, httpWorker{httpClient, url, cfg.workerTimeout})
+			dispatch(ctx, repo, httpWorker{httpClient, url, cfg.workerToken, cfg.workerTimeout})
 		})
 	}
 	err = app.RunOnPort(ctx, serviceName, cfg.port)

@@ -13,7 +13,7 @@ import pytest
 
 from services.common.constant.enums import TaskStatus
 from services.common.scheduling import LoopHealth, periodically
-from services.common.schemas.task import TaskState
+from services.common.schemas.task import TaskInput, TaskState
 from services.common.task_queue import TaskQueueRepository
 from services.workflow.errors import (
     DecisionConflict,
@@ -579,3 +579,98 @@ async def test_stored_development_review_snapshot_still_decodes():
     assert RunResponse.model_validate(state).model_dump(mode="json")["pause"] == (
         "development_review"
     )
+
+
+@pytest.mark.parametrize(
+    ("body", "detail"),
+    [
+        ({"type": "rm_rf", "input": {}}, "type"),
+        ({"type": "claude_develop", "input": {"confirmed": True}}, "type"),
+        ({"type": "git_write", "input": {"action": "push"}}, "confirmed"),
+        ({"type": "project_env_apply", "input": {"confirmed": "true"}}, "confirmed"),
+        ({"type": "project_env_capture", "input": {}}, "confirmed"),
+        ({"type": "project_env_set", "input": {"confirmed": False}}, "confirmed"),
+    ],
+)
+async def test_submit_rejects_unknown_types_and_unconfirmed_writes(body, detail):
+    """
+    Через /tasks проходят только команды Worker, а команды записи — с confirmed: true
+    """
+    service = AsyncMock(spec=WorkflowService)
+    app.dependency_overrides[get_service] = lambda: service
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.put(f"/tasks/{uuid4()}", json=body)
+    finally:
+        app.dependency_overrides.pop(get_service)
+    assert response.status_code == 422
+    assert detail in response.text
+    service.submit.assert_not_called()
+
+
+async def test_submit_stores_confirmed_write_with_plain_type():
+    """
+    Подтверждённая команда записи сохраняется с прежним строковым типом
+    """
+    tasks = Mock()
+    tasks.save = AsyncMock(return_value=True)
+    engine = Mock(transaction=Mock(return_value=AsyncMock()))
+    service = WorkflowService(engine, Mock(), lambda db: tasks, Mock())
+    body = TaskInput.model_validate(
+        {"type": "git_write", "input": {"action": "fetch", "confirmed": True}}
+    )
+
+    await service.submit(uuid4(), body)
+
+    [stored] = tasks.save.call_args.args
+    assert type(stored.type) is str and stored.type == "git_write"
+    assert stored.model_dump_json().count('"git_write"') == 1
+
+
+@pytest.mark.parametrize(
+    ("step", "detail"),
+    [
+        ({"id": "a", "type": "claude_review_checks", "input": {}}, "Неизвестный тип"),
+        ({"id": "a", "type": "git_write", "input": {"action": "push"}}, "confirmed"),
+        (
+            {
+                "id": "a",
+                "type": "git_merge_state",
+                "input": {},
+                "on_error": {
+                    "id": "b",
+                    "type": "git_status",
+                    "input": {},
+                    "on_cancel": {"id": "c", "type": "git_write", "input": {}},
+                },
+            },
+            "confirmed",
+        ),
+    ],
+)
+async def test_start_rejects_unknown_types_and_unconfirmed_writes(step, detail):
+    """
+    Новый сценарий не принимает неизвестные команды и записи без подтверждения
+    """
+    service = WorkflowService(Mock(), Mock(), Mock(), Mock())
+    with pytest.raises(InvalidScenario, match=detail):
+        await service.start(uuid4(), Scenario.model_validate({"steps": [step]}))
+
+
+async def test_start_rejects_write_arguments_from_previous_result():
+    """
+    Аргументы записи нельзя взять из результата шага: подтверждение должно быть явным
+    """
+    scenario = Scenario.model_validate(
+        {
+            "steps": [
+                {"id": "a", "type": "echo", "input": {"confirmed": True}},
+                {"id": "b", "type": "git_write", "input_from": "a"},
+            ]
+        }
+    )
+    service = WorkflowService(Mock(), Mock(), Mock(), Mock())
+    with pytest.raises(InvalidScenario, match="аргументы явно"):
+        await service.start(uuid4(), scenario)

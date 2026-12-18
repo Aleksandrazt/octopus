@@ -23,7 +23,7 @@ from services.tracker.contracts import ItemData, Items, MediaData, MediaStore, V
 from services.tracker.enums import EPISODIC_KINDS, MediaKind, PlaybackState
 from services.tracker.episodes import EpisodeNumber, parse_episode
 from services.tracker.ffmpeg import VideoToolError
-from services.tracker.media_formats import BROWSER_CONTAINERS, media_kind
+from services.tracker.media_formats import BROWSER_CONTAINERS, WEBVTT, media_kind
 from services.tracker.media_keys import media_keys, stored_probe
 from services.tracker.playback import playback_key, playback_plan, subtitle_key
 from services.tracker.schema.media import (
@@ -38,7 +38,6 @@ logger = logging.getLogger(__name__)
 
 UNREADABLE_VIDEO: Final = "Не удалось прочитать дорожки видео"
 PREPARATION_FAILED: Final = "Не удалось подготовить видео к просмотру"
-WEBVTT: Final = "text/vtt"
 MP4: Final = "video/mp4"
 
 

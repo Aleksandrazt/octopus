@@ -90,6 +90,22 @@ export const secretsFileSchema = z.object({
 
 export type SecretsFile = z.output<typeof secretsFileSchema>;
 
+/** Формат зашифрованного файла, совпадает с EncryptedSecretsExport в services/credentials */
+const ENCRYPTED_EXPORT_FORMAT = "octopus.credentials.encrypted";
+
+/** Пароль файла выгрузки не короче, чем у резервных копий и архивов экспорта */
+export const MIN_PASSPHRASE_LENGTH = 12;
+
+/** Зашифрованный паролем файл экспорта: открыто видны только формат и время выгрузки */
+export const encryptedSecretsFileSchema = z.object({
+  format: z.literal(ENCRYPTED_EXPORT_FORMAT),
+  version: z.literal(EXPORT_VERSION),
+  exported_at: z.string().nullable().optional(),
+  data: z.string().min(1),
+});
+
+export type EncryptedSecretsFile = z.output<typeof encryptedSecretsFileSchema>;
+
 const importResultSchema = z.object({ created: z.number().int(), updated: z.number().int() });
 
 export type ImportResult = z.output<typeof importResultSchema>;
@@ -161,6 +177,19 @@ export class CredentialsApi extends CrudClient<Secret, NewSecret, SecretChanges>
 
   importFile(file: SecretsFile): Promise<ImportResult> {
     return this.client.post(`${BASE_PATH}/import`, importResultSchema, { body: file });
+  }
+
+  /** Все записи файлом, зашифрованным паролем; открытые значения не покидают сервер */
+  exportEncrypted(passphrase: string): Promise<EncryptedSecretsFile> {
+    return this.client.post(`${BASE_PATH}/export/encrypted`, encryptedSecretsFileSchema, {
+      body: { passphrase },
+    });
+  }
+
+  importEncrypted(file: EncryptedSecretsFile, passphrase: string): Promise<ImportResult> {
+    return this.client.post(`${BASE_PATH}/import/encrypted`, importResultSchema, {
+      body: { passphrase, file },
+    });
   }
 
   /** Сервис отвечает на PATCH служебным статусом без записи; свежие данные читает get */

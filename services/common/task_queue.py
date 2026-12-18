@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import ValidationError
 from redis.asyncio import Redis
 
+from services.common.config import redis_password, redis_url
 from services.common.constant.enums import TaskStatus
 from services.common.queue_contract import (
     ID_FIELD,
@@ -27,6 +28,15 @@ if redis.call('EXISTS', KEYS[1]) == 0 then
     redis.call('HSET', KEYS[1], '{STATUS_FIELD}', ARGV[2])
 end
 """
+
+
+def connect_redis() -> Redis:
+    """
+    Создаёт клиент брокера с паролем из секрета и декодированием строковых ответов
+
+    Пароль из адреса REDIS_URL имеет приоритет над секретом REDIS_PASSWORD.
+    """
+    return Redis.from_url(redis_url(), password=redis_password(), decode_responses=True)
 
 
 class TaskQueueRepository:

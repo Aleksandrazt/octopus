@@ -1,11 +1,8 @@
 import type { ReactNode } from "react";
 
-import { type BbElement, type BbNode, parseBbCode } from "./bbcode";
+import { safeHref } from "@/lib/safeHref";
 
-/** Ссылку открываем только для http, https и mailto */
-function safeHref(value: string): string | null {
-  return /^(https?:|mailto:)/iu.test(value.trim()) ? value.trim() : null;
-}
+import { type BbElement, type BbNode, parseBbCode } from "./bbcode";
 
 function plainText(nodes: ReadonlyArray<BbNode>): string {
   return nodes.map((node) => (typeof node === "string" ? node : plainText(node.children))).join("");

@@ -16,7 +16,7 @@ from services.telegram.contracts import BotSettings
 from services.telegram.journal import BotJournal, EventKind
 from services.telegram.media import UPLOAD_LIMIT
 from services.telegram.sections import Sections
-from services.telegram.watch import app_from_env, create_watch_app
+from services.telegram.watch import app_from_env, attribute_safe, create_watch_app, watch_page
 from services.telegram.watch_links import WatchGrant, WatchLinks, WatchTokens
 from tests.test_telegram import OWNER, TOKEN, FakeMessenger, FakeTracker, press, series
 
@@ -180,6 +180,31 @@ def test_watch_page_and_file_with_seeking():
     assert head.status_code == 206 and head.content == b""
     assert str(seen[0].url) == f"{TRACKER_URL}/tracker/media/{allowed.media_id}/stream"
     assert seen[0].headers["range"] == "bytes=0-3"
+
+
+def test_watch_page_escapes_quotes_in_attributes():
+    """
+    Кавычка в адресе или названии не выходит из атрибута href и src
+    """
+    hostile = 'http://host/watch/x"onmouseover="alert(1)/file'
+    page = watch_page(attribute_safe(hostile), grant(title='"Тьма"'), ZONE)
+
+    assert 'x"onmouseover' not in page
+    assert "x&quot;onmouseover=&quot;alert(1)/file" in page
+    assert "&quot;Тьма&quot;" in page
+
+
+def test_watch_responses_forbid_type_sniffing():
+    """
+    Страница и файл просмотра запрещают браузеру угадывать тип содержимого
+    """
+    allowed = grant(expires_at=datetime.now(UTC) + timedelta(hours=1))
+    token = WatchTokens(KEY).sign(allowed)
+    with watch_client([]) as client:
+        page = client.get(f"/watch/{token}")
+        file = client.get(f"/watch/{token}/file")
+    assert page.headers["x-content-type-options"] == "nosniff"
+    assert file.headers["x-content-type-options"] == "nosniff"
 
 
 def test_not_ready_video_is_downloaded_from_source():

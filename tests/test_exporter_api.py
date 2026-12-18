@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import importlib
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -19,6 +20,8 @@ import pytest
 
 from services.common.backup_format.crypto import MAGIC
 from services.common.constant.enums import TaskStatus
+from services.exporter import library as library_module
+from services.exporter.config import ExporterSettings
 from services.exporter.installer import (
     CHECKSUMS_FILE,
     DirtyTreeError,
@@ -27,7 +30,15 @@ from services.exporter.installer import (
     InstallerError,
 )
 from services.exporter.jobs import INTERNAL_ERROR, JobBusyError, JobKind, JobRunner
-from services.exporter.library import ExportLibrary, StoredFileNotFoundError, UploadRejectedError
+from services.exporter.library import (
+    DEFAULT_MAX_UPLOAD_BYTES,
+    FREE_SPACE_RESERVE_BYTES,
+    ExportLibrary,
+    NoSpaceError,
+    StoredFileNotFoundError,
+    UploadRejectedError,
+    UploadTooLargeError,
+)
 from services.exporter.main import ExporterComponents, create_app
 from tests.test_exporter import (  # noqa: F401 — fast_kdf подключается как фикстура
     BLOCKS,
@@ -236,6 +247,65 @@ async def test_upload_rejects_foreign_file(tmp_path):
 
     assert library.files() == []
     assert not list(library.directory.iterdir())
+
+
+async def test_upload_stops_on_foreign_head_without_reading_rest(tmp_path):
+    """
+    Чужой файл отклоняется по первым байтам: остаток тела не читается и не пишется
+    """
+    library, _ = make_library(tmp_path)
+    read: list[bytes] = []
+
+    async def body():
+        for part in (b"PK\x03\x04", b"x" * 1024, b"y" * 1024):
+            read.append(part)
+            yield part
+
+    with pytest.raises(UploadRejectedError):
+        await library.save_upload("x.cexp", body())
+
+    assert read == [b"PK\x03\x04"]
+    assert not list(library.directory.iterdir())
+
+
+async def test_upload_stops_at_size_limit_and_removes_partial_file(tmp_path):
+    """
+    Архив больше EXPORT_MAX_UPLOAD_BYTES обрывается на пределе, временный файл удаляется
+    """
+    _, settings = make_library(tmp_path)
+    library = ExportLibrary(settings.archive_storage(), clock_from(NOW), max_upload_bytes=32)
+
+    with pytest.raises(UploadTooLargeError):
+        await library.save_upload("x.cexp", chunks(MAGIC, b"a" * 16, b"b" * 16, b"c" * 16))
+
+    assert not list(library.directory.iterdir())
+
+
+async def test_upload_refuses_when_disk_is_almost_full(tmp_path, monkeypatch):
+    """
+    Загрузка не съедает запас свободного места на диске
+    """
+    library, _ = make_library(tmp_path)
+    usage = shutil.disk_usage(tmp_path)
+    full = usage._replace(free=FREE_SPACE_RESERVE_BYTES + 8)
+    monkeypatch.setattr(library_module.shutil, "disk_usage", lambda _path: full)
+
+    with pytest.raises(NoSpaceError):
+        await library.save_upload("x.cexp", chunks(MAGIC, b"more than eight bytes"))
+
+    assert not list(library.directory.iterdir())
+
+
+def test_max_upload_bytes_comes_from_environment(tmp_path):
+    """
+    Предел загрузки задаётся EXPORT_MAX_UPLOAD_BYTES и должен быть положительным
+    """
+    stand = {"POSTGRES_DB": "octopus", "POSTGRES_USER": "admin", "POSTGRES_PASSWORD": "x"}
+    assert ExporterSettings.from_env(stand).max_upload_bytes == DEFAULT_MAX_UPLOAD_BYTES
+    limited = stand | {"EXPORT_MAX_UPLOAD_BYTES": "1024"}
+    assert ExporterSettings.from_env(limited).max_upload_bytes == 1024
+    with pytest.raises(ValueError):
+        ExporterSettings.from_env(stand | {"EXPORT_MAX_UPLOAD_BYTES": "0"})
 
 
 @pytest.mark.parametrize(

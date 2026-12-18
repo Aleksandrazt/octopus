@@ -27,6 +27,10 @@ CALENDARS_TTL_SECONDS: Final = 3600
 CALDAV_HTTP_TIMEOUT: Final = 15
 MULTI_STATUS: Final = 207
 MAX_REDIRECTS: Final = 5
+# Ответ PROPFIND или REPORT за один день больше этого не бывает: больший не читаем в память
+MAX_RESPONSE_BYTES: Final = 10 * 1024 * 1024
+# DTD с сущностями раздувает разбор XML; CalDAV их не использует
+FORBIDDEN_XML: Final = ("<!DOCTYPE", "<!ENTITY")
 DAV: Final = "DAV:"
 CALDAV: Final = "urn:ietf:params:xml:ns:caldav"
 NAMESPACES: Final = {"d": DAV, "c": CALDAV}
@@ -61,6 +65,19 @@ ERROR_UNAVAILABLE: Final = "iCloud не отвечает, попробуй по�
 ERROR_AUTH: Final = "Apple не принял Apple ID или пароль приложения"
 ERROR_FORMAT: Final = "iCloud прислал непонятный ответ"
 ERROR_REDIRECT: Final = "iCloud перенаправил запрос на незнакомый адрес"
+ERROR_FOREIGN: Final = "iCloud указал календарь на незнакомом адресе"
+ERROR_TOO_LARGE: Final = "iCloud прислал слишком большой ответ"
+
+
+@dataclass(frozen=True, slots=True)
+class DavResponse:
+    """
+    Ответ WebDAV после переадресаций: адрес, код и прочитанное тело
+    """
+
+    url: str
+    status: int
+    content: bytes
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,28 +207,36 @@ class CalDavCalendar:
 
     async def _follow(
         self, account: Account, method: str, url: str, body: str, depth: str
-    ) -> httpx.Response:
+    ) -> DavResponse:
         """
         Отправить запрос и пройти переадресации, сохраняя метод и вход
 
         httpx снимает пароль при переадресации на другой хост, а iCloud переводит запросы
-        на серверы pXX-caldav.icloud.com. Пароль уходит только на хосты домена из CALDAV_URL.
+        на серверы pXX-caldav.icloud.com. Пароль уходит только на хосты домена из CALDAV_URL:
+        это проверяется и для адресов из ответа сервера, и для переадресаций.
         """
+        if not self._trusted(url):
+            raise CalendarUnavailableError(ERROR_FOREIGN)
         for _ in range(MAX_REDIRECTS + 1):
+            request = self._http.build_request(
+                method, url, content=body.encode(), headers={**XML_HEADERS, "Depth": depth}
+            )
             try:
-                response = await self._http.request(
-                    method,
-                    url,
-                    content=body.encode(),
-                    headers={**XML_HEADERS, "Depth": depth},
+                response = await self._http.send(
+                    request,
                     auth=(account.user, account.password),
                     follow_redirects=False,
+                    stream=True,
                 )
+                try:
+                    if not response.is_redirect:
+                        content = await read_limited(response)
+                        return DavResponse(str(response.url), response.status_code, content)
+                finally:
+                    await response.aclose()
             except httpx.RequestError:
                 # Текст ошибки httpx содержит адрес, причину в сообщение не переносим
                 raise CalendarUnavailableError(ERROR_UNAVAILABLE) from None
-            if not response.is_redirect:
-                return response
             url = urljoin(str(response.url), response.headers["location"])
             if not self._trusted(url):
                 raise CalendarUnavailableError(ERROR_REDIRECT)
@@ -233,14 +258,48 @@ class CalDavCalendar:
         Запрос WebDAV; вернуть адрес ответа после переадресаций и разобранный XML
         """
         response = await self._follow(account, method, url, body, depth)
-        if response.status_code in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
+        if response.status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
             raise CalendarUnavailableError(ERROR_AUTH)
-        if response.status_code != MULTI_STATUS:
-            raise CalendarUnavailableError(f"iCloud ответил статусом {response.status_code}")
-        try:
-            return str(response.url), ElementTree.fromstring(response.content)
-        except ElementTree.ParseError:
-            raise CalendarUnavailableError(ERROR_FORMAT) from None
+        if response.status != MULTI_STATUS:
+            raise CalendarUnavailableError(f"iCloud ответил статусом {response.status}")
+        return response.url, parse_xml(response.content)
+
+
+async def read_limited(response: httpx.Response) -> bytes:
+    """
+    Прочитать тело ответа, не больше MAX_RESPONSE_BYTES
+
+    Raises:
+        CalendarUnavailableError: тело больше допустимого
+    """
+    declared = response.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_RESPONSE_BYTES:
+        raise CalendarUnavailableError(ERROR_TOO_LARGE)
+    content = bytearray()
+    async for chunk in response.aiter_bytes():
+        content += chunk
+        if len(content) > MAX_RESPONSE_BYTES:
+            raise CalendarUnavailableError(ERROR_TOO_LARGE)
+    return bytes(content)
+
+
+def parse_xml(content: bytes) -> ElementTree.Element:
+    """
+    Разобрать XML ответа без DTD и сущностей
+
+    Тело разбирается как UTF-8 строка: так объявленная в документе кодировка не спрячет
+    DOCTYPE от проверки. defusedxml в зависимостях нет, поэтому DTD отклоняется до разбора.
+    """
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise CalendarUnavailableError(ERROR_FORMAT) from None
+    if any(marker in text for marker in FORBIDDEN_XML):
+        raise CalendarUnavailableError(ERROR_FORMAT)
+    try:
+        return ElementTree.fromstring(text)
+    except ElementTree.ParseError:
+        raise CalendarUnavailableError(ERROR_FORMAT) from None
 
 
 def holds_events(response: ElementTree.Element) -> bool:

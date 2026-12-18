@@ -33,6 +33,7 @@ from services.common.db.engine import DatabaseEngine
 from services.common.db.errors import integrity_error_response
 from services.common.dependencies import state_dependency
 from services.common.errors import bad_request_response, http_error
+from services.common.file_responses import image_response
 from services.common.files import LocalFileStorage, UploadError
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
@@ -324,10 +325,7 @@ async def photo_content(photo_id: UUID, service: DiaryDependency) -> FileRespons
     """
     Отдать файл фотографии
     """
-    content = await service.photo_content(photo_id)
-    if content is None:
-        raise not_found(PHOTO_NOT_FOUND)
-    return FileResponse(content.path, media_type=content.content_type)
+    return image_response(await service.photo_content(photo_id), PHOTO_NOT_FOUND)
 
 
 @photos.patch("/{photo_id}")

@@ -2,7 +2,10 @@
 Проверки шифрования, доступа сервисов и API учётных данных
 """
 
-from base64 import urlsafe_b64encode
+import json
+from base64 import b64decode, urlsafe_b64encode
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import httpx
@@ -13,16 +16,24 @@ from sqlalchemy import create_engine, text
 from services.common.constant.enums import Service
 from services.common.db.config import database_url
 from services.common.db.search import contains_pattern
-from services.credentials.access_policy import ServiceAccess
+from services.credentials.access_journal import PRUNE_INTERVAL_SECONDS, AccessJournal, AccessRecord
+from services.credentials.access_policy import GATEWAY_SERVICE, ServiceAccess
 from services.credentials.cipher import CipherError, ReloadingCipher, SecretCipher
+from services.credentials.enums import AccessAction, AccessOutcome
 from services.credentials.main import app
 from services.credentials.schema.secret import CreateSecret
+from services.credentials.transfer import TransferFileError, open_export, seal_export
 from tests.postgres import migrate_service
 
 OLD_KEY = urlsafe_b64encode(b"o" * 32).decode()
 NEW_KEY = urlsafe_b64encode(b"n" * 32).decode()
 TOKEN = "publications-test-token"
+GATEWAY_TOKEN = "gateway-test-token"
+GATEWAY_AUTH = {"Authorization": f"Bearer {GATEWAY_TOKEN}"}
+# Пустой заголовок заменяет токен Gateway, который клиент отправляет по умолчанию
+NO_TOKEN = {"Authorization": ""}
 SECRET = "очень-секретное-значение"
+PASSPHRASE = "пароль-выгрузки-2026"
 
 
 def test_cipher_roundtrip_binding_and_rotation():
@@ -152,13 +163,17 @@ def migrated_postgres():
 @pytest.fixture
 async def client(migrated_postgres, monkeypatch):
     """
-    Запустить приложение Credentials с тестовыми ключами и токеном
+    Запустить приложение Credentials с тестовыми ключами и токенами
+
+    Клиент по умолчанию ходит с токеном Gateway, как пользовательские запросы стенда.
     """
     monkeypatch.setenv("CREDENTIALS_KEYS", f"k1:{NEW_KEY}")
-    monkeypatch.setenv("SERVICE_TOKENS", f"publications:{TOKEN}")
+    monkeypatch.setenv("SERVICE_TOKENS", f"publications:{TOKEN},gateway:{GATEWAY_TOKEN}")
     async with (
         app.router.lifespan_context(app),
-        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test", headers=GATEWAY_AUTH
+        ) as client,
     ):
         yield client
 
@@ -220,7 +235,9 @@ async def test_credentials_api(client):
         assert duplicate.status_code == 409
 
         internal = f"/internal/secrets/{key}"
-        assert (await client.get(internal)).status_code == 401
+        assert (await client.get(internal, headers=NO_TOKEN)).status_code == 401
+        # Токен Gateway открывает пользовательские маршруты, но не выдачу сервисам
+        assert (await client.get(internal)).status_code == 403
         bad = {"Authorization": "Bearer wrong"}
         assert (await client.get(internal, headers=bad)).status_code == 401
         auth = {"Authorization": f"Bearer {TOKEN}"}
@@ -549,3 +566,237 @@ async def test_link_lives_without_value(client, cleanup):
     assert mine["Вики команды"]["value"] is None and mine["Почта"]["value"] == "новый"
     again = await client.post("/credentials/import", json=exported | {"items": list(mine.values())})
     assert again.json() == {"created": 0, "updated": 2}
+
+
+def test_gateway_token_opens_only_user_routes():
+    """
+    Токен Gateway узнаётся по имени, но значения через /internal ему не выдаются
+    """
+    access = ServiceAccess.from_setting(f"gateway:{GATEWAY_TOKEN},publications:{TOKEN}")
+
+    assert access.is_gateway(access.identify(GATEWAY_TOKEN))
+    assert not access.is_gateway(access.identify(TOKEN))
+    assert not access.allows(GATEWAY_SERVICE, [GATEWAY_SERVICE])
+    assert not access.reads_env_sets(GATEWAY_SERVICE)
+
+
+def test_encrypted_export_roundtrip_and_wrong_passphrase():
+    """
+    Файл экспорта шифруется паролем, открывается тем же паролем и не открывается другим
+    """
+    content = b'{"format": "octopus.credentials"}'
+    sealed = seal_export(content, PASSPHRASE)
+
+    assert content not in b64decode(sealed)
+    assert open_export(sealed, PASSPHRASE) == content
+    with pytest.raises(TransferFileError, match="Пароль не подходит"):
+        open_export(sealed, "другой-пароль-длинный")
+    with pytest.raises(TransferFileError, match="повреждён"):
+        open_export(sealed[:-8], PASSPHRASE)
+    with pytest.raises(TransferFileError, match="повреждён"):
+        open_export("не base64", PASSPHRASE)
+
+
+class MemoryEvents:
+    """
+    Хранилище событий журнала выдачи в памяти
+    """
+
+    def __init__(self) -> None:
+        """
+        Пустой список событий и моментов очистки
+        """
+        self.events: list[AccessRecord] = []
+        self.pruned: list[datetime] = []
+
+    async def add(self, event: AccessRecord) -> None:
+        """
+        Запомнить событие
+        """
+        self.events.append(event)
+
+    async def prune(self, before: datetime) -> int:
+        """
+        Запомнить момент очистки
+        """
+        self.pruned.append(before)
+        return 0
+
+
+class MemoryTransactions:
+    """
+    Движок транзакций без базы: сессией служит хранилище событий
+    """
+
+    def __init__(self, events: MemoryEvents) -> None:
+        """
+        Запомнить хранилище
+        """
+        self._events = events
+
+    @asynccontextmanager
+    async def transaction(self):
+        """
+        Выдать хранилище как сессию
+        """
+        yield self._events
+
+
+@pytest.mark.anyio
+async def test_access_journal_prunes_old_events_once_per_interval():
+    """
+    Журнал сохраняет каждое событие, а устаревшие удаляет не чаще раза в интервал
+    """
+    events = MemoryEvents()
+    now = [0.0]
+    journal = AccessJournal(
+        MemoryTransactions(events), lambda store: store, timedelta(days=30), lambda: now[0]
+    )
+    event = AccessRecord(AccessAction.REVEAL, AccessOutcome.GRANTED, GATEWAY_SERVICE, uuid4())
+
+    await journal.record(event)
+    await journal.record(event)
+    now[0] = float(PRUNE_INTERVAL_SECONDS)
+    await journal.record(event)
+
+    assert events.events == [event] * 3
+    assert len(events.pruned) == 2
+    assert datetime.now(UTC) - events.pruned[-1] >= timedelta(days=30)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/credentials"),
+        ("POST", "/credentials"),
+        ("GET", f"/credentials/{uuid4()}"),
+        ("POST", f"/credentials/{uuid4()}/reveal"),
+        ("GET", "/credentials/groups"),
+        ("GET", "/credentials/export"),
+        ("POST", "/credentials/export/encrypted"),
+        ("POST", "/credentials/import"),
+        ("POST", "/credentials/import/encrypted"),
+        ("POST", "/credentials/bulk-delete"),
+        ("GET", "/credentials/env-sets"),
+        ("POST", f"/credentials/env-sets/{uuid4()}/reveal"),
+    ],
+)
+async def test_user_routes_accept_only_gateway_token(client, method, path):
+    """
+    Пользовательские маршруты без токена отвечают 401, с токеном другого сервиса — 403
+    """
+    anonymous = await client.request(method, path, headers=NO_TOKEN)
+    assert anonymous.status_code == 401
+    assert anonymous.headers["www-authenticate"] == "Bearer"
+    neighbour = await client.request(method, path, headers={"Authorization": f"Bearer {TOKEN}"})
+    assert neighbour.status_code == 403
+
+
+@pytest.mark.anyio
+async def test_health_and_monitoring_stay_open(client):
+    """
+    Проверки состояния и журнал запросов доступны без токена
+    """
+    for path in ("/health", "/monitoring", "/monitoring/log"):
+        assert (await client.get(path, headers=NO_TOKEN)).status_code == 200
+
+
+@pytest.mark.anyio
+async def test_encrypted_export_and_import(client, cleanup):
+    """
+    Выгрузить записи файлом под паролем и загрузить его обратно; без пароля файл не читается
+    """
+    group = f"Шифр {uuid4().hex[:8]}"
+    created = await client.post(
+        "/credentials", json={"name": "Почта", "kind": "password", "value": SECRET, "group": group}
+    )
+    cleanup.append(created.json()["id"])
+
+    short = await client.post("/credentials/export/encrypted", json={"passphrase": "коротко"})
+    assert short.status_code == 422
+    exported = await client.post("/credentials/export/encrypted", json={"passphrase": PASSPHRASE})
+    assert exported.status_code == 200, exported.text
+    assert exported.headers["cache-control"] == "no-store"
+    file = exported.json()
+    assert file["format"] == "octopus.credentials.encrypted" and file["version"] == 1
+    assert SECRET not in exported.text
+
+    wrong = await client.post(
+        "/credentials/import/encrypted", json={"passphrase": "чужой-пароль-12", "file": file}
+    )
+    assert wrong.status_code == 422 and "Пароль не подходит" in wrong.text
+    imported = await client.post(
+        "/credentials/import/encrypted", json={"passphrase": PASSPHRASE, "file": file}
+    )
+    assert imported.status_code == 200, imported.text
+    assert imported.json()["created"] == 0 and imported.json()["updated"] >= 1
+    assert (await client.post(f"/credentials/{cleanup[0]}/reveal")).json() == {"value": SECRET}
+
+
+@pytest.mark.anyio
+async def test_encrypted_import_hides_values_in_errors(client):
+    """
+    Ошибка проверки расшифрованного файла не возвращает значения из него
+    """
+    broken = {"format": "octopus.credentials", "version": 1, "items": [{"value": SECRET}]}
+    data = seal_export(json.dumps(broken).encode(), PASSPHRASE)
+    response = await client.post(
+        "/credentials/import/encrypted",
+        json={
+            "passphrase": PASSPHRASE,
+            "file": {"format": "octopus.credentials.encrypted", "version": 1, "data": data},
+        },
+    )
+    assert response.status_code == 422
+    assert SECRET not in response.text
+
+
+def access_events(record_id: str) -> list[tuple[str, str, str]]:
+    """
+    События журнала выдачи по записи напрямую из базы: вид, итог и сервис
+    """
+    engine = create_engine(database_url())
+    try:
+        with engine.connect() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT action, outcome, caller FROM credentials.access_events"
+                    " WHERE record_id = :id ORDER BY id"
+                ),
+                {"id": record_id},
+            ).all()
+    finally:
+        engine.dispose()
+    return [tuple(row) for row in rows]
+
+
+@pytest.mark.anyio
+async def test_access_journal_persists_grants_and_refusals(client, cleanup):
+    """
+    Раскрытие, выдача сервису и отказ сервису попадают в журнал выдачи без значений
+    """
+    key = f"journal.test-{uuid4().hex[:8]}"
+    created = await client.post(
+        "/credentials",
+        json={
+            "name": "Журнал",
+            "kind": "token",
+            "value": SECRET,
+            "key": key,
+            "allowed_services": ["publications"],
+        },
+    )
+    secret_id = created.json()["id"]
+    cleanup.append(secret_id)
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+
+    assert (await client.post(f"/credentials/{secret_id}/reveal")).status_code == 200
+    assert (await client.get(f"/internal/secrets/{key}", headers=auth)).status_code == 200
+    assert (await client.get(f"/internal/secrets/{key}")).status_code == 403
+
+    assert access_events(secret_id) == [
+        ("reveal", "granted", "gateway"),
+        ("service_value", "granted", "publications"),
+        ("service_value", "denied", "gateway"),
+    ]

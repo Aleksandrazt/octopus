@@ -21,7 +21,9 @@ router = service_router(
         # Постоянные пути идут раньше /credentials/{record_id}, иначе их перехватит чтение записи
         Route("/credentials/groups", GET),
         Route("/credentials/export", GET),
+        Route("/credentials/export/encrypted", POST),
         Route("/credentials/import", POST),
+        Route("/credentials/import/encrypted", POST),
         *crud_routes("/credentials/env-sets"),
         Route("/credentials/env-sets/{env_set_id}/reveal", POST),
         *crud_routes("/credentials"),

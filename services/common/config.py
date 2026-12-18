@@ -13,11 +13,23 @@ FILE_SUFFIX: Final = "_FILE"
 DEFAULT_FILES_DIR: Final = "/var/lib/octopus/files"
 
 
+REDIS_PASSWORD: Final = "REDIS_PASSWORD"
+
+
 def redis_url() -> str:
     """
     Возвращает адрес брокера
     """
     return os.environ.get("REDIS_URL", "redis://redis:6379")
+
+
+def redis_password(env: Mapping[str, str] = os.environ) -> str | None:
+    """
+    Возвращает пароль брокера из REDIS_PASSWORD или REDIS_PASSWORD_FILE
+
+    Пустой пароль означает подключение без аутентификации, как в тестах.
+    """
+    return secret_setting(REDIS_PASSWORD, env) or None
 
 
 def secret_setting(name: str, env: Mapping[str, str] = os.environ) -> str:

@@ -23,7 +23,7 @@ async def gateway_client(monkeypatch):
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://gateway.test"
+            transport=httpx.ASGITransport(app=app), base_url="http://gateway"
         ) as client,
     ):
         dependencies = app.state.dependencies

@@ -18,6 +18,8 @@ from services.gateway.service_name import Service
 
 # После загрузки фильма Tracker читает его дорожки через ffprobe: ответ приходит не сразу
 TRACKER_MEDIA_UPLOAD_SECONDS: Final = 300.0
+# Tracker принимает фильм до 100 ГиБ (MAX_VIDEO_BYTES); запас — на поля multipart-формы
+TRACKER_MEDIA_UPLOAD_BYTES: Final = 101 * 1024**3
 
 router = service_router(
     Service.TRACKER,
@@ -31,6 +33,7 @@ router = service_router(
             CREATED,
             timeout=lambda: TRACKER_MEDIA_UPLOAD_SECONDS,
             stream=True,
+            max_body_bytes=TRACKER_MEDIA_UPLOAD_BYTES,
         ),
         Route("/tracker/media/{media_id}", PATCH),
         Route("/tracker/media/{media_id}", DELETE),

@@ -12,14 +12,13 @@ from typing import Final, Protocol
 
 from pydantic import JsonValue
 
-from services.common.schemas.task import Task
+from services.common.schemas.task import CONFIRMED_FIELD, Task
 from services.execution_worker.config import WorkerConfig
 from services.execution_worker.env_set_contract import EnvSetStore
 from services.execution_worker.git_cli import GitOperationError
 from services.execution_worker.git_input import required_uuid
 from services.execution_worker.projects import ProjectResolver
 
-CONFIRMED_KEY: Final = "confirmed"
 REPOSITORY_KEY: Final = "repository"
 
 
@@ -66,7 +65,7 @@ class TaskContext:
         """
         Сообщает, подтвердил ли пользователь операцию в аргументах задачи
         """
-        return self.task.input.get(CONFIRMED_KEY) is True
+        return self.task.input.get(CONFIRMED_FIELD) is True
 
     @property
     def write_confirmed(self) -> bool:

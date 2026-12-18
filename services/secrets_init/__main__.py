@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Final
 
-from services.secrets_init.specs import secret_specs, service_files
+from services.secrets_init.specs import EXPORTER_WRITABLE_SERVICES, secret_specs, service_files
 from services.secrets_init.store import SecretStore
 
 DIRECTORY_VARIABLE: Final = "SECRETS_DIR"
@@ -32,6 +32,13 @@ def mounted_services(directory: Path) -> list[str]:
     return sorted(path.name for path in directory.iterdir() if path.is_dir())
 
 
+def exporter_writable(master: Path, services: Path, installed: list[str]) -> list[Path]:
+    """
+    Каталоги секретов, куда exporter дописывает ключи при импорте
+    """
+    return [master, *(services / name for name in EXPORTER_WRITABLE_SERVICES if name in installed)]
+
+
 def main() -> int:
     """
     Создать недостающие секреты, пересобрать токены Credentials и разложить их по сервисам
@@ -49,6 +56,8 @@ def main() -> int:
     for service, files in service_files(installed).items():
         store.copy_to(services / service, files)
         logger.info("%s: %s", service, ", ".join(files) or "нет секретов")
+    for directory in exporter_writable(store.directory, services, installed):
+        store.grant_writer(directory)
     return 0
 
 

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { Button, Input, ChoiceSelect } from "@/components/ui";
+import { safeHref } from "@/lib/safeHref";
 
 import { PUBLICATION_KINDS, type EditableStatus, type Publication } from "./api";
 import { useAddToDiary, usePublicationsDiaryConnected, useUpdatePublication } from "./hooks";
@@ -36,6 +37,7 @@ export function PublishedBar({ publication }: { readonly publication: Publicatio
   const diaryConnected = usePublicationsDiaryConnected();
   const [postUrl, setPostUrl] = useState(publication.postUrl ?? "");
   const diaryDate = publication.publishedAt ? localIsoDate(publication.publishedAt) : null;
+  const postHref = safeHref(publication.postUrl);
 
   const saveUrl = () => {
     const next = postUrl.trim() || null;
@@ -61,9 +63,9 @@ export function PublishedBar({ publication }: { readonly publication: Publicatio
         onChange={(event) => setPostUrl(event.target.value)}
         onBlur={saveUrl}
       />
-      {publication.postUrl ? (
+      {postHref ? (
         <a
-          href={publication.postUrl}
+          href={postHref}
           target="_blank"
           rel="noreferrer noopener"
           className="inline-flex items-center gap-1 text-accent hover:underline"

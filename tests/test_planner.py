@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from services.common.errors import IntegrationUnavailable
 from services.common.secrets import ServiceRecord
+from services.planner.calendar import caldav
 from services.planner.calendar.account import Account, AppleAccounts
 from services.planner.calendar.caldav import ERROR_AUTH, CalDavCalendar
 from services.planner.calendar.ics import day_events
@@ -379,6 +380,67 @@ async def test_caldav_refuses_redirect_to_foreign_host():
         with pytest.raises(CalendarUnavailableError, match="незнакомый адрес"):
             await CalDavCalendar(http, ROOT_URL).events(ACCOUNT, DAY, MOSCOW)
     assert seen == ["caldav.test"]
+
+
+def answering(principal: str | bytes, seen: list[str]) -> httpx.MockTransport:
+    """
+    Сервер, который на любой запрос отвечает principal и запоминает хосты
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        """
+        Ответить заданным XML
+        """
+        seen.append(request.url.host)
+        body = principal if isinstance(principal, bytes) else principal.encode()
+        return httpx.Response(207, content=body)
+
+    return httpx.MockTransport(handler)
+
+
+@pytest.mark.anyio
+async def test_caldav_refuses_foreign_href_before_sending_password():
+    """
+    Адрес учётной записи из ответа на чужом хосте не получает пароль приложения
+    """
+    seen: list[str] = []
+    foreign = PRINCIPAL.replace("/123/principal/", "https://evil.example/123/principal/")
+    async with httpx.AsyncClient(transport=answering(foreign, seen)) as http:
+        with pytest.raises(CalendarUnavailableError, match="незнакомом адресе"):
+            await CalDavCalendar(http, ROOT_URL).events(ACCOUNT, DAY, MOSCOW)
+    assert seen == ["caldav.test"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "document",
+    [
+        '<?xml version="1.0"?><!DOCTYPE d [<!ENTITY a "aaaa">]><d:multistatus xmlns:d="DAV:"/>',
+        '<?xml version="1.0" encoding="utf-16"?><d:multistatus xmlns:d="DAV:"/>',
+    ],
+)
+async def test_caldav_rejects_dtd_and_foreign_encodings(document):
+    """
+    DTD с сущностями и ответ не в UTF-8 не разбираются
+    """
+    seen: list[str] = []
+    body = document.encode("utf-16") if "utf-16" in document else document
+    async with httpx.AsyncClient(transport=answering(body, seen)) as http:
+        with pytest.raises(CalendarUnavailableError, match="непонятный ответ"):
+            await CalDavCalendar(http, ROOT_URL).events(ACCOUNT, DAY, MOSCOW)
+
+
+@pytest.mark.anyio
+async def test_caldav_stops_reading_huge_response(monkeypatch):
+    """
+    Ответ больше предела не читается в память целиком
+    """
+    monkeypatch.setattr(caldav, "MAX_RESPONSE_BYTES", 1024)
+    seen: list[str] = []
+    huge = PRINCIPAL.replace("<d:href>/</d:href>", "<d:href>/</d:href>" + " " * 4096)
+    async with httpx.AsyncClient(transport=answering(huge, seen)) as http:
+        with pytest.raises(CalendarUnavailableError, match="слишком большой"):
+            await CalDavCalendar(http, ROOT_URL).events(ACCOUNT, DAY, MOSCOW)
 
 
 @pytest.mark.anyio

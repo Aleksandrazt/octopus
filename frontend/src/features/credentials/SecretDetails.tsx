@@ -8,8 +8,9 @@ import { toast } from "sonner";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
 import { PageTitle } from "@/components/ui/PageTitle";
-import { copyText } from "@/lib/clipboard";
+import { copyText, SECRET_COPY } from "@/lib/clipboard";
 import { errorText } from "@/lib/errors";
+import { safeHref } from "@/lib/safeHref";
 
 import { kindHasValue, type Secret } from "./api";
 import { useCopySecretValue, useDeleteSecret, useRevealSecret, useSecret } from "./hooks";
@@ -107,14 +108,7 @@ function SecretCard({ secret }: { readonly secret: Secret }) {
         ) : null}
         {secret.url ? (
           <FieldRow label={view.urlLabel ?? "Адрес"} copyValue={secret.url}>
-            <a
-              href={secret.url}
-              target="_blank"
-              rel="noreferrer"
-              className="block truncate text-sky-400 hover:underline"
-            >
-              {secret.url}
-            </a>
+            <SecretLink url={secret.url} />
           </FieldRow>
         ) : null}
         {secret.key ? (
@@ -163,6 +157,24 @@ function SecretCard({ secret }: { readonly secret: Secret }) {
 
       {editing ? <EditSecretDialog open onOpenChange={setEditing} secret={secret} /> : null}
     </div>
+  );
+}
+
+const LINK_CLASS = "block truncate";
+
+/** Адрес записи: ссылкой, только если схема безопасна, иначе простым текстом */
+function SecretLink({ url }: { readonly url: string }) {
+  const href = safeHref(url);
+  if (!href) return <span className={LINK_CLASS}>{url}</span>;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className={`${LINK_CLASS} text-sky-400 hover:underline`}
+    >
+      {url}
+    </a>
   );
 }
 
@@ -221,7 +233,7 @@ interface FieldRowProps {
 function FieldRow({ label, children, copyValue, actions }: FieldRowProps) {
   const handleCopy = async (value: string) => {
     try {
-      await copyText(value);
+      await copyText(value, SECRET_COPY);
       toast.success(`${label}: скопировано`);
     } catch (error) {
       toast.error(errorText(error, "Не удалось скопировать"));

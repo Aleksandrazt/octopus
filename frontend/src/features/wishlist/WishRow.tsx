@@ -5,6 +5,7 @@ import { IconButton } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
 import { cn } from "@/lib/cn";
 import { formatShortDay } from "@/lib/dates";
+import { safeHref } from "@/lib/safeHref";
 
 import type { Wish } from "./api";
 import { useChangeStatus, useDeleteWish } from "./hooks";
@@ -18,6 +19,7 @@ export function WishRow({ wish }: { readonly wish: Wish }) {
   const remove = useDeleteWish();
   const done = wish.status === "purchased" || wish.status === "cancelled";
   const priority = PRIORITY_VIEWS[wish.priority];
+  const wishHref = safeHref(wish.url);
 
   return (
     <li
@@ -50,15 +52,15 @@ export function WishRow({ wish }: { readonly wish: Wish }) {
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted">
           {wish.category ? <span className="text-emerald-300">{wish.category}</span> : null}
-          {wish.url ? (
+          {wishHref ? (
             <a
-              href={wish.url}
+              href={wishHref}
               target="_blank"
               rel="noreferrer noopener"
               className="inline-flex items-center gap-1 hover:text-ink"
             >
               <ExternalLink className="size-3" />
-              {linkHost(wish.url)}
+              {linkHost(wishHref)}
             </a>
           ) : null}
           {wish.targetDate ? (

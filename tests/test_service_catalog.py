@@ -14,7 +14,14 @@ from typing import Final
 
 from services.common.constant.enums import Service
 from services.exporter.blocks import BLOCKS
-from services.secrets_init.specs import CREDENTIALS_CONSUMERS, SERVICES_WITHOUT_DATABASE
+from services.secrets_init.specs import (
+    CREDENTIALS_CONSUMERS,
+    CREDENTIALS_SERVICE,
+    REDIS_SERVICES,
+    SERVICES_WITHOUT_DATABASE,
+    WORKER_TOKEN_SERVICES,
+    service_files,
+)
 
 ROOT: Final = Path(__file__).resolve().parent.parent
 COMPOSE: Final = ROOT / "docker-compose.yaml"
@@ -35,6 +42,19 @@ SERVICE_ENV_EXAMPLE: Final = re.compile(r"- (\./services/[a-z_]+/\.env\.example)
 BLOCKS_ENV: Final = "*blocks-env"
 ENV_FILE_PATH: Final = re.compile(r"(?:- |path: )(\./services/\S*\.env\S*)$", re.MULTILINE)
 SERVICE_ENV_FILE: Final = re.compile(r"\./services/([a-z_-]+)/([a-z_-]*)\.env(?:\.example)?")
+SERVICE_NETWORKS: Final = re.compile(r"^ {8}networks:\n((?: {12}- [a-z-]+\n)+)", re.MULTILINE)
+LIST_ITEM: Final = re.compile(r"- ([a-z-]+)")
+TOP_LEVEL_NETWORK: Final = re.compile(r"^ {4}([a-z-]+):\n((?: {8}.*\n)*)", re.MULTILINE)
+OWN_SECRETS_VOLUME: Final = re.compile(r"- secrets-([a-z0-9-]+):/run/octopus/secrets:ro\b")
+SECRET_FILE_SETTING: Final = re.compile(
+    r"^ +[A-Z_]+_FILE: /run/octopus/secrets/([a-z_-]+)$", re.MULTILINE
+)
+PUBLISHED_PORTS: Final = re.compile(r"^ {8}ports:\n", re.MULTILINE)
+# Своя сеть сервиса для выхода в интернет и опубликованных портов, без соседей
+OUTSIDE_SUFFIX: Final = "-outside"
+WATCH_SERVICE: Final = "telegram-watch"
+# Кроме сервисов с ролями, к базе подключаются разовые контейнеры и exporter
+DATABASE_ADMINS: Final = frozenset({"postgres", "db-init", "backup", "exporter"})
 
 
 @cache
@@ -52,6 +72,51 @@ def compose_services() -> dict[str, str]:
         header.group(1): body[header.start() : end]
         for header, end in zip(headers, ends, strict=True)
     }
+
+
+@cache
+def compose_networks() -> dict[str, str]:
+    """
+    Описания сетей Compose по именам
+    """
+    text = COMPOSE.read_text("utf-8")
+    section = text[text.index("\nnetworks:\n") :]
+    return {match.group(1): match.group(2) for match in TOP_LEVEL_NETWORK.finditer(section)}
+
+
+def service_networks(description: str) -> set[str]:
+    """
+    Сети, к которым подключён сервис
+    """
+    found = SERVICE_NETWORKS.search(description)
+    return set(LIST_ITEM.findall(found.group(1))) if found else set()
+
+
+def network_members() -> dict[str, set[str]]:
+    """
+    Сервисы каждой сети Compose
+    """
+    members: dict[str, set[str]] = {name: set() for name in compose_networks()}
+    for name, description in compose_services().items():
+        for network in service_networks(description):
+            members[network].add(name)
+    return members
+
+
+def neighbours(service: str) -> set[str]:
+    """
+    Кто видит сервис по общим сетям
+    """
+    return {
+        member for members in network_members().values() if service in members for member in members
+    } - {service}
+
+
+def database_roles() -> set[str]:
+    """
+    Сервисы Compose с ролью в базе
+    """
+    return {name for name, text in compose_services().items() if DATABASE_ROLE.search(text)}
 
 
 @cache
@@ -213,3 +278,123 @@ def test_service_reads_only_own_env_files():
         assert paths == [template, f"./services/{directory}/{prefix}.env"], name
         owner = owners.setdefault(template, name)
         assert owner == name, f"{template} читают {owner} и {name}"
+
+
+def test_every_container_joins_declared_networks():
+    """
+    Каждый контейнер, кроме secrets-init без сети, подключён к объявленным сетям
+    """
+    services = compose_services()
+    declared = compose_networks().keys()
+
+    assert "network_mode: none" in services["secrets-init"]
+    for name, description in services.items():
+        if name == "secrets-init":
+            continue
+        assert service_networks(description), f"{name} без сетей"
+        assert service_networks(description) <= declared, name
+
+
+def test_outside_networks_have_single_member():
+    """
+    Наружу выходят только собственные сети сервисов и сеть порта просмотра, без соседей
+
+    Общая внешняя сеть дала бы имени сервиса второй адрес: DNS мог вернуть его соседу,
+    и соединение зависало бы даже при изоляции контейнеров в этой сети.
+    """
+    outside = {name for name, text in compose_networks().items() if "internal: true" not in text}
+    members = network_members()
+
+    assert outside == {
+        name for name in members if name.endswith(OUTSIDE_SUFFIX) or name == "watch-public"
+    }
+    for name in outside:
+        assert len(members[name]) == 1, name
+    for name in outside - {"watch-public"}:
+        assert members[name] == {name.removesuffix(OUTSIDE_SUFFIX)}, name
+
+
+def test_published_ports_have_outside_network():
+    """
+    Контейнер с опубликованным портом подключён к сети без internal: иначе порт не откроется
+    """
+    outside = {name for name, text in compose_networks().items() if "internal: true" not in text}
+
+    for name, description in compose_services().items():
+        if PUBLISHED_PORTS.search(description):
+            assert service_networks(description) & outside, name
+
+
+def test_watch_service_sees_only_tracker():
+    """
+    Открываемый в сеть сервис просмотра видит только трекер и один в своей внешней сети
+    """
+    assert neighbours(WATCH_SERVICE) == {"tracker"}
+    assert network_members()["watch-public"] == {WATCH_SERVICE}
+
+
+def test_credentials_reachable_only_by_consumers():
+    """
+    Credentials видят только его потребители и PostgreSQL
+    """
+    assert neighbours(CREDENTIALS_SERVICE) <= {*CREDENTIALS_CONSUMERS, "postgres"}
+
+
+def test_redis_reachable_only_by_its_clients():
+    """
+    Redis видят только его клиенты
+    """
+    assert neighbours("redis") == set(REDIS_SERVICES) - {"redis"}
+
+
+def test_worker_reachable_only_by_task_callers():
+    """
+    Execution Worker видят Task Manager, Gateway, Development и Credentials
+    """
+    assert neighbours("execution-worker") <= {
+        "task-manager",
+        "gateway",
+        "development",
+        *CREDENTIALS_CONSUMERS,
+        CREDENTIALS_SERVICE,
+    }
+
+
+def test_postgres_reachable_only_by_database_users():
+    """
+    PostgreSQL видят только сервисы с ролями, db-init, backup и exporter
+    """
+    assert neighbours("postgres") <= database_roles() | DATABASE_ADMINS
+
+
+def test_secret_files_of_service_come_from_its_volume():
+    """
+    Каждый *_FILE сервиса указывает на файл, который secrets-init кладёт в его том
+    """
+    for name, description in compose_services().items():
+        volume = OWN_SECRETS_VOLUME.search(description)
+        settings = set(SECRET_FILE_SETTING.findall(description))
+        if volume is None:
+            continue
+        owner = volume.group(1)
+        assert settings <= set(service_files([owner])[owner]), name
+
+
+def test_secret_volumes_of_token_holders_are_mounted():
+    """
+    Сервисы с паролем Redis и токеном Worker получают свои тома секретов
+    """
+    services = compose_services()
+
+    for name in {*REDIS_SERVICES, *WORKER_TOKEN_SERVICES}:
+        assert f"- secrets-{name}:/run/octopus/secrets:ro" in services[name], name
+
+
+def test_watch_service_listens_on_localhost_without_access_log():
+    """
+    Сервис просмотра по умолчанию слушает только localhost и не пишет ссылки в журнал
+    """
+    watch = compose_services()[WATCH_SERVICE]
+
+    assert '"${WATCH_BIND:-127.0.0.1}:' in watch
+    assert "- --no-access-log" in watch

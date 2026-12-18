@@ -10,11 +10,28 @@ from typing import Final
 
 from services.common.db.admin import password_file
 
-# Сервисы стенда без своей схемы в базе; каждый другой смонтированный сервис получает роль
-SERVICES_WITHOUT_DATABASE: Final = frozenset({"execution-worker", "telegram", "telegram-watch"})
-# Execution Worker получает из Credentials только наборы env проектов,
-# см. access_policy
-CREDENTIALS_CONSUMERS: Final = ("development", "execution-worker", "planner", "telegram")
+# Сервисы и хранилища стенда без своей схемы в базе; каждый другой смонтированный сервис
+# получает роль
+SERVICES_WITHOUT_DATABASE: Final = frozenset(
+    {
+        "execution-worker",
+        "gateway",
+        "postgres",
+        "redis",
+        "task-manager",
+        "telegram",
+        "telegram-watch",
+    }
+)
+# Execution Worker получает из Credentials только наборы env проектов, Gateway — только
+# пользовательские маршруты, см. access_policy
+CREDENTIALS_CONSUMERS: Final = (
+    "development",
+    "execution-worker",
+    "gateway",
+    "planner",
+    "telegram",
+)
 PASSWORD_BYTES: Final = 24
 MASTER_KEY_BYTES: Final = 32
 FIRST_KEY_ID: Final = "k1"
@@ -24,6 +41,24 @@ CREDENTIALS_KEYS_FILE: Final = "credentials_keys"
 WATCH_LINK_KEY_FILE: Final = "watch_link_key"
 WATCH_LINK_SERVICES: Final = ("telegram", "telegram-watch")
 CREDENTIALS_SERVICE: Final = "credentials"
+ADMIN_PASSWORD_FILE: Final = "postgres_password"
+# Тома, куда exporter без прав root дописывает ключи Credentials из архива: кроме общего
+# тома secrets, это копия в томе Credentials
+EXPORTER_WRITABLE_SERVICES: Final = (CREDENTIALS_SERVICE,)
+# Пароль Redis: сам брокер и его клиенты
+REDIS_PASSWORD_FILE: Final = "redis_password"
+REDIS_SERVICES: Final = ("redis", "task-manager", "workflow")
+# Токен, по которому Execution Worker принимает задачи только от Task Manager
+WORKER_TOKEN_FILE: Final = "worker_token"
+WORKER_TOKEN_SERVICES: Final = ("execution-worker", "task-manager")
+# Общие секреты нескольких сервисов: файл → сервисы, которые получают его в свой том.
+# Пароль администратора базы получает только сам PostgreSQL
+SHARED_FILES: Final = {
+    ADMIN_PASSWORD_FILE: ("postgres",),
+    REDIS_PASSWORD_FILE: REDIS_SERVICES,
+    WATCH_LINK_KEY_FILE: WATCH_LINK_SERVICES,
+    WORKER_TOKEN_FILE: WORKER_TOKEN_SERVICES,
+}
 
 
 def random_token() -> str:
@@ -87,7 +122,7 @@ def secret_specs(services: Iterable[str]) -> list[SecretSpec]:
     Все секреты, которые secrets-init создаёт для сервисов стенда
     """
     return [
-        SecretSpec("postgres_password", "POSTGRES_PASSWORD"),
+        SecretSpec(ADMIN_PASSWORD_FILE, "POSTGRES_PASSWORD"),
         *(
             SecretSpec(password_file(service), _variable(service, "DB_PASSWORD"))
             for service in database_services(services)
@@ -98,6 +133,8 @@ def secret_specs(services: Iterable[str]) -> list[SecretSpec]:
             for service in CREDENTIALS_CONSUMERS
         ),
         SecretSpec(WATCH_LINK_KEY_FILE, "WATCH_LINK_KEY"),
+        SecretSpec(REDIS_PASSWORD_FILE, "REDIS_PASSWORD"),
+        SecretSpec(WORKER_TOKEN_FILE, "WORKER_TOKEN"),
     ]
 
 
@@ -106,7 +143,7 @@ def service_files(services: Iterable[str]) -> dict[str, tuple[str, ...]]:
     Какие файлы секретов получает каждый сервис стенда в свой том
 
     Сервис видит только пароль своей роли и собственные токены. Мастер-ключ и
-    список токенов есть только у Credentials, пароль администратора — ни у кого.
+    список токенов есть только у Credentials, пароль администратора — только у PostgreSQL.
     """
     installed = list(services)
     databases = set(database_services(installed))
@@ -120,5 +157,5 @@ def _own_files(service: str, has_database: bool) -> tuple[str, ...]:
     files = [password_file(service)] if has_database else []
     files += [CREDENTIALS_KEYS_FILE, SERVICE_TOKENS_FILE] if service == CREDENTIALS_SERVICE else []
     files += [consumer_token_file(service)] if service in CREDENTIALS_CONSUMERS else []
-    files += [WATCH_LINK_KEY_FILE] if service in WATCH_LINK_SERVICES else []
+    files += [file for file, owners in SHARED_FILES.items() if service in owners]
     return tuple(files)

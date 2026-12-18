@@ -8,7 +8,8 @@
 
 import json
 import os
-from collections.abc import Callable, Mapping
+import re
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from http import HTTPStatus
@@ -21,12 +22,12 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
-from services.common.config import secret_setting
 from services.common.timeouts import development_lookup_timeout
 from services.execution_worker.env_files import parse_env
 from services.execution_worker.env_set_contract import EnvSetStore, StoredEnvSet
 from services.execution_worker.git_cli import GitOperationError
 from services.execution_worker.git_input import required_uuid
+from services.execution_worker.lazy_secret import LazySecret
 from services.execution_worker.project_env import (
     ENV_NAME,
     EnvFileError,
@@ -50,6 +51,9 @@ TARGET_MAX: Final = 256
 NAME_MAX: Final = 200
 # Сравнение без учёта регистра: каталоги с хоста Windows его не различают
 FORBIDDEN_PARTS: Final = frozenset({"..", ".git"})
+# Имя файла окружения: .env или .env.<суффикс>; регистр не различается по той же причине
+ENV_FILE_NAME: Final = re.compile(r"\.env(\.[\w-]+)?", re.IGNORECASE | re.ASCII)
+NOT_ENV_FILE: Final = "Путь target должен вести к файлу .env или .env.<имя>, например api/.env.dev"
 JSON_TYPE: Final = "application/json"
 NOT_CONNECTED: Final = "Worker не подключён к Credentials: нет адреса или токена"
 
@@ -61,30 +65,6 @@ class EnvSetError(GitOperationError):
 
 
 type OpenUrl = Callable[..., AbstractContextManager[IO[bytes]]]
-
-
-@dataclass(slots=True)
-class WorkerToken:
-    """
-    Токен Worker из окружения или файла secrets-init
-
-    Запоминается только непустой токен: если secrets-init ещё не выпустил файл,
-    следующая задача прочитает его снова без перезапуска Worker.
-    """
-
-    env: Mapping[str, str]
-    _value: str = field(default="", repr=False)
-
-    def __call__(self) -> str:
-        """
-        Текущее значение токена или пустая строка, если его ещё нет
-        """
-        if not self._value:
-            try:
-                self._value = secret_setting(TOKEN_VARIABLE, self.env)
-            except OSError:
-                self._value = ""
-        return self._value
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,11 +83,9 @@ class CredentialsEnvSets:
         """
         Прочитать адрес Credentials, токен Worker и бюджет запроса из окружения
         """
-        env = dict(os.environ)
-        env.setdefault(f"{TOKEN_VARIABLE}_FILE", DEFAULT_TOKEN_FILE)
         return cls(
             os.getenv(URL_VARIABLE, DEFAULT_URL).strip().rstrip("/"),
-            WorkerToken(env),
+            LazySecret.from_env(TOKEN_VARIABLE, DEFAULT_TOKEN_FILE),
             development_lookup_timeout(),
         )
 
@@ -210,7 +188,7 @@ def env_set_store(ctx: TaskContext) -> EnvSetStore:
 
 def requested_target(value: JsonValue, default: str = ENV_NAME) -> PurePosixPath:
     """
-    Относительный путь файла внутри репозитория без выхода через .. и без .git
+    Относительный путь файла окружения внутри репозитория без выхода через .. и без .git
     """
     if value is None:
         value = default
@@ -224,6 +202,8 @@ def requested_target(value: JsonValue, default: str = ENV_NAME) -> PurePosixPath
     parts = {part.casefold() for part in path.parts}
     if value.endswith("/") or FORBIDDEN_PARTS.intersection(parts):
         raise EnvSetError("Путь target не должен указывать на каталог, .git или выходить через ..")
+    if not ENV_FILE_NAME.fullmatch(path.name):
+        raise EnvSetError(NOT_ENV_FILE)
     return path
 
 

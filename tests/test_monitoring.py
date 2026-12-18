@@ -178,7 +178,7 @@ async def gateway_client(monkeypatch):
     async with (
         gateway_app.router.lifespan_context(gateway_app),
         httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=gateway_app), base_url="http://gateway.test"
+            transport=httpx.ASGITransport(app=gateway_app), base_url="http://gateway"
         ) as client,
     ):
         yield client

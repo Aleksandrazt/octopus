@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Final, Self
 
 from services.common.config import optional_url
+from services.common.timeouts import seconds
+from services.tracker.ffmpeg import DEFAULT_CONVERT_SECONDS, DEFAULT_PROBE_SECONDS
 
 DEFAULT_FILES_DIR: Final = "/var/lib/octopus/files"
 DEFAULT_MAX_IMAGE_BYTES: Final = 20 * 1024 * 1024
@@ -46,6 +48,8 @@ class TrackerConfig:
     max_document_bytes: int = DEFAULT_MAX_DOCUMENT_BYTES
     ffprobe: str = "ffprobe"
     ffmpeg: str = "ffmpeg"
+    ffprobe_seconds: int = DEFAULT_PROBE_SECONDS
+    ffmpeg_seconds: int = DEFAULT_CONVERT_SECONDS
 
     @classmethod
     def from_env(cls) -> Self:
@@ -63,4 +67,6 @@ class TrackerConfig:
             positive_bytes("MAX_DOCUMENT_BYTES", DEFAULT_MAX_DOCUMENT_BYTES),
             os.getenv("FFPROBE") or "ffprobe",
             os.getenv("FFMPEG") or "ffmpeg",
+            seconds("FFPROBE_SECONDS", DEFAULT_PROBE_SECONDS),
+            seconds("FFMPEG_SECONDS", DEFAULT_CONVERT_SECONDS),
         )

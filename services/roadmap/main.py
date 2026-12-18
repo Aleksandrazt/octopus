@@ -15,6 +15,7 @@ from services.common.constant.enums import Service
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.dependencies import state_dependency
+from services.common.file_responses import image_response
 from services.common.files import LocalFileStorage, UploadError
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
@@ -122,10 +123,7 @@ async def image_content(image_id: UUID, service: RoadmapServiceDependency) -> Fi
     """
     Отдать файл скриншота
     """
-    content = await service.image_content(image_id)
-    if content is None:
-        raise not_found(IMAGE_NOT_FOUND)
-    return FileResponse(content.path, media_type=content.content_type)
+    return image_response(await service.image_content(image_id), IMAGE_NOT_FOUND)
 
 
 @router.delete("/images/{image_id}")

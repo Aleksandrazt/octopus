@@ -15,10 +15,9 @@ from fastapi.testclient import TestClient
 from services.common.schemas.task import Task
 from services.execution_worker.config import WorkerConfig
 from services.execution_worker.git_cli import GitOperationError
-from services.execution_worker.main import create_app
 from services.execution_worker.projects import DevelopmentProjectResolver, container_path
 from services.execution_worker.task_context import RepositoryLocks, TaskContext
-from tests.test_execution_worker import LocalProjects, git, submit
+from tests.test_execution_worker import LocalProjects, git, submit, worker_app
 
 
 @pytest.fixture
@@ -184,7 +183,7 @@ def pushed(repository, tmp_path_factory):
     git(repository, "remote", "add", "origin", str(remote))
     git(repository, "switch", "-c", "feature")
     git(repository, "commit", "--allow-empty", "-m", "feature")
-    client = TestClient(create_app(WorkerConfig(allow_write=True), LocalProjects(repository)))
+    client = TestClient(worker_app(WorkerConfig(allow_write=True), LocalProjects(repository)))
     return client, repository, remote
 
 
@@ -338,7 +337,7 @@ def test_merged_candidates_hash_is_delete_token(repository):
     Хеш кандидата из git_branches с base принимается как expected_hash удаления
     """
     git(repository, "branch", "done")
-    client = TestClient(create_app(WorkerConfig(allow_write=True), LocalProjects(repository)))
+    client = TestClient(worker_app(WorkerConfig(allow_write=True), LocalProjects(repository)))
     project = str(uuid4())
     candidates = submit(client, "git_branches", {"project_id": project, "base": "main"})
     [candidate] = candidates["result"]["branches"]

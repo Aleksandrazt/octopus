@@ -19,6 +19,7 @@ import { IconButton } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
 import { cn } from "@/lib/cn";
 import { formatShortDay } from "@/lib/dates";
+import { safeHref } from "@/lib/safeHref";
 
 import { imageSrc, type TrackedItem } from "./api";
 import { CompleteDialog } from "./CompleteDialog";
@@ -53,6 +54,7 @@ export function ItemCard({ item, shelf }: ItemCardProps) {
   const [completing, setCompleting] = useState(false);
   const [watching, setWatching] = useState<string | null>(null);
   const firstMedia = startMedia(item);
+  const itemHref = safeHref(item.url);
   const update = useUpdateItem(item.id);
   const remove = useDeleteItem();
   const addToDiary = useAddToDiary();
@@ -127,9 +129,9 @@ export function ItemCard({ item, shelf }: ItemCardProps) {
           <p className="truncate text-xs text-indigo-300">{item.genres.join(", ")}</p>
         ) : null}
         <div className="mt-auto flex items-center justify-end pt-1">
-          {item.url ? (
+          {itemHref ? (
             <a
-              href={item.url}
+              href={itemHref}
               target="_blank"
               rel="noreferrer noopener"
               aria-label={`Ссылка: ${item.title}`}

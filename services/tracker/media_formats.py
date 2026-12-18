@@ -82,6 +82,10 @@ MEDIA_SIGNATURES: Final[Mapping[str, Signature]] = {
 VIDEO_TYPES: Final = frozenset({*VideoType, *MovieType})
 # Эти видео браузер открывает сам, если внутри поддерживаемые кодеки
 BROWSER_CONTAINERS: Final = frozenset({VideoType.MP4, VideoType.WEBM})
+WEBVTT: Final = "text/vtt"
+# В браузере открываются только видео, PDF в читалке и субтитры дорожкой <track>.
+# Остальное, в том числе FB2 (XML со скриптами), скачивается вложением
+INLINE_MEDIA_TYPES: Final = frozenset({*VIDEO_TYPES, BookType.PDF, WEBVTT})
 
 
 def media_kind(content_type: str) -> MediaKind:

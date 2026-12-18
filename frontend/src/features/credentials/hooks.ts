@@ -2,11 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useSectionMutation } from "@/api/mutations";
 import { useCursorList } from "@/api/useCursorList";
-import { copyText } from "@/lib/clipboard";
-import { downloadJson } from "@/lib/download";
+import { copyText, SECRET_COPY } from "@/lib/clipboard";
 
 import { credentialsApi, type NewSecret, type SecretChanges, type SecretFilter } from "./api";
-import { exportFileName, readSecretsFile } from "./transfer";
 
 const secretKeys = {
   all: ["credentials"] as const,
@@ -77,33 +75,11 @@ export function useRevealSecret() {
 
 /** Копирует открытое значение записи, не показывая его на экране */
 export function useCopySecretValue() {
-  return useSectionMutation(async (id: string) => copyText(await credentialsApi.reveal(id)), {
-    ...NO_CACHE,
-    success: "Значение скопировано",
-  });
-}
-
-/** Выгружает все записи со значениями в JSON-файл; значения не остаются в кэше */
-export function useExportSecrets() {
   return useSectionMutation(
-    async () => {
-      const file = await credentialsApi.exportAll();
-      downloadJson(exportFileName(), file);
-      return file.items.length;
-    },
-    { ...NO_CACHE, success: (_, count) => `Выгружено записей: ${count}` },
-  );
-}
-
-/** Загружает записи из файла экспорта: новые создаются, совпавшие заменяются */
-export function useImportSecrets() {
-  return useSectionMutation(
-    async (file: Blob) => credentialsApi.importFile(await readSecretsFile(file)),
+    async (id: string) => copyText(await credentialsApi.reveal(id), SECRET_COPY),
     {
       ...NO_CACHE,
-      invalidate: secretKeys.all,
-      success: (_, { created, updated }) =>
-        `Импорт завершён: создано ${created}, обновлено ${updated}`,
+      success: "Значение скопировано",
     },
   );
 }

@@ -16,6 +16,8 @@ from services.gateway.service_name import Service
 UPLOAD_SECONDS: Final = 3600.0
 # git status по репозиторию на проброшенном диске Windows идёт секунды, а не миллисекунды
 INSTALLER_SOURCE_SECONDS: Final = 120.0
+# Архив переноса данных с фото и видео дневника; тот же предел стоит в nginx интерфейса
+UPLOAD_BYTES: Final = 100 * 1024**3
 
 router = service_router(
     Service.EXPORTER,
@@ -29,6 +31,7 @@ router = service_router(
             HTTPStatus.CREATED,
             timeout=lambda: UPLOAD_SECONDS,
             stream=True,
+            max_body_bytes=UPLOAD_BYTES,
         ),
         Route("/exporter/files/{name}", GET, stream=True),
         Route("/exporter/files/{name}", DELETE, HTTPStatus.NO_CONTENT),
