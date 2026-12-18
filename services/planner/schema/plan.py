@@ -40,6 +40,7 @@ ChosenSource = Literal[
     PlanSource.DIARY,
     PlanSource.ROADMAP,
     PlanSource.NOTES,
+    PlanSource.RECIPE,
 ]
 
 

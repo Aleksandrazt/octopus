@@ -22,8 +22,8 @@ class TelegramConfig:
     """
     Подключение к Credentials, Bot API и разделам, которые бот показывает
 
-    Без адреса Planner, Tracker, Notes, Wishlist, Diary, Roadmap или Museum бот не показывает
-    этот раздел.
+    Без адреса Planner, Tracker, Notes, Wishlist, Diary, Roadmap, Museum, Care или Publications
+    бот не показывает этот раздел.
     """
 
     credentials_url: str
@@ -40,6 +40,8 @@ class TelegramConfig:
     diary_url: str
     roadmap_url: str
     museum_url: str
+    care_url: str
+    publications_url: str
     time_zone: str
     poll_seconds: int
 
@@ -63,6 +65,8 @@ class TelegramConfig:
             diary_url=optional_url("DIARY_URL"),
             roadmap_url=optional_url("ROADMAP_URL"),
             museum_url=optional_url("MUSEUM_URL"),
+            care_url=optional_url("CARE_URL"),
+            publications_url=optional_url("PUBLICATIONS_URL"),
             time_zone=os.getenv("TELEGRAM_TIMEZONE") or DEFAULT_TIMEZONE,
             poll_seconds=seconds("TELEGRAM_POLL_SECONDS", 25),
         )

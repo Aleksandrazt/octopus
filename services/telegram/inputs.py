@@ -1,7 +1,7 @@
 """
 Добавление из разделов: кнопка «Добавить» начинает ожидание, следующее сообщение
 кладётся в выбранную цель — раздел, заметку, цитату, мысль или кадр позиции, работу
-музея; альбом ложится в одну цель целиком
+музея, картинку или цитату публикации; альбом ложится в одну цель целиком
 """
 
 from collections.abc import Callable, Mapping
@@ -28,6 +28,7 @@ from services.telegram.contracts import (
     Messenger,
     Museum,
     Notes,
+    Publications,
     Reply,
     Saved,
     SectionUnavailableError,
@@ -37,6 +38,7 @@ from services.telegram.destinations import create_artwork
 from services.telegram.museum_views import title_prompt
 from services.telegram.notes_views import hashtags, note_reply
 from services.telegram.pending import Expect, Pending, PendingInputs, Target
+from services.telegram.publication_views import publication_title, split_quote
 from services.telegram.section_views import CANCEL_BUTTON, prompt_reply
 from services.telegram.text import bold, html, short
 
@@ -73,6 +75,11 @@ MEDIA_PROMPTS: Final[Mapping[Destination, str]] = {
     ),
 }
 PHOTO_GONE: Final = "Фото уже не найти: пришли его ещё раз"
+POST_GONE: Final = "Публикации больше нет"
+OPEN_POST: Final = "Открыть публикацию"
+ILLUSTRATION_NO_VIDEO: Final = (
+    "Картинка — это фото, видео сюда не добавить. Пришли фото или нажми «✖️ Отмена»"
+)
 
 
 class InputFlow:
@@ -90,10 +97,12 @@ class InputFlow:
         tracker: Tracker | None = None,
         diary: Diary | None = None,
         museum: Museum | None = None,
+        publications: Publications | None = None,
     ) -> None:
         """
         Запомнить отправку, ожидания, разделы, сегодняшнюю дату и нужные разделы
         """
+        self._publications = publications
         self._messenger = messenger
         self._inputs = inputs
         self._destinations = destinations
@@ -128,6 +137,8 @@ class InputFlow:
         target, args = callback.arg(0), callback.args[1:]
         if target in (Target.QUOTE, Target.COMMENT, Target.FRAME):
             return await self._ask_item(chat_id, Target(target), unpack_id(callback.arg(1)))
+        if target in (Target.ILLUSTRATION, Target.POST_QUOTE):
+            return await self._ask_post(chat_id, Target(target), unpack_id(callback.arg(1)))
         if target == Target.NOTE:
             self._require(self._notes)
             self._inputs.expect(chat_id, Pending(Target.NOTE))
@@ -175,6 +186,27 @@ class InputFlow:
         }
         return prompt_reply(prompts[target])
 
+    async def _ask_post(self, chat_id: int, target: Target, publication_id: str) -> Reply:
+        """
+        Ждать картинку или цитату для публикации
+        """
+        publication = await self._require(self._publications).publication(publication_id)
+        if publication is None:
+            raise SectionUnavailableError(POST_GONE)
+        expect = Expect.PHOTO if target is Target.ILLUSTRATION else Expect.TEXT
+        self._inputs.expect(chat_id, Pending(target.value, (publication_id,), expect))
+        title = bold(short(publication_title(publication), TITLE_PREVIEW))
+        prompts = {
+            Target.ILLUSTRATION: (
+                f"Картинка к {title}: пришли фото или альбом, подпись станет подписью картинки."
+            ),
+            Target.POST_QUOTE: (
+                f"Цитата к {title}: пришли текст. Источник можно дописать последней строкой"
+                " после тире: «— Толстой»."
+            ),
+        }
+        return prompt_reply(prompts[target])
+
     async def cancel(self, chat_id: int) -> Reply:
         """
         Перестать ждать ввод
@@ -201,6 +233,8 @@ class InputFlow:
             return await self._add_quote(pending.args[0], text)
         if target == Target.COMMENT:
             return await self._add_comment(pending.args[0], text)
+        if target == Target.POST_QUOTE:
+            return await self._add_post_quote(pending.args[0], text)
         key, handler = self.handler(target)
         place = pending.args[0] if pending.args else None
         return saved_reply(key, handler, await handler.save(text, place))
@@ -287,6 +321,14 @@ class InputFlow:
         if not pending.accepts_photo():
             self._albums.remember(chat_id, media, AlbumSink(SinkKind.SKIP))
             return Reply(WANT_TEXT)
+        if pending.target == Target.ILLUSTRATION:
+            if media.video:
+                return Reply(ILLUSTRATION_NO_VIDEO)
+            self._inputs.clear(chat_id)
+            publication_id = pending.args[0]
+            sink = AlbumSink(SinkKind.ILLUSTRATION, publication_id)
+            self._albums.remember(chat_id, media, sink)
+            return await self._add_illustration(token, publication_id, media)
         if pending.target == Target.FRAME:
             if media.video:
                 return Reply(FRAME_NO_VIDEO)
@@ -333,6 +375,7 @@ class InputFlow:
             SinkKind.DIARY: self._more_diary,
             SinkKind.FRAME: self._more_frame,
             SinkKind.ARTWORK: self._more_artwork,
+            SinkKind.ILLUSTRATION: self._more_illustration,
             SinkKind.STASH: self._more_stash,
             SinkKind.SKIP: self._more_skip,
         }
@@ -392,6 +435,22 @@ class InputFlow:
             return Reply(WORK_GONE)
         return None
 
+    async def _more_illustration(
+        self, token: str, chat_id: int, sink: AlbumSink, media: MediaInput
+    ) -> Reply | None:
+        """
+        Добавить фото альбома картинкой публикации; видео пропускаются
+        """
+        if media.video:
+            return None
+        publications = self._require(self._publications)
+        content, content_type = await self._messenger.download(token, media.file_id)
+        if not await publications.add_illustration(
+            sink.record_id, content, content_type, media.caption
+        ):
+            return Reply(POST_GONE)
+        return None
+
     async def _more_skip(
         self, token: str, chat_id: int, sink: AlbumSink, media: MediaInput
     ) -> Reply | None:
@@ -412,6 +471,34 @@ class InputFlow:
         if not await tracker.add_image(item_id, content, content_type, media.caption):
             return Reply(ITEM_GONE)
         return self._item_done(item_id, f"🖼 Кадр добавлен к {bold(item['title'])}")
+
+    async def _add_illustration(self, token: str, publication_id: str, media: MediaInput) -> Reply:
+        """
+        Скачать фото из Telegram и добавить картинкой в публикацию
+        """
+        publications = self._require(self._publications)
+        publication = await publications.publication(publication_id)
+        if publication is None:
+            return Reply(POST_GONE)
+        content, content_type = await self._messenger.download(token, media.file_id)
+        if not await publications.add_illustration(
+            publication_id, content, content_type, media.caption
+        ):
+            return Reply(POST_GONE)
+        title = bold(publication_title(publication))
+        return self._post_done(publication_id, f"🖼 Картинка добавлена к {title}")
+
+    async def _add_post_quote(self, publication_id: str, text: str) -> Reply:
+        """
+        Добавить цитату к публикации; последняя строка после тире — источник
+        """
+        publications = self._require(self._publications)
+        publication = await publications.publication(publication_id)
+        quote, source = split_quote(text)
+        if publication is None or not await publications.add_quote(publication_id, quote, source):
+            return Reply(POST_GONE)
+        title = bold(publication_title(publication))
+        return self._post_done(publication_id, f"💬 Цитата добавлена к {title}")
 
     async def _diary_media(
         self, token: str, chat_id: int, files: list[MediaInput], caption: str | None
@@ -477,6 +564,14 @@ class InputFlow:
         """
         card = Callback(Action.ITEM, (pack_id(item_id),)).pack()
         return Reply(text, [[Button(OPEN_CARD, card)]])
+
+    @staticmethod
+    def _post_done(publication_id: str, text: str) -> Reply:
+        """
+        Итог добавления к публикации с кнопкой её карточки
+        """
+        card = Callback(Action.POST, (pack_id(publication_id),)).pack()
+        return Reply(text, [[Button(OPEN_POST, card)]])
 
     @staticmethod
     def _require[T](section: T | None) -> T:

@@ -12,7 +12,8 @@ export interface MockPlanItem {
   end_time: string | null;
   done: boolean;
   position: number;
-  source: "manual" | "tracker" | "publication" | "routine" | "diary" | "roadmap" | "notes";
+  source:
+    "manual" | "tracker" | "publication" | "routine" | "diary" | "roadmap" | "notes" | "recipe";
   source_ref: string | null;
   routine_id: string | null;
   created_at: string;
@@ -141,6 +142,18 @@ const SUGGESTIONS = {
           hint: "Планы развития · высокий приоритет",
           source: "roadmap",
           source_ref: "r1",
+        },
+      ],
+    },
+    {
+      key: "recipes",
+      title: "Рецепты",
+      items: [
+        {
+          title: "Приготовить «Сырники»",
+          hint: "25 мин",
+          source: "recipe",
+          source_ref: "0c0c0000-0000-4000-8000-000000000001",
         },
       ],
     },

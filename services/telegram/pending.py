@@ -25,7 +25,7 @@ def utc_now() -> datetime:
 class Target(StrEnum):
     """
     Цели ввода помимо разделов быстрой записи: заметка, цитата, мысль и кадр позиции,
-    фото без цели и название работы для присланных в музей фото
+    фото без цели, название работы для присланных в музей фото, картинка и цитата публикации
     """
 
     NOTE = "nt"
@@ -34,6 +34,8 @@ class Target(StrEnum):
     FRAME = "f"
     PHOTO = "ph"
     ARTWORK_TITLE = "wt"
+    ILLUSTRATION = "il"
+    POST_QUOTE = "pq"
 
 
 class Expect(StrEnum):

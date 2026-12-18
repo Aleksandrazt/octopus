@@ -20,6 +20,7 @@ from services.common.health import health_router
 from services.common.secrets import CredentialsSecrets
 from services.telegram.access import CredentialsBotSettings
 from services.telegram.bot import BotService, today_in
+from services.telegram.care_client import HttpCare
 from services.telegram.config import TelegramConfig
 from services.telegram.contracts import Messenger
 from services.telegram.destinations import Sections, destinations
@@ -29,6 +30,7 @@ from services.telegram.museum_client import HttpMuseum
 from services.telegram.notes_client import HttpNotes
 from services.telegram.planner_client import HttpPlanner
 from services.telegram.poller import BotPoller
+from services.telegram.publications_client import HttpPublications
 from services.telegram.roadmap_client import HttpRoadmap
 from services.telegram.schema import (
     BotStatus,
@@ -84,6 +86,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             planner=planner,
             roadmap=HttpRoadmap(sections_http, config.roadmap_url) if config.roadmap_url else None,
             museum=HttpMuseum(sections_http, config.museum_url) if config.museum_url else None,
+            care=HttpCare(sections_http, config.care_url) if config.care_url else None,
+            publications=HttpPublications(sections_http, config.publications_url)
+            if config.publications_url
+            else None,
         )
         journal = BotJournal()
         links = (
@@ -130,6 +136,8 @@ def build_bot(
         diary=sections.diary,
         roadmap=sections.roadmap,
         museum=sections.museum,
+        care=sections.care,
+        publications=sections.publications,
     )
 
 

@@ -361,6 +361,28 @@ describe("план дня", () => {
     );
   });
 
+  it("берёт в день рецепт со ссылкой на раздел «Здоровье и уход»", async () => {
+    const { user } = open();
+    const recipes = await screen.findByRole("region", { name: "Рецепты" });
+    expect(within(recipes).getByText("25 мин")).toBeVisible();
+
+    await user.click(
+      within(recipes).getByRole("button", { name: "Сразу добавить: Приготовить «Сырники»" }),
+    );
+    await waitFor(() =>
+      expect(plannerItems().find((item) => item.source === "recipe")).toMatchObject({
+        title: "Приготовить «Сырники»",
+        source_ref: "0c0c0000-0000-4000-8000-000000000001",
+      }),
+    );
+    const untimed = await within(section("Без времени")).findAllByRole("listitem");
+    const added = untimed.find((row) => row.textContent?.includes("Сырники"));
+    expect(added && within(added).getByRole("link", { name: "Рецепты" })).toHaveAttribute(
+      "href",
+      "/care/recipes/0c0c0000-0000-4000-8000-000000000001",
+    );
+  });
+
   it("ищет по подсказкам и показывает выбранный блок", async () => {
     const { user, unmount } = open();
     await screen.findByRole("region", { name: "Читаю" });
@@ -377,7 +399,7 @@ describe("план дня", () => {
     expect(screen.getByRole("region", { name: "Читаю" })).toBeVisible();
 
     const blocks = screen.getByRole("group", { name: "Блоки подсказок" });
-    expect(within(blocks).getByRole("button", { name: "Все 4" })).toHaveAttribute(
+    expect(within(blocks).getByRole("button", { name: "Все 5" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );

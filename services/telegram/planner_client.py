@@ -40,14 +40,21 @@ class HttpPlanner(ServiceClient):
         )
         return response.status_code != HTTPStatus.NOT_FOUND
 
-    async def add_item(self, day: date, title: str, notes: str | None = None) -> str:
+    async def add_item(
+        self,
+        day: date,
+        title: str,
+        notes: str | None = None,
+        source: str = MANUAL_SOURCE,
+        source_ref: str | None = None,
+    ) -> str:
         """
-        Добавить своё дело в конец дня и вернуть его id
+        Добавить дело в конец дня и вернуть его id; по умолчанию своё, вписанное вручную
         """
-        payload = {"day": day.isoformat(), "title": title, "source": MANUAL_SOURCE}
-        response = await self._send(
-            "POST", "/planner/items", json=payload | ({"notes": notes} if notes else {})
-        )
+        payload = {"day": day.isoformat(), "title": title, "source": source}
+        payload |= {"notes": notes} if notes else {}
+        payload |= {"source_ref": source_ref} if source_ref else {}
+        response = await self._send("POST", "/planner/items", json=payload)
         return response.json()["id"]
 
     async def delete_item(self, item_id: str) -> bool:

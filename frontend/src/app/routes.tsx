@@ -89,6 +89,36 @@ export const routes: RouteObject[] = [
         }),
       },
       {
+        path: "care",
+        lazy: async () => ({
+          Component: (await import("@/features/care/TodayPage")).TodayPage,
+        }),
+      },
+      {
+        path: "care/skin",
+        lazy: async () => ({
+          Component: (await import("@/features/care/SkinPage")).SkinPage,
+        }),
+      },
+      {
+        path: "care/medicines",
+        lazy: async () => ({
+          Component: (await import("@/features/care/MedicinesPage")).MedicinesPage,
+        }),
+      },
+      {
+        path: "care/recipes",
+        lazy: async () => ({
+          Component: (await import("@/features/care/RecipesPage")).RecipesPage,
+        }),
+      },
+      {
+        path: "care/recipes/:recipeId",
+        lazy: async () => ({
+          Component: (await import("@/features/care/RecipePage")).RecipePage,
+        }),
+      },
+      {
         path: "museum/halls/:hallId",
         lazy: async () => ({
           Component: (await import("@/features/museum/HallPage")).HallPage,

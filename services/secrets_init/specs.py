@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Final
 
 DATABASE_SERVICES: Final = (
+    "care",
     "credentials",
     "development",
     "diary",

@@ -58,6 +58,12 @@
             "data": ["museum"],
             "requires": []
         },
+        "care": {
+            "title": "Здоровье и уход: уход за кожей, лекарства и витамины, рецепты",
+            "services": ["care"],
+            "data": ["care"],
+            "requires": []
+        },
         "roadmap": {
             "title": "Планы проекта: части, разделы и пункты с приоритетами",
             "services": ["roadmap"],

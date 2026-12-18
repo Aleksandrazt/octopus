@@ -32,6 +32,12 @@ MIGRATIONS = [
         ["DROP TYPE museum.work_kind"],
     ),
     (
+        "care",
+        "0001_create_care",
+        "care.recipes",
+        ["DROP TYPE care.medicine_kind", "DROP TYPE care.care_period"],
+    ),
+    (
         "tracker",
         "0005_item_quotes",
         "tracker.quotes",

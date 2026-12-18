@@ -1,6 +1,6 @@
 """
-Разделы, куда бот кладёт быструю запись: трекер, заметки, покупки, дневник, план дня, планы
-и личный музей
+Разделы, куда бот кладёт быструю запись: трекер, заметки, покупки, дневник, план дня, планы,
+личный музей и заготовки постов
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -8,15 +8,18 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Final
 
+from services.common.post_html import html_to_text, text_to_html
 from services.telegram.callbacks import Action, pack_day, unpack_day
 from services.telegram.capture import Capture, Destination
 from services.telegram.contracts import (
+    Care,
     DestinationHandler,
     Diary,
     Museum,
     Notes,
     Place,
     Planner,
+    Publications,
     Roadmap,
     Saved,
     SectionUnavailableError,
@@ -25,8 +28,11 @@ from services.telegram.contracts import (
 )
 from services.telegram.museum_views import artwork_fields
 from services.telegram.notes_views import hashtags, note_heading
+from services.telegram.text import short
 
 PLANNED_STATUS: Final = "planned"
+# Заголовок публикации длиннее не принимает сервис Publications
+POST_TITLE_LIMIT: Final = 200
 # Пункт плана развития длиннее не принимает сервис Roadmap
 ROADMAP_TEXT_LIMIT: Final = 2000
 NO_ROADMAP_SECTIONS: Final = "В планах развития нет разделов: добавь раздел в приложении"
@@ -331,6 +337,44 @@ class MuseumDestination(BaseDestination):
         return await self._museum.delete(record_id)
 
 
+class PublicationDestination(BaseDestination):
+    """
+    Заготовка поста в публикациях: заголовок из первой строки, весь текст — текст поста
+    """
+
+    label = "✍️ Пост"
+    target = "в публикации заготовкой поста"
+    open_action = Action.POST
+
+    def __init__(self, publications: Publications) -> None:
+        """
+        Запомнить публикации
+        """
+        self._publications = publications
+
+    async def save(self, text: str, place_id: str | None = None) -> Saved:
+        """
+        Создать заготовку: пустая строка в тексте начинает абзац, #теги остаются в тексте
+        """
+        title = short(note_heading({"body": text}), POST_TITLE_LIMIT)
+        return Saved(await self._publications.create(title, text_to_html(text)), title)
+
+    async def text_of(self, record_id: str, context: Sequence[str] = ()) -> str | None:
+        """
+        Текст поста без разметки, а у пустой заготовки — её заголовок
+        """
+        publication = await self._publications.publication(record_id)
+        if publication is None:
+            return None
+        return html_to_text(publication.get("text") or "") or publication.get("title") or ""
+
+    async def remove(self, record_id: str) -> bool:
+        """
+        Удалить заготовку
+        """
+        return await self._publications.delete(record_id)
+
+
 async def create_artwork(museum: Museum, text: str, images: Sequence[tuple[bytes, str]]) -> Saved:
     """
     Работа из текста с изображениями по порядку: первое станет обложкой
@@ -381,6 +425,8 @@ class Sections:
     planner: Planner | None = None
     roadmap: Roadmap | None = None
     museum: Museum | None = None
+    care: Care | None = None
+    publications: Publications | None = None
 
 
 def destinations(
@@ -410,4 +456,6 @@ def destinations(
         registry[Destination.ROADMAP] = RoadmapDestination(sections.roadmap)
     if sections.museum is not None:
         registry[Destination.ARTWORK] = MuseumDestination(sections.museum)
+    if sections.publications is not None:
+        registry[Destination.POST] = PublicationDestination(sections.publications)
     return registry
