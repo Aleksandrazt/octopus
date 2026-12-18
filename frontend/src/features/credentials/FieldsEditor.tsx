@@ -1,8 +1,6 @@
 import { Plus, X } from "lucide-react";
 import type { FieldArrayWithId, FieldErrors, UseFormRegisterReturn } from "react-hook-form";
-
-import { Button, IconButton } from "@/components/ui/Button";
-import { FieldMessage, Input, REQUIRED } from "@/components/ui/Field";
+import { Button, FieldMessage, IconButton, Input, REQUIRED } from "@/components/ui";
 
 /** Поля формы, которые нужны редактору доп. полей */
 export interface FieldsFormValues {
@@ -75,7 +73,7 @@ export function FieldsEditor({
         );
       })}
       <div className="flex flex-wrap items-center gap-1.5">
-        <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => onAdd("")}>
+        <Button variant="ghost" size="sm" onClick={() => onAdd("")}>
           <Plus className="size-3.5" />
           Поле
         </Button>

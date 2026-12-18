@@ -2,10 +2,8 @@ import { ChevronLeft, ChevronRight, Repeat } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
+import { Button, IconButton, Input, SectionHeader } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
-import { Button, IconButton } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Field";
-import { SectionIcon } from "@/components/ui/SectionIcon";
 import { parseIsoDate, shiftDay, toIsoDate, today } from "@/features/diary/dates";
 import { telegramApi } from "@/features/telegram/api";
 import { SendToTelegramButton } from "@/features/telegram/SendToTelegramButton";
@@ -35,14 +33,15 @@ export function PlannerPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
-        <SectionIcon section={SECTIONS.planner} />
-        <span className="text-sm font-medium">{SECTIONS.planner.title}</span>
-        <Button className="ml-auto" onClick={() => setRoutinesOpen(true)}>
-          <Repeat className="size-4" />
-          <span className="hidden sm:inline">Регулярные дела</span>
-        </Button>
-      </header>
+      <SectionHeader
+        section={SECTIONS.planner}
+        actions={
+          <Button onClick={() => setRoutinesOpen(true)}>
+            <Repeat className="size-4" />
+            <span className="hidden sm:inline">Регулярные дела</span>
+          </Button>
+        }
+      />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6 md:px-8">
           <div className="flex flex-wrap items-center gap-2">

@@ -3,13 +3,9 @@ import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 
+import { Button, Chip, Dialog, Input, SectionHeader, Select, Textarea } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
-import { Button } from "@/components/ui/Button";
-import { Dialog } from "@/components/ui/Dialog";
-import { Input, Select, Textarea } from "@/components/ui/Field";
-import { SectionIcon } from "@/components/ui/SectionIcon";
 import { copyText } from "@/lib/clipboard";
-import { cn } from "@/lib/cn";
 import { downloadText } from "@/lib/download";
 
 import type { Roadmap } from "./api";
@@ -50,18 +46,19 @@ export function RoadmapPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
-        <SectionIcon section={SECTIONS.roadmap} />
-        <span className="text-sm font-medium">{SECTIONS.roadmap.title}</span>
-        <div className="ml-auto flex min-w-0 items-center gap-3">
-          {roadmap?.modifiedAt ? (
-            <span className="truncate text-xs text-faint">
-              Изменено {modifiedFormat.format(roadmap.modifiedAt)}
-            </span>
-          ) : null}
-          {roadmap?.parts.length ? <ExportButton /> : null}
-        </div>
-      </header>
+      <SectionHeader
+        section={SECTIONS.roadmap}
+        actions={
+          <>
+            {roadmap?.modifiedAt ? (
+              <span className="truncate text-xs text-faint">
+                Изменено {modifiedFormat.format(roadmap.modifiedAt)}
+              </span>
+            ) : null}
+            {roadmap?.parts.length ? <ExportButton /> : null}
+          </>
+        }
+      />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-6 md:px-8">
           {isPending ? <p className="text-muted">Загрузка…</p> : null}
@@ -148,12 +145,20 @@ function Toolbar({
     <div role="search" aria-label="Отбор пунктов" className="flex flex-col gap-3">
       <nav aria-label="Состояние" className="flex flex-wrap gap-1">
         {(Object.keys(STATUS_FILTERS) as StatusFilter[]).map((key) => (
-          <Chip key={key} active={filters.status === key} onClick={() => set({ status: key })}>
+          <Chip
+            size="md"
+            tone="success"
+            key={key}
+            pressed={filters.status === key}
+            onClick={() => set({ status: key })}
+          >
             {STATUS_FILTERS[key].label}
           </Chip>
         ))}
         <Chip
-          active={filters.hideDone}
+          size="md"
+          tone="success"
+          pressed={filters.hideDone}
           onClick={() => set({ hideDone: !filters.hideDone })}
           className="ml-auto"
         >
@@ -195,33 +200,6 @@ function Toolbar({
         </Select>
       </div>
     </div>
-  );
-}
-
-function Chip({
-  active,
-  onClick,
-  className,
-  children,
-}: {
-  readonly active: boolean;
-  readonly onClick: () => void;
-  readonly className?: string;
-  readonly children: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cn(
-        "inline-flex h-7 items-center rounded-full border border-line px-3 text-sm text-muted hover:text-ink",
-        active && "border-lime-400/70 bg-lime-500/15 text-ink",
-        className,
-      )}
-    >
-      {children}
-    </button>
   );
 }
 

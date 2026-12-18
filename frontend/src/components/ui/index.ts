@@ -1,0 +1,29 @@
+/**
+ * Библиотека компонентов интерфейса. Разделы собираются из этих деталей, а не из своих
+ * классов Tailwind: тогда шапки, кнопки, метки и пустые состояния выглядят одинаково,
+ * а новый раздел собирается быстрее. Живые примеры — на странице /kit
+ */
+export { Badge, Chip } from "./Badge";
+export { BrandMark } from "./BrandMark";
+export { Button, IconButton } from "./Button";
+export { Card, CardSection } from "./Card";
+export { Confirm, Dialog } from "./Dialog";
+export { EmptyState, NoResults } from "./EmptyState";
+export { Field, FieldMessage, Input, REQUIRED, Select, Textarea, type ControlProps } from "./Field";
+export { DropHint, FileDropZone } from "./FileDropZone";
+export { InlineNotice, StatePanel } from "./Notice";
+export { HeaderTabs, PageHeader, SectionHeader, type HeaderTab } from "./PageHeader";
+export { QuoteList, type QuoteDraft, type QuoteItem } from "./QuoteList";
+export { SaveState } from "./SaveState";
+export { SearchInput } from "./SearchInput";
+export { SectionIcon } from "./SectionIcon";
+export { Spinner } from "./Spinner";
+export {
+  buttonClassName,
+  FOCUS_RING,
+  iconButtonClassName,
+  TONES,
+  type ButtonSize,
+  type ButtonVariant,
+  type Tone,
+} from "./styles";

@@ -1,7 +1,7 @@
-import { Plus, Search, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useState } from "react";
 
-import { IconButton } from "@/components/ui/Button";
+import { IconButton, SearchInput } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import type { ItemDraft, NewItem, Suggestion, Template } from "./api";
@@ -120,21 +120,13 @@ export function SuggestionList({ onPick, onQuickAdd }: SuggestionListProps) {
       ) : null}
       {groups.length > 0 ? (
         <>
-          <label className="flex h-8 items-center gap-2 rounded-md border border-line bg-canvas px-2.5 focus-within:border-accent">
-            <Search aria-hidden className="size-4 shrink-0 text-faint" />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Найти в подсказках"
-              aria-label="Поиск по подсказкам"
-              className="w-full bg-transparent text-sm outline-none placeholder:text-faint"
-            />
-            {query ? (
-              <IconButton label="Очистить поиск" className="size-6" onClick={() => setQuery("")}>
-                <X className="size-3.5" />
-              </IconButton>
-            ) : null}
-          </label>
+          <SearchInput
+            value={query}
+            onValueChange={setQuery}
+            placeholder="Найти в подсказках"
+            aria-label="Поиск по подсказкам"
+            clearable
+          />
           <div role="group" aria-label="Блоки подсказок" className="flex flex-wrap gap-1">
             {blocks.map((block) => (
               <button

@@ -15,13 +15,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { useParams } from "react-router";
-
-import { Button, IconButton } from "@/components/ui/Button";
-import { Confirm, Dialog } from "@/components/ui/Dialog";
-import { Field, Input, REQUIRED, Select, Textarea } from "@/components/ui/Field";
-import { InlineNotice } from "@/components/ui/Notice";
 
 import { DevelopmentLayout } from "./DevelopmentLayout";
 import type { EnvComparison, EnvSet } from "./envApi";
@@ -38,6 +33,19 @@ import {
 } from "./envHooks";
 import { useProjects } from "./hooks";
 import { ProjectPicker } from "./ProjectPicker";
+import {
+  Badge,
+  Button,
+  Confirm,
+  Dialog,
+  Field,
+  IconButton,
+  InlineNotice,
+  Input,
+  REQUIRED,
+  Select,
+  Textarea,
+} from "@/components/ui";
 
 const DEFAULT_TARGET = ".env";
 /** Сколько имён переменных показывать в карточке до «ещё N» */
@@ -180,11 +188,7 @@ function ComparisonCard({
         ) : null}
         <span className="flex-1" />
         {ready && ready < files.length ? (
-          <Button
-            variant="ghost"
-            className="h-7 px-2 text-xs"
-            onClick={() => setShowAll((value) => !value)}
-          >
+          <Button variant="ghost" size="sm" onClick={() => setShowAll((value) => !value)}>
             {showAll ? "Только с проблемами" : `Показать все (${files.length})`}
           </Button>
         ) : null}
@@ -231,19 +235,19 @@ function ComparedFileRow({ file }: { readonly file: ComparedFile }) {
           {fileName(file.template)} → {fileName(file.envFile)}
         </span>
       </span>
-      <span className="flex shrink-0 flex-wrap justify-end gap-1 text-[11px]">
-        {file.error ? <Badge tone="bg-red-500/15 text-red-300">{file.error}</Badge> : null}
+      <span className="flex shrink-0 flex-wrap justify-end gap-1 *:text-[11px]">
+        {file.error ? <Badge tone="danger">{file.error}</Badge> : null}
         {!file.error && !file.envExists ? (
-          <Badge tone="bg-amber-500/15 text-amber-200">нет файла {fileName(file.envFile)}</Badge>
+          <Badge tone="warning">нет файла {fileName(file.envFile)}</Badge>
         ) : null}
         {file.envExists && file.missing.length ? (
-          <Badge tone="bg-red-500/15 text-red-300">не хватает {file.missing.length}</Badge>
+          <Badge tone="danger">не хватает {file.missing.length}</Badge>
         ) : null}
         {file.envExists && file.empty.length ? (
-          <Badge tone="bg-amber-500/15 text-amber-200">пустых {file.empty.length}</Badge>
+          <Badge tone="warning">пустых {file.empty.length}</Badge>
         ) : null}
         {file.envExists && file.extra.length ? (
-          <Badge tone="bg-raised text-muted">лишних {file.extra.length}</Badge>
+          <Badge tone="neutral">лишних {file.extra.length}</Badge>
         ) : null}
         {file.ok ? <span className="text-muted">Все переменные шаблона заданы</span> : null}
       </span>
@@ -267,10 +271,6 @@ function ComparedFileRow({ file }: { readonly file: ComparedFile }) {
       </details>
     </li>
   );
-}
-
-function Badge({ tone, children }: { readonly tone: string; readonly children: ReactNode }) {
-  return <span className={`rounded-full px-2 py-0.5 ${tone}`}>{children}</span>;
 }
 
 function KeyChips({

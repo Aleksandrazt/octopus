@@ -1,0 +1,231 @@
+import { Inbox, Layers, Palette, Plus, Search as SearchIcon, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+import { SECTIONS } from "@/app/sections";
+import {
+  Badge,
+  Button,
+  Card,
+  CardSection,
+  Chip,
+  Confirm,
+  EmptyState,
+  Field,
+  IconButton,
+  InlineNotice,
+  Input,
+  PageHeader,
+  SearchInput,
+  Select,
+  Spinner,
+  StatePanel,
+  TONES,
+  type Tone,
+} from "@/components/ui";
+
+const TONE_NAMES = Object.keys(TONES) as Tone[];
+
+const COLOR_TOKENS = [
+  "canvas",
+  "sidebar",
+  "panel",
+  "raised",
+  "line",
+  "ink",
+  "muted",
+  "faint",
+  "accent",
+  "success",
+  "warning",
+  "danger",
+  "info",
+] as const;
+
+/** Витрина библиотеки компонентов: все детали с вариантами на одной странице */
+export function KitPage() {
+  return (
+    <div className="flex h-full flex-col">
+      <PageHeader>
+        <Layers className="size-4 text-faint" />
+        <span className="text-sm font-medium">Библиотека компонентов</span>
+      </PageHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex max-w-4xl flex-col gap-4 p-4 sm:p-6">
+          <p className="text-sm text-muted">
+            Детали, из которых собраны разделы. Импорт — из <code>@/components/ui</code>. Новый
+            раздел начинай с SectionHeader, а для списков бери EmptyState, SearchInput и Chip.
+          </p>
+          <ColorsDemo />
+          <ButtonsDemo />
+          <BadgesDemo />
+          <FormDemo />
+          <StatesDemo />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Swatches({ children }: { readonly children: ReactNode }) {
+  return <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">{children}</div>;
+}
+
+function ColorsDemo() {
+  return (
+    <CardSection
+      title="Цвета"
+      description="Токены темы из index.css. Смысловые цвета success, warning, danger и info — для состояний, а не для украшения"
+    >
+      <Swatches>
+        {COLOR_TOKENS.map((token) => (
+          <div key={token} className="flex flex-col gap-1">
+            <span
+              className="h-10 rounded-md border border-line"
+              style={{ background: `var(--color-${token})` }}
+            />
+            <code className="text-xs text-muted">{token}</code>
+          </div>
+        ))}
+      </Swatches>
+    </CardSection>
+  );
+}
+
+function ButtonsDemo() {
+  return (
+    <CardSection
+      title="Кнопки"
+      description="Button: варианты primary, secondary, ghost, danger и размеры md и sm. Для ссылок — buttonClassName"
+      actions={
+        <Confirm
+          trigger={<Button variant="danger">Удалить</Button>}
+          title="Удалить запись?"
+          description="Так выглядит подтверждение необратимого действия"
+          confirmLabel="Удалить"
+          onConfirm={() => undefined}
+        />
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="primary">
+          <Plus className="size-4" />
+          Добавить
+        </Button>
+        <Button>Обычная</Button>
+        <Button variant="ghost">Тихая</Button>
+        <Button disabled>Недоступна</Button>
+        <Button size="sm">Маленькая</Button>
+        <Button size="sm" variant="ghost">
+          <Trash2 className="size-3.5" />
+          Убрать
+        </Button>
+        <IconButton label="Удалить">
+          <Trash2 className="size-4" />
+        </IconButton>
+        <IconButton label="Удалить" size="sm">
+          <Trash2 className="size-3.5" />
+        </IconButton>
+      </div>
+    </CardSection>
+  );
+}
+
+function BadgesDemo() {
+  const [pressed, setPressed] = useState<Tone>("accent");
+  return (
+    <CardSection
+      title="Метки и фильтры"
+      description="Badge — статус или тег, Chip — нажимаемый фильтр с aria-pressed"
+    >
+      <div className="flex flex-wrap gap-1.5">
+        {TONE_NAMES.map((tone) => (
+          <Badge key={tone} tone={tone}>
+            {tone}
+          </Badge>
+        ))}
+      </div>
+      <div role="group" aria-label="Тон фильтра" className="flex flex-wrap gap-1.5">
+        {TONE_NAMES.map((tone) => (
+          <Chip key={tone} tone={tone} pressed={pressed === tone} onClick={() => setPressed(tone)}>
+            {tone}
+          </Chip>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <Chip size="md" pressed>
+          Фильтр md
+        </Chip>
+        <Chip size="md" pressed={false}>
+          Выключен
+        </Chip>
+      </div>
+    </CardSection>
+  );
+}
+
+function FormDemo() {
+  const [search, setSearch] = useState("");
+  return (
+    <CardSection title="Формы" description="Field связывает подпись, подсказку и ошибку с полем">
+      <SearchInput
+        value={search}
+        onValueChange={setSearch}
+        placeholder="Поиск с крестиком очистки"
+        aria-label="Пример поиска"
+        clearable
+      />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Название" required hint="Подсказка всплывает при наведении">
+          {(control) => <Input {...control} placeholder="Например, отпуск" />}
+        </Field>
+        <Field label="Цена" error="Число больше нуля">
+          {(control) => <Input {...control} defaultValue="-5" />}
+        </Field>
+        <Field label="Статус">
+          {(control) => (
+            <Select {...control}>
+              <option>Хочу</option>
+              <option>Куплено</option>
+            </Select>
+          )}
+        </Field>
+      </div>
+    </CardSection>
+  );
+}
+
+function StatesDemo() {
+  return (
+    <CardSection
+      title="Состояния"
+      description="Пустой список, загрузка, сообщения в форме и пустая область на всю высоту"
+    >
+      <EmptyState icon={Inbox} action={<Button variant="primary">Добавить</Button>}>
+        Здесь пусто. EmptyState объясняет, что появится в списке и как это добавить.
+      </EmptyState>
+      <div className="flex items-center gap-2 text-sm text-muted">
+        <Spinner /> Spinner для загрузки
+      </div>
+      <InlineNotice tone="info" title="Подсказка">
+        InlineNotice с тоном info: чего-то не хватает, но работать можно.
+      </InlineNotice>
+      <InlineNotice title="Не удалось сохранить">InlineNotice с тоном error.</InlineNotice>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Card padding="none" className="h-56">
+          <StatePanel icon={SearchIcon} title="Ничего не нашлось">
+            StatePanel заполняет область целиком.
+          </StatePanel>
+        </Card>
+        <Card padding="none" className="h-56">
+          <StatePanel
+            icon={Palette}
+            tone="error"
+            title={`Раздел «${SECTIONS.diary.title}» недоступен`}
+          >
+            Тон error — для сбоев загрузки.
+          </StatePanel>
+        </Card>
+      </div>
+    </CardSection>
+  );
+}

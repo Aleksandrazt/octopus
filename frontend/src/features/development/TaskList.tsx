@@ -1,10 +1,8 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { CalendarClock, CloudOff, Flame, Inbox, Search, Tag } from "lucide-react";
+import { CalendarClock, CloudOff, Flame, Inbox, Tag } from "lucide-react";
 import { NavLink } from "react-router";
 
-import { Button } from "@/components/ui/Button";
-import { Select } from "@/components/ui/Field";
-import { StatePanel } from "@/components/ui/Notice";
+import { Button, SearchInput, Select, StatePanel } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import {
@@ -91,16 +89,12 @@ export function TaskList({
       )}
     >
       <div className="flex flex-col gap-2 border-b border-line p-3">
-        <label className="flex h-8 items-center gap-2 rounded-md border border-line bg-canvas px-2.5 focus-within:border-accent">
-          <Search className="size-4 text-faint" />
-          <input
-            value={filters.search}
-            onChange={(event) => onChange({ search: event.target.value })}
-            placeholder="Номер или название задачи"
-            aria-label="Поиск задач"
-            className="w-full bg-transparent text-sm outline-none placeholder:text-faint"
-          />
-        </label>
+        <SearchInput
+          value={filters.search}
+          onValueChange={(value) => onChange({ search: value })}
+          placeholder="Номер или название задачи"
+          aria-label="Поиск задач"
+        />
         <div className="grid grid-cols-2 gap-2">
           <Select
             aria-label="Статус"

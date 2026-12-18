@@ -11,10 +11,8 @@ import {
 import { useState } from "react";
 import { Link } from "react-router";
 
+import { Button, Field, SectionHeader, Textarea } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
-import { Button } from "@/components/ui/Button";
-import { Field, Textarea } from "@/components/ui/Field";
-import { SectionIcon } from "@/components/ui/SectionIcon";
 import { cn } from "@/lib/cn";
 
 import { telegramApi, type BotStatus, type EventKind, type JournalEntry } from "./api";
@@ -54,10 +52,7 @@ export function TelegramPage() {
   const status = useLiveBotStatus();
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
-        <SectionIcon section={SECTIONS.telegram} />
-        <span className="text-sm font-medium">{SECTIONS.telegram.title}</span>
-      </header>
+      <SectionHeader section={SECTIONS.telegram} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-6 md:px-8">
           {status.isPending ? <p className="text-sm text-faint">Узнаю, что с ботом…</p> : null}

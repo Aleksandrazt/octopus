@@ -1,12 +1,18 @@
 import { Archive, Download, FileArchive, Package, PackagePlus, Trash2, Upload } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 
+import {
+  Button,
+  CardSection,
+  Confirm,
+  Field,
+  IconButton,
+  InlineNotice,
+  Input,
+  SectionHeader,
+  Select,
+} from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
-import { Button, IconButton } from "@/components/ui/Button";
-import { Confirm } from "@/components/ui/Dialog";
-import { Field, Input, Select } from "@/components/ui/Field";
-import { InlineNotice } from "@/components/ui/Notice";
-import { SectionIcon } from "@/components/ui/SectionIcon";
 import { cn } from "@/lib/cn";
 import { formatSize } from "@/lib/size";
 
@@ -43,10 +49,7 @@ export function ExporterPage() {
   const busy = jobs.data?.some(isActive) ?? false;
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
-        <SectionIcon section={SECTIONS.exporter} />
-        <span className="text-sm font-medium">{SECTIONS.exporter.title}</span>
-      </header>
+      <SectionHeader section={SECTIONS.exporter} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-6 md:px-8">
           {blocks.isError ? (
@@ -62,31 +65,6 @@ export function ExporterPage() {
   );
 }
 
-interface CardProps {
-  readonly title: string;
-  readonly description?: string;
-  readonly action?: ReactNode;
-  readonly children: ReactNode;
-}
-
-function Card({ title, description, action, children }: CardProps) {
-  return (
-    <section
-      aria-label={title}
-      className="flex flex-col gap-3 rounded-lg border border-line bg-panel p-4"
-    >
-      <div className="flex items-start gap-3">
-        <div className="flex flex-1 flex-col gap-1">
-          <h2 className="text-base font-semibold">{title}</h2>
-          {description ? <p className="text-sm text-muted">{description}</p> : null}
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
 /** Последнее задание с итогом и короткая история предыдущих */
 function Jobs({ jobs }: { readonly jobs: ReadonlyArray<Job> }) {
   const [latest, ...earlier] = jobs;
@@ -94,7 +72,7 @@ function Jobs({ jobs }: { readonly jobs: ReadonlyArray<Job> }) {
     return null;
   }
   return (
-    <Card title="Задания">
+    <CardSection title="Задания">
       <JobItem job={latest} open />
       {earlier.length ? (
         <details className="text-sm">
@@ -110,7 +88,7 @@ function Jobs({ jobs }: { readonly jobs: ReadonlyArray<Job> }) {
           </ul>
         </details>
       ) : null}
-    </Card>
+    </CardSection>
   );
 }
 
@@ -167,7 +145,7 @@ function ExportCard({ blocks, busy }: BlocksProps) {
     chosen.length > 0 && passphrase.length >= MIN_PASSPHRASE_LENGTH && repeat === passphrase;
 
   return (
-    <Card
+    <CardSection
       title="Новый архив"
       description="Данные выбранных блоков с файлами и ключами шифрования в одном файле, зашифрованном паролем. Из него данные восстанавливаются здесь или на другом компьютере."
     >
@@ -246,7 +224,7 @@ function ExportCard({ blocks, busy }: BlocksProps) {
           Создать архив
         </Button>
       </form>
-    </Card>
+    </CardSection>
   );
 }
 
@@ -259,10 +237,10 @@ function FilesCard({ blocks, busy }: BlocksProps) {
   const [importing, setImporting] = useState<string | null>(null);
 
   return (
-    <Card
+    <CardSection
       title="Архивы и установщики"
       description="Архив с другого компьютера загрузи сюда, затем импортируй: добавится только то, чего на стенде нет."
-      action={
+      actions={
         <>
           <input
             ref={input}
@@ -309,7 +287,7 @@ function FilesCard({ blocks, busy }: BlocksProps) {
         busy={busy}
         onClose={() => setImporting(null)}
       />
-    </Card>
+    </CardSection>
   );
 }
 
@@ -375,7 +353,7 @@ function InstallerCard({ busy }: { readonly busy: boolean }) {
   const archives = files.data?.filter((file) => file.kind === "archive") ?? [];
 
   return (
-    <Card
+    <CardSection
       title="Установщик"
       description="Один zip с кодом, установщиком и, по желанию, архивом данных. На другом компьютере распакуй его и запусти install.cmd: он поставит Docker Desktop, предложит выбрать блоки и перенесёт данные."
     >
@@ -418,6 +396,6 @@ function InstallerCard({ busy }: { readonly busy: boolean }) {
           </div>
         </>
       ) : null}
-    </Card>
+    </CardSection>
   );
 }

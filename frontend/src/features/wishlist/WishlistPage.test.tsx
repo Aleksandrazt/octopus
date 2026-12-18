@@ -149,6 +149,24 @@ describe("раздел покупок", () => {
     await waitFor(() => expect(titles()).toEqual(["Электронная книга"]));
   });
 
+  it("на пустой поиск предлагает сбросить поиск и фильтры, вкладка остаётся", async () => {
+    const { user, router } = open();
+    await screen.findByRole("listitem", { name: "Кроссовки" });
+    await user.click(screen.getByRole("button", { name: "Низкий" }));
+    await user.type(screen.getByRole("textbox", { name: "Поиск" }), "нет такой покупки");
+    expect(await screen.findByText(/Ничего не нашлось/)).toBeInTheDocument();
+    expect(screen.queryByText(/Здесь пусто/)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Сбросить поиск и фильтры" }));
+    await waitFor(() => expect(titles()).toHaveLength(4));
+    expect(screen.getByRole("textbox", { name: "Поиск" })).toHaveValue("");
+    expect(router.state.location.search).not.toContain("priority");
+    expect(screen.getByRole("button", { name: "Хочу купить" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
   it("открывает список в виде из адреса", async () => {
     open("/wishlist?tab=cancelled&sort=unknown");
 

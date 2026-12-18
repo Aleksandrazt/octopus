@@ -1,10 +1,9 @@
-import { ChevronDown, Copy, Link2, Search, SquareTerminal, UserRound } from "lucide-react";
+import { ChevronDown, Copy, Link2, SquareTerminal, UserRound } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
 import { toast } from "sonner";
 
-import { Button, IconButton } from "@/components/ui/Button";
-import { Select } from "@/components/ui/Field";
+import { Button, IconButton, SearchInput, Select } from "@/components/ui";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/errors";
@@ -46,15 +45,12 @@ export function SecretList({ className }: { readonly className?: string }) {
       )}
     >
       <div className="flex flex-col gap-3 border-b border-line p-3">
-        <label className="flex h-8 items-center gap-2 rounded-md border border-line bg-canvas px-2.5 focus-within:border-accent">
-          <Search className="size-4 text-faint" />
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Поиск по названию, логину, адресу, полям"
-            className="w-full bg-transparent text-sm outline-none placeholder:text-faint"
-          />
-        </label>
+        <SearchInput
+          value={search}
+          onValueChange={setSearch}
+          placeholder="Поиск по названию, логину, адресу, полям"
+          aria-label="Поиск записей"
+        />
         <Select
           aria-label="Группа"
           value={group}

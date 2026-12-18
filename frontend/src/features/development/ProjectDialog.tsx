@@ -1,19 +1,24 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { FolderSearch, Search } from "lucide-react";
+import { FolderSearch } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-
-import { Button } from "@/components/ui/Button";
-import { Dialog } from "@/components/ui/Dialog";
-import { Field, Input, REQUIRED, Textarea } from "@/components/ui/Field";
-import { InlineNotice } from "@/components/ui/Notice";
 
 import type { BitrixRef, Project, ProjectDraft } from "./api";
 import { FolderBrowser } from "./FolderBrowser";
 import { useRepositoryInfo } from "./folderHooks";
 import { type ProjectSave, useBitrixGroups, useCreateProject, useUpdateProject } from "./hooks";
 import { BITRIX_SETUP_TITLE, isBitrixNotConfigured } from "./problems";
+import {
+  Button,
+  Dialog,
+  Field,
+  InlineNotice,
+  Input,
+  REQUIRED,
+  SearchInput,
+  Textarea,
+} from "@/components/ui";
 
 /** Ограничения совпадают с CreateProject в services/development/schema/project.py */
 const NAME_MAX = 200;
@@ -256,16 +261,12 @@ function GroupPicker({ value, onChange }: GroupPickerProps) {
       </legend>
       {/* Без вебхука и без связанных проектов искать не в чем */}
       {groups.isError && !known.size ? null : (
-        <label className="flex h-8 items-center gap-2 rounded-md border border-line bg-canvas px-2.5 focus-within:border-accent">
-          <Search className="size-4 text-faint" />
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Найти проект"
-            aria-label="Найти проект Битрикс24"
-            className="w-full bg-transparent text-sm outline-none placeholder:text-faint"
-          />
-        </label>
+        <SearchInput
+          value={search}
+          onValueChange={setSearch}
+          placeholder="Найти проект"
+          aria-label="Найти проект Битрикс24"
+        />
       )}
       {groups.isError ? (
         isBitrixNotConfigured(groups.error) ? (
