@@ -220,10 +220,12 @@ class DayPlanDestination(BaseDestination):
 
     async def save(self, text: str, place_id: str | None = None) -> Saved:
         """
-        Добавить дело в конец сегодняшнего дня; день запоминается для «Не туда»
+        Добавить дело в конец дня; местом служит день из кнопки плана, без него — сегодня
+
+        День запоминается для «Не туда».
         """
         capture = Capture.parse(text)
-        day = self._today()
+        day = unpack_day(place_id) if place_id else self._today()
         item_id = await self._planner.add_item(day, capture.title, capture.details)
         return Saved(item_id, capture.title, (pack_day(day),))
 

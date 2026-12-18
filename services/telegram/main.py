@@ -21,6 +21,7 @@ from services.common.secrets import CredentialsSecrets
 from services.telegram.access import CredentialsBotSettings
 from services.telegram.bot import BotService, today_in
 from services.telegram.config import TelegramConfig
+from services.telegram.contracts import Messenger
 from services.telegram.destinations import Sections, destinations
 from services.telegram.diary_client import HttpDiary
 from services.telegram.journal import BotJournal
@@ -82,23 +83,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             planner=planner,
             roadmap=HttpRoadmap(sections_http, config.roadmap_url) if config.roadmap_url else None,
         )
-        captures = destinations(sections, lambda: today_in(zone), zone.key)
         journal = BotJournal()
         links = (
             WatchLinks(WatchTokens(config.watch_link_key.encode()))
             if config.watch_link_key
             else None
         )
-        bot = BotService(
-            api,
-            planner,
-            tracker,
-            zone,
-            journal=journal,
-            links=links,
-            notes=notes,
-            destinations=captures,
-        )
+        bot = build_bot(api, sections, zone, journal, links)
         poller = BotPoller(settings, api, bot, journal=journal)
         app.state.poller = poller
         app.state.journal = journal
@@ -112,6 +103,31 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
+
+
+def build_bot(
+    messenger: Messenger,
+    sections: Sections,
+    zone: ZoneInfo,
+    journal: BotJournal,
+    links: WatchLinks | None,
+) -> BotService:
+    """
+    Бот со всеми подключёнными разделами: и для экранов меню, и для быстрой записи
+    """
+    return BotService(
+        messenger,
+        sections.planner,
+        sections.tracker,
+        zone,
+        journal=journal,
+        links=links,
+        notes=sections.notes,
+        destinations=destinations(sections, lambda: today_in(zone), zone.key),
+        wishlist=sections.wishlist,
+        diary=sections.diary,
+        roadmap=sections.roadmap,
+    )
 
 
 def poller_alive(request: Request) -> bool:

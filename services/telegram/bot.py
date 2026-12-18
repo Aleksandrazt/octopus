@@ -11,12 +11,20 @@ from zoneinfo import ZoneInfo
 
 from services.common.errors import IntegrationError
 from services.telegram.access import allows
-from services.telegram.callbacks import Action, Callback, CallbackError, unpack_day, unpack_id
-from services.telegram.capture import FIRST_WORDS, Destination, route
+from services.telegram.albums import MediaInput
+from services.telegram.callbacks import (
+    Action,
+    Callback,
+    CallbackError,
+    unpack_day,
+    unpack_id,
+)
+from services.telegram.capture import Destination, route
 from services.telegram.capture_views import choose_reply, places_reply, saved_reply
 from services.telegram.contracts import (
     BotSettings,
     DestinationHandler,
+    Diary,
     FileTooLargeError,
     Incoming,
     Journal,
@@ -24,12 +32,15 @@ from services.telegram.contracts import (
     Notes,
     Planner,
     Reply,
+    Roadmap,
     SectionUnavailableError,
     TelegramError,
     Tracker,
     WatchLinkIssuer,
+    Wishlist,
 )
 from services.telegram.destinations import joined
+from services.telegram.inputs import InputFlow
 from services.telegram.journal import BotJournal, EventKind
 from services.telegram.media import (
     READY_PLAYBACK,
@@ -39,13 +50,14 @@ from services.telegram.media import (
     media_upload,
 )
 from services.telegram.notes_views import goals_reply, hashtags, note_reply, notes_reply
+from services.telegram.pending import PendingInputs, Target
+from services.telegram.screens import SectionScreens
 from services.telegram.text import bold, html
 from services.telegram.views import (
     day_reply,
     item_reply,
     media_label,
     quotes_reply,
-    tracker_reply,
     watch_reply,
 )
 
@@ -55,44 +67,61 @@ logger = logging.getLogger(__name__)
 COMMANDS: Final[Mapping[str, str]] = {
     "today": "План на сегодня",
     "tomorrow": "План на завтра",
-    "add": "Добавить дело на сегодня: /add текст",
-    "tracker": "Что сейчас читаю, смотрю и играю",
-    "notes": "Последние заметки",
+    "tracker": "Трекер: что сейчас и добавить новое",
+    "notes": "Заметки, идеи и цели",
+    "buy": "Покупки",
+    "diary": "Дневник",
+    "plans": "Планы развития",
+    "add": "Дело на сегодня: /add текст",
     "find": "Найти заметку: /find слово",
     "goals": "Активные цели с прогрессом шагов",
     "help": "Что умеет бот",
 }
-# Постоянные кнопки под полем ввода: нажатие присылает их текст, бот понимает его как команду
+
+
+@dataclass(frozen=True, slots=True)
+class MenuSection:
+    """
+    Кнопка раздела под полем ввода: подпись, команда и нужный для неё раздел
+    """
+
+    label: str
+    command: str
+    section: str
+
+
+# Разделы под полем ввода в порядке кнопок; раздел без адреса в меню не показывается
+MENU_SECTIONS: Final = (
+    MenuSection("📅 План дня", "today", "planner"),
+    MenuSection("🎬 Трекер", "tracker", "tracker"),
+    MenuSection("📝 Заметки", "notes", "notes"),
+    MenuSection("🛒 Покупки", "buy", "wishlist"),
+    MenuSection("📔 Дневник", "diary", "diary"),
+    MenuSection("🧭 Планы", "plans", "roadmap"),
+)
+HELP_BUTTON: Final = "❓ Помощь"
+MENU_PER_ROW: Final = 2
+# Подписи прежнего меню: оно остаётся на телефоне, пока бот не пришлёт новое
+LEGACY_MENU: Final[Mapping[str, str]] = {"📅 Сегодня": "today", "📆 Завтра": "tomorrow"}
 MENU_COMMANDS: Final[Mapping[str, str]] = {
-    "📅 Сегодня": "today",
-    "📆 Завтра": "tomorrow",
-    "🎬 Трекер": "tracker",
-    "📝 Заметки": "notes",
-    "❓ Помощь": "help",
+    **LEGACY_MENU,
+    **{section.label: section.command for section in MENU_SECTIONS},
+    HELP_BUTTON: "help",
 }
-MENU_ROWS: Final = (("📅 Сегодня", "📆 Завтра"), ("🎬 Трекер", "📝 Заметки"), ("❓ Помощь",))
-HELP_TEXT: Final = "\n".join(
+HELP_TEXT: Final = "\n\n".join(
     [
         bold("Осьминог"),
-        "",
-        "Кнопки под полем ввода открывают план дня, трекер и заметки. Команды:",
-        *(f"/{name} — {html(text)}" for name, text in COMMANDS.items()),
-        "",
-        "Под планом дня отмечай дела и листай дни, в карточке трекера — серии, цитаты,",
-        "кадры и файлы. Из приложения сюда можно прислать план дня и карточку трекера.",
-        "",
-        bold("Быстрая запись"),
-        "Напиши или надиктуй что угодно — запись сохранится во «Входящие», а кнопки",
-        "под ней разложат её по разделам: трекер, идеи и цели, покупки, дневник, план дня,",
-        "планы развития. Если раздел не тот, «↩️ Не туда» вернёт запись к выбору.",
-        "",
-        "Если начать с ключевого слова, запись сразу уйдёт в раздел:",
-        "<i>Фильм Дюна, посоветовала Маша</i> · <i>Книга Мастер и Маргарита</i>",
-        "<i>Купить кроссовки, до 10 тысяч</i> · <i>Идея …</i> · <i>Цель …</i>",
-        "<i>Дневник …</i> · <i>Дело …</i> · <i>План …</i>",
-        f"Все слова: {html(', '.join(FIRST_WORDS))}.",
-        "",
-        "До первой запятой — название, дальше — комментарий, #слова становятся тегами.",
+        "Кнопки под полем ввода — это разделы. Открой раздел и нажми «➕ …» внизу:"
+        " следующее сообщение уйдёт именно туда. В карточке трекера так добавляются"
+        " цитата, мысль и кадр, в дневник можно прислать фото с подписью.",
+        "Можно и без разделов: напиши или надиктуй что угодно, запись сохранится во"
+        " «Входящие», а кнопки под ней разложат её по разделам. Если раздел не тот,"
+        " «↩️ Не туда» вернёт запись к выбору.",
+        "Начни с ключевого слова, и запись сразу уйдёт в раздел: <i>Фильм Дюна, посоветовала"
+        " Маша</i>, <i>Книга …</i>, <i>Сериал …</i>, <i>Купить …</i>, <i>Идея …</i>,"
+        " <i>Цель …</i>, <i>Дневник …</i>, <i>Дело …</i>, <i>План …</i>. До первой запятой —"
+        " название, дальше — комментарий, #слова становятся тегами.",
+        "\n".join(f"/{name} — {html(text)}" for name, text in COMMANDS.items()),
     ]
 )
 GREETING: Final = f"👋 Привет! Я бот «Осьминога».\n\n{HELP_TEXT}"
@@ -115,6 +144,9 @@ BUTTON_LABELS: Final[Mapping[Action, str]] = {
     Action.MOVE: "запись в раздел",
     Action.PLACE: "место в разделе",
     Action.UNDO: "не туда",
+    Action.ASK: "добавить",
+    Action.CANCEL: "отмена",
+    Action.PHOTO_DIARY: "фото в дневник",
 }
 TITLE_LIMIT: Final = 200
 COMMAND_PREFIX: Final = "/"
@@ -127,7 +159,9 @@ NOTE_GONE: Final = "Этой заметки больше нет"
 NOTE_SAVED: Final = "📥 Сохранено во «Входящие»"
 NOTE_RETURNED: Final = "↩️ Снова во «Входящих»"
 RECORD_GONE: Final = "Этой записи больше нет"
-SECTION_OFF: Final = "Этот раздел не подключён к боту"
+RECORD_REMOVED: Final = "🗑 Запись без текста удалена"
+# Кнопки, после которых бот продолжает ждать ввод; остальные сбрасывают ожидание
+KEEPS_WAITING: Final = frozenset({Action.ASK, Action.CANCEL, Action.PHOTO_DIARY})
 VOICE_HINT: Final = (
     "🎙 Голосовые я не слышу — мне нужен текст. Включи расшифровку при записи"
     " в Telegram или продиктуй с микрофона клавиатуры, и я разложу запись по разделам."
@@ -202,13 +236,47 @@ class BotService:
         links: WatchLinkIssuer | None = None,
         notes: Notes | None = None,
         destinations: Mapping[Destination, DestinationHandler] | None = None,
+        wishlist: Wishlist | None = None,
+        diary: Diary | None = None,
+        roadmap: Roadmap | None = None,
+        inputs: PendingInputs | None = None,
     ) -> None:
         """
-        Запомнить отправку сообщений, разделы, часовой пояс, часы, журнал, выдачу ссылок
-        и разделы для быстрой записи
+        Запомнить отправку сообщений, разделы, часовой пояс, часы, журнал, выдачу ссылок,
+        разделы для быстрой записи и ожидания ввода
         """
         self._notes = notes
         self._destinations = destinations or {}
+        self._screens = SectionScreens(
+            self._destinations,
+            lambda: clock(zone),
+            tracker=tracker,
+            wishlist=wishlist,
+            diary=diary,
+            roadmap=roadmap,
+        )
+        self._flow = InputFlow(
+            messenger,
+            inputs or PendingInputs(),
+            self._destinations,
+            lambda: clock(zone),
+            notes=notes,
+            tracker=tracker,
+            diary=diary,
+        )
+        connected = {
+            "planner": planner,
+            "tracker": tracker,
+            "notes": notes,
+            "wishlist": wishlist,
+            "diary": diary,
+            "roadmap": roadmap,
+        }
+        labels = [item.label for item in MENU_SECTIONS if connected[item.section] is not None]
+        rows = [
+            labels[index : index + MENU_PER_ROW] for index in range(0, len(labels), MENU_PER_ROW)
+        ]
+        self._menu = (*map(tuple, rows), (HELP_BUTTON,))
         self._journal = journal or BotJournal()
         self._links = links
         self._messenger = messenger
@@ -226,6 +294,9 @@ class BotService:
             "notes": self._recent_notes,
             "find": self._find_notes,
             "goals": self._goals,
+            "buy": self._purchases,
+            "diary": self._diary_now,
+            "plans": self._plans,
         }
         self._buttons: Mapping[Action, Callable[[Request, Callback], Awaitable[str | None]]] = {
             Action.DAY: self._show_day,
@@ -245,6 +316,9 @@ class BotService:
             Action.MOVE: self._move_note,
             Action.PLACE: self._move_note_to_place,
             Action.UNDO: self._undo,
+            Action.ASK: self._ask,
+            Action.CANCEL: self._cancel,
+            Action.PHOTO_DIARY: self._photo_to_diary,
         }
 
     async def handle(self, settings: BotSettings, incoming: Incoming) -> None:
@@ -264,6 +338,8 @@ class BotService:
             await self._on_button(request)
         elif incoming.text:
             await self._on_text(request)
+        elif incoming.photo or incoming.video:
+            await self._on_media(request)
         elif incoming.voice:
             self._journal.record(EventKind.COMMAND, "Голосовое: подсказка про текст")
             await self._messenger.send(request.token, request.chat_id, Reply(VOICE_HINT))
@@ -276,21 +352,63 @@ class BotService:
         Текст заметки в журнал не попадает: в нём может быть личное.
         """
         text = (request.incoming.text or "").strip()
-        if text in MENU_COMMANDS or text.startswith(COMMAND_PREFIX) or not self._captures(text):
+        command = text in MENU_COMMANDS or text.startswith(COMMAND_PREFIX)
+        pending = None if command else self._flow.current(request.chat_id)
+        if pending is not None and pending.target == Target.PHOTO:
+            # Фото без цели забывается, как только пользователь пишет дальше
+            self._flow.forget(request.chat_id)
+            pending = None
+        if command or (pending is None and not self._captures(text)):
+            self._flow.forget(request.chat_id)
             name, argument = (
                 (MENU_COMMANDS[text], "") if text in MENU_COMMANDS else split_command(text)
             )
             action, label = self._commands.get(name, self._help), f"Команда {text}"
+        elif pending is not None:
+            action, argument, label = self._take_text, text, "Добавление из раздела"
         else:
             action, argument, label = self._capture, text, "Быстрая запись"
+        await self._reply(request, label, action(request, argument))
+
+    async def _on_media(self, request: Request) -> None:
+        """
+        Положить фото или видео в кадр позиции или дневник; подпись в журнал не попадает
+        """
+        incoming = request.incoming
+        media = MediaInput(
+            incoming.video or incoming.photo or "",
+            video=incoming.video is not None,
+            caption=incoming.caption,
+            size=incoming.file_size,
+            group=incoming.media_group,
+        )
+        reply = self._flow.take_media(request.token, request.chat_id, media)
+        await self._reply(request, "Фото или видео", reply)
+
+    async def _reply(self, request: Request, label: str, pending: Awaitable[Reply | None]) -> None:
+        """
+        Дождаться ответа и отправить его; ошибка раздела становится понятным ответом
+
+        None — ответ не нужен: так молча ложатся остальные файлы альбома.
+        """
         try:
-            reply = await action(request, argument)
+            reply = await pending
         except IntegrationError as error:
             self._journal.record(EventKind.ERROR, f"{label}: {error}")
             reply = Reply(f"⚠️ {html(error)}")
         else:
             self._journal.record(EventKind.COMMAND, label)
-        await self._messenger.send(request.token, request.chat_id, reply)
+        if reply is not None:
+            await self._messenger.send(request.token, request.chat_id, reply)
+
+    async def _take_text(self, request: Request, text: str) -> Reply:
+        """
+        Положить текст туда, куда пользователь нацелился кнопкой «Добавить»
+        """
+        pending = self._flow.current(request.chat_id)
+        if pending is None:
+            return await self._capture(request, text)
+        return await self._flow.take_text(request.chat_id, pending, text)
 
     async def _on_button(self, request: Request) -> None:
         """
@@ -301,6 +419,9 @@ class BotService:
         try:
             callback = Callback.parse(incoming.callback_data or "")
             label = BUTTON_LABELS[callback.action]
+            if callback.action not in KEEPS_WAITING:
+                # Пользователь занялся другим: текст после этого не должен уйти в старую цель
+                self._flow.forget(request.chat_id)
             notice = await self._buttons[callback.action](request, callback)
         except CallbackError:
             notice = UNKNOWN_BUTTON
@@ -321,13 +442,13 @@ class BotService:
         """
         Приветствие со списком команд и меню под полем ввода
         """
-        return Reply(GREETING, menu=MENU_ROWS)
+        return Reply(GREETING, menu=self._menu)
 
     async def _help(self, request: Request, argument: str) -> Reply:
         """
         Список команд; меню под полем ввода возвращается, если его скрыли
         """
-        return Reply(HELP_TEXT, menu=MENU_ROWS)
+        return Reply(HELP_TEXT, menu=self._menu)
 
     async def _today(self, request: Request, argument: str) -> Reply:
         """
@@ -354,9 +475,49 @@ class BotService:
 
     async def _tracker_now(self, request: Request, argument: str) -> Reply:
         """
-        Что сейчас читаю, смотрю и играю
+        Что сейчас читаю, смотрю и играю, и кнопки добавления новых позиций
         """
-        return tracker_reply(await self._require_tracker().in_progress(), self._clock(self._zone))
+        return await self._screens.tracker()
+
+    async def _purchases(self, request: Request, argument: str) -> Reply:
+        """
+        Планируемые покупки и кнопка добавления
+        """
+        return await self._screens.purchases()
+
+    async def _diary_now(self, request: Request, argument: str) -> Reply:
+        """
+        Последние записи дневника и кнопка новой записи
+        """
+        return await self._screens.diary()
+
+    async def _plans(self, request: Request, argument: str) -> Reply:
+        """
+        Разделы планов развития с кнопками добавления пункта
+        """
+        return await self._screens.plans()
+
+    async def _ask(self, request: Request, callback: Callback) -> None:
+        """
+        «Добавить»: попросить следующим сообщением текст или фото
+        """
+        reply = await self._flow.ask(request.chat_id, callback)
+        await self._messenger.send(request.token, request.chat_id, reply)
+
+    async def _cancel(self, request: Request, callback: Callback) -> str:
+        """
+        Отменить ожидание ввода и убрать кнопку из просьбы
+        """
+        reply = await self._flow.cancel(request.chat_id)
+        await self._messenger.edit(request.token, request.incoming.chat, reply)
+        return "Отменено"
+
+    async def _photo_to_diary(self, request: Request, callback: Callback) -> None:
+        """
+        Положить в дневник фото, присланное без цели
+        """
+        reply = await self._flow.photo_to_diary(request.token, request.chat_id)
+        await self._messenger.edit(request.token, request.incoming.chat, reply)
 
     def _captures(self, text: str) -> bool:
         """
@@ -395,13 +556,7 @@ class BotService:
         """
         Раздел по коду кнопки; неизвестный код — устаревшая кнопка
         """
-        try:
-            key = Destination(code)
-        except ValueError as error:
-            raise CallbackError("Неизвестный раздел") from error
-        if (handler := self._destinations.get(key)) is None:
-            raise SectionUnavailableError(SECTION_OFF)
-        return key, handler
+        return self._flow.handler(code)
 
     async def _show_choice(self, request: Request, callback: Callback) -> str | None:
         """
@@ -469,6 +624,11 @@ class BotService:
         record_id = unpack_id(callback.arg(1))
         if (text := await handler.text_of(record_id, callback.args[2:])) is None:
             return RECORD_GONE
+        if not text:
+            # Фото в дневнике без подписи: во «Входящие» возвращать нечего
+            await handler.remove(record_id)
+            await self._messenger.edit(request.token, request.incoming.chat, Reply(RECORD_REMOVED))
+            return RECORD_REMOVED
         note_id = await self._require_notes().create(text, hashtags(text))
         await handler.remove(record_id)
         reply = choose_reply(note_id, text, self._destinations, NOTE_RETURNED)
@@ -480,7 +640,8 @@ class BotService:
         Последние изменённые заметки
         """
         notes = await self._require_notes().recent(NOTES_LIST_LIMIT)
-        return notes_reply("Последние заметки", notes, "Заметок пока нет: просто напиши мне.")
+        reply = notes_reply("Последние заметки", notes, "Заметок пока нет: просто напиши мне.")
+        return self._screens.with_notes_add(reply)
 
     async def _find_notes(self, request: Request, argument: str) -> Reply:
         """
@@ -496,7 +657,8 @@ class BotService:
         """
         Активные цели с прогрессом шагов
         """
-        return goals_reply(await self._require_notes().goals(NOTES_LIST_LIMIT))
+        reply = goals_reply(await self._require_notes().goals(NOTES_LIST_LIMIT))
+        return self._screens.with_goal_add(reply)
 
     async def _show_note(self, request: Request, callback: Callback) -> str | None:
         """
@@ -573,8 +735,9 @@ class BotService:
         """
         Вернуться к списку «что сейчас»
         """
-        reply = tracker_reply(await self._require_tracker().in_progress(), self._clock(self._zone))
-        await self._messenger.edit(request.token, request.incoming.chat, reply)
+        await self._messenger.edit(
+            request.token, request.incoming.chat, await self._screens.tracker()
+        )
 
     async def _show_item(self, request: Request, callback: Callback) -> str | None:
         """
@@ -663,7 +826,7 @@ class BotService:
         Собранный план дня в виде сообщения
         """
         plan = await self._require_planner().day(day, self._zone.key)
-        return day_reply(plan, day, self._zone)
+        return self._screens.with_day_add(day_reply(plan, day, self._zone), day)
 
     def _require_planner(self) -> Planner:
         """

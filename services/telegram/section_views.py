@@ -1,0 +1,95 @@
+"""
+Экраны разделов в боте: списки покупок, дневника и планов, кнопки «Добавить» и подсказки
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from itertools import batched
+from typing import Any, Final
+
+from services.telegram.callbacks import Action, Callback, pack_id
+from services.telegram.capture import Destination
+from services.telegram.contracts import Button, Place, Reply
+from services.telegram.text import bold, html, short
+
+ADD_PER_ROW: Final = 3
+LIST_LIMIT: Final = 10
+ENTRY_PREVIEW: Final = 80
+CANCEL_BUTTON: Final = "✖️ Отмена"
+PRIORITY_MARKS: Final[Mapping[str, str]] = {"high": "🔥 ", "medium": "", "low": "· "}
+
+
+def ask_button(label: str, target: str, *args: str) -> Button:
+    """
+    Кнопка «Добавить»: следующее сообщение уйдёт в цель target
+    """
+    return Button(short(label), Callback(Action.ASK, (target, *args)).pack())
+
+
+def ask_rows(buttons: Sequence[Button]) -> list[list[Button]]:
+    """
+    Кнопки «Добавить» рядами по три
+    """
+    return [list(row) for row in batched(buttons, ADD_PER_ROW, strict=False)]
+
+
+def with_rows(reply: Reply, rows: Sequence[Sequence[Button]]) -> Reply:
+    """
+    То же сообщение с дополнительными рядами кнопок внизу
+    """
+    return replace(reply, buttons=[*reply.buttons, *rows]) if rows else reply
+
+
+def prompt_reply(text: str) -> Reply:
+    """
+    Просьба прислать текст или фото с кнопкой отмены
+    """
+    return Reply(f"✍️ {text}", [[Button(CANCEL_BUTTON, Callback(Action.CANCEL).pack())]])
+
+
+def purchases_reply(items: Sequence[Mapping[str, Any]]) -> Reply:
+    """
+    Планируемые покупки: высокий приоритет отмечен, цена — если указана
+    """
+    lines = [bold("🛒 Покупки")]
+    if not items:
+        return Reply("\n".join([*lines, "", "Планируемых покупок нет."]))
+    lines.append("")
+    for item in items[:LIST_LIMIT]:
+        mark = PRIORITY_MARKS.get(item.get("priority", ""), "")
+        price = (
+            f" · {item['price']} {item.get('currency') or ''}".rstrip() if item.get("price") else ""
+        )
+        lines.append(f"{mark}{html(item['title'])}{html(price)}")
+    return Reply("\n".join(lines))
+
+
+def diary_reply(entries: Sequence[Mapping[str, Any]]) -> Reply:
+    """
+    Последние записи дневника: дата и начало текста
+    """
+    lines = [bold("📔 Дневник")]
+    if not entries:
+        return Reply("\n".join([*lines, "", "Записей пока нет."]))
+    lines.append("")
+    for entry in entries[:LIST_LIMIT]:
+        text = entry.get("title") or entry.get("text") or "📷 фото"
+        day = str(entry.get("entry_date", ""))
+        when = f"{day[8:10]}.{day[5:7]}" if len(day) >= 10 else day
+        lines.append(f"<b>{html(when)}</b> {html(short(str(text).splitlines()[0], ENTRY_PREVIEW))}")
+    return Reply("\n".join(lines))
+
+
+def plans_reply(places: Sequence[Place]) -> Reply:
+    """
+    Разделы планов развития; кнопка у каждого добавляет в него пункт
+    """
+    if not places:
+        return Reply(f"{bold('🧭 Планы развития')}\n\nРазделов пока нет: добавь их в приложении.")
+    lines = [bold("🧭 Планы развития"), "", *(f"• {html(place.title)}" for place in places)]
+    lines += ["", "Кнопка с разделом добавит в него пункт."]
+    buttons = [
+        ask_button(f"➕ {place.title}", Destination.ROADMAP.value, pack_id(place.place_id))
+        for place in places
+    ]
+    return Reply("\n".join(lines), ask_rows(buttons))

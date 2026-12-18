@@ -96,6 +96,9 @@ class FakeMessenger:
     async def send_file(self, token, chat_id, upload):
         self.files.append((chat_id, upload, upload.file.read()))
 
+    async def download(self, token, file_id):
+        return f"photo:{file_id}".encode(), "image/jpeg"
+
 
 @dataclass
 class FakePlanner:
@@ -174,6 +177,25 @@ class FakeTracker:
 
     async def delete(self, item_id):
         return self.items.pop(item_id, None) is not None
+
+    async def update(self, item_id, fields):
+        if item_id not in self.items:
+            return False
+        self.items[item_id].update(fields)
+        return True
+
+    async def add_quote(self, item_id, text):
+        if item_id not in self.items:
+            return False
+        self.items[item_id].setdefault("quotes", []).append({"text": text, "source": None})
+        return True
+
+    async def add_image(self, item_id, content, content_type, caption):
+        if item_id not in self.items:
+            return False
+        image = {"id_": str(uuid4()), "caption": caption, "content": content}
+        self.items[item_id].setdefault("images", []).append(image)
+        return True
 
     async def image(self, image_id):
         return b"jpeg", "image/jpeg"
@@ -264,7 +286,7 @@ class FakeNotes:
 
 
 def bot(
-    planner=None, tracker=None, journal=None, notes=None, destinations=None
+    planner=None, tracker=None, journal=None, notes=None, destinations=None, **sections
 ) -> tuple[BotService, FakeMessenger]:
     """
     Бот с фальшивыми разделами и фиксированным «сегодня»
@@ -279,6 +301,7 @@ def bot(
         journal=journal,
         notes=notes,
         destinations=destinations,
+        **sections,
     )
     return service, messenger
 
@@ -495,7 +518,7 @@ async def test_media_is_sent_as_video_or_refused_when_too_large():
     )
     tracker = FakeTracker({item["id_"]: item}, files={small_id: b"0123456789"})
     service, messenger = bot(tracker=tracker)
-    card_buttons = [row[0] for row in item_reply(item).buttons[1:3]]
+    card_buttons = [row[0] for row in item_reply(item).buttons[2:4]]
 
     await service.handle(SETTINGS, press(card_buttons[0].data))
     chat, upload, content = messenger.files[0]
@@ -887,11 +910,7 @@ async def test_start_greets_with_commands_and_menu_buttons_work():
     await service.handle(SETTINGS, message("/start"))
     greeting = messenger.sent[0][1]
     assert "Привет" in greeting.text and "/today" in greeting.text and "/add" in greeting.text
-    assert [list(row) for row in greeting.menu] == [
-        ["📅 Сегодня", "📆 Завтра"],
-        ["🎬 Трекер", "📝 Заметки"],
-        ["❓ Помощь"],
-    ]
+    assert [list(row) for row in greeting.menu] == [["📅 План дня"], ["❓ Помощь"]]
     assert greeting.buttons == ()
 
     await service.handle(SETTINGS, message("📆 Завтра"))
@@ -1123,6 +1142,7 @@ async def test_notes_find_and_goals_commands():
     assert [b.text for row in listing.buttons for b in row] == [
         "🎯 Выучить испанский",
         "📝 Купить краски",
+        "➕ 📝 Заметка",
     ]
     await service.handle(SETTINGS, press(listing.buttons[0][0].data))
     opened = messenger.edited[-1][1]

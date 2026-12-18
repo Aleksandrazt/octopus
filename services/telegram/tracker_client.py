@@ -11,6 +11,7 @@ import httpx
 
 from services.common.service_client import ServiceClient
 from services.telegram.contracts import Download, SectionUnavailableError
+from services.telegram.files import upload_name
 
 IN_PROGRESS: Final = "in_progress"
 PAGE_LIMIT: Final = 100
@@ -18,6 +19,7 @@ DEFAULT_IMAGE_TYPE: Final = "image/jpeg"
 DEFAULT_MEDIA_TYPE: Final = "application/octet-stream"
 # Чтение большого файла с диска трекера: ждём кусок, а не весь файл
 MEDIA_READ_SECONDS: Final = 60
+UPLOAD_SECONDS: Final = 60
 
 
 class HttpTracker(ServiceClient):
@@ -74,6 +76,46 @@ class HttpTracker(ServiceClient):
         """
         response = await self._send("POST", "/tracker/items", json=dict(fields))
         return response.json()["id"]
+
+    async def update(self, item_id: str, fields: Mapping[str, Any]) -> bool:
+        """
+        Изменить поля позиции; False, если позиции нет
+        """
+        response = await self._send(
+            "PATCH",
+            f"/tracker/items/{item_id}",
+            json=dict(fields),
+            expected=(HTTPStatus.NOT_FOUND,),
+        )
+        return response.status_code != HTTPStatus.NOT_FOUND
+
+    async def add_quote(self, item_id: str, text: str) -> bool:
+        """
+        Добавить цитату в конец позиции; False, если позиции нет
+        """
+        response = await self._send(
+            "POST",
+            f"/tracker/items/{item_id}/quotes",
+            json={"text": text},
+            expected=(HTTPStatus.NOT_FOUND,),
+        )
+        return response.status_code != HTTPStatus.NOT_FOUND
+
+    async def add_image(
+        self, item_id: str, content: bytes, content_type: str, caption: str | None
+    ) -> bool:
+        """
+        Прикрепить кадр; такой же кадр трекер не дублирует. False, если позиции нет
+        """
+        response = await self._send(
+            "POST",
+            f"/tracker/items/{item_id}/images",
+            files={"file": (upload_name(content_type), content, content_type)},
+            data={"caption": caption} if caption else {},
+            timeout=UPLOAD_SECONDS,
+            expected=(HTTPStatus.NOT_FOUND,),
+        )
+        return response.status_code != HTTPStatus.NOT_FOUND
 
     async def delete(self, item_id: str) -> bool:
         """

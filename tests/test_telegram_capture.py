@@ -48,6 +48,9 @@ class FakeWishlist:
         self.items[item_id] = {"id_": item_id, "title": title, "description": description}
         return item_id
 
+    async def planned(self, limit):
+        return list(self.items.values())[::-1][:limit]
+
     async def item(self, item_id):
         return self.items.get(item_id)
 
@@ -65,8 +68,23 @@ class FakeDiary:
 
     async def add(self, day, text):
         entry_id = str(uuid4())
-        self.entries[entry_id] = {"id_": entry_id, "entry_date": day, "title": None, "text": text}
+        self.entries[entry_id] = {
+            "id_": entry_id,
+            "entry_date": day,
+            "title": None,
+            "text": text or None,
+            "photos": [],
+        }
         return entry_id
+
+    async def recent(self, limit):
+        return list(self.entries.values())[::-1][:limit]
+
+    async def add_photo(self, entry_id, content, content_type, caption):
+        if entry_id not in self.entries:
+            return False
+        self.entries[entry_id]["photos"].append(content)
+        return True
 
     async def entry(self, entry_id):
         return self.entries.get(entry_id)
@@ -123,7 +141,13 @@ class World:
         )
         registry = destinations(sections, lambda: self.today[0], "Europe/Moscow")
         return bot(
-            planner=self.planner, tracker=self.tracker, notes=self.notes, destinations=registry
+            planner=self.planner,
+            tracker=self.tracker,
+            notes=self.notes,
+            destinations=registry,
+            wishlist=self.wishlist,
+            diary=self.diary,
+            roadmap=self.roadmap,
         )
 
 
@@ -329,7 +353,7 @@ async def test_first_word_works_without_inbox_and_voice_gets_hint():
     (item,) = tracker.items.values()
     assert (item["kind"], item["title"]) == ("book", "Мастер и Маргарита")
     await service.handle(SETTINGS, message("просто текст"))
-    assert "Быстрая запись" in messenger.sent[-1][1].text
+    assert "Кнопки под полем ввода — это разделы" in messenger.sent[-1][1].text
 
     await service.handle(SETTINGS, Incoming(3, 1001, 1001, True, voice=True, message_id=9))
     assert "Голосовые я не слышу" in messenger.sent[-1][1].text

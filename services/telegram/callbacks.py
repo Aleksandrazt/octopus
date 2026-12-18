@@ -36,6 +36,9 @@ class Action(StrEnum):
     MOVE = "nm"
     PLACE = "nr"
     UNDO = "u"
+    ASK = "a"
+    CANCEL = "x"
+    PHOTO_DIARY = "pd"
 
 
 class CallbackError(ValueError):

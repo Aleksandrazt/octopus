@@ -142,6 +142,14 @@ class Incoming:
     text: str | None = None
     # Голосовое, аудио или кружок: бот текст из них не получает
     voice: bool = False
+    # Самый крупный размер присланного фото или видео и подпись к нему
+    photo: str | None = None
+    video: str | None = None
+    caption: str | None = None
+    # Размер файла в байтах, если Telegram его сообщил
+    file_size: int | None = None
+    # Общий id сообщений одного альбома: Telegram присылает их по одному
+    media_group: str | None = None
     callback_id: str | None = None
     callback_data: str | None = None
     message_id: int | None = None
@@ -210,6 +218,12 @@ class Messenger(Protocol):
     async def send_file(self, token: str, chat_id: int, upload: Upload) -> None:
         """
         Отправить файл документом или видео
+        """
+        ...
+
+    async def download(self, token: str, file_id: str) -> tuple[bytes, str]:
+        """
+        Содержимое присланного пользователем файла и его тип
         """
         ...
 
@@ -282,6 +296,26 @@ class Tracker(Protocol):
     async def add(self, fields: Mapping[str, Any]) -> str:
         """
         Добавить позицию и вернуть её id
+        """
+        ...
+
+    async def update(self, item_id: str, fields: Mapping[str, Any]) -> bool:
+        """
+        Изменить поля позиции; False, если позиции нет
+        """
+        ...
+
+    async def add_quote(self, item_id: str, text: str) -> bool:
+        """
+        Добавить цитату в конец позиции; False, если позиции нет
+        """
+        ...
+
+    async def add_image(
+        self, item_id: str, content: bytes, content_type: str, caption: str | None
+    ) -> bool:
+        """
+        Прикрепить кадр в конец позиции; False, если позиции нет
         """
         ...
 
@@ -391,6 +425,12 @@ class Wishlist(Protocol):
         """
         ...
 
+    async def planned(self, limit: int) -> list[Mapping[str, Any]]:
+        """
+        Планируемые покупки, сначала новые
+        """
+        ...
+
     async def item(self, item_id: str) -> Mapping[str, Any] | None:
         """
         Покупка или None, если её нет
@@ -412,6 +452,20 @@ class Diary(Protocol):
     async def add(self, day: date, text: str) -> str:
         """
         Добавить запись за день и вернуть её id
+        """
+        ...
+
+    async def recent(self, limit: int) -> list[Mapping[str, Any]]:
+        """
+        Последние записи, сначала новые
+        """
+        ...
+
+    async def add_photo(
+        self, entry_id: str, content: bytes, content_type: str, caption: str | None
+    ) -> bool:
+        """
+        Прикрепить фото в конец записи; False, если записи нет
         """
         ...
 

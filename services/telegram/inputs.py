@@ -1,0 +1,395 @@
+"""
+Добавление из разделов: кнопка «Добавить» начинает ожидание, следующее сообщение
+кладётся в выбранную цель — раздел, заметку, цитату, мысль или кадр позиции; альбом
+ложится в одну цель целиком
+"""
+
+from collections.abc import Callable, Mapping
+from dataclasses import replace
+from datetime import date
+from typing import Final
+
+from services.telegram.albums import Albums, AlbumSink, MediaInput, SinkKind
+from services.telegram.callbacks import (
+    Action,
+    Callback,
+    CallbackError,
+    pack_day,
+    pack_id,
+    unpack_day,
+    unpack_id,
+)
+from services.telegram.capture import Destination
+from services.telegram.capture_views import saved_reply
+from services.telegram.contracts import (
+    Button,
+    DestinationHandler,
+    Diary,
+    Messenger,
+    Notes,
+    Reply,
+    Saved,
+    SectionUnavailableError,
+    Tracker,
+)
+from services.telegram.notes_views import hashtags, note_reply
+from services.telegram.pending import Expect, Pending, PendingInputs, Target
+from services.telegram.section_views import CANCEL_BUTTON, prompt_reply
+from services.telegram.text import bold, html, short
+
+SECTION_OFF: Final = "Этот раздел не подключён к боту"
+ITEM_GONE: Final = "Позиции больше нет в трекере"
+CANCELLED: Final = "Отменено"
+OPEN_CARD: Final = "Открыть карточку"
+PHOTO_TITLE: Final = "📷 Фото"
+VIDEO_TITLE: Final = "🎬 Видео"
+TITLE_PREVIEW: Final = 60
+# Мысли в комментарии позиции отделяются пустой строкой
+COMMENT_SEPARATOR: Final = "\n\n"
+WANT_PHOTO: Final = "Жду фото: пришли картинку или нажми «✖️ Отмена»"
+FRAME_NO_VIDEO: Final = "Кадр — это фото, видео сюда не добавить. Пришли фото или нажми «✖️ Отмена»"
+TOO_BIG: Final = (
+    "Файл больше 20 МБ: Telegram не отдаёт боту такие файлы. Загрузи его через приложение."
+)
+ENTRY_GONE: Final = "Записи дневника больше нет: пришли файл ещё раз"
+WANT_TEXT: Final = "Жду текст: напиши его или нажми «✖️ Отмена»"
+PHOTO_WHERE: Final = "📷 Куда положить фото?"
+PHOTO_NOWHERE: Final = (
+    "📷 Фото можно добавить кадром в карточке трекера («➕ Кадр»), а фото и видео — "
+    "записью дневника. Альбом ложится в одно место целиком."
+)
+DIARY_PHOTO_BUTTON: Final = "📔 В дневник за сегодня"
+PHOTO_GONE: Final = "Фото уже не найти: пришли его ещё раз"
+
+
+class InputFlow:
+    """
+    Ведёт добавление из разделов: просьба прислать ввод, приём текста и фото, отмена
+    """
+
+    def __init__(
+        self,
+        messenger: Messenger,
+        inputs: PendingInputs,
+        destinations: Mapping[Destination, DestinationHandler],
+        today: Callable[[], date],
+        notes: Notes | None = None,
+        tracker: Tracker | None = None,
+        diary: Diary | None = None,
+    ) -> None:
+        """
+        Запомнить отправку, ожидания, разделы, сегодняшнюю дату и нужные разделы
+        """
+        self._messenger = messenger
+        self._inputs = inputs
+        self._destinations = destinations
+        self._today = today
+        self._notes = notes
+        self._tracker = tracker
+        self._diary = diary
+        self._albums = Albums()
+
+    def current(self, chat_id: int) -> Pending | None:
+        """
+        Что бот сейчас ждёт в чате
+        """
+        return self._inputs.current(chat_id)
+
+    def forget(self, chat_id: int) -> None:
+        """
+        Перестать ждать: пользователь ушёл в другой раздел или выполнил команду
+        """
+        self._inputs.clear(chat_id)
+
+    async def ask(self, chat_id: int, callback: Callback) -> Reply:
+        """
+        Начать ждать ввод для цели кнопки и вернуть просьбу его прислать
+        """
+        target, args = callback.arg(0), callback.args[1:]
+        if target in (Target.QUOTE, Target.COMMENT, Target.FRAME):
+            return await self._ask_item(chat_id, Target(target), unpack_id(callback.arg(1)))
+        if target == Target.NOTE:
+            self._require(self._notes)
+            self._inputs.expect(chat_id, Pending(Target.NOTE))
+            return prompt_reply("Заметка: пришли текст следующим сообщением.")
+        key, handler = self.handler(target)
+        if key is Destination.ROADMAP and not args:
+            raise CallbackError("Для пункта плана нужен раздел")
+        place = self._place(key, args)
+        diary = key is Destination.DIARY and self._diary is not None
+        expect = Expect.TEXT_OR_PHOTO if diary else Expect.TEXT
+        self._inputs.expect(chat_id, Pending(key.value, (place,) if place else (), expect))
+        what = "текст, фото, видео или альбом с подписью" if diary else "текст"
+        return prompt_reply(f"{html(handler.label)}: пришли {what} следующим сообщением.")
+
+    @staticmethod
+    def _place(key: Destination, args: tuple[str, ...]) -> str | None:
+        """
+        Место из кнопки, проверенное сразу: раздел планов или день плана
+
+        Испорченная кнопка отвечает «устарела» при нажатии, а не молчит на следующем
+        сообщении.
+        """
+        if key is Destination.ROADMAP:
+            return unpack_id(args[0])
+        if key is Destination.DAY and args:
+            return pack_day(unpack_day(args[0]))
+        return None
+
+    async def _ask_item(self, chat_id: int, target: Target, item_id: str) -> Reply:
+        """
+        Ждать цитату, мысль или кадр для позиции трекера
+        """
+        item = await self._require(self._tracker).item(item_id)
+        if item is None:
+            raise SectionUnavailableError(ITEM_GONE)
+        expect = Expect.PHOTO if target is Target.FRAME else Expect.TEXT
+        self._inputs.expect(chat_id, Pending(target.value, (item_id,), expect))
+        title = bold(short(item["title"], TITLE_PREVIEW))
+        prompts = {
+            Target.QUOTE: f"Цитата к {title}: пришли текст следующим сообщением.",
+            Target.COMMENT: f"Мысль к {title}: пришли текст, она допишется в комментарий.",
+            Target.FRAME: (
+                f"Кадр к {title}: пришли фото или альбом, подпись станет подписью кадра."
+            ),
+        }
+        return prompt_reply(prompts[target])
+
+    async def cancel(self, chat_id: int) -> Reply:
+        """
+        Перестать ждать ввод
+        """
+        self._inputs.clear(chat_id)
+        return Reply(f"✖️ {CANCELLED}")
+
+    async def take_text(self, chat_id: int, pending: Pending, text: str) -> Reply:
+        """
+        Положить текст в цель ожидания; фото-цель продолжает ждать
+        """
+        if not pending.accepts_text():
+            return Reply(WANT_PHOTO)
+        self._inputs.clear(chat_id)
+        target = pending.target
+        if target == Target.NOTE:
+            notes = self._require(self._notes)
+            note = await notes.note(await notes.create(text, hashtags(text)))
+            return note_reply(note, "📝 Заметка сохранена") if note else Reply("📝 Сохранено")
+        if target == Target.QUOTE:
+            return await self._add_quote(pending.args[0], text)
+        if target == Target.COMMENT:
+            return await self._add_comment(pending.args[0], text)
+        key, handler = self.handler(target)
+        place = pending.args[0] if pending.args else None
+        return saved_reply(key, handler, await handler.save(text, place))
+
+    async def take_media(self, token: str, chat_id: int, media: MediaInput) -> Reply | None:
+        """
+        Положить фото или видео в цель; остальные файлы альбома идут туда же молча
+
+        Без подходящей цели бот спрашивает, куда положить файл. None — отвечать не нужно.
+        """
+        if media.too_big():
+            return Reply(TOO_BIG)
+        if (sink := self._albums.sink(chat_id, media)) is not None:
+            return await self._album_more(token, chat_id, sink, media)
+        pending = self._inputs.current(chat_id)
+        if pending is not None and pending.target != Target.PHOTO:
+            return await self._media_for(token, chat_id, pending, media)
+        return self._stash(chat_id, media)
+
+    async def photo_to_diary(self, token: str, chat_id: int) -> Reply:
+        """
+        Положить в дневник одной записью файлы, присланные без цели
+        """
+        pending = self._inputs.current(chat_id)
+        if pending is None or pending.target != Target.PHOTO:
+            return Reply(PHOTO_GONE)
+        self._inputs.clear(chat_id)
+        caption, group, *packed = pending.args
+        files = [MediaInput.unpack(item) for item in packed]
+        files[0] = replace(files[0], group=group or None)
+        return await self._diary_media(token, chat_id, files, caption or None)
+
+    def handler(self, code: str) -> tuple[Destination, DestinationHandler]:
+        """
+        Раздел по коду; неизвестный код — устаревшая кнопка, ненастроенный — отказ
+        """
+        try:
+            key = Destination(code)
+        except ValueError as error:
+            raise CallbackError("Неизвестный раздел") from error
+        if (handler := self._destinations.get(key)) is None:
+            raise SectionUnavailableError(SECTION_OFF)
+        return key, handler
+
+    async def _add_quote(self, item_id: str, text: str) -> Reply:
+        """
+        Добавить цитату к позиции
+        """
+        tracker = self._require(self._tracker)
+        item = await tracker.item(item_id)
+        if item is None or not await tracker.add_quote(item_id, text):
+            return Reply(ITEM_GONE)
+        return self._item_done(item_id, f"💬 Цитата добавлена к {bold(item['title'])}")
+
+    async def _add_comment(self, item_id: str, text: str) -> Reply:
+        """
+        Дописать мысль в комментарий позиции
+        """
+        tracker = self._require(self._tracker)
+        item = await tracker.item(item_id)
+        if item is None:
+            return Reply(ITEM_GONE)
+        comment = COMMENT_SEPARATOR.join(part for part in (item.get("comment"), text) if part)
+        if not await tracker.update(item_id, {"comment": comment}):
+            return Reply(ITEM_GONE)
+        return self._item_done(item_id, f"📝 Мысль записана к {bold(item['title'])}")
+
+    async def _media_for(
+        self, token: str, chat_id: int, pending: Pending, media: MediaInput
+    ) -> Reply | None:
+        """
+        Первый файл для цели ожидания: кадр позиции или запись дневника
+        """
+        if not pending.accepts_photo():
+            self._albums.remember(chat_id, media, AlbumSink(SinkKind.SKIP))
+            return Reply(WANT_TEXT)
+        if pending.target == Target.FRAME:
+            if media.video:
+                return Reply(FRAME_NO_VIDEO)
+            self._inputs.clear(chat_id)
+            item_id = pending.args[0]
+            self._albums.remember(chat_id, media, AlbumSink(SinkKind.FRAME, item_id))
+            return await self._add_frame(token, item_id, media)
+        self._inputs.clear(chat_id)
+        return await self._diary_media(token, chat_id, [media], media.caption)
+
+    def _stash(self, chat_id: int, media: MediaInput) -> Reply:
+        """
+        Файл без цели: запомнить его и спросить, куда положить
+        """
+        if self._diary is None or Destination.DIARY not in self._destinations:
+            return Reply(PHOTO_NOWHERE)
+        args = (media.caption or "", media.group or "", media.packed())
+        self._inputs.expect(chat_id, Pending(Target.PHOTO, args, Expect.PHOTO))
+        self._albums.remember(chat_id, media, AlbumSink(SinkKind.STASH))
+        buttons = [
+            [Button(DIARY_PHOTO_BUTTON, Callback(Action.PHOTO_DIARY).pack())],
+            [Button(CANCEL_BUTTON, Callback(Action.CANCEL).pack())],
+        ]
+        return Reply(f"{PHOTO_WHERE}\n\n{html(PHOTO_NOWHERE)}", buttons)
+
+    async def _album_more(
+        self, token: str, chat_id: int, sink: AlbumSink, media: MediaInput
+    ) -> Reply | None:
+        """
+        Следующий файл альбома: туда же, куда ушёл первый
+        """
+        more = {
+            SinkKind.DIARY: self._more_diary,
+            SinkKind.FRAME: self._more_frame,
+            SinkKind.STASH: self._more_stash,
+            SinkKind.SKIP: self._more_skip,
+        }
+        return await more[sink.kind](token, chat_id, sink, media)
+
+    async def _more_diary(
+        self, token: str, chat_id: int, sink: AlbumSink, media: MediaInput
+    ) -> Reply | None:
+        """
+        Добавить файл альбома в запись дневника, созданную первым файлом
+        """
+        diary = self._require(self._diary)
+        content, content_type = await self._messenger.download(token, media.file_id)
+        if not await diary.add_photo(sink.record_id, content, content_type, None):
+            return Reply(ENTRY_GONE)
+        return None
+
+    async def _more_frame(
+        self, token: str, chat_id: int, sink: AlbumSink, media: MediaInput
+    ) -> Reply | None:
+        """
+        Добавить фото альбома кадром; видео в кадры не идут
+        """
+        if media.video:
+            return None
+        tracker = self._require(self._tracker)
+        content, content_type = await self._messenger.download(token, media.file_id)
+        if not await tracker.add_image(sink.record_id, content, content_type, media.caption):
+            return Reply(ITEM_GONE)
+        return None
+
+    async def _more_stash(
+        self, token: str, chat_id: int, sink: AlbumSink, media: MediaInput
+    ) -> Reply | None:
+        """
+        Добавить файл альбома к файлам, ждущим выбора; если выбор уже сделан, спросить заново
+        """
+        pending = self._inputs.current(chat_id)
+        if pending is None or pending.target != Target.PHOTO:
+            return self._stash(chat_id, media)
+        caption, group, *packed = pending.args
+        args = (caption or media.caption or "", group, *packed, media.packed())
+        self._inputs.expect(chat_id, replace(pending, args=args))
+        return None
+
+    async def _more_skip(
+        self, token: str, chat_id: int, sink: AlbumSink, media: MediaInput
+    ) -> Reply | None:
+        """
+        Пропустить файл альбома: бот ждал текст и уже сказал об этом
+        """
+        return None
+
+    async def _add_frame(self, token: str, item_id: str, media: MediaInput) -> Reply:
+        """
+        Скачать фото из Telegram и прикрепить кадром к позиции
+        """
+        tracker = self._require(self._tracker)
+        item = await tracker.item(item_id)
+        if item is None:
+            return Reply(ITEM_GONE)
+        content, content_type = await self._messenger.download(token, media.file_id)
+        if not await tracker.add_image(item_id, content, content_type, media.caption):
+            return Reply(ITEM_GONE)
+        return self._item_done(item_id, f"🖼 Кадр добавлен к {bold(item['title'])}")
+
+    async def _diary_media(
+        self, token: str, chat_id: int, files: list[MediaInput], caption: str | None
+    ) -> Reply:
+        """
+        Запись дневника за сегодня с подписью и файлами; остальные файлы альбома
+        добавятся в неё же. Если файл не прикрепился, запись удаляется
+        """
+        key, handler = self.handler(Destination.DIARY)
+        diary = self._require(self._diary)
+        downloads = [await self._messenger.download(token, item.file_id) for item in files]
+        entry_id = await diary.add(self._today(), caption or "")
+        try:
+            for content, content_type in downloads:
+                await diary.add_photo(entry_id, content, content_type, None)
+        except SectionUnavailableError:
+            # Запись без файлов не нужна: повторная отправка создаст её заново
+            await diary.delete(entry_id)
+            raise
+        self._albums.remember(chat_id, files[0], AlbumSink(SinkKind.DIARY, entry_id))
+        empty = VIDEO_TITLE if all(item.video for item in files) else PHOTO_TITLE
+        title = short(caption, TITLE_PREVIEW) if caption else empty
+        return saved_reply(key, handler, Saved(entry_id, title))
+
+    @staticmethod
+    def _item_done(item_id: str, text: str) -> Reply:
+        """
+        Итог добавления к позиции с кнопкой её карточки
+        """
+        card = Callback(Action.ITEM, (pack_id(item_id),)).pack()
+        return Reply(text, [[Button(OPEN_CARD, card)]])
+
+    @staticmethod
+    def _require[T](section: T | None) -> T:
+        """
+        Раздел или понятный отказ, если он не подключён
+        """
+        if section is None:
+            raise SectionUnavailableError(SECTION_OFF)
+        return section
