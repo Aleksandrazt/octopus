@@ -39,6 +39,7 @@ class Destination(StrEnum):
     DAY = "dy"
     ROADMAP = "rm"
     ARTWORK = "ar"
+    POST = "ps"
 
 
 # Первое слово, по которому запись сразу уходит в раздел: «Фильм Дюна, посоветовала Маша»
@@ -73,6 +74,8 @@ FIRST_WORDS: Final[Mapping[str, Destination]] = {
     "картина": Destination.ARTWORK,
     "картину": Destination.ARTWORK,
     "музей": Destination.ARTWORK,
+    "пост": Destination.POST,
+    "публикация": Destination.POST,
 }
 
 

@@ -39,7 +39,13 @@ from services.planner.schema.plan import (
     UpdateRoutine,
 )
 from services.planner.service import ERROR_CALENDAR_SLOW, CalendarDays, SuggestionService
-from services.planner.suggestions import HttpNotes, HttpPublications, HttpRoadmap, HttpTracker
+from services.planner.suggestions import (
+    HttpCare,
+    HttpNotes,
+    HttpPublications,
+    HttpRoadmap,
+    HttpTracker,
+)
 from tests.postgres import migrate_service
 
 MOSCOW = ZoneInfo("Europe/Moscow")
@@ -787,6 +793,51 @@ async def test_notes_suggestions_treat_unexpected_answer_as_unavailable():
 
 
 @pytest.mark.anyio
+async def test_suggestions_from_recipes():
+    """
+    Предложить приготовить блюдо по рецепту; время готовки — в подсказке
+    """
+    seen: list[httpx.QueryParams] = []
+    recipes = [
+        {"id_": "c1", "title": "Овсянка", "cook_minutes": None},
+        {"id_": "c2", "title": "Сырники", "cook_minutes": 25},
+    ]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        """
+        Ответить страницей рецептов
+        """
+        seen.append(request.url.params)
+        return httpx.Response(200, json={"items": recipes, "next_cursor": None})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
+        result = await SuggestionService([HttpCare(http, "http://care.test")], BUDGET).collect()
+    (group,) = result.groups
+    assert (group.key, group.title) == ("recipes", "Рецепты")
+    assert seen[0]["sort_by"] == "title"
+    assert [(item.title, item.hint, item.source_ref) for item in group.items] == [
+        ("Приготовить «Овсянка»", None, "c1"),
+        ("Приготовить «Сырники»", "25 мин", "c2"),
+    ]
+    assert group.items[0].source == "recipe"
+
+
+@pytest.mark.anyio
+async def test_recipe_suggestions_treat_unexpected_answer_as_unavailable():
+    """
+    Рецепт без названия считается непонятным ответом раздела
+    """
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"items": [{"id_": "c1"}]})
+    )
+    async with httpx.AsyncClient(transport=transport) as http:
+        result = await SuggestionService([HttpCare(http, "http://care.test")], BUDGET).collect()
+    assert [(f.source, f.error) for f in result.failures] == [
+        ("care", "Здоровье и уход прислал непонятный ответ")
+    ]
+
+
+@pytest.mark.anyio
 async def test_suggestions_keep_working_without_a_source():
     """
     Неответивший источник попадает в сбои, остальные подсказки остаются
@@ -952,6 +1003,13 @@ async def test_planner_api_diary_reminder_once_per_day(client):
     )
     assert from_notes.status_code == 201, from_notes.text
     await client.delete(f"/planner/items/{from_notes.json()['id']}")
+    # Рецепт раздела «Здоровье и уход» ставится в день из подсказки или со страницы рецепта
+    from_recipe = await client.post(
+        "/planner/items",
+        json={**reminder, "title": "Приготовить «Сырники»", "source": "recipe"},
+    )
+    assert from_recipe.status_code == 201, from_recipe.text
+    await client.delete(f"/planner/items/{from_recipe.json()['id']}")
     first = await client.post("/planner/items", json=reminder)
     assert first.status_code == 201, first.text
     again = await client.post("/planner/items", json=reminder)

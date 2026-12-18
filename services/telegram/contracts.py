@@ -5,7 +5,7 @@
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, time
 from http import HTTPStatus
 from typing import IO, Any, Final, Protocol
 
@@ -258,9 +258,16 @@ class Planner(Protocol):
         """
         ...
 
-    async def add_item(self, day: date, title: str, notes: str | None = None) -> str:
+    async def add_item(
+        self,
+        day: date,
+        title: str,
+        notes: str | None = None,
+        source: str = "manual",
+        source_ref: str | None = None,
+    ) -> str:
         """
-        Добавить своё дело на день и вернуть его id
+        Добавить дело на день и вернуть его id; source и source_ref — откуда оно взято
         """
         ...
 
@@ -523,6 +530,50 @@ class Roadmap(Protocol):
         ...
 
 
+class Publications(Protocol):
+    """
+    Публикации глазами бота: заготовки, картинки и цитаты
+    """
+
+    async def recent(self, limit: int) -> list[Mapping[str, Any]]:
+        """
+        Заготовки и публикации в работе, недавно изменённые первыми
+        """
+        ...
+
+    async def add_illustration(
+        self, publication_id: str, content: bytes, content_type: str, caption: str | None
+    ) -> bool:
+        """
+        Добавить картинку в конец альбома публикации; False, если публикации нет
+        """
+        ...
+
+    async def add_quote(self, publication_id: str, text: str, source: str | None) -> bool:
+        """
+        Добавить цитату в конец списка публикации; False, если публикации нет
+        """
+        ...
+
+    async def create(self, title: str, text: str) -> str:
+        """
+        Создать заготовку поста с заголовком и текстом в HTML и вернуть её id
+        """
+        ...
+
+    async def publication(self, publication_id: str) -> Mapping[str, Any] | None:
+        """
+        Публикация или None, если её нет
+        """
+        ...
+
+    async def delete(self, publication_id: str) -> bool:
+        """
+        Удалить заготовку; False, если её уже нет
+        """
+        ...
+
+
 class Museum(Protocol):
     """
     Личный музей глазами бота
@@ -579,6 +630,36 @@ class Museum(Protocol):
     async def delete(self, work_id: str) -> bool:
         """
         Удалить работу; False, если её нет
+        """
+        ...
+
+
+class Care(Protocol):
+    """
+    Здоровье и уход глазами бота
+    """
+
+    async def day(self, day: date) -> Mapping[str, Any]:
+        """
+        Уход за кожей утром и вечером и приёмы лекарств с отметками
+        """
+        ...
+
+    async def mark(self, medicine_id: str, day: date, dose_time: time, taken: bool) -> bool:
+        """
+        Отметить приём или снять отметку; False, если лекарства или приёма больше нет
+        """
+        ...
+
+    async def recipes(self) -> list[Place]:
+        """
+        Рецепты по алфавиту
+        """
+        ...
+
+    async def recipe(self, recipe_id: str) -> Mapping[str, Any] | None:
+        """
+        Рецепт с продуктами и шагами или None, если его нет
         """
         ...
 

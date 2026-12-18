@@ -1,7 +1,8 @@
 """
 Маршруты личных разделов в Gateway
 
-Wishlist, Notes, Museum, Tracker, Diary, Credentials, Publications, Roadmap, Planner и Telegram.
+Wishlist, Notes, Museum, Care, Tracker, Diary, Credentials, Publications, Roadmap, Planner
+и Telegram.
 
 Внутренние маршруты выдачи секретов и наборов env сервисам (/internal/...) намеренно не открыты.
 """
@@ -20,6 +21,7 @@ from services.gateway.service_name import Service
 GET: Final = ("GET",)
 POST: Final = ("POST",)
 PATCH: Final = ("PATCH",)
+PUT: Final = ("PUT",)
 DELETE: Final = ("DELETE",)
 CREATED: Final = HTTPStatus.CREATED
 # После загрузки фильма Tracker читает его дорожки через ffprobe: ответ приходит не сразу
@@ -202,6 +204,20 @@ museum = service_router(
         Route("/museum/halls/{hall_id}/works", POST),
         Route("/museum/halls/{hall_id}/works/{work_id}", PATCH),
         Route("/museum/halls/{hall_id}/works/{work_id}", DELETE),
+    ],
+)
+
+care = service_router(
+    Service.CARE,
+    "Care",
+    [
+        Route("/care/skin/schedule", GET),
+        Route("/care/skin/schedule/{weekday}/{period}", PUT),
+        Route("/care/days/{day}", GET),
+        *crud_routes("/care/skin/products"),
+        *crud_routes("/care/medicines"),
+        Route("/care/medicines/{medicine_id}/intakes", PUT),
+        *crud_routes("/care/recipes"),
     ],
 )
 

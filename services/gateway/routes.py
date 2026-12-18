@@ -12,6 +12,7 @@ from services.gateway.development import (
 from services.gateway.development import router as development
 from services.gateway.exporter import exporter
 from services.gateway.personal import (
+    care,
     credentials,
     diary,
     museum,
@@ -36,6 +37,7 @@ for personal_router in (
     wishlist,
     notes,
     museum,
+    care,
     tracker,
     diary,
     credentials,

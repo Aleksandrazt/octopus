@@ -21,8 +21,10 @@ from services.telegram.callbacks import (
 )
 from services.telegram.capture import Destination, route
 from services.telegram.capture_views import choose_reply, places_reply, saved_reply
+from services.telegram.care_screens import RECIPE_GONE, CareScreens
 from services.telegram.contracts import (
     BotSettings,
+    Care,
     DestinationHandler,
     Diary,
     FileTooLargeError,
@@ -32,6 +34,7 @@ from services.telegram.contracts import (
     Museum,
     Notes,
     Planner,
+    Publications,
     Reply,
     Roadmap,
     SectionUnavailableError,
@@ -53,6 +56,7 @@ from services.telegram.media import (
 from services.telegram.museum_screens import MuseumScreens
 from services.telegram.notes_views import goals_reply, hashtags, note_reply, notes_reply
 from services.telegram.pending import PendingInputs, Target
+from services.telegram.publication_screens import POST_GONE, PublicationScreens
 from services.telegram.screens import SectionScreens
 from services.telegram.text import bold, html
 from services.telegram.views import (
@@ -75,6 +79,9 @@ COMMANDS: Final[Mapping[str, str]] = {
     "diary": "Дневник",
     "plans": "Планы развития",
     "museum": "Личный музей: работа дня и новая работа",
+    "care": "Уход за кожей и лекарства на сегодня с отметками",
+    "recipes": "Рецепты: продукты, шаги и «В план на сегодня»",
+    "posts": "Публикации: картинки и цитаты к заготовкам",
     "add": "Дело на сегодня: /add текст",
     "find": "Найти заметку: /find слово",
     "goals": "Активные цели с прогрессом шагов",
@@ -102,6 +109,8 @@ MENU_SECTIONS: Final = (
     MenuSection("📔 Дневник", "diary", "diary"),
     MenuSection("🧭 Планы", "plans", "roadmap"),
     MenuSection("🖼 Музей", "museum", "museum"),
+    MenuSection("🌿 Уход", "care", "care"),
+    MenuSection("✍️ Публикации", "posts", "publications"),
 )
 HELP_BUTTON: Final = "❓ Помощь"
 MENU_PER_ROW: Final = 2
@@ -117,13 +126,15 @@ HELP_TEXT: Final = "\n\n".join(
         bold("Осьминог"),
         "Кнопки под полем ввода — это разделы. Открой раздел и нажми «➕ …» внизу:"
         " следующее сообщение уйдёт именно туда. В карточке трекера так добавляются"
-        " цитата, мысль и кадр, в дневник и музей можно прислать фото с подписью.",
+        " цитата, мысль и кадр, в карточке публикации — картинка и цитата, в дневник и музей"
+        " можно прислать фото с подписью.",
         "Можно и без разделов: напиши или надиктуй что угодно, запись сохранится во"
         " «Входящие», а кнопки под ней разложат её по разделам. Если раздел не тот,"
         " «↩️ Не туда» вернёт запись к выбору.",
         "Начни с ключевого слова, и запись сразу уйдёт в раздел: <i>Фильм Дюна, посоветовала"
         " Маша</i>, <i>Книга …</i>, <i>Сериал …</i>, <i>Купить …</i>, <i>Идея …</i>,"
-        " <i>Цель …</i>, <i>Дневник …</i>, <i>Дело …</i>, <i>План …</i>, <i>Картина …</i>."
+        " <i>Цель …</i>, <i>Дневник …</i>, <i>Дело …</i>, <i>План …</i>, <i>Картина …</i>,"
+        " <i>Пост …</i>."
         " До первой запятой — название, дальше — комментарий, #слова становятся тегами.",
         "\n".join(f"/{name} — {html(text)}" for name, text in COMMANDS.items()),
     ]
@@ -156,6 +167,13 @@ BUTTON_LABELS: Final[Mapping[Action, str]] = {
     Action.ARTWORK_RANDOM: "другая работа",
     Action.ARTWORK_HALLS: "выбор зала",
     Action.ARTWORK_HANG: "работа в зал",
+    Action.CARE: "день ухода",
+    Action.DOSE: "отметка приёма",
+    Action.RECIPES: "рецепты",
+    Action.RECIPE: "рецепт",
+    Action.RECIPE_PLAN: "рецепт в план дня",
+    Action.POSTS: "публикации",
+    Action.POST: "публикация",
 }
 TITLE_LIMIT: Final = 200
 COMMAND_PREFIX: Final = "/"
@@ -252,6 +270,8 @@ class BotService:
         roadmap: Roadmap | None = None,
         inputs: PendingInputs | None = None,
         museum: Museum | None = None,
+        care: Care | None = None,
+        publications: Publications | None = None,
     ) -> None:
         """
         Запомнить отправку сообщений, разделы, часовой пояс, часы, журнал, выдачу ссылок,
@@ -276,13 +296,16 @@ class BotService:
             tracker=tracker,
             diary=diary,
             museum=museum,
+            publications=publications,
         )
+        self._posts = PublicationScreens(publications, Destination.POST in self._destinations)
         self._museum = MuseumScreens(
             messenger,
             museum,
             lambda: clock(zone),
             Destination.ARTWORK in self._destinations,
         )
+        self._care = CareScreens(care, planner, lambda: clock(zone), zone.key)
         connected = {
             "planner": planner,
             "tracker": tracker,
@@ -291,6 +314,8 @@ class BotService:
             "diary": diary,
             "roadmap": roadmap,
             "museum": museum,
+            "care": care,
+            "publications": publications,
         }
         labels = [item.label for item in MENU_SECTIONS if connected[item.section] is not None]
         rows = [
@@ -318,6 +343,9 @@ class BotService:
             "diary": self._diary_now,
             "plans": self._plans,
             "museum": self._museum_now,
+            "care": self._care_now,
+            "recipes": self._recipes_now,
+            "posts": self._posts_now,
         }
         self._buttons: Mapping[Action, Callable[[Request, Callback], Awaitable[str | None]]] = {
             Action.DAY: self._show_day,
@@ -345,6 +373,13 @@ class BotService:
             Action.ARTWORK_RANDOM: self._another_artwork,
             Action.ARTWORK_HALLS: self._artwork_halls,
             Action.ARTWORK_HANG: self._hang_artwork,
+            Action.CARE: self._show_care_day,
+            Action.DOSE: self._mark_dose,
+            Action.RECIPES: self._show_recipes,
+            Action.RECIPE: self._show_recipe,
+            Action.RECIPE_PLAN: self._plan_recipe,
+            Action.POSTS: self._show_posts,
+            Action.POST: self._show_post,
         }
 
     async def handle(self, settings: BotSettings, incoming: Incoming) -> None:
@@ -583,6 +618,81 @@ class BotService:
         """
         work_id, hall_id = unpack_id(callback.arg(0)), unpack_id(callback.arg(1))
         return await self._museum.hang(request.token, request.incoming.chat, work_id, hall_id)
+
+    async def _care_now(self, request: Request, argument: str) -> Reply:
+        """
+        Уход за кожей и приёмы лекарств на сегодня с кнопками отметки
+        """
+        return await self._care.day()
+
+    async def _recipes_now(self, request: Request, argument: str) -> Reply:
+        """
+        Рецепты кнопками
+        """
+        return await self._care.recipes()
+
+    async def _posts_now(self, request: Request, argument: str) -> Reply:
+        """
+        Заготовки и публикации в работе кнопками
+        """
+        return await self._posts.recent()
+
+    async def _show_posts(self, request: Request, callback: Callback) -> None:
+        """
+        Прислать список публикаций
+        """
+        await self._messenger.send(request.token, request.chat_id, await self._posts.recent())
+
+    async def _show_post(self, request: Request, callback: Callback) -> str | None:
+        """
+        Прислать карточку публикации с кнопками картинки и цитаты
+        """
+        reply = await self._posts.card(unpack_id(callback.arg(0)))
+        if reply is None:
+            return POST_GONE
+        await self._messenger.send(request.token, request.chat_id, reply)
+        return None
+
+    async def _show_care_day(self, request: Request, callback: Callback) -> None:
+        """
+        Показать другой день ухода в том же сообщении
+        """
+        reply = await self._care.day(unpack_day(callback.arg(0)))
+        await self._messenger.edit(request.token, request.incoming.chat, reply)
+
+    async def _mark_dose(self, request: Request, callback: Callback) -> str | None:
+        """
+        Отметить приём и перерисовать день; кнопка хранит нужное значение, а не «переключить»
+        """
+        medicine_id, taken = unpack_id(callback.arg(0)), callback.arg(2) == "1"
+        day = unpack_day(callback.arg(3))
+        refused = await self._care.mark(medicine_id, callback.arg(1), taken, day)
+        if refused is not None:
+            return refused
+        await self._messenger.edit(request.token, request.incoming.chat, await self._care.day(day))
+        return "Выпито" if taken else "Отметка снята"
+
+    async def _show_recipes(self, request: Request, callback: Callback) -> None:
+        """
+        Прислать рецепты кнопками
+        """
+        await self._messenger.send(request.token, request.chat_id, await self._care.recipes())
+
+    async def _show_recipe(self, request: Request, callback: Callback) -> str | None:
+        """
+        Прислать карточку рецепта
+        """
+        reply = await self._care.recipe(unpack_id(callback.arg(0)))
+        if reply is None:
+            return RECIPE_GONE
+        await self._messenger.send(request.token, request.chat_id, reply)
+        return None
+
+    async def _plan_recipe(self, request: Request, callback: Callback) -> str:
+        """
+        Поставить рецепт делом на сегодня
+        """
+        return await self._care.plan(unpack_id(callback.arg(0)))
 
     def _captures(self, text: str) -> bool:
         """

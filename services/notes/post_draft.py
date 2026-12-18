@@ -2,11 +2,10 @@
 Как запись превращается в заготовку поста: заголовок, текст в HTML редактора и план
 """
 
-import re
 from collections.abc import Sequence
-from html import escape
 from typing import Final
 
+from services.common.post_html import text_to_html
 from services.notes.contracts import NoteData
 from services.notes.heading import heading
 
@@ -15,7 +14,6 @@ POST_TITLE_LIMIT: Final = 200
 PLAN_POINT_LIMIT: Final = 1000
 PLAN_POINTS_LIMIT: Final = 200
 ELLIPSIS: Final = "…"
-PARAGRAPH_BREAK: Final = re.compile(r"\n\s*\n")
 
 
 def shorten(text: str, limit: int) -> str:
@@ -46,12 +44,7 @@ def draft_text(body: str) -> str:
     Текст записи в HTML редактора публикаций: пустая строка начинает новый абзац,
     перенос строки внутри абзаца сохраняется
     """
-    paragraphs = (part.strip() for part in PARAGRAPH_BREAK.split(body.replace("\r\n", "\n")))
-    return "".join(
-        "<p>" + "<br>".join(escape(line) for line in paragraph.split("\n")) + "</p>"
-        for paragraph in paragraphs
-        if paragraph
-    )
+    return text_to_html(body)
 
 
 def draft_plan(note: NoteData) -> Sequence[str]:

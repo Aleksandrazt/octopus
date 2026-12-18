@@ -44,6 +44,13 @@ class Action(StrEnum):
     ARTWORK_RANDOM = "wr"
     ARTWORK_HALLS = "wh"
     ARTWORK_HANG = "wg"
+    CARE = "cd"
+    DOSE = "cm"
+    RECIPES = "cl"
+    RECIPE = "co"
+    RECIPE_PLAN = "cp"
+    POSTS = "ul"
+    POST = "uo"
 
 
 class CallbackError(ValueError):

@@ -33,6 +33,8 @@ const SOURCE_LINKS: Partial<Record<PlanSource, (ref: string, day: string) => str
   roadmap: () => "/roadmap",
   // Запись или шаг цели («запись:шаг») открывают окно записи в разделе заметок
   notes: (ref) => `/notes?note=${ref.split(":")[0]}`,
+  // Рецепт открывается в разделе «Здоровье и уход»
+  recipe: (ref) => `/care/recipes/${ref}`,
   // Напоминание дневника открывает черновик записи нужного типа в день дела
   diary: (ref, day) => `/diary/day/${day}?template=${ref}`,
 };

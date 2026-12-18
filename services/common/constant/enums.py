@@ -46,6 +46,7 @@ class Service(StrEnum):
     WISHLIST = "wishlist"
     NOTES = "notes"
     MUSEUM = "museum"
+    CARE = "care"
     TRACKER = "tracker"
     CREDENTIALS = "credentials"
     EXECUTION_WORKER = "execution-worker"

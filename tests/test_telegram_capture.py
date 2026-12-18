@@ -118,6 +118,48 @@ class FakeRoadmap:
 
 
 @dataclass
+class FakePublications:
+    """
+    Публикации в памяти: заготовки постов с картинками и цитатами
+    """
+
+    drafts: dict = field(default_factory=dict)
+
+    async def create(self, title, text):
+        publication_id = str(uuid4())
+        self.drafts[publication_id] = {
+            "id_": publication_id,
+            "title": title,
+            "text": text,
+            "status": "draft",
+            "illustrations": [],
+            "quotes": [],
+        }
+        return publication_id
+
+    async def recent(self, limit):
+        return list(reversed(self.drafts.values()))[:limit]
+
+    async def add_illustration(self, publication_id, content, content_type, caption):
+        if (publication := self.drafts.get(publication_id)) is None:
+            return False
+        publication["illustrations"].append({"content": content, "caption": caption})
+        return True
+
+    async def add_quote(self, publication_id, text, source):
+        if (publication := self.drafts.get(publication_id)) is None:
+            return False
+        publication["quotes"].append({"text": text, "source": source})
+        return True
+
+    async def publication(self, publication_id):
+        return self.drafts.get(publication_id)
+
+    async def delete(self, publication_id):
+        return self.drafts.pop(publication_id, None) is not None
+
+
+@dataclass
 class FakeMuseum:
     """
     Личный музей в памяти: работы с изображениями и залы
@@ -180,6 +222,43 @@ class FakeMuseum:
 
 
 @dataclass
+class FakeCare:
+    """
+    Здоровье и уход в памяти: один день ухода, приёмы по времени и рецепты
+    """
+
+    skin: list = field(
+        default_factory=lambda: [
+            {"period": "morning", "steps": [{"title": "Bioderma"}, {"title": "SPF 30"}]},
+            {
+                "period": "evening",
+                "steps": [{"title": "Bioderma"}, {"title": "ретинол", "accent": True}],
+            },
+        ]
+    )
+    doses: list = field(default_factory=list)
+    cookbook: dict = field(default_factory=dict)
+    days: list = field(default_factory=list)
+
+    async def day(self, day):
+        self.days.append(day)
+        return {"day": day.isoformat(), "skin": self.skin, "doses": self.doses}
+
+    async def mark(self, medicine_id, day, dose_time, taken):
+        for dose in self.doses:
+            if dose["medicine_id"] == medicine_id and dose["time"] == dose_time.isoformat():
+                dose["taken"] = taken
+                return True
+        return False
+
+    async def recipes(self):
+        return [Place(recipe_id, recipe["title"]) for recipe_id, recipe in self.cookbook.items()]
+
+    async def recipe(self, recipe_id):
+        return self.cookbook.get(recipe_id)
+
+
+@dataclass
 class World:
     """
     Все разделы бота в памяти
@@ -192,6 +271,8 @@ class World:
     planner: FakePlanner = field(default_factory=FakePlanner)
     roadmap: FakeRoadmap = field(default_factory=FakeRoadmap)
     museum: FakeMuseum = field(default_factory=FakeMuseum)
+    care: FakeCare = field(default_factory=FakeCare)
+    publications: FakePublications = field(default_factory=FakePublications)
 
     today: list = field(default_factory=lambda: [TODAY])
 
@@ -207,6 +288,8 @@ class World:
             self.planner,
             self.roadmap,
             self.museum,
+            self.care,
+            self.publications,
         )
         registry = destinations(sections, lambda: self.today[0], "Europe/Moscow")
         return bot(
@@ -218,6 +301,8 @@ class World:
             diary=self.diary,
             roadmap=self.roadmap,
             museum=self.museum,
+            care=self.care,
+            publications=self.publications,
         )
 
 
@@ -316,6 +401,7 @@ async def test_plain_text_waits_in_inbox_and_buttons_move_it_to_sections():
         "📅 Дело на сегодня",
         "🧭 План развития",
         "🖼 Музей",
+        "✍️ Пост",
         "📝 Оставить заметкой",
     ]
     (note,) = world.notes.notes.values()
@@ -361,6 +447,32 @@ async def test_diary_day_plan_and_idea_from_inbox_buttons():
     await service.handle(SETTINGS, press(undo))
     assert world.planner.items == {}
     assert any(note["body"] == "Позвонить в банк, про карту" for note in world.notes.notes.values())
+
+
+async def test_post_draft_from_inbox_button_keyword_and_undo():
+    """
+    «✍️ Пост» делает из записи заготовку поста с абзацами и убирает её из «Входящих»;
+    «Пост …» создаёт заготовку сразу, а «Не туда» возвращает текст без разметки
+    """
+    world = World()
+    service, messenger = world.bot()
+    await service.handle(SETTINGS, message("Как я начала бегать\n\nПервый месяц <тяжело> #спорт"))
+    await service.handle(SETTINGS, press(button_with(messenger.sent[-1][1], "✍️").data))
+    (draft,) = world.publications.drafts.values()
+    assert draft["title"] == "Как я начала бегать"
+    assert draft["text"] == "<p>Как я начала бегать</p><p>Первый месяц &lt;тяжело&gt; #спорт</p>"
+    assert world.notes.notes == {}
+    assert "Добавлено в публикации заготовкой поста" in messenger.edited[-1][1].text
+
+    await service.handle(SETTINGS, press(button_with(messenger.edited[-1][1], "↩️").data))
+    assert world.publications.drafts == {}
+    (note,) = world.notes.notes.values()
+    assert note["body"] == "Как я начала бегать\n\nПервый месяц <тяжело> #спорт"
+
+    await service.handle(SETTINGS, message("Пост о том, зачем мне бот"))
+    (draft,) = world.publications.drafts.values()
+    assert draft["title"] == "о том, зачем мне бот"
+    assert draft["text"] == "<p>о том, зачем мне бот</p>"
 
 
 async def test_roadmap_asks_for_section_and_keeps_text_until_chosen():

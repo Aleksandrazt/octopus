@@ -132,8 +132,8 @@ class FakePlanner:
         self.items[item_id]["done"] = done
         return True
 
-    async def add_item(self, day, title, notes=None):
-        self.added.append((day, title))
+    async def add_item(self, day, title, notes=None, source="manual", source_ref=None):
+        self.added.append((day, title) if source == "manual" else (day, title, source, source_ref))
         item_id = str(uuid4())
         self.items[item_id] = {
             "id_": item_id,
@@ -141,6 +141,8 @@ class FakePlanner:
             "title": title,
             "notes": notes,
             "done": False,
+            "source": source,
+            "source_ref": source_ref,
         }
         return item_id
 

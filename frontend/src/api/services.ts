@@ -7,6 +7,7 @@ export const SERVICES = [
   "wishlist",
   "notes",
   "museum",
+  "care",
   "tracker",
   "credentials",
   "execution-worker",

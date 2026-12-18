@@ -1,5 +1,6 @@
 """
-Подсказки для конструктора дня из трекера, публикаций, планов проекта и заметок через их HTTP API
+Подсказки для конструктора дня из трекера, публикаций, планов проекта, заметок и рецептов
+через их HTTP API
 """
 
 from collections.abc import Mapping, Sequence
@@ -313,3 +314,45 @@ class HttpNotes(ServiceClient):
         except (ValueError, KeyError, TypeError, AttributeError):
             raise SourceUnavailableError(f"{self.service_name} прислал непонятный ответ") from None
         return [SuggestionGroup(*NOTES_GROUP, notes), SuggestionGroup(*NOTE_STEPS_GROUP, steps)]
+
+
+# Группа подсказок из рецептов раздела «Здоровье и уход»
+RECIPES_GROUP: Final = ("recipes", "Рецепты")
+RECIPE_VERB: Final = "Приготовить"
+BY_TITLE: Final = {"sort_by": "title", "limit": PAGE_LIMIT}
+
+
+def recipe_suggestion(recipe: Mapping[str, Any]) -> Suggestion:
+    """
+    Дело «Приготовить «Сырники»»; в подсказке время готовки, если оно известно
+    """
+    minutes = recipe.get("cook_minutes")
+    return Suggestion(
+        title=plan_title(f"{RECIPE_VERB} «{recipe['title']}»"),
+        source=PlanSource.RECIPE,
+        source_ref=recipe["id_"],
+        hint=f"{minutes} мин" if minutes else None,
+    )
+
+
+class HttpCare(ServiceClient):
+    """
+    Предлагает приготовить блюдо по одному из рецептов
+    """
+
+    name: ClassVar[str] = "care"
+    service_name = "Здоровье и уход"
+    unavailable_error = SourceUnavailableError
+
+    async def suggestions(self) -> list[SuggestionGroup]:
+        """
+        Группа «Рецепты» по алфавиту
+        """
+        response = await self._send("GET", "/care/recipes", params=BY_TITLE)
+        try:
+            items = [
+                recipe_suggestion(recipe) for recipe in listed_items(response, self.service_name)
+            ]
+        except (KeyError, TypeError, AttributeError):
+            raise SourceUnavailableError(f"{self.service_name} прислал непонятный ответ") from None
+        return [SuggestionGroup(*RECIPES_GROUP, items)]
