@@ -2,10 +2,12 @@
 Общие ошибки интеграций и их перевод в HTTP-ответы
 """
 
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from functools import wraps
 from http import HTTPStatus
+from types import MappingProxyType
+from typing import Final
 
 import httpx
 from fastapi import HTTPException, Request
@@ -14,19 +16,64 @@ from fastapi.responses import JSONResponse
 
 class IntegrationError(Exception):
     """
-    Ошибка внешней интеграции с HTTP-статусом и безопасным текстом для API
+    Ошибка внешней интеграции с безопасным текстом для API
+
+    Вид сбоя задаёт подкласс, а HTTP-статус выбирает обработчик приложения.
     """
 
-    def __init__(self, status: int, message: str, code: str | None = None) -> None:
+    def __init__(self, message: str, code: str | None = None) -> None:
         """
-        Сохраняет статус, сообщение без секретов и необязательный код причины
+        Сохраняет сообщение без секретов и необязательный код причины
 
         По коду интерфейс отличает причину, которую пользователь исправляет сам,
         например ненастроенную интеграцию, не разбирая текст сообщения.
         """
         super().__init__(message)
-        self.status = status
         self.code = code
+
+
+class IntegrationUnavailable(IntegrationError):
+    """
+    Внешняя система не ответила или временно не принимает запросы
+    """
+
+
+class IntegrationTimeout(IntegrationError):
+    """
+    Внешняя система не ответила вовремя
+    """
+
+
+class IntegrationRejected(IntegrationError):
+    """
+    Внешняя система отказала в запросе или вернула непонятный ответ
+    """
+
+
+class IntegrationNotFound(IntegrationError):
+    """
+    Внешняя система не нашла запрошенную запись
+    """
+
+
+class IntegrationNotConfigured(IntegrationError):
+    """
+    Интеграция не настроена: пользователь исправляет это сам
+    """
+
+
+type IntegrationStatuses = Mapping[type[IntegrationError], HTTPStatus]
+
+INTEGRATION_STATUSES: Final[IntegrationStatuses] = MappingProxyType(
+    {
+        IntegrationError: HTTPStatus.BAD_GATEWAY,
+        IntegrationUnavailable: HTTPStatus.SERVICE_UNAVAILABLE,
+        IntegrationTimeout: HTTPStatus.GATEWAY_TIMEOUT,
+        IntegrationRejected: HTTPStatus.BAD_GATEWAY,
+        IntegrationNotFound: HTTPStatus.NOT_FOUND,
+        IntegrationNotConfigured: HTTPStatus.SERVICE_UNAVAILABLE,
+    }
+)
 
 
 @contextmanager
@@ -40,19 +87,37 @@ def transport_errors(*, unavailable: str, timeout: str) -> Iterator[None]:
     try:
         yield
     except httpx.TimeoutException:
-        raise IntegrationError(HTTPStatus.GATEWAY_TIMEOUT, timeout) from None
+        raise IntegrationTimeout(timeout) from None
     except httpx.RequestError:
-        raise IntegrationError(HTTPStatus.SERVICE_UNAVAILABLE, unavailable) from None
+        raise IntegrationUnavailable(unavailable) from None
 
 
-async def integration_error_response(request: Request, exc: Exception) -> JSONResponse:
+def integration_status(error: IntegrationError, statuses: IntegrationStatuses) -> HTTPStatus:
     """
-    Возвращает статус и текст ошибки интеграции
+    Статус ближайшего по иерархии вида ошибки из таблицы
     """
-    if not isinstance(exc, IntegrationError):
-        return JSONResponse(status_code=HTTPStatus.BAD_GATEWAY, content={"detail": str(exc)})
-    content = {"detail": str(exc)} | ({"code": exc.code} if exc.code else {})
-    return JSONResponse(status_code=exc.status, content=content)
+    return next(statuses[kind] for kind in type(error).__mro__ if kind in statuses)
+
+
+def integration_error_handler(
+    statuses: IntegrationStatuses = INTEGRATION_STATUSES,
+) -> Callable[[Request, IntegrationError], Awaitable[JSONResponse]]:
+    """
+    Обработчик ошибок интеграции; статусы сервиса дополняют общую таблицу
+    """
+    table = {**INTEGRATION_STATUSES, **statuses}
+
+    async def respond(request: Request, exc: IntegrationError) -> JSONResponse:
+        """
+        Возвращает статус вида ошибки, её текст и код причины
+        """
+        content = {"detail": str(exc)} | ({"code": exc.code} if exc.code else {})
+        return JSONResponse(status_code=integration_status(exc, table), content=content)
+
+    return respond
+
+
+integration_error_response: Final = integration_error_handler()
 
 
 async def bad_request_response(request: Request, exc: Exception) -> JSONResponse:

@@ -3,7 +3,6 @@
 """
 
 from datetime import date, datetime
-from enum import StrEnum
 from typing import Annotated, Final, Self
 from uuid import UUID
 
@@ -19,8 +18,10 @@ from pydantic import (
 )
 
 from services.common.constant.enums import SortDirection
-from services.common.schemas.schema import BaseObject, CursorPagination
+from services.common.schemas.schema import BaseObject, CursorPagination, FilteredQuery
 from services.common.schemas.sorting import SortField, SortSpec
+from services.common.schemas.tags import Tag, unique_tags
+from services.diary.enums import MediaKind
 from services.diary.schema.template import FieldValue, FieldValues
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -32,35 +33,7 @@ DEFAULT_RANDOM_MEMORIES: Final = 6
 MAX_TAGGED_PHOTOS: Final = 200
 DEFAULT_TAGGED_PHOTOS: Final = 100
 
-Tag = Annotated[
-    str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=50)
-]
-
-
-def unique_tags(tags: list[str]) -> list[str]:
-    """
-    Убрать повторы тегов, сохранив порядок ввода
-    """
-    return list(dict.fromkeys(tags))
-
-
 Tags = Annotated[list[Tag], Field(max_length=MAX_TAGS_PER_PHOTO), AfterValidator(unique_tags)]
-
-
-class MediaKind(StrEnum):
-    """
-    Вид вложения записи: фотография или видео
-    """
-
-    PHOTO = "photo"
-    VIDEO = "video"
-
-    @classmethod
-    def of(cls, content_type: str) -> Self:
-        """
-        Определить вид вложения по MIME-типу файла
-        """
-        return cls(cls.VIDEO if content_type.startswith("video/") else cls.PHOTO)
 
 
 def photo_content_url(photo_id: UUID) -> str:
@@ -138,20 +111,12 @@ class EntrySortField(SortField):
     ENTRY_DATE = "entry_date", date
 
 
-class EntryListQuery(EntryFilter, CursorPagination):
+class EntryListQuery(EntryFilter, CursorPagination, FilteredQuery[EntryFilter]):
     """
     Параметры истории записей; по умолчанию новые записи первыми
     """
 
     direction: SortDirection = SortDirection.DESC
-
-    def filters(self) -> EntryFilter:
-        """
-        Выделить диапазон дат из параметров списка
-        """
-        return EntryFilter(
-            date_from=self.date_from, date_to=self.date_to, template_id=self.template_id
-        )
 
     def sort(self) -> SortSpec[EntrySortField]:
         """

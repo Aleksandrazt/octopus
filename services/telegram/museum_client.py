@@ -4,12 +4,12 @@
 
 from collections.abc import Mapping
 from datetime import date
-from http import HTTPStatus
 from typing import Any, Final
 
-from services.common.service_client import ServiceClient
-from services.telegram.contracts import Place, SectionUnavailableError
+from services.telegram.contracts import Place
 from services.telegram.files import upload_name
+from services.telegram.models import ARTWORK, PICKED_ARTWORK, TITLED_LIST, Artwork
+from services.telegram.section_client import SectionClient
 
 WORKS_PATH: Final = "/museum/works"
 HALLS_PATH: Final = "/museum/halls"
@@ -17,54 +17,48 @@ DEFAULT_IMAGE_TYPE: Final = "image/jpeg"
 UPLOAD_SECONDS: Final = 60
 
 
-class HttpMuseum(ServiceClient):
+class HttpMuseum(SectionClient):
     """
     Личный музей через API сервиса Museum
     """
 
     service_name = "Музей"
-    unavailable_error = SectionUnavailableError
 
-    async def daily(self, day: date) -> Mapping[str, Any] | None:
+    async def daily(self, day: date) -> Artwork | None:
         """
         Работа дня по календарю пользователя
         """
         return await self._picked(f"{WORKS_PATH}/daily", {"day": day.isoformat()})
 
-    async def random(self, exclude: str | None) -> Mapping[str, Any] | None:
+    async def random(self, exclude: str | None) -> Artwork | None:
         """
         Случайная работа, по возможности не та, что уже показана
         """
         return await self._picked(f"{WORKS_PATH}/random", {"exclude": exclude} if exclude else {})
 
-    async def work(self, work_id: str) -> Mapping[str, Any] | None:
+    async def work(self, work_id: str) -> Artwork | None:
         """
         Работа или None, если её нет
         """
-        response = await self._send(
-            "GET", f"{WORKS_PATH}/{work_id}", expected=(HTTPStatus.NOT_FOUND,)
-        )
-        return None if response.status_code == HTTPStatus.NOT_FOUND else response.json()
+        return await self._found(ARTWORK, f"{WORKS_PATH}/{work_id}")
 
     async def create(self, fields: Mapping[str, Any]) -> str:
         """
         Добавить работу и вернуть её id
         """
-        return (await self._send("POST", WORKS_PATH, json=dict(fields))).json()["id"]
+        return await self._created(WORKS_PATH, json=dict(fields))
 
     async def add_image(self, work_id: str, content: bytes, content_type: str) -> bool:
         """
         Добавить изображение в конец работы; первое становится обложкой. False, если
         работы нет
         """
-        response = await self._send(
+        return await self._exists_after(
             "POST",
             f"{WORKS_PATH}/{work_id}/images",
             files={"file": (upload_name(content_type), content, content_type)},
             timeout=UPLOAD_SECONDS,
-            expected=(HTTPStatus.NOT_FOUND,),
         )
-        return response.status_code != HTTPStatus.NOT_FOUND
 
     async def image(self, image_id: str) -> tuple[bytes, str]:
         """
@@ -77,36 +71,27 @@ class HttpMuseum(ServiceClient):
         """
         Залы по порядку
         """
-        halls = (await self._send("GET", HALLS_PATH)).json()
-        if not isinstance(halls, list):
-            raise SectionUnavailableError(f"{self.service_name} прислал непонятный ответ")
-        return [Place(str(hall["id_"]), hall["title"]) for hall in halls]
+        halls = self._parsed(TITLED_LIST, await self._send("GET", HALLS_PATH))
+        return [Place(hall["id_"], hall["title"]) for hall in halls]
 
     async def hang(self, hall_id: str, work_id: str) -> bool:
         """
         Повесить работу в конец зала; повтор ничего не меняет. False, если зала или
         работы нет
         """
-        response = await self._send(
-            "POST",
-            f"{HALLS_PATH}/{hall_id}/works",
-            json={"work_id": work_id},
-            expected=(HTTPStatus.NOT_FOUND,),
+        return await self._exists_after(
+            "POST", f"{HALLS_PATH}/{hall_id}/works", json={"work_id": work_id}
         )
-        return response.status_code != HTTPStatus.NOT_FOUND
 
     async def delete(self, work_id: str) -> bool:
         """
         Удалить работу; повторное удаление сообщает, что её уже нет
         """
-        response = await self._send("POST", f"{WORKS_PATH}/bulk-delete", json=[work_id])
-        return bool(response.json().get("deleted"))
+        return await self._bulk_delete(WORKS_PATH, work_id)
 
-    async def _picked(self, path: str, params: Mapping[str, str]) -> Mapping[str, Any] | None:
+    async def _picked(self, path: str, params: Mapping[str, Any]) -> Artwork | None:
         """
         Выбранная музеем работа или None, если работ с изображениями нет
         """
-        body = (await self._send("GET", path, params=dict(params))).json()
-        if not isinstance(body, dict):
-            raise SectionUnavailableError(f"{self.service_name} прислал непонятный ответ")
-        return body.get("work")
+        response = await self._send("GET", path, params=dict(params))
+        return self._parsed(PICKED_ARTWORK, response).get("work")

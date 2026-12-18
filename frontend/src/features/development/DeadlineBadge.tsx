@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 import { type DeadlineState, deadlineState, formatDeadline } from "./tasks";
 
 const TONES = {
-  overdue: "bg-red-500/15 text-red-300",
+  overdue: "bg-danger/15 text-danger",
   today: "bg-amber-500/15 text-amber-200",
   soon: "bg-yellow-500/10 text-yellow-100/80",
   later: "text-muted",

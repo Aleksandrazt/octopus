@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"octopus/common-go/app"
+	"octopus/common-go/task"
 )
 
 const (
@@ -74,15 +75,8 @@ func parseWorkerURLs(raw string) ([]string, error) {
 // loadWorkerTimeout вычисляет бюджет запроса к воркеру из поиска проекта, команды Git и запаса
 func loadWorkerTimeout() (time.Duration, error) {
 	var total time.Duration
-	for _, part := range []struct {
-		name           string
-		defaultSeconds int
-	}{
-		{"WORKER_RESPONSE_MARGIN_SECONDS", 4},
-		{"DEVELOPMENT_LOOKUP_SECONDS", 3},
-		{"GIT_COMMAND_SECONDS", 8},
-	} {
-		value, err := readTimeout(part.name, part.defaultSeconds)
+	for _, part := range task.WorkerRequestBudgets {
+		value, err := readTimeout(part.Variable, part.DefaultSeconds)
 		if err != nil {
 			return 0, err
 		}

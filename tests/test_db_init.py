@@ -10,14 +10,14 @@ import psycopg
 import pytest
 from psycopg import sql
 
-from services.db_init.__main__ import connect, main
-from services.db_init.config import (
+from services.common.db.admin import (
     SECRETS_DIR_VARIABLE,
     AdminSettings,
     ConfigError,
     ServiceAccount,
     load_accounts,
 )
+from services.db_init.__main__ import connect, main
 from services.db_init.provisioner import DatabaseProvisioner, Outcome
 
 DATABASE = "octopus"

@@ -12,7 +12,7 @@ from typing import Final
 import psycopg
 from psycopg import sql
 
-from services.db_init.config import AdminSettings, ServiceAccount
+from services.common.db.admin import AdminSettings, ServiceAccount
 
 MAINTENANCE_DATABASE: Final = "postgres"
 OTHER_SESSIONS: Final = sql.SQL(

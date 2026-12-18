@@ -16,7 +16,7 @@ from pydantic import (
 
 from services.care.enums import CarePeriod
 from services.care.schema.fields import Search, Title
-from services.common.schemas.schema import BaseObject, SortedPagination
+from services.common.schemas.schema import BaseObject, FilteredQuery, SortedPagination
 from services.common.schemas.sorting import SortField
 
 # Шагов в одном уходе (утро или вечер дня) не бывает больше
@@ -116,18 +116,12 @@ class ProductSortField(SortField):
     CREATED_AT = "created_at", cast(type, AwareDatetime)
 
 
-class ProductListQuery(ProductFilter, SortedPagination[ProductSortField]):
+class ProductListQuery(
+    ProductFilter, SortedPagination[ProductSortField], FilteredQuery[ProductFilter]
+):
     """
     Параметры списка средств
     """
-
-    def filters(self) -> ProductFilter:
-        """
-        Выделить фильтры из параметров списка
-        """
-        return ProductFilter.model_validate(
-            self.model_dump(include=set(ProductFilter.model_fields))
-        )
 
 
 class ReadProduct(BaseObject):

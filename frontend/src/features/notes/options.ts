@@ -1,5 +1,7 @@
 import { Flag, Lightbulb, type LucideIcon, NotebookPen } from "lucide-react";
 
+import { acceptedTags } from "@/lib/tags";
+
 import type { GoalStatus, Horizon, Note, NoteKind, Step } from "./api";
 
 interface KindView {
@@ -35,16 +37,8 @@ export const HORIZON_LABELS: Record<Horizon, string> = {
 export const REVEAL_ON_HOVER =
   "md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:focus:opacity-100";
 
-/** Те же ограничения, что у Tag и Tags в services/notes/schema/note.py */
-export const TAG_LENGTH = 50;
-export const MAX_TAGS = 20;
 /** Длина текста записи, как BODY_LENGTH в services/notes/models/note.py */
 export const BODY_LENGTH = 100_000;
-
-/** Теги без повторов, не длиннее поля тега и не больше, чем принимает сервис */
-function acceptedTags(tags: ReadonlyArray<string>): string[] {
-  return [...new Set(tags.filter((tag) => tag.length <= TAG_LENGTH))].slice(0, MAX_TAGS);
-}
 
 /**
  * Теги из #слов текста, как у бота: в нижнем регистре, без повторов. Решётка внутри
@@ -57,16 +51,6 @@ export function hashtags(text: string): string[] {
   return acceptedTags([...text.matchAll(HASHTAG)].map(([, tag = ""]) => tag.toLowerCase()));
 }
 
-/** Теги из строки поля «Теги»: через запятую или пробел, решётка в начале не нужна */
-export function parseTags(text: string): string[] {
-  return acceptedTags(
-    text
-      .split(/[\s,]+/)
-      .map((tag) => tag.replace(/^#+/, "").toLowerCase())
-      .filter(Boolean),
-  );
-}
-
 /** #теги в конце строки: «Пробежать полумарафон #спорт #2027» */
 const TRAILING_HASHTAGS = /(?:\s+#[\p{L}\p{N}_-]+)+\s*$/u;
 /** Строка из одних #тегов: «#идея #пост» */
@@ -76,7 +60,7 @@ const ONLY_HASHTAGS = /^(?:#[\p{L}\p{N}_-]+\s*)+$/u;
  * Строка без #тегов в конце, как services/common/hashtags.py: теги и так видны отдельно.
  * Теги внутри фразы и строка только из тегов остаются
  */
-export function withoutTrailingHashtags(line: string): string {
+function withoutTrailingHashtags(line: string): string {
   const stripped = line.replace(TRAILING_HASHTAGS, "");
   return ONLY_HASHTAGS.test(stripped) ? line : stripped;
 }

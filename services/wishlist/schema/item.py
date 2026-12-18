@@ -4,7 +4,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Self, cast
+from typing import Annotated, Final, Self, cast
 
 from pydantic import (
     MISSING,
@@ -19,11 +19,11 @@ from pydantic import (
     model_validator,
 )
 
-from services.common.schemas.schema import BaseObject, SortedPagination
+from services.common.schemas.schema import BaseObject, FilteredQuery, SortedPagination
 from services.common.schemas.sorting import SortField
 from services.wishlist.enums import WishPriority, WishStatus
 
-HTTP_URL = TypeAdapter(AnyHttpUrl)
+HTTP_URL: Final = TypeAdapter(AnyHttpUrl)
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Category = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -100,16 +100,10 @@ class WishSortField(SortField):
     CATEGORY = "category", str, "category_rank"
 
 
-class WishListQuery(WishFilter, SortedPagination[WishSortField]):
+class WishListQuery(WishFilter, SortedPagination[WishSortField], FilteredQuery[WishFilter]):
     """
     Параметры списка покупок
     """
-
-    def filters(self) -> WishFilter:
-        """
-        Выделить фильтры из параметров списка
-        """
-        return WishFilter.model_validate(self.model_dump(include=set(WishFilter.model_fields)))
 
 
 class ReadWish(BaseObject):

@@ -15,10 +15,14 @@ from datetime import date
 from typing import Any, Final, Protocol
 
 from services.telegram.contracts import Reply
+from services.telegram.models import TemplateEntry
 from services.telegram.text import bold, html
 
 EXERCISES_FIELD: Final = "exercises"
-NAME, SETS, REPS, WEIGHT = "name", "sets", "reps", "weight"
+NAME: Final = "name"
+SETS: Final = "sets"
+REPS: Final = "reps"
+WEIGHT: Final = "weight"
 # Столько строк упражнений принимает список дневника
 MAX_ROWS: Final = 50
 NAME_LIMIT: Final = 200
@@ -30,25 +34,25 @@ HISTORY_LIMIT: Final = 30
 # Тренировка в боте забывается после стольких секунд тишины
 SESSION_SECONDS: Final = 4 * 60 * 60
 
-_NUMBER = r"\d+(?:[.,]\d+)?"
-_TIMES = r"\s*[xх×*]\s*"
-_KG = r"\s*(?:кг)?"
+_NUMBER: Final = r"\d+(?:[.,]\d+)?"
+_TIMES: Final = r"\s*[xх×*]\s*"
+_KG: Final = r"\s*(?:кг)?"
 # Вес×повторы[×подходы]: «40×10», «40кг x 10 x 3»
-_WEIGHT_REPS = re.compile(
+_WEIGHT_REPS: Final = re.compile(
     rf"^(?P<weight>{_NUMBER}){_KG}{_TIMES}(?P<reps>\d+)(?:{_TIMES}(?P<sets>\d+))?$", re.IGNORECASE
 )
 # Вес и подходы×повторы: «40 3×10», «40кг 3x10»
-_WEIGHT_SETS = re.compile(
+_WEIGHT_SETS: Final = re.compile(
     rf"^(?P<weight>{_NUMBER}){_KG}\s+(?P<sets>\d+){_TIMES}(?P<reps>\d+)$", re.IGNORECASE
 )
 # Только повторы, без веса: «подтягивания 10»
-_REPS_ONLY = re.compile(r"^(?P<reps>\d+)$")
+_REPS_ONLY: Final = re.compile(r"^(?P<reps>\d+)$")
 _PATTERNS: Final = (_WEIGHT_REPS, _WEIGHT_SETS, _REPS_ONLY)
 # Название — всё до первой цифры
-_SPLIT = re.compile(r"^(?P<name>[^\d]+?)\s+(?P<numbers>\d.*)$")
+_SPLIT: Final = re.compile(r"^(?P<name>[^\d]+?)\s+(?P<numbers>\d.*)$")
 # Одно-три числа через пробел или «х»: номер упражнения или вес, повторы, подходы
-_NUMBERS = re.compile(rf"^{_NUMBER}(?:(?:\s+|{_TIMES}){_NUMBER}){{0,2}}$", re.IGNORECASE)
-_SEPARATORS = re.compile(rf"\s+|{_TIMES}", re.IGNORECASE)
+_NUMBERS: Final = re.compile(rf"^{_NUMBER}(?:(?:\s+|{_TIMES}){_NUMBER}){{0,2}}$", re.IGNORECASE)
+_SEPARATORS: Final = re.compile(rf"\s+|{_TIMES}", re.IGNORECASE)
 
 INPUT_HINT: Final = (
     "Пиши числами: <code>вес повторы подходы</code>, например <code>40 10 3</code>."
@@ -266,19 +270,19 @@ class WorkoutDiary(Protocol):
         """
         ...
 
-    async def template_entries(self, day: date, template_id: str) -> list[Mapping[str, Any]]:
+    async def template_entries(self, day: date, template_id: str) -> list[TemplateEntry]:
         """
         Записи этого типа за день, сначала новые
         """
         ...
 
-    async def template_history(self, template_id: str, limit: int) -> list[Mapping[str, Any]]:
+    async def template_history(self, template_id: str, limit: int) -> list[TemplateEntry]:
         """
         Последние записи этого типа за все дни, сначала новые
         """
         ...
 
-    async def create_entry(
+    async def add_template_entry(
         self, day: date, title: str, template_id: str, values: Mapping[str, Any]
     ) -> str:
         """
@@ -312,6 +316,9 @@ class WorkoutLog:
     """
 
     def __init__(self, diary: WorkoutDiary, now: Callable[[], float] = time.monotonic) -> None:
+        """
+        Запомнить дневник и часы, по которым тренировка забывается после тишины
+        """
         self._diary = diary
         self._now = now
         self._sessions: dict[int, Session] = {}
@@ -387,7 +394,9 @@ class WorkoutLog:
         entries = await self._diary.template_entries(day, template_id)
         if not entries:
             rows = add_set([], item, extras)
-            await self._diary.create_entry(day, WORKOUT_TITLE, template_id, {EXERCISES_FIELD: rows})
+            await self._diary.add_template_entry(
+                day, WORKOUT_TITLE, template_id, {EXERCISES_FIELD: rows}
+            )
             return summary(rows, item)
         entry = entries[0]
         values = entry.get("values", {})

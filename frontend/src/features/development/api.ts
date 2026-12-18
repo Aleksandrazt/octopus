@@ -1,13 +1,10 @@
 import { z } from "zod";
 
-import {
-  createdRecordSchema,
-  cursorPageSchema,
-  deletedRecordsSchema,
-  operationStatusSchema,
-} from "@/api/common";
+import { operationStatusSchema } from "@/api/common";
+import { CrudClient } from "@/api/crud";
 import { gateway } from "@/api/gateway";
 import type { HttpClient } from "@/api/http";
+import { isOneOf } from "@/lib/choices";
 
 /** Роль владельца вебхука в задаче, совпадает с TaskRole в services/development */
 export const TASK_ROLES = ["responsible", "accomplice", "auditor", "creator"] as const;
@@ -66,7 +63,6 @@ const boardSchema = z.object({
 });
 
 export type TaskBoard = z.output<typeof boardSchema>;
-export type BoardGroup = TaskBoard["groups"][number];
 
 const commentSchema = z
   .object({
@@ -115,8 +111,6 @@ const projectSchema = z
 
 export type Project = z.output<typeof projectSchema>;
 
-const projectPageSchema = cursorPageSchema(projectSchema);
-
 /** Фильтры доски задач, которые применяет Битрикс24 */
 export interface BoardFilter {
   readonly role: TaskRole;
@@ -143,7 +137,7 @@ export const TASK_QUEUES = ["now", "next", "paused"] as const;
 export type TaskQueue = (typeof TASK_QUEUES)[number];
 
 function isTaskQueue(value: string): value is TaskQueue {
-  return (TASK_QUEUES as ReadonlyArray<string>).includes(value);
+  return isOneOf(TASK_QUEUES, value);
 }
 
 /** Незнакомая очередь из более нового бэкенда пропускается, остальные отметки остаются */
@@ -162,7 +156,7 @@ const taskMarksSchema = z
 export type TaskMarks = ReadonlyMap<number, TaskQueue>;
 
 /** Клиент маршрутов Битрикс24, и проектов в Gateway */
-export class DevelopmentApi {
+class DevelopmentApi {
   constructor(private readonly client: HttpClient) {}
 
   board(filter: BoardFilter, signal?: AbortSignal): Promise<TaskBoard> {
@@ -188,30 +182,6 @@ export class DevelopmentApi {
     return this.client.get("/bitrix/groups", groupsSchema, { signal });
   }
 
-  async projects(signal?: AbortSignal): Promise<ReadonlyArray<Project>> {
-    const query = { limit: PROJECTS_LIMIT, sort_by: "name" };
-    const page = await this.client.get("/projects", projectPageSchema, { query, signal });
-    return page.items;
-  }
-
-  createProject(draft: ProjectDraft): Promise<string> {
-    return this.client.post("/projects", createdRecordSchema, { body: toProjectPayload(draft) });
-  }
-
-  updateProject(id: string, draft: ProjectDraft): Promise<void> {
-    const body = toProjectPayload(draft);
-    return this.client.patch(`/projects/${id}`, operationStatusSchema, { body });
-  }
-
-  deleteProject(id: string): Promise<number> {
-    return this.client.post("/projects/bulk-delete", deletedRecordsSchema, { body: [id] });
-  }
-
-  setBitrixGroups(id: string, groups: ReadonlyArray<BitrixRef>): Promise<void> {
-    const body = { groups };
-    return this.client.put(`/projects/${id}/bitrix-groups`, operationStatusSchema, { body });
-  }
-
   taskMarks(signal?: AbortSignal): Promise<TaskMarks> {
     return this.client.get("/task-marks", taskMarksSchema, { signal });
   }
@@ -226,7 +196,7 @@ export class DevelopmentApi {
 }
 
 /** Тело CreateProject и UpdateProject в формате Development */
-export function toProjectPayload(draft: ProjectDraft) {
+function toProjectPayload(draft: ProjectDraft) {
   return {
     name: draft.name,
     local_path: draft.localPath,
@@ -236,4 +206,29 @@ export function toProjectPayload(draft: ProjectDraft) {
   };
 }
 
+/** Репозитории проектов: общие маршруты CRUD и связь с проектами Битрикс24 */
+class ProjectsApi extends CrudClient<Project, ProjectDraft, ProjectDraft> {
+  constructor(client: HttpClient) {
+    super(client, "/projects", projectSchema);
+  }
+
+  /** Репозиториев немного: список читается одной страницей по названию */
+  async list(signal?: AbortSignal): Promise<ReadonlyArray<Project>> {
+    const page = await this.page({ limit: PROJECTS_LIMIT, sort_by: "name" }, signal);
+    return page.items;
+  }
+
+  setBitrixGroups(id: string, groups: ReadonlyArray<BitrixRef>): Promise<void> {
+    const body = { groups };
+    return this.client.put(`${this.itemPath(id)}/bitrix-groups`, operationStatusSchema, {
+      body,
+    });
+  }
+
+  protected override toPayload(draft: ProjectDraft) {
+    return toProjectPayload(draft);
+  }
+}
+
 export const developmentApi = new DevelopmentApi(gateway);
+export const projectsApi = new ProjectsApi(gateway);

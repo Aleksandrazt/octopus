@@ -1,14 +1,17 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 
+import type { CursorPage } from "@/api/common";
+import { useSectionMutation } from "@/api/mutations";
+import { useCursorList } from "@/api/useCursorList";
 import { errorText } from "@/lib/errors";
 
 import {
   trackerApi,
   type ItemDraft,
   type ItemFilter,
-  type ItemPage,
+  type TrackedItem,
   type ItemSort,
   type MediaChanges,
   type QuoteDraft,
@@ -19,7 +22,7 @@ import {
 /** Как часто перечитывать список, пока видео готовится к просмотру */
 const PREPARING_REFRESH_MS = 3000;
 
-function hasPreparing(pages: ReadonlyArray<ItemPage> | undefined): boolean {
+function hasPreparing(pages: ReadonlyArray<CursorPage<TrackedItem>> | undefined): boolean {
   return Boolean(
     pages?.some((page) =>
       page.items.some((item) => item.media.some((media) => media.playback === "preparing")),
@@ -27,7 +30,7 @@ function hasPreparing(pages: ReadonlyArray<ItemPage> | undefined): boolean {
   );
 }
 
-export const trackerKeys = {
+const trackerKeys = {
   all: ["tracker"] as const,
   list: (filter: ItemFilter, sort: ItemSort) => [...trackerKeys.all, "list", filter, sort] as const,
   top: (kinds: ReadonlyArray<TitleKind>) => [...trackerKeys.all, "top", kinds] as const,
@@ -54,16 +57,12 @@ export function usePublicationsConnected(): boolean {
 
 /** Позиции вкладки с подгрузкой следующих страниц по курсору */
 export function useItemList(filter: ItemFilter, sort: ItemSort) {
-  const query = useInfiniteQuery({
-    queryKey: trackerKeys.list(filter, sort),
-    queryFn: ({ pageParam, signal }) => trackerApi.list(filter, sort, pageParam, signal),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
+  return useCursorList(
+    trackerKeys.list(filter, sort),
+    (cursor, signal) => trackerApi.list(filter, sort, cursor, signal),
     // Пока видео перепаковывается, список перечитывается: кнопка просмотра появится сама
-    refetchInterval: (query) =>
-      hasPreparing(query.state.data?.pages) ? PREPARING_REFRESH_MS : false,
-  });
-  return { ...query, items: query.data?.pages.flatMap((page) => page.items) ?? [] };
+    { refetchEvery: (pages) => (hasPreparing(pages) ? PREPARING_REFRESH_MS : false) },
+  );
 }
 
 export function useTopCreators(kinds: ReadonlyArray<TitleKind>, enabled: boolean) {
@@ -80,43 +79,29 @@ export function useInvalidateTracker() {
   return () => queryClient.invalidateQueries({ queryKey: trackerKeys.all });
 }
 
-function notifyError(error: Error) {
-  toast.error(error.message);
-}
-
 export function useCreateItem() {
-  const invalidate = useInvalidateTracker();
-  return useMutation({
-    mutationFn: (draft: ItemDraft) => trackerApi.create(draft),
-    onSuccess: invalidate,
+  return useSectionMutation((draft: ItemDraft) => trackerApi.create(draft), {
+    invalidate: trackerKeys.all,
+    silent: true,
   });
 }
 
 export function useUpdateItem(id: string) {
-  const invalidate = useInvalidateTracker();
-  return useMutation({
-    mutationFn: (changes: Partial<ItemDraft>) => trackerApi.update(id, changes),
-    onSuccess: invalidate,
-    onError: notifyError,
+  return useSectionMutation((changes: Partial<ItemDraft>) => trackerApi.update(id, changes), {
+    invalidate: trackerKeys.all,
   });
 }
 
 export function useDeleteItem() {
-  const invalidate = useInvalidateTracker();
-  return useMutation({
-    mutationFn: (id: string) => trackerApi.remove([id]),
-    onSuccess: async () => {
-      toast.success("Удалено");
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((id: string) => trackerApi.remove(id), {
+    invalidate: trackerKeys.all,
+    success: "Удалено",
   });
 }
 
 export function useAddImages(itemId: string) {
-  const invalidate = useInvalidateTracker();
-  return useMutation({
-    mutationFn: async (files: ReadonlyArray<File>) => {
+  return useSectionMutation(
+    async (files: ReadonlyArray<File>) => {
       let duplicates = 0;
       for (const file of files) {
         const { duplicate } = await trackerApi.addImage(itemId, file);
@@ -124,14 +109,12 @@ export function useAddImages(itemId: string) {
       }
       return duplicates;
     },
-    onSuccess: reportImageDuplicates,
-    onSettled: invalidate,
-    onError: notifyError,
-  });
+    { invalidate: trackerKeys.all, refreshOnError: true, onSuccess: reportImageDuplicates },
+  );
 }
 
 /** Сообщить о кадрах, которые уже были у позиции и второй раз не сохранились */
-export function reportImageDuplicates(duplicates: number) {
+function reportImageDuplicates(duplicates: number) {
   if (duplicates) {
     toast.info(`Уже есть у этой позиции, не добавлено кадров: ${duplicates}`);
   }
@@ -192,30 +175,22 @@ export function hasTrackChoice(media: TrackedMedia): boolean {
 }
 
 export function useUpdateMedia() {
-  const invalidate = useInvalidateTracker();
-  return useMutation({
-    mutationFn: ({ id, ...changes }: MediaChanges & { readonly id: string }) =>
+  return useSectionMutation(
+    ({ id, ...changes }: MediaChanges & { readonly id: string }) =>
       trackerApi.updateMedia(id, changes),
-    onSuccess: invalidate,
-    onError: notifyError,
-  });
+    { invalidate: trackerKeys.all },
+  );
 }
 
 export function useRemoveMedia() {
-  const invalidate = useInvalidateTracker();
-  return useMutation({
-    mutationFn: (id: string) => trackerApi.removeMedia(id),
-    onSuccess: invalidate,
-    onError: notifyError,
+  return useSectionMutation((id: string) => trackerApi.removeMedia(id), {
+    invalidate: trackerKeys.all,
   });
 }
 
 export function useRemoveImage() {
-  const invalidate = useInvalidateTracker();
-  return useMutation({
-    mutationFn: (id: string) => trackerApi.removeImage(id),
-    onSuccess: invalidate,
-    onError: notifyError,
+  return useSectionMutation((id: string) => trackerApi.removeImage(id), {
+    invalidate: trackerKeys.all,
   });
 }
 
@@ -224,55 +199,36 @@ export function useRemoveImage() {
  * после каждого изменения список перечитывается
  */
 export function useItemQuotes(itemId: string) {
-  const invalidate = useInvalidateTracker();
-  const add = useMutation({
-    mutationFn: (quote: QuoteDraft) => trackerApi.addQuote(itemId, quote),
-    onSuccess: invalidate,
-    onError: notifyError,
-  });
-  const update = useMutation({
-    mutationFn: ({ id, ...changes }: QuoteDraft & { readonly id: string }) =>
+  const invalidate = { invalidate: trackerKeys.all };
+  const add = useSectionMutation(
+    (quote: QuoteDraft) => trackerApi.addQuote(itemId, quote),
+    invalidate,
+  );
+  const update = useSectionMutation(
+    ({ id, ...changes }: QuoteDraft & { readonly id: string }) =>
       trackerApi.updateQuote(id, changes),
-    onSuccess: invalidate,
-    onError: notifyError,
-  });
-  const remove = useMutation({
-    mutationFn: (id: string) => trackerApi.removeQuote(id),
-    onSuccess: invalidate,
-    onError: notifyError,
-  });
-  const toDiary = useMutation({
-    mutationFn: (id: string) => trackerApi.addQuoteToDiary(id),
-    onSuccess: async () => {
-      toast.success("Цитата добавлена в дневник");
-      await invalidate();
-    },
-    onError: notifyError,
+    invalidate,
+  );
+  const remove = useSectionMutation((id: string) => trackerApi.removeQuote(id), invalidate);
+  const toDiary = useSectionMutation((id: string) => trackerApi.addQuoteToDiary(id), {
+    ...invalidate,
+    success: "Цитата добавлена в дневник",
   });
   return { add, update, remove, toDiary };
 }
 
 export function useImportLivelib() {
-  const invalidate = useInvalidateTracker();
-  return useMutation({
-    mutationFn: (file: File) => trackerApi.importLivelib(file),
-    onSuccess: async ({ created, skipped }) => {
-      toast.success(`Импортировано книг: ${created}, уже были: ${skipped}`);
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((file: File) => trackerApi.importLivelib(file), {
+    invalidate: trackerKeys.all,
+    success: (_file, { created, skipped }) =>
+      `Импортировано книг: ${created}, уже были: ${skipped}`,
   });
 }
 
 export function useAddToDiary() {
-  const invalidate = useInvalidateTracker();
-  return useMutation({
-    mutationFn: (id: string) => trackerApi.addToDiary(id),
-    onSuccess: async () => {
-      toast.success("Запись добавлена в дневник");
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((id: string) => trackerApi.addToDiary(id), {
+    invalidate: trackerKeys.all,
+    success: "Запись добавлена в дневник",
   });
 }
 
@@ -298,14 +254,9 @@ export function useSyncDiaryLinks(enabled: boolean) {
 }
 
 export function useCreatePublicationDraft() {
-  const invalidate = useInvalidateTracker();
-  return useMutation({
-    mutationFn: (id: string) => trackerApi.createPublicationDraft(id),
-    onSuccess: async () => {
-      toast.success("Заготовка поста создана");
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((id: string) => trackerApi.createPublicationDraft(id), {
+    invalidate: trackerKeys.all,
+    success: "Заготовка поста создана",
   });
 }
 

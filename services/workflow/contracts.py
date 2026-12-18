@@ -56,36 +56,6 @@ class DecisionVerifier(Protocol):
         ...
 
 
-class CategoryPolicy[Session](Protocol):
-    """
-    Подключает правила категории к общему циклу исполнения сценариев
-    """
-
-    def validate(self, scenario: Scenario) -> None:
-        """
-        Проверяет определение сценария
-        """
-        ...
-
-    def handle_outcome(
-        self,
-        scenario: Scenario,
-        state: ScenarioState,
-        outcome: TaskState,
-        failure: StepFailure | None,
-    ) -> bool:
-        """
-        Сообщает, обработан ли исход правилами категории
-        """
-        ...
-
-    async def after_transition(self, session: Session, state: ScenarioState) -> None:
-        """
-        Записывает эффекты перехода в открытой транзакции
-        """
-        ...
-
-
 class Publication(Enum):
     """
     Наличие команды в журнале и состояние доставки

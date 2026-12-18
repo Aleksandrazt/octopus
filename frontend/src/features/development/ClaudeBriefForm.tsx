@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { Field, Select, Textarea } from "@/components/ui/Field";
 import { copyText } from "@/lib/clipboard";
+import { errorText } from "@/lib/errors";
 
 import type { BitrixTask, Project, TaskComment } from "./api";
 import { buildClaudeBrief, hasBriefContent } from "./claudeBrief";
@@ -43,11 +44,14 @@ export function ClaudeBriefForm({
   };
   const brief = buildClaudeBrief(input);
 
-  const copy = () =>
-    copyText(brief).then(
-      () => toast.success("Скопировано для Claude"),
-      (error: Error) => toast.error(error.message),
-    );
+  const copy = async () => {
+    try {
+      await copyText(brief);
+      toast.success("Скопировано для Claude");
+    } catch (error) {
+      toast.error(errorText(error, "Не удалось скопировать"));
+    }
+  };
 
   return (
     <section

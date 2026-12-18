@@ -5,7 +5,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
-from typing import Protocol
+from typing import Final, Protocol
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -29,6 +29,10 @@ class SourceUnavailableError(Exception):
     """
     Раздел-источник подсказок не ответил
     """
+
+
+# Ошибки разбора ответа источника подсказок: раздел прислал не то, что обещал
+MALFORMED_ANSWER_ERRORS: Final = (KeyError, TypeError, ValueError, AttributeError)
 
 
 class PlanItemData(Protocol):

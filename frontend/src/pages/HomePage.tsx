@@ -5,7 +5,7 @@ import { Link } from "react-router";
 
 import { useServicesHealth, type Availability } from "@/api/useServicesHealth";
 import { SECTION_LIST, type Section, sectionHome } from "@/app/sections";
-import { Badge, BrandMark, SectionIcon } from "@/components/ui";
+import { Badge, BrandMark, PageTitle, SectionIcon } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 /** Меню входа: выбор раздела карточками, как галерея в Notion */
@@ -21,7 +21,7 @@ export function HomePage() {
         {/* Знак заходит на обложку, как значок страницы в Notion */}
         <BrandMark size="lg" className="relative -mt-8 block drop-shadow-xl" />
         <p className="mt-4 text-sm text-muted first-letter:uppercase">{today}</p>
-        <h1 className="mt-1 text-3xl font-bold tracking-tight md:text-4xl">С чего начнём?</h1>
+        <PageTitle className="mt-1 text-3xl md:text-4xl">С чего начнём?</PageTitle>
         <p className="mt-2 text-muted">Выбери раздел. Его всегда можно сменить в боковой панели.</p>
         <div className="mt-8 grid grid-cols-1 md:mt-10 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {SECTION_LIST.map((section) => (

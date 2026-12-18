@@ -39,29 +39,28 @@ export function FolderList({ className, board, projects, folder, onSelect }: Fol
             key={key}
             active={folder === key}
             onClick={() => onSelect(key)}
-            icon={
-              group.id === null ? (
-                <Inbox className="size-4" />
-              ) : repos.length ? (
-                <FolderGit2 className="size-4 text-sky-300" />
-              ) : (
-                <Folder className="size-4" />
-              )
-            }
+            icon={<GroupIcon inbox={group.id === null} linked={repos.length > 0} />}
             label={group.name}
             count={group.count}
-            hint={
-              group.id === null
-                ? undefined
-                : repos.length
-                  ? repos.map((repo) => repo.name).join(", ")
-                  : "Репозиторий не связан"
-            }
+            hint={group.id === null ? undefined : reposHint(repos)}
           />
         );
       })}
     </nav>
   );
+}
+
+/** Значок папки: входящие, связанная с репозиторием или обычная */
+function GroupIcon({ inbox, linked }: { readonly inbox: boolean; readonly linked: boolean }) {
+  if (inbox) {
+    return <Inbox className="size-4" />;
+  }
+  return linked ? <FolderGit2 className="size-4 text-sky-300" /> : <Folder className="size-4" />;
+}
+
+/** Подсказка папки: связанные репозитории или что их нет */
+function reposHint(repos: ReadonlyArray<{ readonly name: string }>): string {
+  return repos.length ? repos.map((repo) => repo.name).join(", ") : "Репозиторий не связан";
 }
 
 interface FolderButtonProps {

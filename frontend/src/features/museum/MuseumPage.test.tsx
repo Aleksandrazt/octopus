@@ -529,6 +529,17 @@ describe("музей: в публикацию", () => {
     );
   });
 
+  it("прячет перенос, когда сервис публикаций не отвечает", async () => {
+    server.use(
+      http.get("/api/check_all_services", () =>
+        HttpResponse.json({ gateway: { status: "ok" }, museum: { status: "ok" } }),
+      ),
+    );
+    open(`/museum/works/${night.id_}`);
+    expect(await screen.findByRole("heading", { name: "Звёздная ночь" })).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "В публикацию" })).toBeNull());
+  });
+
   it("не предлагает перенос работы без изображений", async () => {
     open(`/museum/works/${lunch.id_}`);
     expect(await screen.findByRole("heading", { name: "Обед на небоскрёбе" })).toBeVisible();

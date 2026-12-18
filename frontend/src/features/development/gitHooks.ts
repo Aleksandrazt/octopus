@@ -1,5 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+
+import { useSectionMutation } from "@/api/mutations";
+import { errorText } from "@/lib/errors";
 
 import {
   type GitBranch,
@@ -10,7 +13,7 @@ import {
 } from "./gitApi";
 import { developmentKeys } from "./hooks";
 
-export const gitKeys = {
+const gitKeys = {
   all: [...developmentKeys.all, "git"] as const,
   project: (projectId: string) => [...gitKeys.all, projectId] as const,
   status: (projectId: string) => [...gitKeys.project(projectId), "status"] as const,
@@ -73,12 +76,10 @@ function useGitWrite<T>(
   run: (input: T) => Promise<GitWriteResult>,
   done: string,
 ) {
-  const refresh = useRefreshGit(projectId);
-  return useMutation({
-    mutationFn: run,
+  return useSectionMutation(run, {
+    invalidate: gitKeys.project(projectId),
+    refreshOnError: true,
     onSuccess: (result) => OUTCOME_MESSAGES[result.outcome](done),
-    onError: (error) => toast.error(error.message),
-    onSettled: refresh,
   });
 }
 
@@ -134,14 +135,15 @@ const STASH_DONE = {
 } as const satisfies Record<StashAction, string>;
 
 export function useChangeStash(projectId: string) {
-  const refresh = useRefreshGit(projectId);
-  return useMutation({
-    mutationFn: ({ action, entry }: { action: StashAction; entry: GitStash }) =>
+  return useSectionMutation(
+    ({ action, entry }: { action: StashAction; entry: GitStash }) =>
       gitApi.changeStash(projectId, action, entry),
-    onSuccess: (result, { action }) => OUTCOME_MESSAGES[result.outcome](STASH_DONE[action]),
-    onError: (error) => toast.error(error.message),
-    onSettled: refresh,
-  });
+    {
+      invalidate: gitKeys.project(projectId),
+      refreshOnError: true,
+      onSuccess: (result, { action }) => OUTCOME_MESSAGES[result.outcome](STASH_DONE[action]),
+    },
+  );
 }
 
 /**
@@ -149,27 +151,46 @@ export function useChangeStash(projectId: string) {
  * так номера ещё не удалённых записей не сдвигаются, а Worker сверяет хеш каждой
  */
 export function useDropStashes(projectId: string) {
-  const refresh = useRefreshGit(projectId);
-  return useMutation({
-    mutationFn: async (entries: ReadonlyArray<GitStash>): Promise<CleanupReport> => {
-      const deleted: string[] = [];
-      const failed: { name: string; reason: string }[] = [];
-      for (const entry of [...entries].sort((left, right) => right.index - left.index)) {
-        try {
-          await gitApi.changeStash(projectId, "stash_drop", entry);
-          deleted.push(entry.subject);
-        } catch (error) {
-          failed.push({ name: entry.subject, reason: (error as Error).message });
-        }
-      }
-      return { deleted, failed };
+  return useSectionMutation(
+    (entries: ReadonlyArray<GitStash>): Promise<CleanupReport> => {
+      const newestFirst = [...entries].sort((left, right) => right.index - left.index);
+      return cleanUp(
+        newestFirst,
+        (entry) => entry.subject,
+        (entry) => gitApi.changeStash(projectId, "stash_drop", entry),
+      );
     },
-    onSuccess: ({ deleted, failed }) => {
-      if (deleted.length) toast.success(`Удалено записей stash: ${deleted.length}`);
-      if (failed.length) toast.error(`Не удалось удалить записей stash: ${failed.length}`);
+    {
+      invalidate: gitKeys.project(projectId),
+      refreshOnError: true,
+      onSuccess: ({ deleted, failed }) => {
+        if (deleted.length) toast.success(`Удалено записей stash: ${deleted.length}`);
+        if (failed.length) toast.error(`Не удалось удалить записей stash: ${failed.length}`);
+      },
     },
-    onSettled: refresh,
-  });
+  );
+}
+
+/**
+ * Удаляет записи по одной: отказ по одной записи не мешает остальным, а его причина
+ * попадает в итог
+ */
+async function cleanUp<T>(
+  items: ReadonlyArray<T>,
+  nameOf: (item: T) => string,
+  remove: (item: T) => Promise<unknown>,
+): Promise<CleanupReport> {
+  const deleted: string[] = [];
+  const failed: { name: string; reason: string }[] = [];
+  for (const item of items) {
+    try {
+      await remove(item);
+      deleted.push(nameOf(item));
+    } catch (error) {
+      failed.push({ name: nameOf(item), reason: errorText(error, "Не удалось удалить") });
+    }
+  }
+  return { deleted, failed };
 }
 
 /** Итог пакетного удаления: удалённые ветки и отказы с причиной */
@@ -183,31 +204,26 @@ export interface CleanupReport {
  * поэтому отказ по одной ветке не мешает остальным
  */
 export function useDeleteMerged(projectId: string) {
-  const refresh = useRefreshGit(projectId);
-  return useMutation({
-    mutationFn: async ({
+  return useSectionMutation(
+    ({
       branches,
       base,
     }: {
       branches: ReadonlyArray<GitBranch>;
       base: string;
-    }): Promise<CleanupReport> => {
-      const deleted: string[] = [];
-      const failed: { name: string; reason: string }[] = [];
-      for (const branch of branches) {
-        try {
-          await gitApi.deleteMerged(projectId, branch, base);
-          deleted.push(branch.name);
-        } catch (error) {
-          failed.push({ name: branch.name, reason: (error as Error).message });
-        }
-      }
-      return { deleted, failed };
+    }): Promise<CleanupReport> =>
+      cleanUp(
+        branches,
+        (branch) => branch.name,
+        (branch) => gitApi.deleteMerged(projectId, branch, base),
+      ),
+    {
+      invalidate: gitKeys.project(projectId),
+      refreshOnError: true,
+      onSuccess: ({ deleted, failed }) => {
+        if (deleted.length) toast.success(`Удалено веток: ${deleted.length}`);
+        if (failed.length) toast.error(`Не удалось удалить веток: ${failed.length}`);
+      },
     },
-    onSuccess: ({ deleted, failed }) => {
-      if (deleted.length) toast.success(`Удалено веток: ${deleted.length}`);
-      if (failed.length) toast.error(`Не удалось удалить веток: ${failed.length}`);
-    },
-    onSettled: refresh,
-  });
+  );
 }

@@ -3,22 +3,28 @@
 """
 
 from collections import defaultdict
-from collections.abc import AsyncIterable, Callable, Sequence
-from dataclasses import dataclass
-from pathlib import Path
+from collections.abc import AsyncIterable, Callable, Mapping, Sequence
+from typing import Final
 from uuid import UUID, uuid4
 
 from services.common.db.transactions import Transactions
 from services.common.db.unit_of_work import UnitOfWork
-from services.common.files import MediaFiles, StoredFile, UploadRules, save_then_record
+from services.common.files import (
+    MediaFiles,
+    StoredContent,
+    StoredFile,
+    UploadRules,
+    save_then_record,
+)
+from services.roadmap.board import AreaEntry, RoadmapData, TaskEntry
 from services.roadmap.contracts import ImageData, RoadmapStores, TaskData
-from services.roadmap.enums import AREA_TITLES, Area
+from services.roadmap.enums import AREA_TITLES, Area, TaskKind
 from services.roadmap.export import render_markdown
 from services.roadmap.limits import MAX_IMAGES_PER_TASK
-from services.roadmap.schema import AreaInfo, CreateTask, Roadmap, Task, UpdateTask
+from services.roadmap.schema import CreateTask, ImageSlot, UpdateTask
 
-AREAS = [AreaInfo(area=area, title=AREA_TITLES[area]) for area in Area]
-AREA_ORDER = {area: index for index, area in enumerate(Area)}
+AREAS: Final = tuple(AreaEntry(area=area, title=AREA_TITLES[area]) for area in Area)
+AREA_ORDER: Final[Mapping[Area, int]] = {area: index for index, area in enumerate(Area)}
 
 
 class TaskNotFoundError(LookupError):
@@ -33,32 +39,22 @@ class TooManyImagesError(ValueError):
     """
 
 
-@dataclass(frozen=True, slots=True)
-class ImageContent:
-    """
-    Файл скриншота и его тип для ответа
-    """
-
-    path: Path
-    content_type: str
-
-
-def build_roadmap(records: Sequence[TaskData], images: Sequence[ImageData] = ()) -> Roadmap:
+def build_roadmap(records: Sequence[TaskData], images: Sequence[ImageData] = ()) -> RoadmapData:
     """
     Записи по сервисам в порядке перечисления; внутри сервиса порядок хранилища сохраняется
     """
     by_task: defaultdict[UUID, list[UUID]] = defaultdict(list)
     for image in images:
         by_task[image.task_id].append(image.id_)
-    ordered = sorted(records, key=lambda record: AREA_ORDER.get(Area(record.area), len(AREA_ORDER)))
-    return Roadmap(
+    ordered = sorted(records, key=lambda record: AREA_ORDER[Area(record.area)])
+    return RoadmapData(
         modified_at=max((record.updated_at for record in records), default=None),
         areas=AREAS,
         tasks=[
-            Task(
+            TaskEntry(
                 id_=record.id_,
-                kind=record.kind,
-                area=record.area,
+                kind=TaskKind(record.kind),
+                area=Area(record.area),
                 text=record.text,
                 done=record.done,
                 images=by_task[record.id_],
@@ -87,7 +83,7 @@ class RoadmapService[Session]:
         self._files = files
         self._max_image_bytes = max_image_bytes
 
-    async def read(self) -> Roadmap:
+    async def read(self) -> RoadmapData:
         """
         Вернуть сервисы и все записи по порядку
         """
@@ -140,11 +136,16 @@ class RoadmapService[Session]:
             async with self._stores() as stores:
                 if not await stores.tasks.locked(task_id):
                     raise TaskNotFoundError(task_id)
-                present = await stores.images.of_task(task_id)
-                if len(present) >= MAX_IMAGES_PER_TASK:
+                if len(await stores.images.of_task(task_id)) >= MAX_IMAGES_PER_TASK:
                     raise TooManyImagesError(task_id)
-                await stores.images.add(
-                    image_id, task_id, stored.content_type, stored.size, len(present)
+                await stores.images.create(
+                    ImageSlot(
+                        id_=image_id,
+                        task_id=task_id,
+                        content_type=stored.content_type,
+                        size=stored.size,
+                        position=await stores.images.next_position(task_id),
+                    )
                 )
             return image_id
 
@@ -156,16 +157,15 @@ class RoadmapService[Session]:
             record,
         )
 
-    async def image_content(self, image_id: UUID) -> ImageContent | None:
+    async def image_content(self, image_id: UUID) -> StoredContent | None:
         """
-        Найти файл скриншота и его тип
+        Найти файл скриншота и его тип; без файла на диске скриншота нет
         """
         async with self._stores() as stores:
             image = await stores.images.get(image_id)
         if image is None:
             return None
-        path = self._files.path(str(image.id_))
-        return ImageContent(path, image.content_type) if path.is_file() else None
+        return await self._files.content(str(image.id_), image.content_type)
 
     async def delete_image(self, image_id: UUID) -> bool:
         """

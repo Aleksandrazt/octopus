@@ -13,9 +13,10 @@ import pytest
 from services.telegram.callbacks import Action, Callback, pack_id
 from services.telegram.capture import Capture, Destination, route
 from services.telegram.contracts import Incoming, Place, Reply, SectionUnavailableError
-from services.telegram.destinations import RoadmapDestination, Sections, destinations
+from services.telegram.destinations import RoadmapDestination, destinations
 from services.telegram.diary_client import HttpDiary
 from services.telegram.roadmap_client import HttpRoadmap
+from services.telegram.sections import Sections
 from services.telegram.telegram_client import parse_update
 from services.telegram.tracker_client import HttpTracker
 from services.telegram.wishlist_client import HttpWishlist
@@ -80,7 +81,7 @@ class FakeDiary:
     async def recent(self, limit):
         return list(self.entries.values())[::-1][:limit]
 
-    async def add_photo(self, entry_id, content, content_type, caption):
+    async def attach(self, entry_id, content, content_type, caption):
         if entry_id not in self.entries:
             return False
         self.entries[entry_id]["photos"].append(content)

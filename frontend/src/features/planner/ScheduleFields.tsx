@@ -1,8 +1,9 @@
-import { Field, Input, Select } from "@/components/ui/Field";
+import { ChoiceSelect, Field, Input } from "@/components/ui/Field";
 import { cn } from "@/lib/cn";
+import { WEEKDAYS } from "@/lib/weekdays";
 
-import { FREQUENCIES, type Frequency } from "./api";
-import { FREQUENCY_LABELS, WEEKDAYS } from "./schedule";
+import { FREQUENCIES } from "./api";
+import { FREQUENCY_LABELS } from "./schedule";
 import { EVERY_MAX, missingWeekdays, type ScheduleValues } from "./scheduleForm";
 
 interface ScheduleFieldsProps {
@@ -37,17 +38,13 @@ export function ScheduleFields({ values, onChange }: ScheduleFieldsProps) {
         </Field>
         <Field label="Единица">
           {(control) => (
-            <Select
+            <ChoiceSelect
               {...control}
+              choices={FREQUENCIES}
+              label={(frequency) => FREQUENCY_LABELS[frequency]}
               value={values.frequency}
-              onChange={(event) => update({ frequency: event.target.value as Frequency })}
-            >
-              {FREQUENCIES.map((frequency) => (
-                <option key={frequency} value={frequency}>
-                  {FREQUENCY_LABELS[frequency]}
-                </option>
-              ))}
-            </Select>
+              onChoose={(frequency) => update({ frequency })}
+            />
           )}
         </Field>
       </div>
@@ -71,7 +68,7 @@ export function ScheduleFields({ values, onChange }: ScheduleFieldsProps) {
           ))}
         </div>
       ) : null}
-      {missingWeekdays(values) ? <p className="text-xs text-red-300">Выберите дни недели</p> : null}
+      {missingWeekdays(values) ? <p className="text-xs text-danger">Выберите дни недели</p> : null}
     </div>
   );
 }

@@ -1,8 +1,6 @@
-import { WEEKDAYS } from "@/features/planner/schedule";
+import { WEEKDAYS } from "@/lib/weekdays";
 
 import type { CarePeriod, MedicineKind } from "./api";
-
-export { WEEKDAYS };
 
 export const PERIOD_LABELS: Readonly<Record<CarePeriod, string>> = {
   morning: "Утро",

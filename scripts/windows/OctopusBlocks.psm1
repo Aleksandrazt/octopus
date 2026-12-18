@@ -14,6 +14,7 @@ $ErrorActionPreference = 'Stop'
 $script:CatalogPath = Join-Path $PSScriptRoot 'blocks.json'
 $script:ArchiveSuffix = '.cexp'
 $script:BlocksVariable = 'OCTOPUS_BLOCKS'
+$script:BlocksEnvFile = '.env.blocks'
 
 function Get-OctopusBlockCatalog {
     <#
@@ -78,6 +79,39 @@ function Get-OctopusComposeServices {
     )
     $services = @($Catalog.core.services) + @($Blocks | ForEach-Object { @($Catalog.blocks.$_.services) })
     return @($services | Select-Object -Unique)
+}
+
+function Get-OctopusServiceAddressVariable {
+    <#
+    .SYNOPSIS
+        Переменная с адресом сервиса Compose: task-manager -> TASK_MANAGER_URL
+    #>
+    param([Parameter(Mandatory)][string]$Service)
+    return '{0}_URL' -f $Service.Replace('-', '_').ToUpperInvariant()
+}
+
+function Write-OctopusBlockAddresses {
+    <#
+    .SYNOPSIS
+        Пишет .env.blocks с пустыми адресами сервисов блоков, которые не выбраны
+
+    .DESCRIPTION
+        Compose подключает файл к сервисам после их .env.example и до их .env, поэтому
+        сервис не видит адреса неустановленного раздела и выключает связь с ним, а
+        адрес, заданный в .env сервиса, по-прежнему важнее. При выборе всех блоков файл
+        пустой: адреса берутся из .env.example.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$RepoRoot,
+        [Parameter(Mandatory)]$Catalog,
+        [Parameter(Mandatory)][string[]]$Blocks
+    )
+    $absent = @(Get-OctopusBlockNames -Catalog $Catalog | Where-Object { $Blocks -notcontains $_ })
+    $lines = @($absent | ForEach-Object { @($Catalog.blocks.$_.services) } |
+        ForEach-Object { '{0}=' -f (Get-OctopusServiceAddressVariable -Service $_) } |
+        Select-Object -Unique)
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllLines((Join-Path $RepoRoot $script:BlocksEnvFile), [string[]]$lines, $utf8)
 }
 
 function Get-OctopusDataBlocks {
@@ -289,6 +323,6 @@ function Invoke-OctopusExporter {
 }
 
 Export-ModuleMember -Function Get-OctopusBlockCatalog, Get-OctopusBlockNames, Resolve-OctopusBlocks,
-    Get-OctopusComposeServices, Get-OctopusDataBlocks, Get-DotEnvValue, Set-DotEnvValue,
+    Get-OctopusComposeServices, Write-OctopusBlockAddresses, Get-OctopusDataBlocks, Get-DotEnvValue, Set-DotEnvValue,
     Get-OctopusSelectedBlocks, Set-OctopusSelectedBlocks, Invoke-OctopusDocker,
     Get-OctopusExportDir, Resolve-OctopusArchiveName, Invoke-OctopusExporter

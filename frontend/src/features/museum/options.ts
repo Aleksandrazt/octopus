@@ -1,4 +1,6 @@
-import type { Work, WorkKind } from "./api";
+import type { SharedPicture } from "@/app/slotRegistry";
+
+import { imageSrc, type Work, type WorkKind } from "./api";
 
 /** Названия видов работ: в форме и в навигации коллекции */
 export const KIND_LABELS: Readonly<Record<WorkKind, string>> = {
@@ -38,6 +40,24 @@ export function centuryLabel(century: number): string {
 /** Строка «автор, год» под названием работы; пустые части пропускаются */
 export function workByline(work: Pick<Work, "author" | "era">): string {
   return [work.author, work.era].filter(Boolean).join(", ");
+}
+
+/**
+ * Работа для других разделов: изображения с адресами и подпись «название, автор».
+ * Ключ источника не даёт повторному переносу той же работы дублировать изображения
+ */
+export function sharedPicture(work: Work): SharedPicture {
+  return {
+    title: work.title,
+    caption: [work.title, workByline(work)].filter(Boolean).join(", "),
+    images: work.images.map((image) => ({
+      id: image.id,
+      src: imageSrc(image.id),
+      contentType: image.contentType,
+      caption: image.caption ?? "",
+      sourceKey: `museum:${image.id}`,
+    })),
+  };
 }
 
 /** Обложка работы — изображение с наименьшим местом */

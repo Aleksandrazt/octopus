@@ -2,13 +2,14 @@
 Контракты хранения, нужные сценариям Publications
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
 from services.common.crud import CrudStore
+from services.common.diary.delivery import DiaryNote, RememberEntry
 from services.publications.enums import PublicationKind, PublicationStatus, VersionSource
 from services.publications.schema.publication import (
     CreatePublication,
@@ -127,7 +128,7 @@ class Publications(
         """
         ...
 
-    async def forget_diary_entries(self, entry_ids: set[UUID]) -> int:
+    async def forget_diary_entries(self, entry_ids: Collection[UUID]) -> int:
         """
         Убирает ссылки на указанные записи дневника
         """
@@ -264,3 +265,23 @@ class PublicationStores:
     illustrations: Illustrations
     quotes: Quotes
     versions: Versions
+
+
+class DiaryNotes(Protocol):
+    """
+    Доставка записей о публикациях в дневник
+    """
+
+    async def deliver(
+        self, note: DiaryNote, entry_id: UUID | None, remember: RememberEntry
+    ) -> UUID:
+        """
+        Создаёт или дополняет запись и возвращает её UUID; повтор запись не дублирует
+        """
+        ...
+
+    async def gone(self, linked: Sequence[UUID]) -> set[UUID]:
+        """
+        Возвращает записи из переданных, которых в дневнике уже нет
+        """
+        ...

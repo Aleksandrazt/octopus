@@ -1,7 +1,7 @@
 import { CalendarHeart, ChefHat, Pill, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { type HeaderTab, HeaderTabs, SectionHeader } from "@/components/ui";
+import { type HeaderTab, HeaderTabs, InlineNotice, SectionHeader } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 
 const TABS = [
@@ -47,8 +47,8 @@ export function LoadState({
     return <p className="text-muted">Загрузка…</p>;
   }
   return error ? (
-    <p role="alert" className="text-red-300">
+    <InlineNotice>
       Не удалось загрузить {what}: {error.message}
-    </p>
+    </InlineNotice>
   ) : null;
 }

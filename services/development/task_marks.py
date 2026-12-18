@@ -2,10 +2,10 @@
 Сценарии своих отметок очерёдности задач Битрикс24
 """
 
-from collections.abc import AsyncIterator, Callable, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import Callable, Sequence
 
 from services.common.db.transactions import Transactions
+from services.common.db.unit_of_work import UnitOfWork
 from services.development.contracts import TaskMarkData, TaskMarks
 from services.development.enums import TaskQueue
 
@@ -21,36 +21,27 @@ class TaskMarkService[Session]:
         repository_factory: Callable[[Session], TaskMarks],
     ) -> None:
         """
-        Сохранить движок для открытия транзакций
+        Сохранить движок и фабрику репозиториев для открытия транзакций
         """
-        self._engine = engine
-        self._repository_factory = repository_factory
-
-    @asynccontextmanager
-    async def _repository(self) -> AsyncIterator[TaskMarks]:
-        """
-        Открывает репозиторий в границах транзакции
-        """
-        async with self._engine.transaction() as session:
-            yield self._repository_factory(session)
+        self._marks = UnitOfWork(engine, repository_factory)
 
     async def marks(self) -> Sequence[TaskMarkData]:
         """
         Вернуть все отметки
         """
-        async with self._repository() as repository:
-            return await repository.all()
+        async with self._marks() as marks:
+            return await marks.all()
 
     async def mark(self, task_id: int, queue: TaskQueue) -> None:
         """
         Поставить задаче отметку вместо прежней
         """
-        async with self._repository() as repository:
-            await repository.put(task_id, queue)
+        async with self._marks() as marks:
+            await marks.put(task_id, queue)
 
     async def unmark(self, task_id: int) -> None:
         """
         Снять отметку задачи
         """
-        async with self._repository() as repository:
-            await repository.remove(task_id)
+        async with self._marks() as marks:
+            await marks.remove(task_id)

@@ -12,15 +12,15 @@ import sys
 from collections.abc import Callable
 from typing import Final
 
-from services.backup import passphrase
 from services.backup.archive import ArchiveError, Manifest
 from services.backup.config import BackupConfigError, BackupSettings
-from services.backup.crypto import BackupCryptoError
-from services.backup.passphrase import UsageError
 from services.backup.postgres import DatabaseBackupError, PostgresBackup
 from services.backup.service import BackupMountError, BackupService
-from services.backup.storage import BackupNotFoundError, BackupStorage
-from services.db_init.config import ConfigError
+from services.common.backup_format import passphrase
+from services.common.backup_format.crypto import BackupCryptoError
+from services.common.backup_format.passphrase import UsageError
+from services.common.backup_format.storage import BackupNotFoundError, BackupStorage
+from services.common.db.admin import ConfigError
 
 PASSPHRASE_VARIABLE: Final = "BACKUP_PASSPHRASE"
 PROMPT: Final = "Пароль копии: "

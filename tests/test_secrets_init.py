@@ -11,27 +11,40 @@ from services.common.config import secret_setting
 from services.credentials.access_policy import ServiceAccess
 from services.credentials.cipher import SecretCipher
 from services.secrets_init.__main__ import DIRECTORY_VARIABLE, SERVICES_VARIABLE, main
-from services.secrets_init.specs import (
-    DATABASE_SERVICES,
-    master_key,
-    secret_specs,
-    service_files,
-)
+from services.secrets_init.specs import database_services, master_key, secret_specs
 from services.secrets_init.store import Outcome, SecretStore
 
+STAND_SERVICES = (
+    "care",
+    "credentials",
+    "development",
+    "diary",
+    "execution-worker",
+    "museum",
+    "notes",
+    "planner",
+    "publications",
+    "roadmap",
+    "telegram",
+    "telegram-watch",
+    "tracker",
+    "wishlist",
+    "workflow",
+)
 
-def run(monkeypatch, directory, **env: str) -> int:
+
+def run(monkeypatch, directory, *, services=STAND_SERVICES, **env: str) -> int:
     """
     Запустить secrets-init над каталогом с заданным окружением
 
     Тома сервисов лежат рядом с каталогом секретов в services/<сервис>.
     """
-    services = directory.parent / f"{directory.name}-services"
-    for service in service_files():
-        (services / service).mkdir(parents=True, exist_ok=True)
+    volumes = directory.parent / f"{directory.name}-services"
+    for service in services:
+        (volumes / service).mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv(DIRECTORY_VARIABLE, str(directory))
-    monkeypatch.setenv(SERVICES_VARIABLE, str(services))
-    for spec in secret_specs():
+    monkeypatch.setenv(SERVICES_VARIABLE, str(volumes))
+    for spec in secret_specs(STAND_SERVICES):
         monkeypatch.delenv(spec.seed_variable, raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -44,7 +57,7 @@ def test_first_run_creates_every_secret(tmp_path, monkeypatch):
     """
     assert run(monkeypatch, tmp_path) == 0
 
-    for service in DATABASE_SERVICES:
+    for service in database_services(STAND_SERVICES):
         assert len((tmp_path / f"{service}_db_password").read_text()) >= 32
     assert (tmp_path / "postgres_password").stat().st_mode & stat.S_IROTH
     cipher = SecretCipher.from_setting((tmp_path / "credentials_keys").read_text())
@@ -74,7 +87,9 @@ def test_seed_from_environment_only_for_missing_files(tmp_path, monkeypatch):
     Значение из окружения используется, пока файла секрета нет
     """
     store = SecretStore(tmp_path)
-    spec = next(spec for spec in secret_specs() if spec.file == "development_db_password")
+    spec = next(
+        spec for spec in secret_specs(STAND_SERVICES) if spec.file == "development_db_password"
+    )
 
     assert store.ensure(spec, {"DEVELOPMENT_DB_PASSWORD": " own "}) == Outcome.SEEDED
     assert store.ensure(spec, {"DEVELOPMENT_DB_PASSWORD": "other"}) == Outcome.KEPT
@@ -106,23 +121,56 @@ def test_each_service_gets_only_its_secrets(tmp_path, monkeypatch):
     assert files("telegram") == {"telegram_credentials_token", "watch_link_key"}
     assert files("telegram-watch") == {"watch_link_key"}
     assert not any(
-        (services / service / "postgres_password").exists() for service in service_files()
+        (services / service / "postgres_password").exists() for service in STAND_SERVICES
     )
     assert (services / "credentials" / "credentials_keys").read_text() == (
         secrets / "credentials_keys"
     ).read_text()
 
 
-def test_missing_service_volume_fails(tmp_path, monkeypatch):
+def test_stand_without_service_volume_starts(tmp_path, monkeypatch):
     """
-    Если том сервиса не смонтирован, secrets-init завершается ошибкой
+    Сервис, убранный из стенда вместе с томом, не мешает разложить секреты остальным
+    """
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    installed = tuple(service for service in STAND_SERVICES if service != "museum")
+
+    assert run(monkeypatch, secrets, services=installed) == 0
+
+    assert not (secrets / "museum_db_password").exists()
+    assert not (tmp_path / "secrets-services" / "museum").exists()
+    assert (tmp_path / "secrets-services" / "diary" / "diary_db_password").is_file()
+
+
+def test_new_service_volume_gets_database_password(tmp_path, monkeypatch):
+    """
+    Том нового сервиса с базой достаточно смонтировать: пароль роли создаётся без правки кода
+    """
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+
+    assert run(monkeypatch, secrets, services=(*STAND_SERVICES, "garden")) == 0
+
+    garden = tmp_path / "secrets-services" / "garden"
+    assert {path.name for path in garden.iterdir()} == {"garden_db_password"}
+    assert (secrets / "garden_db_password").read_text() == (
+        garden / "garden_db_password"
+    ).read_text()
+
+
+def test_missing_services_directory_is_not_fatal(tmp_path, monkeypatch):
+    """
+    Без каталога томов сервисов secrets-init создаёт общие секреты и завершается успешно
     """
     secrets = tmp_path / "secrets"
     secrets.mkdir()
     monkeypatch.setenv(SERVICES_VARIABLE, str(tmp_path / "absent"))
     monkeypatch.setenv(DIRECTORY_VARIABLE, str(secrets))
 
-    assert main() == 1
+    assert main() == 0
+    assert (secrets / "postgres_password").is_file()
+    assert not list(secrets.glob("*_db_password"))
 
 
 def test_missing_directory_fails(tmp_path, monkeypatch):

@@ -2,8 +2,9 @@ import { ArrowLeft, CalendarPlus, Clock, Pencil, Trash2, Users } from "lucide-re
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
+import { ServiceGate } from "@/api/ServiceGate";
 import { Button, CardSection, Confirm, IconButton, Input } from "@/components/ui";
-import { today } from "@/features/diary/dates";
+import { today } from "@/lib/dates";
 
 import type { Recipe } from "./api";
 import { CareLayout, LoadState } from "./CareLayout";
@@ -72,7 +73,9 @@ function RecipeView({ recipe }: { readonly recipe: Recipe }) {
         />
       </header>
       {recipe.description ? <p className="text-muted">{recipe.description}</p> : null}
-      <PlanRecipe recipe={recipe} />
+      <ServiceGate service="planner">
+        <PlanRecipe recipe={recipe} />
+      </ServiceGate>
       <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <CardSection title="Продукты">
           {recipe.ingredients.length ? (

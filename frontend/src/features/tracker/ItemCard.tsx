@@ -18,6 +18,7 @@ import { Link } from "react-router";
 import { IconButton } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
 import { cn } from "@/lib/cn";
+import { formatShortDay } from "@/lib/dates";
 
 import { imageSrc, type TrackedItem } from "./api";
 import { CompleteDialog } from "./CompleteDialog";
@@ -33,7 +34,6 @@ import { EditItemDialog } from "./ItemForm";
 import { startMedia } from "./media";
 import { MediaPlayer } from "./MediaPlayer";
 import {
-  formatDate,
   KIND_LABELS,
   MAX_RATING,
   NEXT_STEP_LABELS,
@@ -57,8 +57,6 @@ export function ItemCard({ item, shelf }: ItemCardProps) {
   const remove = useDeleteItem();
   const addToDiary = useAddToDiary();
   const diaryConnected = useDiaryConnected();
-  const publicationsConnected = usePublicationsConnected();
-  const createDraft = useCreatePublicationDraft();
   const [cover] = item.images;
   const Icon = shelf.icon;
   const progress = progressText(item.kind, item.season, item.progress, item.progressTotal);
@@ -116,7 +114,7 @@ export function ItemCard({ item, shelf }: ItemCardProps) {
         {progress ? <p className="text-xs text-amber-200">{progress}</p> : null}
         {item.finishedAt ? (
           <p className="text-xs text-faint">
-            {shelf.statuses[item.status]} {formatDate(item.finishedAt)}
+            {shelf.statuses[item.status]} {formatShortDay(item.finishedAt)}
             {item.diaryEntryId ? (
               <BookHeart
                 aria-label="Есть запись в дневнике"
@@ -187,25 +185,7 @@ export function ItemCard({ item, shelf }: ItemCardProps) {
               <BookPlus className="size-4" />
             </IconButton>
           ) : null}
-          {item.publicationId ? (
-            <Link
-              to={`/publications/${item.publicationId}`}
-              aria-label={`Открыть заготовку поста: ${item.title}`}
-              title="Открыть заготовку поста"
-              className="inline-flex size-8 items-center justify-center rounded-md text-amber-300 hover:bg-raised"
-            >
-              <FilePen className="size-4" />
-            </Link>
-          ) : publicationsConnected && !item.imported ? (
-            <IconButton
-              label={`Создать заготовку поста: ${item.title}`}
-              disabled={createDraft.isPending}
-              className="hover:text-amber-300"
-              onClick={() => createDraft.mutate(item.id)}
-            >
-              <FilePlus2 className="size-4" />
-            </IconButton>
-          ) : null}
+          <PublicationDraftLink item={item} />
           <IconButton label={`Изменить: ${item.title}`} onClick={() => setEditing(true)}>
             <Pencil className="size-3.5" />
           </IconButton>
@@ -231,4 +211,32 @@ export function ItemCard({ item, shelf }: ItemCardProps) {
       ) : null}
     </li>
   );
+}
+
+/** Ссылка на заготовку поста или кнопка, которая её создаёт, если публикации подключены */
+function PublicationDraftLink({ item }: { readonly item: TrackedItem }) {
+  const publicationsConnected = usePublicationsConnected();
+  const createDraft = useCreatePublicationDraft();
+  if (item.publicationId) {
+    return (
+      <Link
+        to={`/publications/${item.publicationId}`}
+        aria-label={`Открыть заготовку поста: ${item.title}`}
+        title="Открыть заготовку поста"
+        className="inline-flex size-8 items-center justify-center rounded-md text-amber-300 hover:bg-raised"
+      >
+        <FilePen className="size-4" />
+      </Link>
+    );
+  }
+  return publicationsConnected && !item.imported ? (
+    <IconButton
+      label={`Создать заготовку поста: ${item.title}`}
+      disabled={createDraft.isPending}
+      className="hover:text-amber-300"
+      onClick={() => createDraft.mutate(item.id)}
+    >
+      <FilePlus2 className="size-4" />
+    </IconButton>
+  ) : null;
 }

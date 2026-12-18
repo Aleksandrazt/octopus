@@ -4,21 +4,13 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
+import { Button, Dialog, Field, Input, REQUIRED, Textarea } from "@/components/ui";
+
 import type { BitrixRef, Project, ProjectDraft } from "./api";
+import { GroupPicker } from "./BitrixGroupPicker";
 import { FolderBrowser } from "./FolderBrowser";
 import { useRepositoryInfo } from "./folderHooks";
-import { type ProjectSave, useBitrixGroups, useCreateProject, useUpdateProject } from "./hooks";
-import { BITRIX_SETUP_TITLE, isBitrixNotConfigured } from "./problems";
-import {
-  Button,
-  Dialog,
-  Field,
-  InlineNotice,
-  Input,
-  REQUIRED,
-  SearchInput,
-  Textarea,
-} from "@/components/ui";
+import { type ProjectSave, useCreateProject, useUpdateProject } from "./hooks";
 
 /** Ограничения совпадают с CreateProject в services/development/schema/project.py */
 const NAME_MAX = 200;
@@ -160,11 +152,7 @@ function ProjectForm({ project, submitLabel, onCancel, onSubmit }: ProjectFormPr
     void fillFromRepository(path);
   };
 
-  const localPathHint = info.isPending
-    ? "Читаю репозиторий…"
-    : info.data && !info.data.repository
-      ? "В этой папке нет Git-репозитория"
-      : "Путь на компьютере, где лежит клон репозитория";
+  const localPathHint = pathHint(info.isPending, info.data?.repository);
 
   const submit = handleSubmit(async (values) => {
     try {
@@ -232,73 +220,12 @@ function ProjectForm({ project, submitLabel, onCancel, onSubmit }: ProjectFormPr
   );
 }
 
-interface GroupPickerProps {
-  readonly value: ReadonlyArray<BitrixRef>;
-  readonly onChange: (groups: ReadonlyArray<BitrixRef>) => void;
-}
-
-/** Выбор проектов Битрикс24; уже связанные остаются, даже если их нет в списке портала */
-function GroupPicker({ value, onChange }: GroupPickerProps) {
-  const groups = useBitrixGroups();
-  const [search, setSearch] = useState("");
-  const selected = new Set(value.map((group) => group.id));
-  const known = new Map((groups.data ?? []).map((group) => [group.id, group]));
-  for (const group of value) if (!known.has(group.id)) known.set(group.id, group);
-  const needle = search.trim().toLocaleLowerCase("ru");
-  const options = [...known.values()].filter(
-    (group) => !needle || group.name.toLocaleLowerCase("ru").includes(needle),
-  );
-
-  const toggle = (group: BitrixRef) =>
-    onChange(
-      selected.has(group.id) ? value.filter((item) => item.id !== group.id) : [...value, group],
-    );
-
-  return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="mb-1.5 text-xs font-medium text-muted">
-        Проекты Битрикс24 {value.length ? `· выбрано ${value.length}` : ""}
-      </legend>
-      {/* Без вебхука и без связанных проектов искать не в чем */}
-      {groups.isError && !known.size ? null : (
-        <SearchInput
-          value={search}
-          onValueChange={setSearch}
-          placeholder="Найти проект"
-          aria-label="Найти проект Битрикс24"
-        />
-      )}
-      {groups.isError ? (
-        isBitrixNotConfigured(groups.error) ? (
-          <InlineNotice tone="info" title={BITRIX_SETUP_TITLE}>
-            Проекты появятся после настройки вебхука. Репозиторий можно сохранить и без них.
-          </InlineNotice>
-        ) : (
-          <InlineNotice title="Проекты не загрузились">{groups.error.message}</InlineNotice>
-        )
-      ) : null}
-      {groups.isPending ? <p className="text-xs text-muted">Загрузка проектов…</p> : null}
-      {/* Пустая рамка списка выглядит как сломанное поле, поэтому без вариантов её нет */}
-      {options.length || groups.data ? (
-        <ul className="flex max-h-48 flex-col gap-0.5 overflow-y-auto rounded-md border border-line p-1">
-          {options.map((group) => (
-            <li key={group.id}>
-              <label className="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-raised">
-                <input
-                  type="checkbox"
-                  checked={selected.has(group.id)}
-                  onChange={() => toggle(group)}
-                  className="accent-accent"
-                />
-                {group.name || `Проект ${group.id}`}
-              </label>
-            </li>
-          ))}
-          {groups.data && !options.length ? (
-            <li className="px-2 py-1 text-xs text-faint">Ничего не найдено</li>
-          ) : null}
-        </ul>
-      ) : null}
-    </fieldset>
-  );
+/** Подсказка под путём: читаем репозиторий, в папке нет Git или что вводить */
+function pathHint(reading: boolean, repository: boolean | undefined): string {
+  if (reading) {
+    return "Читаю репозиторий…";
+  }
+  return repository === false
+    ? "В этой папке нет Git-репозитория"
+    : "Путь на компьютере, где лежит клон репозитория";
 }

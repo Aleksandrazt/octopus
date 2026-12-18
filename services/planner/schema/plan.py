@@ -3,7 +3,7 @@
 """
 
 from datetime import date, datetime, time
-from typing import Annotated, Literal, Self
+from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -19,9 +19,9 @@ from pydantic import (
 from services.common.schemas.schema import BaseObject, CreatedRecord
 from services.planner.enums import Frequency, PlanSource
 
-TITLE_LENGTH = 200
-NOTES_LENGTH = 5000
-MAX_EVERY = 365
+TITLE_LENGTH: Final = 200
+NOTES_LENGTH: Final = 5000
+MAX_EVERY: Final = 365
 
 Title = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TITLE_LENGTH)

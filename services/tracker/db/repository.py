@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.common.db.links import ExternalLinks
+from services.common.db.ordering import PositionedMixin
 from services.common.db.repository import Repository
 from services.common.db.search import contains_text
 from services.tracker.enums import PlaybackState, TitleKind
@@ -20,7 +21,6 @@ from services.tracker.episodes import EpisodeNumber
 from services.tracker.models.item import TrackedImage, TrackedItem, TrackedMedia, TrackedQuote
 from services.tracker.schema.item import (
     CreateItem,
-    CreatorStats,
     ImageSlot,
     ImportedItem,
     ItemFilter,
@@ -30,6 +30,7 @@ from services.tracker.schema.item import (
     UpdateQuote,
 )
 from services.tracker.schema.media import MediaSlot, UpdateMedia
+from services.tracker.top_creators import CreatorStats
 
 IMPORT_BATCH_SIZE: Final = 1000
 
@@ -153,32 +154,30 @@ class ItemRepository(Repository[TrackedItem, UUID, CreateItem, UpdateItem, ItemF
         return statement
 
 
-class PositionedMixin:
+class ItemPartMixin(PositionedMixin):
     """
-    Место нового элемента в конце списка позиции
+    Порядок элементов внутри позиции трекера
     """
 
-    table: type[TrackedImage] | type[TrackedQuote]
-    _session: AsyncSession
-
-    async def next_position(self, item_id: UUID) -> int:
-        """
-        Место после последнего элемента позиции
-        """
-        last = await self._session.scalar(
-            select(func.max(self.table.position)).where(self.table.item_id == item_id)
-        )
-        return 0 if last is None else last + 1
+    owner = "item_id"
+    owner_key = TrackedItem.id_
 
 
 class ImageRepository(
-    PositionedMixin, Repository[TrackedImage, UUID, ImageSlot, UpdateImage, BaseModel]
+    ItemPartMixin, Repository[TrackedImage, UUID, ImageSlot, UpdateImage, BaseModel]
 ):
     """
     Репозиторий изображений позиций
     """
 
     table = TrackedImage
+
+    @override
+    async def update(self, record_id: UUID, record: UpdateImage) -> TrackedImage | None:
+        """
+        Изменить подпись; переданная position ставит изображение на это место в позиции
+        """
+        return await self.update_placed(record_id, record)
 
     async def ids_for_items(self, item_ids: Sequence[UUID]) -> list[UUID]:
         """
@@ -309,13 +308,20 @@ class MediaRepository(Repository[TrackedMedia, UUID, MediaSlot, UpdateMedia, Bas
 
 
 class QuoteRepository(
-    PositionedMixin, Repository[TrackedQuote, UUID, QuoteSlot, UpdateQuote, BaseModel]
+    ItemPartMixin, Repository[TrackedQuote, UUID, QuoteSlot, UpdateQuote, BaseModel]
 ):
     """
     Репозиторий цитат позиций
     """
 
     table = TrackedQuote
+
+    @override
+    async def update(self, record_id: UUID, record: UpdateQuote) -> TrackedQuote | None:
+        """
+        Изменить текст или источник; переданная position ставит цитату на это место
+        """
+        return await self.update_placed(record_id, record)
 
     def __init__(self, session: AsyncSession) -> None:
         """

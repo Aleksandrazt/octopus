@@ -5,14 +5,19 @@
 from collections.abc import AsyncIterable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
 from typing import Final
 from uuid import UUID, uuid4
 
 from services.common.crud import CrudService, PageSlice
 from services.common.db.transactions import Transactions
 from services.common.db.unit_of_work import UnitOfWork
-from services.common.files import MediaFiles, StoredFile, UploadRules, save_then_record
+from services.common.files import (
+    MediaFiles,
+    StoredContent,
+    StoredFile,
+    UploadRules,
+    save_then_record,
+)
 from services.common.schemas.sorting import SortField, SortSpec
 from services.museum.contracts import (
     ExhibitData,
@@ -31,7 +36,6 @@ from services.museum.schema.hall import (
     UpdateHall,
     UpdateHangedWork,
 )
-from services.museum.schema.overview import Group, Overview
 from services.museum.schema.work import (
     CreateWork,
     ImageSlot,
@@ -50,33 +54,25 @@ class WorkNotFoundError(LookupError):
     Работа не найдена
     """
 
-    def __str__(self) -> str:
-        """
-        Текст ответа API без внутренних идентификаторов
-        """
-        return "Работа не найдена"
-
 
 class HallNotFoundError(LookupError):
     """
     Зал не найден
     """
 
-    def __str__(self) -> str:
-        """
-        Текст ответа API без внутренних идентификаторов
-        """
-        return "Зал не найден"
-
 
 @dataclass(frozen=True, slots=True)
-class ImageContent:
+class CollectionOverview:
     """
-    Файл изображения и его MIME-тип
+    Коллекция в разрезах: всего работ и группы авторов, видов, тегов, веков и мест
     """
 
-    path: Path
-    content_type: str
+    total: int
+    authors: Sequence[GroupRow]
+    kinds: Sequence[GroupRow]
+    tags: Sequence[GroupRow]
+    centuries: Sequence[GroupRow]
+    places: Sequence[GroupRow]
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,13 +94,6 @@ class HallExhibition:
 
     summary: HallSummaryData
     exhibits: list[tuple[ExhibitData, WorkData]]
-
-
-def groups[KeyT](rows: Sequence[GroupRow]) -> list[Group[KeyT]]:
-    """
-    Перевести строки группировки в группы обзора
-    """
-    return [Group[KeyT](key=key, count=count, cover_image_id=cover) for key, count, cover in rows]
 
 
 def with_century(record: UpdateWork) -> StoredWorkChange:
@@ -236,7 +225,7 @@ class WorkService[Session]:
         await self._files.delete([str(image_id)])
         return True
 
-    async def image_content(self, image_id: UUID) -> ImageContent | None:
+    async def image_content(self, image_id: UUID) -> StoredContent | None:
         """
         Найти файл изображения и его тип
         """
@@ -244,24 +233,21 @@ class WorkService[Session]:
             image = await stores.images.get(image_id)
         if image is None:
             return None
-        path = self._files.path(str(image.id_))
-        if not path.is_file():
-            return None
-        return ImageContent(path=path, content_type=image.content_type)
+        return await self._files.content(str(image.id_), image.content_type)
 
-    async def overview(self) -> Overview:
+    async def overview(self) -> CollectionOverview:
         """
         Коллекция в разрезах для навигации: авторы, виды, теги, века и места
         """
         async with self._stores() as stores:
             works = stores.works
-            return Overview(
+            return CollectionOverview(
                 total=await works.count(),
-                authors=groups(await works.authors()),
-                kinds=groups(await works.kinds()),
-                tags=groups(await works.tags()),
-                centuries=groups(await works.centuries()),
-                places=groups(await works.places()),
+                authors=await works.authors(),
+                kinds=await works.kinds(),
+                tags=await works.tags(),
+                centuries=await works.centuries(),
+                places=await works.places(),
             )
 
     async def daily(self, day: date) -> WorkData | None:

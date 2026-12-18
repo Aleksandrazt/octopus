@@ -15,21 +15,22 @@ import pytest
 
 from services.backup import __main__ as cli
 from services.backup.archive import ArchiveError, extract
-from services.backup.config import FILE_SECTIONS, BackupConfigError, BackupSettings
-from services.backup.crypto import (
+from services.backup.config import BackupConfigError, BackupSettings
+from services.backup.service import BackupMountError, BackupService
+from services.common.backup_format.crypto import (
     BackupCryptoError,
     DecryptingReader,
     EncryptingWriter,
     KdfParams,
     WrongPassphraseError,
 )
-from services.backup.service import BackupMountError, BackupService
-from services.backup.storage import BackupNotFoundError, BackupStorage
-from services.db_init.config import AdminSettings
+from services.common.backup_format.storage import BackupNotFoundError, BackupStorage
+from services.common.db.admin import AdminSettings
 
 PASSPHRASE = "correct horse battery"
 FAST_KDF = KdfParams(log_n=4, r=1, p=1)
 DUMP_BYTES = b"PGDMP fake dump"
+SECTIONS = ("diary", "museum", "publications", "roadmap", "tracker")
 
 
 def encrypt(data: bytes, *, chunk_bytes: int = 8, passphrase: str = PASSPHRASE) -> bytes:
@@ -144,7 +145,7 @@ def make_stand(root: Path) -> BackupSettings:
     (secrets / "credentials_keys").write_text("k1:old-key", "utf-8")
     (secrets / ".credentials_keys.tmp").write_text("обрывок", "utf-8")
     volumes = root / "volumes"
-    for section in FILE_SECTIONS:
+    for section in SECTIONS:
         (volumes / section).mkdir(parents=True)
     (volumes / "diary" / "2026" / "12").mkdir(parents=True)
     (volumes / "diary" / "2026" / "12" / "photo.jpg").write_bytes(b"\xff\xd8 photo")
@@ -217,7 +218,7 @@ def test_restore_on_another_stand(tmp_path):
     service, _ = make_service(source, FakeDatabase())
     backup = service.create(PASSPHRASE).path
     target = make_stand(tmp_path / "target")
-    for section in FILE_SECTIONS:
+    for section in SECTIONS:
         shutil.rmtree(target.section_dir(section))
         target.section_dir(section).mkdir()
     target.backup_dir.mkdir()
@@ -317,16 +318,49 @@ def test_failed_dump_leaves_no_partial_file(tmp_path):
     assert list(settings.backup_dir.iterdir()) == []
 
 
-def test_missing_volume_stops_backup(tmp_path):
+def test_backup_takes_only_mounted_sections(tmp_path):
     """
-    Без смонтированного тома раздела копия не делается, чтобы не потерять его файлы
+    Раздел без тома не мешает копии остальных, а новый том попадает в копию без настройки
     """
     settings = make_stand(tmp_path)
-    (settings.section_dir("publications")).rmdir()
+    settings.section_dir("publications").rmdir()
+    (settings.section_dir("care") / "recipes").mkdir(parents=True)
+    (settings.section_dir("care") / "recipes" / "soup.jpg").write_bytes(b"soup")
     service, _ = make_service(settings, FakeDatabase())
 
-    with pytest.raises(BackupMountError, match="publications"):
+    created = service.create(PASSPHRASE)
+
+    assert sorted(created.manifest.sections) == ["care", "diary", "museum", "roadmap", "tracker"]
+    assert created.manifest.sections["care"].files == 1
+    assert service.verify(created.path.name, PASSPHRASE) == created.manifest
+
+
+def test_missing_secrets_volume_stops_backup(tmp_path):
+    """
+    Без тома secrets копия не делается: без паролей ролей её не восстановить
+    """
+    settings = make_stand(tmp_path)
+    shutil.rmtree(settings.secrets_dir)
+    service, _ = make_service(settings, FakeDatabase())
+
+    with pytest.raises(BackupMountError, match="secrets"):
         service.create(PASSPHRASE)
+
+
+def test_restore_requires_volumes_of_backup_sections(tmp_path):
+    """
+    Восстановление не начинается, если не смонтирован том раздела из описи копии
+    """
+    settings = make_stand(tmp_path)
+    database = FakeDatabase()
+    service, _ = make_service(settings, database)
+    name = service.create(PASSPHRASE).path.name
+    settings.section_dir("publications").rmdir()
+
+    with pytest.raises(BackupMountError, match="publications"):
+        service.restore(name, PASSPHRASE)
+
+    assert database.replaced == []
 
 
 def test_backup_name_outside_directory_is_not_resolved(tmp_path):

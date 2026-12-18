@@ -10,7 +10,7 @@ export interface ScheduleValues {
   readonly weekdays: ReadonlyArray<number>;
 }
 
-export type Schedule = Pick<RoutineDraft, "frequency" | "every" | "weekdays">;
+type Schedule = Pick<RoutineDraft, "frequency" | "every" | "weekdays">;
 
 export function weeklySchedule(weekday: number): ScheduleValues {
   return { frequency: "weekly", every: "1", weekdays: [weekday] };

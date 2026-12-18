@@ -1,10 +1,19 @@
 import { FileText, Megaphone, Plus, Trash2 } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router";
 
-import { Button, Confirm, EmptyState, IconButton, SectionHeader } from "@/components/ui";
+import {
+  Button,
+  Confirm,
+  EmptyState,
+  IconButton,
+  InlineNotice,
+  SectionHeader,
+} from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
-import { WritingTabs } from "@/features/notes/WritingTabs";
+import { WritingTabs } from "@/components/layout/WritingTabs";
+import { keysOf } from "@/lib/choices";
 import { cn } from "@/lib/cn";
+import { ignoreHandled } from "@/lib/promises";
 
 import { illustrationSrc, PUBLICATION_KINDS, type Publication, type PublicationKind } from "./api";
 import { useCreatePublication, useDeletePublication, usePublicationList } from "./hooks";
@@ -51,7 +60,7 @@ export function PublicationsPage() {
           <Button
             variant="primary"
             disabled={create.isPending}
-            onClick={() => void createDraft().catch(() => undefined)}
+            onClick={() => ignoreHandled(createDraft())}
           >
             <Plus className="size-4" />
             Новая заготовка
@@ -77,7 +86,7 @@ export function PublicationsPage() {
             ))}
           </nav>
           <nav aria-label="Статус" className="flex flex-wrap gap-1">
-            {(Object.keys(LIST_TABS) as ListTab[]).map((key) => (
+            {keysOf(LIST_TABS).map((key) => (
               <button
                 key={key}
                 type="button"
@@ -92,11 +101,7 @@ export function PublicationsPage() {
               </button>
             ))}
           </nav>
-          <PublicationList
-            tab={tab}
-            kind={kind}
-            onCreate={() => void createDraft().catch(() => undefined)}
-          />
+          <PublicationList tab={tab} kind={kind} onCreate={() => ignoreHandled(createDraft())} />
         </div>
       </div>
     </div>
@@ -126,11 +131,7 @@ function PublicationList({
     return <p className="text-muted">Загрузка…</p>;
   }
   if (isError) {
-    return (
-      <p role="alert" className="text-red-300">
-        Не удалось загрузить публикации: {error.message}
-      </p>
-    );
+    return <InlineNotice>Не удалось загрузить публикации: {error.message}</InlineNotice>;
   }
   if (!publications.length) {
     return (

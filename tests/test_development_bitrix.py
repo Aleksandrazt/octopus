@@ -9,7 +9,10 @@ import pytest
 
 from services.common.secrets import ChainedSecrets, CredentialsSecrets, EnvSecrets
 from services.development.bitrix_client import BitrixClient
+from services.development.bitrix_service import BitrixService
+from services.development.config import DevelopmentConfig
 from services.development.main import app as development_app
+from services.development.main import webhook_source
 from services.gateway.dependencies import GatewayDependencies
 from services.gateway.main import app as gateway_app
 from services.gateway.service_name import Service
@@ -67,8 +70,8 @@ async def bitrix_gateway(monkeypatch):
     ):
         monkeypatch.setattr(
             development_app.state,
-            "bitrix_client",
-            BitrixClient(bitrix_http, StaticWebhook(WEBHOOK)),
+            "bitrix_service",
+            BitrixService(BitrixClient(bitrix_http, StaticWebhook(WEBHOOK))),
             raising=False,
         )
         monkeypatch.setattr(
@@ -240,8 +243,8 @@ async def board_gateway(monkeypatch):
     ):
         monkeypatch.setattr(
             development_app.state,
-            "bitrix_client",
-            BitrixClient(bitrix_http, StaticWebhook(WEBHOOK)),
+            "bitrix_service",
+            BitrixService(BitrixClient(bitrix_http, StaticWebhook(WEBHOOK))),
             raising=False,
         )
         monkeypatch.setattr(
@@ -396,8 +399,8 @@ async def test_unconfigured_webhook_reports_code(monkeypatch, webhook):
     ):
         monkeypatch.setattr(
             development_app.state,
-            "bitrix_client",
-            BitrixClient(bitrix_http, StaticWebhook(webhook)),
+            "bitrix_service",
+            BitrixService(BitrixClient(bitrix_http, StaticWebhook(webhook))),
             raising=False,
         )
         response = await client.get("/bitrix/groups")
@@ -433,3 +436,21 @@ async def test_webhook_comes_from_credentials_before_env(monkeypatch):
         assert str(await client.webhook()) == "https://env.example/rest/7/env-token/"
     assert asked[0].url.path == "/internal/secrets/bitrix.webhook_url"
     assert asked[0].headers["Authorization"] == "Bearer development-token"
+
+
+async def test_empty_credentials_url_reads_webhook_from_env(monkeypatch):
+    """
+    Пустой CREDENTIALS_URL выключает связь с Credentials: вебхук берётся из окружения
+    """
+    monkeypatch.setenv("CREDENTIALS_URL", "")
+    monkeypatch.setenv("BITRIX_WEBHOOK_URL", WEBHOOK)
+    config = DevelopmentConfig.from_env()
+    assert config.credentials_url == ""
+
+    def credentials(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("Credentials не должен вызываться")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(credentials)) as http:
+        source = webhook_source(http, config)
+        assert isinstance(source, EnvSecrets)
+        assert str(await BitrixClient(http, source).webhook()) == WEBHOOK

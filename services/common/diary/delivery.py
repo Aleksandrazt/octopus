@@ -7,11 +7,11 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from itertools import batched
-from pathlib import Path
 from typing import Final, Protocol
 from uuid import UUID
 
 from services.common.diary.client import DiaryEntryGoneError
+from services.common.files import StoredContent
 
 logger = logging.getLogger(__name__)
 
@@ -66,11 +66,16 @@ class DiaryEntries(Protocol):
         """
         ...
 
-    async def add_photo(
-        self, entry_id: UUID, path: Path, content_type: str, caption: str | None
+    async def add_photo_content(
+        self,
+        entry_id: UUID,
+        file_name: str,
+        content: bytes,
+        content_type: str,
+        caption: str | None,
     ) -> None:
         """
-        Прикрепляет изображение к записи
+        Прикрепляет изображение из памяти к записи
         """
         ...
 
@@ -81,14 +86,14 @@ class DiaryEntries(Protocol):
         ...
 
 
-class FilePaths(Protocol):
+class FileContents(Protocol):
     """
-    Пути к файлам изображений
+    Сохранённые файлы изображений
     """
 
-    def path(self, key: str) -> Path:
+    async def content(self, key: str, content_type: str) -> StoredContent | None:
         """
-        Возвращает путь к файлу
+        Возвращает файл с типом или None, если файла нет на диске
         """
         ...
 
@@ -113,7 +118,7 @@ class DiaryDelivery:
     его проверяет отдельный запрос.
     """
 
-    def __init__(self, diary: DiaryEntries, files: FilePaths) -> None:
+    def __init__(self, diary: DiaryEntries, files: FileContents) -> None:
         """
         Сохранить клиент дневника и хранилище файлов изображений
         """
@@ -172,8 +177,10 @@ class DiaryDelivery:
         Прикрепить изображения записи; пропавший с диска файл пропускается
         """
         for image in note.images:
-            path = self._files.path(str(image.id_))
-            if not path.is_file():
+            content = await self._files.content(str(image.id_), image.content_type)
+            if content is None:
                 logger.warning("Файл изображения %s отсутствует в хранилище", image.id_)
                 continue
-            await self._diary.add_photo(entry_id, path, image.content_type, image.caption)
+            await self._diary.add_photo_content(
+                entry_id, content.path.name, await content.read(), image.content_type, image.caption
+            )

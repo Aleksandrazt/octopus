@@ -1,10 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
+
+import { useSectionMutation } from "@/api/mutations";
 
 import {
   type BitrixRef,
   type BoardFilter,
   developmentApi,
+  projectsApi,
   type ProjectDraft,
   type TaskMarks,
   type TaskQueue,
@@ -61,56 +63,36 @@ export function useBitrixGroups(enabled = true) {
 export function useProjects() {
   return useQuery({
     queryKey: developmentKeys.projects(),
-    queryFn: ({ signal }) => developmentApi.projects(signal),
+    queryFn: ({ signal }) => projectsApi.list(signal),
   });
-}
-
-function useInvalidateProjects() {
-  const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: developmentKeys.projects() });
 }
 
 /** Создаёт репозиторий и сразу задаёт связанные проекты Битрикс24 */
 export function useCreateProject() {
-  const invalidate = useInvalidateProjects();
-  return useMutation({
-    mutationFn: async ({ draft, groups }: ProjectSave) => {
-      const id = await developmentApi.createProject(draft);
-      if (groups.length) await developmentApi.setBitrixGroups(id, groups);
+  return useSectionMutation(
+    async ({ draft, groups }: ProjectSave) => {
+      const id = await projectsApi.create(draft);
+      if (groups.length) await projectsApi.setBitrixGroups(id, groups);
       return id;
     },
-    onSuccess: async () => {
-      toast.success("Репозиторий добавлен");
-      await invalidate();
-    },
-    onError: (error) => toast.error(error.message),
-  });
+    { invalidate: developmentKeys.projects(), success: "Репозиторий добавлен" },
+  );
 }
 
 export function useUpdateProject(id: string) {
-  const invalidate = useInvalidateProjects();
-  return useMutation({
-    mutationFn: async ({ draft, groups }: ProjectSave) => {
-      await developmentApi.updateProject(id, draft);
-      await developmentApi.setBitrixGroups(id, groups);
+  return useSectionMutation(
+    async ({ draft, groups }: ProjectSave) => {
+      await projectsApi.update(id, draft);
+      await projectsApi.setBitrixGroups(id, groups);
     },
-    onSuccess: async () => {
-      toast.success("Изменения сохранены");
-      await invalidate();
-    },
-    onError: (error) => toast.error(error.message),
-  });
+    { invalidate: developmentKeys.projects(), success: "Изменения сохранены" },
+  );
 }
 
 export function useDeleteProject() {
-  const invalidate = useInvalidateProjects();
-  return useMutation({
-    mutationFn: (id: string) => developmentApi.deleteProject(id),
-    onSuccess: async () => {
-      toast.success("Репозиторий удалён из приложения");
-      await invalidate();
-    },
-    onError: (error) => toast.error(error.message),
+  return useSectionMutation((id: string) => projectsApi.remove(id), {
+    invalidate: developmentKeys.projects(),
+    success: "Репозиторий удалён из приложения",
   });
 }
 
@@ -133,24 +115,22 @@ export function useTaskMarks(): { readonly marks: TaskMarks; readonly failed: bo
 
 /** Отметка меняется в списке сразу, при ошибке возвращается прежняя */
 export function useSetTaskMark() {
-  const queryClient = useQueryClient();
   const key = developmentKeys.taskMarks();
-  return useMutation({
-    mutationFn: ({ taskId, queue }: { taskId: number; queue: TaskQueue | null }) =>
-      developmentApi.setTaskMark(taskId, queue),
-    onMutate: async ({ taskId, queue }) => {
-      await queryClient.cancelQueries({ queryKey: key });
-      const previous = queryClient.getQueryData<TaskMarks>(key);
-      const next = new Map(previous);
-      if (queue === null) next.delete(taskId);
-      else next.set(taskId, queue);
-      queryClient.setQueryData<TaskMarks>(key, next);
-      return { previous };
-    },
-    onError: (error, _variables, context) => {
-      queryClient.setQueryData(key, context?.previous);
-      toast.error(error.message);
-    },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
-  });
+  return useSectionMutation(
+    ({ taskId, queue }: TaskMarkChange) => developmentApi.setTaskMark(taskId, queue),
+    { invalidate: key, optimistic: { queryKey: key, update: markTask } },
+  );
+}
+
+interface TaskMarkChange {
+  readonly taskId: number;
+  readonly queue: TaskQueue | null;
+}
+
+/** Отметки после смены очереди задачи; queue = null снимает отметку */
+function markTask(marks: TaskMarks | undefined, { taskId, queue }: TaskMarkChange): TaskMarks {
+  const next = new Map(marks);
+  if (queue === null) next.delete(taskId);
+  else next.set(taskId, queue);
+  return next;
 }

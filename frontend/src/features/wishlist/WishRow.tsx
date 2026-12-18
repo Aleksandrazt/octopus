@@ -4,10 +4,11 @@ import { useState } from "react";
 import { IconButton } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
 import { cn } from "@/lib/cn";
+import { formatShortDay } from "@/lib/dates";
 
 import type { Wish } from "./api";
 import { useChangeStatus, useDeleteWish } from "./hooks";
-import { formatDate, formatMoney, linkHost, PRIORITY_VIEWS, STATUS_LABELS } from "./options";
+import { formatMoney, linkHost, PRIORITY_VIEWS, STATUS_LABELS } from "./options";
 import { EditWishDialog } from "./WishForm";
 
 /** Строка покупки: приоритет, название со ссылкой, категория, цена и быстрые действия */
@@ -62,11 +63,11 @@ export function WishRow({ wish }: { readonly wish: Wish }) {
           ) : null}
           {wish.targetDate ? (
             <span className="inline-flex items-center gap-1">
-              <CalendarClock className="size-3" />к {formatDate(wish.targetDate)}
+              <CalendarClock className="size-3" />к {formatShortDay(wish.targetDate)}
             </span>
           ) : null}
           {wish.status === "purchased" && wish.purchasedAt ? (
-            <span>куплено {formatDate(wish.purchasedAt)}</span>
+            <span>куплено {formatShortDay(wish.purchasedAt)}</span>
           ) : null}
         </div>
       </div>

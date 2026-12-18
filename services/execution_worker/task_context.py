@@ -14,12 +14,13 @@ from pydantic import JsonValue
 
 from services.common.schemas.task import Task
 from services.execution_worker.config import WorkerConfig
+from services.execution_worker.env_set_contract import EnvSetStore
 from services.execution_worker.git_cli import GitOperationError
 from services.execution_worker.git_input import required_uuid
 from services.execution_worker.projects import ProjectResolver
 
-CONFIRMED_KEY = "confirmed"
-REPOSITORY_KEY = "repository"
+CONFIRMED_KEY: Final = "confirmed"
+REPOSITORY_KEY: Final = "repository"
 
 
 class RepositoryLocks:
@@ -47,12 +48,16 @@ class RepositoryLocks:
 class TaskContext:
     """
     Предоставляет обработчику команду, настройки и доступ к репозиторию по запросу
+
+    env_sets — хранилище наборов env; без него задачи наборов отвечают, что Worker не
+    подключён к Credentials.
     """
 
     task: Task
     config: WorkerConfig
     resolver: ProjectResolver
     write_locks: RepositoryLocks
+    env_sets: EnvSetStore | None = None
     # Репозиторий ищется через Development один раз за задачу
     _resolved: dict[str, Path] = field(default_factory=dict, repr=False)
 

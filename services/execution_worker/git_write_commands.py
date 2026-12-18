@@ -24,7 +24,7 @@ DEFAULT_REMOTE: Final = "origin"
 REMOTE_NAME: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 FORCE_KEYS: Final = frozenset({"force", "force_with_lease", "force_if_includes"})
 
-IN_PROGRESS_MARKERS = (
+IN_PROGRESS_MARKERS: Final = (
     "CHERRY_PICK_HEAD",
     "REVERT_HEAD",
     "rebase-merge",
@@ -215,7 +215,7 @@ class WriteCommand:
         return ["stash", action, "--quiet", ref]
 
 
-BUILDERS: dict[GitAction, Callable[[WriteCommand], list[str]]] = {
+BUILDERS: Final[dict[GitAction, Callable[[WriteCommand], list[str]]]] = {
     GitAction.BRANCH_CREATE: WriteCommand.create_branch,
     GitAction.SWITCH: WriteCommand.switch_branch,
     GitAction.BRANCH_DELETE: WriteCommand.delete_branch,

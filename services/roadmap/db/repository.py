@@ -7,13 +7,14 @@ from typing import Final, cast
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, and_, delete, select
+from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.common.db.ordering import next_position
 from services.common.db.repository import Repository
 from services.roadmap.contracts import Images, RoadmapStores, Tasks
 from services.roadmap.models.plan import Task, TaskImage
-from services.roadmap.schema import CreateTask, UpdateTask
+from services.roadmap.schema import CreateTask, ImageSlot, UpdateTask
 
 POSITION: Final = "position"
 
@@ -98,16 +99,12 @@ class TaskRepository(Repository[Task, UUID, CreateTask, UpdateTask, BaseModel]):
         return await self._session.get(Task, record_id, with_for_update=True) is not None
 
 
-class ImageRepository:
+class ImageRepository(Repository[TaskImage, UUID, ImageSlot, BaseModel, BaseModel]):
     """
     Скриншоты записей в порядке добавления
     """
 
-    def __init__(self, session: AsyncSession) -> None:
-        """
-        Запомнить сессию транзакции
-        """
-        self._session = session
+    table = TaskImage
 
     async def all(self) -> list[TaskImage]:
         """
@@ -115,12 +112,6 @@ class ImageRepository:
         """
         statement = select(TaskImage).order_by(TaskImage.task_id, TaskImage.position)
         return list(await self._session.scalars(statement))
-
-    async def get(self, image_id: UUID) -> TaskImage | None:
-        """
-        Скриншот по id
-        """
-        return await self._session.get(TaskImage, image_id)
 
     async def of_task(self, task_id: UUID) -> Sequence[TaskImage]:
         """
@@ -131,31 +122,18 @@ class ImageRepository:
         )
         return list(await self._session.scalars(statement))
 
-    async def add(
-        self, image_id: UUID, task_id: UUID, content_type: str, size: int, position: int
-    ) -> None:
+    async def next_position(self, task_id: UUID) -> int:
         """
-        Записать скриншот
+        Место после последнего скриншота записи: удалённые не освобождают занятые места
         """
-        self._session.add(
-            TaskImage(
-                id_=image_id,
-                task_id=task_id,
-                content_type=content_type,
-                size=size,
-                position=position,
-            )
-        )
-        await self._session.flush()
+        last = select(func.max(TaskImage.position)).where(TaskImage.task_id == task_id)
+        return await next_position(self._session, last)
 
     async def delete(self, image_id: UUID) -> bool:
         """
         Удалить скриншот
         """
-        result = await self._session.execute(
-            delete(TaskImage).where(TaskImage.id_ == image_id).returning(TaskImage.id_)
-        )
-        return result.scalar_one_or_none() is not None
+        return await self.delete_many([image_id]) > 0
 
 
 def roadmap_stores(session: AsyncSession) -> RoadmapStores:

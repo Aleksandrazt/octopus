@@ -2,7 +2,16 @@ import { Archive, CalendarCheck, NotebookPen } from "lucide-react";
 import { useState } from "react";
 
 import { SECTIONS } from "@/app/sections";
-import { Button, Chip, EmptyState, NoResults, SearchInput, SectionHeader } from "@/components/ui";
+import { WritingTabs } from "@/components/layout/WritingTabs";
+import {
+  Button,
+  Chip,
+  EmptyState,
+  InlineNotice,
+  NoResults,
+  SearchInput,
+  SectionHeader,
+} from "@/components/ui";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 import { NOTE_KINDS, type Note, type NoteFilter, type NoteKind } from "./api";
@@ -13,7 +22,6 @@ import { NoteEditor } from "./NoteEditor";
 import { KIND_VIEWS } from "./options";
 import { placeParam, useNoteParams } from "./params";
 import { QuickCapture } from "./QuickCapture";
-import { WritingTabs } from "./WritingTabs";
 
 const SEARCH_DELAY_MS = 300;
 
@@ -143,11 +151,7 @@ function NoteList({ filter, onOpen, onTag, onReset }: NoteListProps) {
     return <p className="text-muted">Загрузка…</p>;
   }
   if (isError) {
-    return (
-      <p role="alert" className="text-red-300">
-        Не удалось загрузить заметки: {error.message}
-      </p>
-    );
+    return <InlineNotice>Не удалось загрузить заметки: {error.message}</InlineNotice>;
   }
   if (!notes.length) {
     if (filter.search || filter.tag || filter.kinds?.length || filter.dayPlan) {

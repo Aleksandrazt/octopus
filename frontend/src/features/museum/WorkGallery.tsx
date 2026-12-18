@@ -1,0 +1,129 @@
+import { ImagePlus, Star, Trash2 } from "lucide-react";
+import { useId, useState } from "react";
+
+import { buttonClassName, IconButton } from "@/components/ui";
+import { cn } from "@/lib/cn";
+
+import type { Work, WorkImage } from "./api";
+import { ArtworkImage } from "./Artwork";
+import { useAddImages, useDeleteImage, useMakeCover } from "./hooks";
+
+/** Изображение крупно и полоса миниатюр: обложка, детали, табличка */
+export function Gallery({ work }: { readonly work: Work }) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = work.images.find((image) => image.id === selectedId) ?? work.images[0];
+  return (
+    <section aria-label="Изображения" className="flex flex-col gap-3">
+      <figure className="rounded-xl border border-line bg-black/40 p-4">
+        <ArtworkImage
+          imageId={selected?.id ?? null}
+          alt={selected?.caption ?? work.title}
+          fit="contain"
+          className="max-h-[70vh] min-h-64 w-full"
+        />
+        {selected?.caption ? (
+          <figcaption className="mt-2 text-center text-sm text-muted">
+            {selected.caption}
+          </figcaption>
+        ) : null}
+      </figure>
+      <ul className="flex flex-wrap gap-2">
+        {work.images.map((image, index) => (
+          <Thumbnail
+            key={image.id}
+            image={image}
+            isCover={index === 0}
+            selected={image.id === selected?.id}
+            onSelect={() => setSelectedId(image.id)}
+          />
+        ))}
+        <li>
+          <AddImages workId={work.id} />
+        </li>
+      </ul>
+    </section>
+  );
+}
+
+interface ThumbnailProps {
+  readonly image: WorkImage;
+  readonly isCover: boolean;
+  readonly selected: boolean;
+  readonly onSelect: () => void;
+}
+
+function Thumbnail({ image, isCover, selected, onSelect }: ThumbnailProps) {
+  const makeCover = useMakeCover();
+  const remove = useDeleteImage();
+  const label = image.caption ?? (isCover ? "Обложка" : "Изображение");
+  return (
+    <li className="group relative">
+      <button
+        type="button"
+        aria-label={`Показать: ${label}`}
+        aria-pressed={selected}
+        onClick={onSelect}
+        className={cn(
+          "block size-20 overflow-hidden rounded-lg border-2 border-transparent",
+          selected && "border-amber-300",
+        )}
+      >
+        <ArtworkImage imageId={image.id} alt={label} className="size-full" />
+      </button>
+      <span className="absolute top-1 right-1 flex gap-0.5 opacity-100 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
+        {isCover ? null : (
+          <IconButton
+            label="Сделать обложкой"
+            size="sm"
+            className="bg-black/60 text-white"
+            onClick={() => makeCover.mutate(image.id)}
+          >
+            <Star className="size-3" />
+          </IconButton>
+        )}
+        <IconButton
+          label="Удалить изображение"
+          size="sm"
+          className="bg-black/60 text-white"
+          onClick={() => remove.mutate(image.id)}
+        >
+          <Trash2 className="size-3" />
+        </IconButton>
+      </span>
+    </li>
+  );
+}
+
+function AddImages({ workId }: { readonly workId: string }) {
+  const inputId = useId();
+  const add = useAddImages(workId);
+  return (
+    <label
+      htmlFor={inputId}
+      className={cn(
+        buttonClassName({}),
+        "size-20 cursor-pointer flex-col justify-center text-xs",
+        add.isPending && "opacity-60",
+      )}
+    >
+      <ImagePlus className="size-5" />
+      {add.isPending ? "Загрузка…" : "Добавить"}
+      <input
+        id={inputId}
+        type="file"
+        accept="image/jpeg,image/png,image/gif,image/webp"
+        multiple
+        className="sr-only"
+        aria-label="Добавить изображения"
+        disabled={add.isPending}
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = "";
+          if (files.length) {
+            add.mutate(files);
+          }
+        }}
+      />
+    </label>
+  );
+}

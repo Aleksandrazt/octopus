@@ -18,7 +18,7 @@ import { KIND_VIEWS, kindView } from "./kinds";
 
 const SEARCH_DELAY_MS = 300;
 /** Отступ строки под кнопки быстрого копирования, по их числу */
-const ACTIONS_PADDING = { 1: "pr-11", 2: "pr-20", 3: "pr-28" } as const;
+const ACTIONS_PADDING = ["pr-11", "pr-20", "pr-28"] as const;
 const ALL_GROUPS = "";
 /** Колонка со списком записей: поиск, фильтры по группе и виду, подгрузка страниц */
 export function SecretList({
@@ -174,10 +174,16 @@ function GroupTitle({ title, count, collapsed, onToggle, onCreate }: GroupTitleP
   );
 }
 
+/** Кнопки значения есть всегда, логина и быстрого поля — когда они заполнены */
+function actionsPadding(secret: Secret): string {
+  if (secret.username && quickFieldValue(secret)) {
+    return ACTIONS_PADDING[2];
+  }
+  return secret.username || quickFieldValue(secret) ? ACTIONS_PADDING[1] : ACTIONS_PADDING[0];
+}
+
 function SecretRow({ secret }: { readonly secret: Secret }) {
-  const actions = (1 +
-    Number(Boolean(secret.username)) +
-    Number(Boolean(quickFieldValue(secret)))) as keyof typeof ACTIONS_PADDING;
+  const padding = actionsPadding(secret);
   return (
     <li className="group relative">
       <NavLink
@@ -185,7 +191,7 @@ function SecretRow({ secret }: { readonly secret: Secret }) {
         className={({ isActive }) =>
           cn(
             "flex items-center gap-3 rounded-lg py-2 pl-2 hover:bg-raised",
-            ACTIONS_PADDING[actions],
+            padding,
             isActive && "bg-raised ring-1 ring-white/10",
           )
         }

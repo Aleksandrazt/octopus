@@ -2,35 +2,31 @@
 Клиент раздела «Здоровье и уход»: день ухода, отметка приёма и рецепты
 """
 
-from collections.abc import Mapping
 from datetime import date, time
 from http import HTTPStatus
-from typing import Any, Final
+from typing import Final
 
-from services.common.service_client import ServiceClient
-from services.telegram.contracts import Place, SectionUnavailableError
+from services.telegram.contracts import Place
+from services.telegram.models import CARE_DAY, RECIPE, TITLED_LIST, CareDay, Recipe
+from services.telegram.section_client import SectionClient
 
 RECIPES_PATH: Final = "/care/recipes"
 # Столько рецептов помещается кнопками в одно сообщение
 RECIPES_LIMIT: Final = 50
 
 
-class HttpCare(ServiceClient):
+class HttpCare(SectionClient):
     """
     Здоровье и уход через API сервиса Care
     """
 
     service_name = "Здоровье и уход"
-    unavailable_error = SectionUnavailableError
 
-    async def day(self, day: date) -> Mapping[str, Any]:
+    async def day(self, day: date) -> CareDay:
         """
         Уход за кожей утром и вечером и приёмы лекарств с отметками
         """
-        body = (await self._send("GET", f"/care/days/{day.isoformat()}")).json()
-        if not isinstance(body, dict):
-            raise SectionUnavailableError(f"{self.service_name} прислал непонятный ответ")
-        return body
+        return self._parsed(CARE_DAY, await self._send("GET", f"/care/days/{day.isoformat()}"))
 
     async def mark(self, medicine_id: str, day: date, dose_time: time, taken: bool) -> bool:
         """
@@ -48,19 +44,12 @@ class HttpCare(ServiceClient):
         """
         Рецепты по алфавиту
         """
-        response = await self._send(
-            "GET", RECIPES_PATH, params={"sort_by": "title", "limit": RECIPES_LIMIT}
-        )
-        items = response.json().get("items")
-        if not isinstance(items, list):
-            raise SectionUnavailableError(f"{self.service_name} прислал непонятный ответ")
-        return [Place(str(item["id_"]), item["title"]) for item in items]
+        params = {"sort_by": "title", "limit": RECIPES_LIMIT}
+        items = await self._items(TITLED_LIST, RECIPES_PATH, params)
+        return [Place(item["id_"], item["title"]) for item in items]
 
-    async def recipe(self, recipe_id: str) -> Mapping[str, Any] | None:
+    async def recipe(self, recipe_id: str) -> Recipe | None:
         """
         Рецепт с продуктами и шагами или None, если его нет
         """
-        response = await self._send(
-            "GET", f"{RECIPES_PATH}/{recipe_id}", expected=(HTTPStatus.NOT_FOUND,)
-        )
-        return None if response.status_code == HTTPStatus.NOT_FOUND else response.json()
+        return await self._found(RECIPE, f"{RECIPES_PATH}/{recipe_id}")

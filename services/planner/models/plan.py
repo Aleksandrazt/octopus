@@ -89,8 +89,8 @@ class Routine(Base):
     )
 
 
-DIARY_REMINDER_INDEX = "uq_items_diary_reminder_day"
-DIARY_REMINDER_WHERE = "source = 'diary'"
+DIARY_REMINDER_INDEX: Final = "uq_items_diary_reminder_day"
+DIARY_REMINDER_WHERE: Final = "source = 'diary'"
 
 
 class PlanItem(Base):

@@ -3,7 +3,7 @@
  * Выбор папки есть в Chrome и Edge; в остальных браузерах файл скачивается
  */
 
-export type PermissionMode = "read" | "readwrite";
+type PermissionMode = "read" | "readwrite";
 
 export interface DirectoryHandle extends FileSystemDirectoryHandle {
   queryPermission?: (options: { mode: PermissionMode }) => Promise<PermissionState>;
@@ -21,7 +21,7 @@ type ShowDirectoryPicker = (options?: DirectoryPickerOptions) => Promise<Directo
 export function directoryPicker(): ShowDirectoryPicker | undefined {
   const picker: unknown = Reflect.get(window, "showDirectoryPicker");
   return typeof picker === "function"
-    ? (options) => Reflect.apply(picker, window, [options]) as Promise<DirectoryHandle>
+    ? (options): Promise<DirectoryHandle> => Reflect.apply(picker, window, [options])
     : undefined;
 }
 
@@ -49,7 +49,7 @@ async function withStore<T>(
   try {
     return await new Promise<T | undefined>((resolve, reject) => {
       const request = action(db.transaction(STORE, mode).objectStore(STORE));
-      request.onsuccess = () => resolve(request.result as T | undefined);
+      request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error ?? new Error("IndexedDB недоступна"));
     });
   } finally {

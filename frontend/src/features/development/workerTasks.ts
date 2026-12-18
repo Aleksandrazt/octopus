@@ -25,12 +25,12 @@ const WAIT_LIMIT_MS = 5 * 60_000;
 export function pause(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
-      reject(signal.reason as Error);
+      reject(signal.reason);
       return;
     }
     const abort = () => {
       clearTimeout(timer);
-      reject(signal?.reason as Error);
+      reject(signal?.reason);
     };
     // Слушатель снимается после паузы, иначе за долгий опрос они копятся на сигнале
     const timer = setTimeout(() => {
@@ -41,7 +41,7 @@ export function pause(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-export interface WorkerTaskOptions {
+interface WorkerTaskOptions {
   readonly signal?: AbortSignal;
   /** Для тестов: опрос без пауз */
   readonly intervalMs?: number;

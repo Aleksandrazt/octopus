@@ -1,12 +1,7 @@
 import { z } from "zod";
 
+import { CrudClient } from "@/api/crud";
 import { gateway } from "@/api/gateway";
-import {
-  createdRecordSchema,
-  cursorPageSchema,
-  deletedRecordsSchema,
-  operationStatusSchema,
-} from "@/api/common";
 import type { HttpClient } from "@/api/http";
 import type { ServiceName } from "@/api/services";
 
@@ -32,7 +27,7 @@ export function kindHasValue(kind: SecretKind): boolean {
 /** Открытое доп. поле записи: модель API, строка подключения, хост */
 const secretFieldSchema = z.object({ name: z.string(), value: z.string() });
 
-export type SecretField = z.output<typeof secretFieldSchema>;
+type SecretField = z.output<typeof secretFieldSchema>;
 
 const secretSchema = z
   .object({
@@ -60,18 +55,14 @@ const secretSchema = z
 
 export type Secret = z.output<typeof secretSchema>;
 
-const secretPageSchema = cursorPageSchema(secretSchema);
-
-export type SecretPage = z.output<typeof secretPageSchema>;
-
 const revealedSchema = z.object({ value: z.string() });
 
 const groupsSchema = z.array(z.object({ name: z.string(), count: z.number().int() }));
 
-export type SecretGroup = z.output<typeof groupsSchema>[number];
+type SecretGroup = z.output<typeof groupsSchema>[number];
 
 /** Формат файла экспорта и импорта, совпадает с SecretsExport в services/credentials */
-export const EXPORT_FORMAT = "octopus.credentials";
+const EXPORT_FORMAT = "octopus.credentials";
 const EXPORT_VERSION = 1;
 
 const exportedSecretSchema = z.object({
@@ -137,10 +128,12 @@ const PAGE_SIZE = 50;
 const BASE_PATH = "/credentials";
 
 /** Клиент маршрутов /credentials в Gateway */
-export class CredentialsApi {
-  constructor(private readonly client: HttpClient) {}
+export class CredentialsApi extends CrudClient<Secret, NewSecret, SecretChanges> {
+  constructor(client: HttpClient) {
+    super(client, BASE_PATH, secretSchema);
+  }
 
-  list(filter: SecretFilter, cursor?: string, signal?: AbortSignal): Promise<SecretPage> {
+  list(filter: SecretFilter, cursor?: string, signal?: AbortSignal) {
     const query = {
       search: filter.search || undefined,
       kind: filter.kind,
@@ -149,30 +142,12 @@ export class CredentialsApi {
       limit: PAGE_SIZE,
       sort_by: "name",
     };
-    return this.client.get(BASE_PATH, secretPageSchema, { query, signal });
-  }
-
-  read(id: string, signal?: AbortSignal): Promise<Secret> {
-    return this.client.get(`${BASE_PATH}/${id}`, secretSchema, { signal });
-  }
-
-  create(secret: NewSecret): Promise<string> {
-    return this.client.post(BASE_PATH, createdRecordSchema, { body: toPayload(secret) });
-  }
-
-  /** Сервис отвечает служебным статусом без записи; свежие данные читает read */
-  update(id: string, changes: SecretChanges): Promise<void> {
-    const body = toPayload(changes);
-    return this.client.patch(`${BASE_PATH}/${id}`, operationStatusSchema, { body });
+    return this.page(query, signal);
   }
 
   async reveal(id: string): Promise<string> {
     const { value } = await this.client.post(`${BASE_PATH}/${id}/reveal`, revealedSchema);
     return value;
-  }
-
-  remove(ids: ReadonlyArray<string>): Promise<number> {
-    return this.client.post(`${BASE_PATH}/bulk-delete`, deletedRecordsSchema, { body: ids });
   }
 
   groups(signal?: AbortSignal): Promise<ReadonlyArray<SecretGroup>> {
@@ -186,6 +161,11 @@ export class CredentialsApi {
 
   importFile(file: SecretsFile): Promise<ImportResult> {
     return this.client.post(`${BASE_PATH}/import`, importResultSchema, { body: file });
+  }
+
+  /** Сервис отвечает на PATCH служебным статусом без записи; свежие данные читает get */
+  protected override toPayload(fields: SecretChanges) {
+    return toPayload(fields);
   }
 }
 

@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from services.roadmap.schema import CreateTask, UpdateTask
+from services.roadmap.schema import CreateTask, ImageSlot, UpdateTask
 
 
 class TaskData(Protocol):
@@ -93,11 +93,15 @@ class Images(Protocol):
         """
         ...
 
-    async def add(
-        self, image_id: UUID, task_id: UUID, content_type: str, size: int, position: int
-    ) -> None:
+    async def create(self, record: ImageSlot) -> ImageData:
         """
-        Записывает скриншот на место position
+        Записывает скриншот на его место
+        """
+        ...
+
+    async def next_position(self, task_id: UUID) -> int:
+        """
+        Возвращает место для нового скриншота в конце записи
         """
         ...
 

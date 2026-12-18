@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field, Input } from "@/components/ui/Field";
+import { ignoreHandled } from "@/lib/promises";
 
 import type { Publication } from "./api";
 import { usePublish, usePublicationsDiaryConnected } from "./hooks";
@@ -46,7 +47,7 @@ export function PublishDialog({ publication, flush, onClose }: PublishDialogProp
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          void submit().catch(() => undefined);
+          ignoreHandled(submit());
         }}
       >
         <Field

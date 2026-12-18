@@ -17,7 +17,6 @@ from services.common.diary.client import HttpDiary
 from services.common.diary.delivery import DiaryDelivery
 from services.common.files import LocalFileStorage
 from services.diary.main import app as diary_app
-from services.publications.html_text import html_to_text
 from services.publications.main import app, publication_stores
 from services.publications.publication_policy import needs_snapshot
 from services.publications.publish_service import PublishService, published_at
@@ -26,20 +25,6 @@ from tests.postgres import migrate_service
 NOW = datetime(2026, 12, 9, 12, tzinfo=UTC)
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 TEXT = "<p>Привет, <b>мир</b></p>"
-
-
-def test_html_to_text_keeps_paragraphs_and_lists():
-    """
-    Перевести разметку редактора в абзацы, переносы строк и пункты списка
-    """
-    html = (
-        "<h2>Итоги</h2><p>Первая строка<br>вторая &amp; третья</p>"
-        "<ul><li><p>один</p></li><li><p>два</p></li></ul><blockquote><p>цитата</p></blockquote>"
-    )
-    assert (
-        html_to_text(html) == "Итоги\n\nПервая строка\nвторая & третья\n\n• один\n• два\n\nцитата"
-    )
-    assert html_to_text("<p>a</p><p></p><p>b</p>") == "a\n\nb"
 
 
 @dataclass

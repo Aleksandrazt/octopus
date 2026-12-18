@@ -4,15 +4,16 @@
 
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
-from http import HTTPStatus
 from typing import Any, Final
 
 import httpx
 
-from services.common.service_client import ServiceClient
 from services.telegram.contracts import Download, SectionUnavailableError
 from services.telegram.files import upload_name
+from services.telegram.models import TRACKER_ITEM, TRACKER_ITEMS, TrackerItem
+from services.telegram.section_client import SectionClient
 
+ITEMS_PATH: Final = "/tracker/items"
 IN_PROGRESS: Final = "in_progress"
 PAGE_LIMIT: Final = 100
 DEFAULT_IMAGE_TYPE: Final = "image/jpeg"
@@ -22,84 +23,58 @@ MEDIA_READ_SECONDS: Final = 60
 UPLOAD_SECONDS: Final = 60
 
 
-class HttpTracker(ServiceClient):
+class HttpTracker(SectionClient):
     """
     Трекер через API сервиса Tracker
     """
 
     service_name = "Трекер"
-    unavailable_error = SectionUnavailableError
 
-    async def in_progress(self) -> list[Mapping[str, Any]]:
+    async def in_progress(self) -> list[TrackerItem]:
         """
         Позиции в процессе, сначала недавно изменённые
         """
-        response = await self._send(
-            "GET",
-            "/tracker/items",
-            params={
-                "status": IN_PROGRESS,
-                "sort_by": "updated_at",
-                "direction": "desc",
-                "limit": PAGE_LIMIT,
-            },
-        )
-        items = response.json().get("items")
-        if not isinstance(items, list):
-            raise SectionUnavailableError(f"{self.service_name} прислал непонятный ответ")
-        return items
+        params = {
+            "status": IN_PROGRESS,
+            "sort_by": "updated_at",
+            "direction": "desc",
+            "limit": PAGE_LIMIT,
+        }
+        return await self._items(TRACKER_ITEMS, ITEMS_PATH, params)
 
-    async def item(self, item_id: str) -> Mapping[str, Any] | None:
+    async def item(self, item_id: str) -> TrackerItem | None:
         """
         Позиция с кадрами, файлами и цитатами
         """
-        response = await self._send(
-            "GET", f"/tracker/items/{item_id}", expected=(HTTPStatus.NOT_FOUND,)
-        )
-        return None if response.status_code == HTTPStatus.NOT_FOUND else response.json()
+        return await self._found(TRACKER_ITEM, f"{ITEMS_PATH}/{item_id}")
 
     async def set_progress(self, item_id: str, progress: int) -> bool:
         """
         Записать прогресс числом, а не прибавкой: повторное нажатие ничего не сдвинет
         """
-        response = await self._send(
-            "PATCH",
-            f"/tracker/items/{item_id}",
-            json={"progress": progress},
-            expected=(HTTPStatus.NOT_FOUND,),
+        return await self._exists_after(
+            "PATCH", f"{ITEMS_PATH}/{item_id}", json={"progress": progress}
         )
-        return response.status_code != HTTPStatus.NOT_FOUND
 
     async def add(self, fields: Mapping[str, Any]) -> str:
         """
         Добавить позицию и вернуть её id
         """
-        response = await self._send("POST", "/tracker/items", json=dict(fields))
-        return response.json()["id"]
+        return await self._created(ITEMS_PATH, json=dict(fields))
 
     async def update(self, item_id: str, fields: Mapping[str, Any]) -> bool:
         """
         Изменить поля позиции; False, если позиции нет
         """
-        response = await self._send(
-            "PATCH",
-            f"/tracker/items/{item_id}",
-            json=dict(fields),
-            expected=(HTTPStatus.NOT_FOUND,),
-        )
-        return response.status_code != HTTPStatus.NOT_FOUND
+        return await self._exists_after("PATCH", f"{ITEMS_PATH}/{item_id}", json=dict(fields))
 
     async def add_quote(self, item_id: str, text: str) -> bool:
         """
         Добавить цитату в конец позиции; False, если позиции нет
         """
-        response = await self._send(
-            "POST",
-            f"/tracker/items/{item_id}/quotes",
-            json={"text": text},
-            expected=(HTTPStatus.NOT_FOUND,),
+        return await self._exists_after(
+            "POST", f"{ITEMS_PATH}/{item_id}/quotes", json={"text": text}
         )
-        return response.status_code != HTTPStatus.NOT_FOUND
 
     async def add_image(
         self, item_id: str, content: bytes, content_type: str, caption: str | None
@@ -107,22 +82,19 @@ class HttpTracker(ServiceClient):
         """
         Прикрепить кадр; такой же кадр трекер не дублирует. False, если позиции нет
         """
-        response = await self._send(
+        return await self._exists_after(
             "POST",
-            f"/tracker/items/{item_id}/images",
+            f"{ITEMS_PATH}/{item_id}/images",
             files={"file": (upload_name(content_type), content, content_type)},
             data={"caption": caption} if caption else {},
             timeout=UPLOAD_SECONDS,
-            expected=(HTTPStatus.NOT_FOUND,),
         )
-        return response.status_code != HTTPStatus.NOT_FOUND
 
     async def delete(self, item_id: str) -> bool:
         """
         Удалить позицию; повторное удаление сообщает, что её уже нет
         """
-        response = await self._send("POST", "/tracker/items/bulk-delete", json=[item_id])
-        return bool(response.json().get("deleted"))
+        return await self._bulk_delete(ITEMS_PATH, item_id)
 
     async def image(self, image_id: str) -> tuple[bytes, str]:
         """

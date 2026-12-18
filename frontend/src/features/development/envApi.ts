@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { createdRecordSchema, deletedRecordsSchema, operationStatusSchema } from "@/api/common";
+import { CrudClient } from "@/api/crud";
 import { gateway } from "@/api/gateway";
 import type { HttpClient } from "@/api/http";
 
@@ -47,7 +47,7 @@ const applySchema = z
   })
   .transform((result) => ({ ...result, previousKeys: result.previous_keys }));
 
-export type ApplyResult = z.output<typeof applySchema>;
+type ApplyResult = z.output<typeof applySchema>;
 
 const missingSchema = z.object({ key: z.string() }).passthrough();
 const comparisonSchema = z
@@ -94,33 +94,36 @@ export interface EnvSetDraft {
 
 const BASE_PATH = "/credentials/env-sets";
 
-/** Наборы env в Credentials и операции Worker с файлом .env проекта */
-export class EnvApi {
-  constructor(
-    private readonly client: HttpClient,
-    private readonly tasks: WorkerTasks,
-  ) {}
+/** Новый набор вместе с проектом, к которому он относится */
+interface NewEnvSet extends EnvSetDraft {
+  readonly projectId: string;
+}
 
+/** Наборы env в Credentials и операции Worker с файлом .env проекта */
+class EnvApi extends CrudClient<EnvSet, NewEnvSet, Partial<EnvSetDraft>> {
+  constructor(
+    client: HttpClient,
+    private readonly tasks: WorkerTasks,
+  ) {
+    super(client, BASE_PATH, envSetSchema);
+  }
+
+  /** Наборы проекта: сервис отдаёт их одним списком без курсора */
   list(projectId: string, signal?: AbortSignal): Promise<ReadonlyArray<EnvSet>> {
     const query = { project_id: projectId };
     return this.client.get(BASE_PATH, envSetListSchema, { query, signal });
   }
 
-  create(projectId: string, draft: EnvSetDraft): Promise<string> {
-    const body = { project_id: projectId, ...draft };
-    return this.client.post(BASE_PATH, createdRecordSchema, { body });
-  }
-
-  update(id: string, changes: Partial<EnvSetDraft>): Promise<void> {
-    return this.client.patch(`${BASE_PATH}/${id}`, operationStatusSchema, { body: changes });
-  }
-
   reveal(id: string): Promise<string> {
-    return this.client.post(`${BASE_PATH}/${id}/reveal`, revealedSchema);
+    return this.client.post(`${this.itemPath(id)}/reveal`, revealedSchema);
   }
 
-  remove(id: string): Promise<number> {
-    return this.client.post(`${BASE_PATH}/bulk-delete`, deletedRecordsSchema, { body: [id] });
+  protected override toPayload(fields: NewEnvSet | Partial<EnvSetDraft>) {
+    if (!("projectId" in fields)) {
+      return fields;
+    }
+    const { projectId, ...draft } = fields;
+    return { project_id: projectId, ...draft };
   }
 
   /** Worker сам читает файл и сохраняет его в Credentials: значения не идут через очередь */

@@ -4,31 +4,20 @@
 
 import secrets
 from base64 import urlsafe_b64encode
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Final
 
-DATABASE_SERVICES: Final = (
-    "care",
-    "credentials",
-    "development",
-    "diary",
-    "museum",
-    "notes",
-    "planner",
-    "publications",
-    "roadmap",
-    "tracker",
-    "wishlist",
-    "workflow",
-)
+from services.common.db.admin import password_file
+
+# Сервисы стенда без своей схемы в базе; каждый другой смонтированный сервис получает роль
+SERVICES_WITHOUT_DATABASE: Final = frozenset({"execution-worker", "telegram", "telegram-watch"})
 # Execution Worker получает из Credentials только наборы env проектов,
 # см. access_policy
 CREDENTIALS_CONSUMERS: Final = ("development", "execution-worker", "planner", "telegram")
 PASSWORD_BYTES: Final = 24
 MASTER_KEY_BYTES: Final = 32
 FIRST_KEY_ID: Final = "k1"
-DB_PASSWORD_SUFFIX: Final = "_db_password"
 SERVICE_TOKENS_FILE: Final = "credentials_service_tokens"
 CREDENTIALS_KEYS_FILE: Final = "credentials_keys"
 # Ключ подписи ссылок на просмотр: бот подписывает, сервис просмотра проверяет
@@ -74,20 +63,34 @@ def consumer_token_file(service: str) -> str:
 
 def consumer_token_variable(service: str) -> str:
     """
-    Переменная с начальным значением токена сервиса: дефис в имени сервиса меняется на «_»
+    Переменная с начальным значением токена сервиса
     """
-    return f"{service.replace('-', '_').upper()}_CREDENTIALS_TOKEN"
+    return _variable(service, "CREDENTIALS_TOKEN")
 
 
-def secret_specs() -> list[SecretSpec]:
+def _variable(service: str, suffix: str) -> str:
     """
-    Все секреты, которые создаёт secrets-init
+    Имя переменной окружения сервиса: дефис в имени сервиса меняется на «_»
+    """
+    return f"{service.replace('-', '_').upper()}_{suffix}"
+
+
+def database_services(services: Iterable[str]) -> list[str]:
+    """
+    Сервисы стенда, которым нужны роль и схема в базе, по алфавиту
+    """
+    return sorted(service for service in services if service not in SERVICES_WITHOUT_DATABASE)
+
+
+def secret_specs(services: Iterable[str]) -> list[SecretSpec]:
+    """
+    Все секреты, которые secrets-init создаёт для сервисов стенда
     """
     return [
         SecretSpec("postgres_password", "POSTGRES_PASSWORD"),
         *(
-            SecretSpec(f"{service}{DB_PASSWORD_SUFFIX}", f"{service.upper()}_DB_PASSWORD")
-            for service in DATABASE_SERVICES
+            SecretSpec(password_file(service), _variable(service, "DB_PASSWORD"))
+            for service in database_services(services)
         ),
         SecretSpec(CREDENTIALS_KEYS_FILE, "CREDENTIALS_KEYS", master_key),
         *(
@@ -98,17 +101,24 @@ def secret_specs() -> list[SecretSpec]:
     ]
 
 
-def service_files() -> dict[str, tuple[str, ...]]:
+def service_files(services: Iterable[str]) -> dict[str, tuple[str, ...]]:
     """
-    Какие файлы секретов получает каждый сервис в свой том
+    Какие файлы секретов получает каждый сервис стенда в свой том
 
     Сервис видит только пароль своей роли и собственные токены. Мастер-ключ и
     список токенов есть только у Credentials, пароль администратора — ни у кого.
     """
-    files = {service: (f"{service}{DB_PASSWORD_SUFFIX}",) for service in DATABASE_SERVICES}
-    files[CREDENTIALS_SERVICE] += (CREDENTIALS_KEYS_FILE, SERVICE_TOKENS_FILE)
-    for service in CREDENTIALS_CONSUMERS:
-        files[service] = (*files.get(service, ()), consumer_token_file(service))
-    for service in WATCH_LINK_SERVICES:
-        files[service] = (*files.get(service, ()), WATCH_LINK_KEY_FILE)
-    return files
+    installed = list(services)
+    databases = set(database_services(installed))
+    return {service: _own_files(service, service in databases) for service in installed}
+
+
+def _own_files(service: str, has_database: bool) -> tuple[str, ...]:
+    """
+    Файлы секретов одного сервиса
+    """
+    files = [password_file(service)] if has_database else []
+    files += [CREDENTIALS_KEYS_FILE, SERVICE_TOKENS_FILE] if service == CREDENTIALS_SERVICE else []
+    files += [consumer_token_file(service)] if service in CREDENTIALS_CONSUMERS else []
+    files += [WATCH_LINK_KEY_FILE] if service in WATCH_LINK_SERVICES else []
+    return tuple(files)

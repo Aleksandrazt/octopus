@@ -6,12 +6,14 @@ import {
   Button,
   Chip,
   EmptyState,
+  InlineNotice,
   NoResults,
   SearchInput,
   SectionHeader,
   Select,
 } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
+import { keysOf } from "@/lib/choices";
 import { cn } from "@/lib/cn";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
@@ -23,7 +25,6 @@ import {
   useItemList,
   useSyncDiaryLinks,
   useSyncPublicationLinks,
-  useTopCreators,
 } from "./hooks";
 import { ItemCard } from "./ItemCard";
 import { CreateItemDialog } from "./ItemForm";
@@ -42,6 +43,7 @@ import {
   type StatusFilter,
   type TrackerShelf,
 } from "./options";
+import { TopCreators } from "./TopCreators";
 
 const SEARCH_DELAY_MS = 300;
 
@@ -151,7 +153,7 @@ export function TrackerPage() {
               value={sort}
               onChange={(event) => update({ sort: event.target.value })}
             >
-              {(Object.keys(SORT_OPTIONS) as SortKey[]).map((key) => (
+              {keysOf(SORT_OPTIONS).map((key) => (
                 <option key={key} value={key}>
                   {SORT_OPTIONS[key].label}
                 </option>
@@ -224,62 +226,6 @@ function LivelibImport() {
   );
 }
 
-interface TopCreatorsProps {
-  readonly shelf: TrackerShelf;
-  readonly onPick: (creator: string) => void;
-}
-
-/**
- * Топ по байесовскому среднему: у автора с парой работ оценка тянется к средней
- * по разделу, поэтому одна работа на 10 не обходит двадцать работ в среднем на 9
- */
-function TopCreators({ shelf, onPick }: TopCreatorsProps) {
-  const { data, isPending, isError, error } = useTopCreators(shelf.kinds, true);
-  return (
-    <section
-      aria-label={`Топ ${shelf.creators}`}
-      className="rounded-xl border border-line bg-panel p-4"
-    >
-      <h2 className="text-sm font-semibold">Топ {shelf.creators}</h2>
-      <p className="mt-1 text-xs text-muted">
-        Взвешенная оценка учитывает, сколько работ ты оценила: пока их мало, она ближе к средней по
-        разделу.
-      </p>
-      {isPending ? <p className="mt-3 text-sm text-muted">Загрузка…</p> : null}
-      {isError ? (
-        <p role="alert" className="mt-3 text-sm text-red-300">
-          Не удалось загрузить топ: {error.message}
-        </p>
-      ) : null}
-      {data && !data.length ? (
-        <p className="mt-3 text-sm text-muted">Пока нет оценённых работ с автором.</p>
-      ) : null}
-      {data?.length ? (
-        <ol className="mt-3 flex flex-col gap-1">
-          {data.map((entry, index) => (
-            <li key={entry.creator}>
-              <button
-                type="button"
-                onClick={() => onPick(entry.creator)}
-                className="flex w-full items-center gap-3 rounded-md px-2 py-1 text-left text-sm hover:bg-raised"
-              >
-                <span className="w-6 text-right text-faint tabular-nums">{index + 1}</span>
-                <span className="min-w-0 flex-1 truncate">{entry.creator}</span>
-                <span className="text-xs text-muted tabular-nums">
-                  {entry.count} шт. · ср. {entry.average.toFixed(1)}
-                </span>
-                <span className="w-10 text-right font-semibold text-amber-200 tabular-nums">
-                  {entry.score.toFixed(2)}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ol>
-      ) : null}
-    </section>
-  );
-}
-
 interface ItemGridProps {
   readonly shelf: TrackerShelf;
   readonly filter: ItemFilter;
@@ -298,11 +244,7 @@ function ItemGrid({ shelf, filter, sortKey, onCreate, onReset }: ItemGridProps) 
     return <p className="text-muted">Загрузка…</p>;
   }
   if (isError) {
-    return (
-      <p role="alert" className="text-red-300">
-        Не удалось загрузить трекер: {error.message}
-      </p>
-    );
+    return <InlineNotice>Не удалось загрузить трекер: {error.message}</InlineNotice>;
   }
   if (!items.length) {
     if (filter.search || filter.creator) {

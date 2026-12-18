@@ -31,6 +31,12 @@ x-database: &database
     DB_PORT: "5432"
     DB_NAME: ${POSTGRES_DB:-octopus}
 
+# Пустые адреса блоков, не выбранных в OCTOPUS_BLOCKS: файл пишет start-octopus.ps1.
+# Без файла сервисы получают адреса всех блоков из своих .env.example
+x-blocks-env: &blocks-env
+    path: ./.env.blocks
+    required: false
+
 x-postgres-dependency: &postgres-dependency
     postgres:
         condition: service_healthy
@@ -53,6 +59,7 @@ services:
             - "127.0.0.1:8000:8000"
         env_file:
             - ./services/gateway/.env.example
+            - *blocks-env
             - path: ./services/gateway/.env
               required: false
 
@@ -111,6 +118,7 @@ services:
                 SERVICE: publications
         env_file:
             - ./services/publications/.env.example
+            - *blocks-env
             - path: ./services/publications/.env
               required: false
         environment:
@@ -120,10 +128,7 @@ services:
         volumes:
             - publication_files:/var/lib/octopus/files
             - secrets-publications:/run/octopus/secrets:ro
-        depends_on:
-            <<: *postgres-dependency
-            credentials:
-                condition: service_healthy
+        depends_on: *postgres-dependency
 
     diary:
         <<: *python-service
@@ -177,6 +182,7 @@ services:
                 SERVICE: notes
         env_file:
             - ./services/notes/.env.example
+            - *blocks-env
             - path: ./services/notes/.env
               required: false
         environment:
@@ -243,6 +249,7 @@ services:
                 SYSTEM_PACKAGES: ffmpeg
         env_file:
             - ./services/tracker/.env.example
+            - *blocks-env
             - path: ./services/tracker/.env
               required: false
         environment:
@@ -268,6 +275,7 @@ services:
                 SERVICE: planner
         env_file:
             - ./services/planner/.env.example
+            - *blocks-env
             - path: ./services/planner/.env
               required: false
         environment:
@@ -294,6 +302,7 @@ services:
                 SERVICE: telegram
         env_file:
             - ./services/telegram/.env.example
+            - *blocks-env
             - path: ./services/telegram/.env
               required: false
         environment:
@@ -328,10 +337,14 @@ services:
             - "8000"
         ports:
             - "${WATCH_BIND:-0.0.0.0}:${WATCH_PORT:-8090}:8000"
+        # Свои файлы вместо .env бота: открытому в сеть сервису настройки бота не нужны
+        env_file:
+            - ./services/telegram/watch.env.example
+            - *blocks-env
+            - path: ./services/telegram/watch.env
+              required: false
         environment:
             WATCH_LINK_KEY_FILE: /run/octopus/secrets/watch_link_key
-            TRACKER_URL: http://tracker:8000
-            TELEGRAM_TIMEZONE: "${TELEGRAM_TIMEZONE:-Europe/Moscow}"
         volumes:
             - secrets-telegram-watch:/run/octopus/secrets:ro
         depends_on:

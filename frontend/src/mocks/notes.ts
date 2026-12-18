@@ -31,7 +31,7 @@ export interface MockNote {
   updated_at: string;
 }
 
-export interface MockFolder {
+interface MockFolder {
   id_: string;
   name: string;
 }

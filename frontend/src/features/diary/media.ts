@@ -6,13 +6,13 @@
 const MB = 1024 * 1024;
 
 export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
-export const VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"] as const;
+const VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"] as const;
 export const ACCEPTED_MEDIA_TYPES = [...IMAGE_TYPES, ...VIDEO_TYPES].join(",");
 
-export const MAX_PHOTO_BYTES = 20 * MB;
-export const MAX_VIDEO_BYTES = 500 * MB;
+const MAX_PHOTO_BYTES = 20 * MB;
+const MAX_VIDEO_BYTES = 500 * MB;
 
-export const UNSUPPORTED_MEDIA =
+const UNSUPPORTED_MEDIA =
   "Подходят фото JPEG, PNG, GIF, WebP и видео MP4, MOV, WebM. Фото iPhone в HEIC сначала " +
   "сохрани как JPEG или включи «Наиболее совместимый» в Настройки → Камера → Форматы";
 
@@ -24,7 +24,7 @@ const LIMITS: Readonly<Record<string, number>> = {
 };
 
 /** Файлы, которые можно загрузить, и понятные причины отказа для остальных */
-export interface MediaSelection {
+interface MediaSelection {
   readonly accepted: File[];
   readonly problems: string[];
 }

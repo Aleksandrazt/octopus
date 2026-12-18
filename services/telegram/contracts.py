@@ -6,12 +6,28 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import date, time
-from http import HTTPStatus
 from typing import IO, Any, Final, Protocol
 
-from services.common.errors import IntegrationError
+from services.common.errors import (
+    IntegrationError,
+    IntegrationNotConfigured,
+    IntegrationRejected,
+    IntegrationTimeout,
+    IntegrationUnavailable,
+)
 from services.telegram.callbacks import Action
 from services.telegram.journal import EventKind
+from services.telegram.models import (
+    Artwork,
+    CareDay,
+    DayPlan,
+    DiaryEntry,
+    Note,
+    Publication,
+    Purchase,
+    Recipe,
+    TrackerItem,
+)
 from services.telegram.watch_links import WatchLink
 
 NOT_CONFIGURED_CODE: Final = "telegram_not_configured"
@@ -23,7 +39,25 @@ class TelegramError(IntegrationError):
     """
 
 
-class BotNotConfiguredError(IntegrationError):
+class TelegramUnavailable(TelegramError, IntegrationUnavailable):
+    """
+    Telegram не ответил: нет связи с Bot API
+    """
+
+
+class TelegramTimeout(TelegramError, IntegrationTimeout):
+    """
+    Telegram не ответил вовремя
+    """
+
+
+class TelegramRejected(TelegramError, IntegrationRejected):
+    """
+    Telegram отказал в запросе или вернул непонятный ответ
+    """
+
+
+class BotNotConfiguredError(IntegrationNotConfigured):
     """
     В Credentials нет токена бота или списка допущенных пользователей
     """
@@ -32,7 +66,7 @@ class BotNotConfiguredError(IntegrationError):
         """
         Ошибка настройки, которую пользователь исправляет сам
         """
-        super().__init__(HTTPStatus.CONFLICT, message, NOT_CONFIGURED_CODE)
+        super().__init__(message, NOT_CONFIGURED_CODE)
 
 
 class SectionUnavailableError(IntegrationError):
@@ -40,23 +74,11 @@ class SectionUnavailableError(IntegrationError):
     Раздел приложения (план дня, трекер) не ответил боту
     """
 
-    def __init__(self, message: str) -> None:
-        """
-        Сбой соседнего сервиса
-        """
-        super().__init__(HTTPStatus.BAD_GATEWAY, message)
-
 
 class FileTooLargeError(IntegrationError):
     """
     Файл больше, чем Telegram разрешает отправить боту
     """
-
-    def __init__(self, message: str) -> None:
-        """
-        Отказ по размеру файла
-        """
-        super().__init__(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, message)
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,7 +268,7 @@ class Planner(Protocol):
     План дня глазами бота
     """
 
-    async def day(self, day: date, tz: str) -> Mapping[str, Any]:
+    async def day(self, day: date, tz: str) -> DayPlan:
         """
         Собранный день: дела и события календаря
         """
@@ -283,13 +305,13 @@ class Tracker(Protocol):
     Трекер глазами бота
     """
 
-    async def in_progress(self) -> list[Mapping[str, Any]]:
+    async def in_progress(self) -> list[TrackerItem]:
         """
         Что сейчас читаю, смотрю и играю
         """
         ...
 
-    async def item(self, item_id: str) -> Mapping[str, Any] | None:
+    async def item(self, item_id: str) -> TrackerItem | None:
         """
         Позиция с кадрами, файлами и цитатами или None, если её нет
         """
@@ -385,7 +407,7 @@ class Notes(Protocol):
         """
         ...
 
-    async def note(self, note_id: str) -> Mapping[str, Any] | None:
+    async def note(self, note_id: str) -> Note | None:
         """
         Запись с шагами или None, если её нет
         """
@@ -397,19 +419,19 @@ class Notes(Protocol):
         """
         ...
 
-    async def recent(self, limit: int) -> list[Mapping[str, Any]]:
+    async def recent(self, limit: int) -> list[Note]:
         """
         Последние изменённые записи без архива
         """
         ...
 
-    async def search(self, text: str, limit: int) -> list[Mapping[str, Any]]:
+    async def search(self, text: str, limit: int) -> list[Note]:
         """
         Найденные записи
         """
         ...
 
-    async def goals(self, limit: int) -> list[Mapping[str, Any]]:
+    async def goals(self, limit: int) -> list[Note]:
         """
         Активные цели
         """
@@ -433,13 +455,13 @@ class Wishlist(Protocol):
         """
         ...
 
-    async def planned(self, limit: int) -> list[Mapping[str, Any]]:
+    async def planned(self, limit: int) -> list[Purchase]:
         """
         Планируемые покупки, сначала новые
         """
         ...
 
-    async def item(self, item_id: str) -> Mapping[str, Any] | None:
+    async def item(self, item_id: str) -> Purchase | None:
         """
         Покупка или None, если её нет
         """
@@ -463,21 +485,21 @@ class Diary(Protocol):
         """
         ...
 
-    async def recent(self, limit: int) -> list[Mapping[str, Any]]:
+    async def recent(self, limit: int) -> list[DiaryEntry]:
         """
         Последние записи, сначала новые
         """
         ...
 
-    async def add_photo(
+    async def attach(
         self, entry_id: str, content: bytes, content_type: str, caption: str | None
     ) -> bool:
         """
-        Прикрепить фото в конец записи; False, если записи нет
+        Прикрепить фото или видео в конец записи; False, если записи нет
         """
         ...
 
-    async def entry(self, entry_id: str) -> Mapping[str, Any] | None:
+    async def entry(self, entry_id: str) -> DiaryEntry | None:
         """
         Запись или None, если её нет
         """
@@ -535,7 +557,7 @@ class Publications(Protocol):
     Публикации глазами бота: заготовки, картинки и цитаты
     """
 
-    async def recent(self, limit: int) -> list[Mapping[str, Any]]:
+    async def recent(self, limit: int) -> list[Publication]:
         """
         Заготовки и публикации в работе, недавно изменённые первыми
         """
@@ -561,7 +583,7 @@ class Publications(Protocol):
         """
         ...
 
-    async def publication(self, publication_id: str) -> Mapping[str, Any] | None:
+    async def publication(self, publication_id: str) -> Publication | None:
         """
         Публикация или None, если её нет
         """
@@ -579,19 +601,19 @@ class Museum(Protocol):
     Личный музей глазами бота
     """
 
-    async def daily(self, day: date) -> Mapping[str, Any] | None:
+    async def daily(self, day: date) -> Artwork | None:
         """
         Работа дня с изображением или None, если таких работ нет
         """
         ...
 
-    async def random(self, exclude: str | None) -> Mapping[str, Any] | None:
+    async def random(self, exclude: str | None) -> Artwork | None:
         """
         Случайная работа с изображением, по возможности не exclude
         """
         ...
 
-    async def work(self, work_id: str) -> Mapping[str, Any] | None:
+    async def work(self, work_id: str) -> Artwork | None:
         """
         Работа с изображениями и залами или None, если её нет
         """
@@ -639,7 +661,7 @@ class Care(Protocol):
     Здоровье и уход глазами бота
     """
 
-    async def day(self, day: date) -> Mapping[str, Any]:
+    async def day(self, day: date) -> CareDay:
         """
         Уход за кожей утром и вечером и приёмы лекарств с отметками
         """
@@ -657,7 +679,7 @@ class Care(Protocol):
         """
         ...
 
-    async def recipe(self, recipe_id: str) -> Mapping[str, Any] | None:
+    async def recipe(self, recipe_id: str) -> Recipe | None:
         """
         Рецепт с продуктами и шагами или None, если его нет
         """

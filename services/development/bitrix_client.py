@@ -9,25 +9,21 @@ from http import HTTPStatus
 from typing import Any, Final
 
 import httpx
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from services.common.constant.enums import SortDirection
-from services.common.constant.secret_keys import BITRIX_WEBHOOK_SECRET
-from services.common.errors import IntegrationError, transport_errors
-from services.common.secrets import SecretSource
-from services.development.schema.bitrix import (
-    BitrixComment,
-    BitrixCommentList,
-    BitrixGroup,
-    BitrixGroupList,
-    BitrixGroupSummary,
-    BitrixTask,
-    BitrixTaskBoard,
-    BitrixTaskPage,
-    TaskQuery,
-    TaskRole,
-    TaskSortField,
+from services.common.errors import (
+    IntegrationNotConfigured,
+    IntegrationNotFound,
+    IntegrationRejected,
+    IntegrationUnavailable,
+    transport_errors,
 )
+from services.common.secrets import SecretSource
+from services.development.bitrix_models import BitrixComment, BitrixGroup, BitrixTask, TaskPage
+from services.development.config import BITRIX_WEBHOOK_SECRET
+from services.development.enums import TaskRole, TaskSortField
+from services.development.schema.bitrix import TaskQuery
 
 logger = logging.getLogger(__name__)
 
@@ -75,9 +71,6 @@ SORT_FIELDS: Final = {
     TaskSortField.PRIORITY: "PRIORITY",
     TaskSortField.CHANGED: "CHANGED_DATE",
 }
-# Доска собирает выборку целиком, но не больше этого числа задач (10 страниц Битрикс24)
-BOARD_LIMIT: Final = 500
-NO_GROUP_NAME: Final = "Без проекта"
 TASK_NOT_FOUND: Final = "ERROR_TASK_NOT_FOUND"
 WEBHOOK_SCHEME: Final = "https"
 WEBHOOK_ROOT: Final = "rest"
@@ -90,10 +83,13 @@ INVALID_RESPONSE: Final = "Битрикс24 вернул некорректны�
 type BitrixResponse = dict[str, Any]
 
 
-class BitrixError(IntegrationError):
+class _TaskList(BaseModel):
     """
-    Ошибка интеграции с сообщением без данных вебхука
+    Разбор ответа tasks.task.list: задачи и смещение следующей страницы
     """
+
+    items: list[BitrixTask]
+    next_start: int | None = Field(None, ge=0)
 
 
 def _webhook_segments(url: httpx.URL) -> list[str]:
@@ -135,7 +131,7 @@ class BitrixClient:
     # Вебхук читается при каждом запросе: замена в Credentials не требует перезапуска
     webhook_source: SecretSource
 
-    async def fetch_page(self, query: TaskQuery) -> BitrixTaskPage:
+    async def fetch_page(self, query: TaskQuery) -> TaskPage:
         """
         Запрашивает страницу задач владельца вебхука с фильтрами и сортировкой
         """
@@ -151,54 +147,25 @@ class BitrixClient:
             },
         )
         try:
-            page = BitrixTaskPage(items=data["result"]["tasks"], next_start=data.get("next"))
+            page = _TaskList(items=data["result"]["tasks"], next_start=data.get("next"))
         except (KeyError, TypeError, ValidationError):
-            raise BitrixError(
-                HTTPStatus.BAD_GATEWAY, "Битрикс24 вернул некорректный список задач"
-            ) from None
+            raise IntegrationRejected("Битрикс24 вернул некорректный список задач") from None
         if page.next_start is not None and page.next_start <= query.start:
-            raise BitrixError(
-                HTTPStatus.BAD_GATEWAY, "Битрикс24 вернул некорректное смещение страницы"
-            )
-        return page
+            raise IntegrationRejected("Битрикс24 вернул некорректное смещение страницы")
+        return TaskPage(items=page.items, next_start=page.next_start)
 
-    async def fetch_board(self, query: TaskQuery) -> BitrixTaskBoard:
+    async def groups(self) -> list[BitrixGroup]:
         """
-        Собирает всю выборку постранично до лимита и раскладывает задачи по проектам
-        """
-        items: list[BitrixTask] = []
-        start: int | None = query.start
-        while start is not None and len(items) < BOARD_LIMIT:
-            try:
-                page = await self.fetch_page(query.model_copy(update={"start": start}))
-            except BitrixError:
-                # Без первой страницы показывать нечего; дальше отдаём собранное
-                # с пометкой об обрезке, например при лимите запросов Битрикс24
-                if not items:
-                    raise
-                logger.warning("Сборка доски задач Битрикс24 прервана на смещении %s", start)
-                break
-            items.extend(page.items)
-            start = page.next_start
-        truncated = start is not None or len(items) > BOARD_LIMIT
-        items = items[:BOARD_LIMIT]
-        return BitrixTaskBoard(items=items, groups=_group_summary(items), truncated=truncated)
-
-    async def groups(self) -> BitrixGroupList:
-        """
-        Возвращает проекты Битрикс24, где состоит владелец вебхука
+        Возвращает проекты Битрикс24 владельца вебхука вместе с заявками и приглашениями
         """
         data = await self.call(await self.webhook(), USER_GROUPS_METHOD, {})
         try:
             groups = [BitrixGroup.model_validate(item) for item in data["result"]]
         except (KeyError, TypeError, ValidationError):
-            raise BitrixError(
-                HTTPStatus.BAD_GATEWAY, "Битрикс24 вернул некорректный список проектов"
-            ) from None
-        members = [group for group in groups if group.is_member]
-        return BitrixGroupList(items=sorted(members, key=lambda group: group.name.casefold()))
+            raise IntegrationRejected("Битрикс24 вернул некорректный список проектов") from None
+        return groups
 
-    async def comments(self, task_id: int) -> BitrixCommentList:
+    async def comments(self, task_id: int) -> list[BitrixComment]:
         """
         Читает комментарии задачи в порядке публикации: из чата задачи, а без него — из ленты
         """
@@ -206,7 +173,7 @@ class BitrixClient:
         if task.chat_id:
             items = await self._chat_comments(await self.webhook(), task.chat_id)
             if items:
-                return BitrixCommentList(items=items)
+                return items
         return await self._legacy_comments(task_id)
 
     async def _chat_comments(self, webhook: httpx.URL, chat_id: int) -> list[BitrixComment]:
@@ -221,9 +188,7 @@ class BitrixClient:
                 arguments["LAST_ID"] = last_id
             response, data = await self._post(webhook, CHAT_MESSAGES_METHOD, arguments)
             if data.get("error") == INSUFFICIENT_SCOPE:
-                raise BitrixError(
-                    HTTPStatus.SERVICE_UNAVAILABLE, CHAT_SCOPE_MISSING, SCOPE_MISSING_CODE
-                )
+                raise IntegrationNotConfigured(CHAT_SCOPE_MISSING, SCOPE_MISSING_CODE)
             _ensure_success(response, data)
             try:
                 page = data["result"]["messages"]
@@ -237,8 +202,8 @@ class BitrixClient:
                     int(m["id"]) for m in page if isinstance(m, dict) and str(m.get("id")).isdigit()
                 ]
             except (KeyError, TypeError, ValueError, AttributeError, ValidationError):
-                raise BitrixError(
-                    HTTPStatus.BAD_GATEWAY, "Битрикс24 вернул некорректные сообщения чата задачи"
+                raise IntegrationRejected(
+                    "Битрикс24 вернул некорректные сообщения чата задачи"
                 ) from None
             for message in page:
                 comment = _safe_chat_comment(message, names, files)
@@ -249,7 +214,7 @@ class BitrixClient:
             last_id = min(ids)
         return sorted(messages.values(), key=lambda comment: comment.id)
 
-    async def _legacy_comments(self, task_id: int) -> BitrixCommentList:
+    async def _legacy_comments(self, task_id: int) -> list[BitrixComment]:
         """
         Читает комментарии задачи старого формата из ленты задачи
         """
@@ -259,15 +224,12 @@ class BitrixClient:
             {"TASKID": task_id, "ORDER": {"POST_DATE": "asc"}},
         )
         if data.get("error") == TASK_NOT_FOUND:
-            raise BitrixError(HTTPStatus.NOT_FOUND, "Задача Битрикс24 не найдена")
+            raise IntegrationNotFound("Задача Битрикс24 не найдена")
         _ensure_success(response, data)
         try:
-            items = [BitrixComment.model_validate(item) for item in data["result"]]
+            return [BitrixComment.model_validate(item) for item in data["result"]]
         except (KeyError, TypeError, ValidationError):
-            raise BitrixError(
-                HTTPStatus.BAD_GATEWAY, "Битрикс24 вернул некорректные комментарии"
-            ) from None
-        return BitrixCommentList(items=items)
+            raise IntegrationRejected("Битрикс24 вернул некорректные комментарии") from None
 
     async def get(self, task_id: int) -> BitrixTask:
         """
@@ -277,14 +239,12 @@ class BitrixClient:
             await self.webhook(), TASK_GET_METHOD, {"taskId": task_id, "select": FIELDS}
         )
         if data.get("error") == TASK_NOT_FOUND:
-            raise BitrixError(HTTPStatus.NOT_FOUND, "Задача Битрикс24 не найдена")
+            raise IntegrationNotFound("Задача Битрикс24 не найдена")
         _ensure_success(response, data)
         try:
             return BitrixTask.model_validate(data["result"]["task"])
         except (KeyError, TypeError, ValidationError):
-            raise BitrixError(
-                HTTPStatus.BAD_GATEWAY, "Битрикс24 вернул некорректную карточку задачи"
-            ) from None
+            raise IntegrationRejected("Битрикс24 вернул некорректную карточку задачи") from None
 
     async def webhook(self) -> httpx.URL:
         """
@@ -294,13 +254,9 @@ class BitrixClient:
         try:
             url = httpx.URL(webhook_url)
         except httpx.InvalidURL:
-            raise BitrixError(
-                HTTPStatus.SERVICE_UNAVAILABLE, WEBHOOK_NOT_CONFIGURED, NOT_CONFIGURED_CODE
-            ) from None
+            raise IntegrationNotConfigured(WEBHOOK_NOT_CONFIGURED, NOT_CONFIGURED_CODE) from None
         if not _is_valid_webhook(url):
-            raise BitrixError(
-                HTTPStatus.SERVICE_UNAVAILABLE, WEBHOOK_NOT_CONFIGURED, NOT_CONFIGURED_CODE
-            )
+            raise IntegrationNotConfigured(WEBHOOK_NOT_CONFIGURED, NOT_CONFIGURED_CODE)
         return url
 
     async def call(
@@ -328,13 +284,13 @@ class BitrixClient:
             response.status_code == HTTPStatus.TOO_MANY_REQUESTS
             or response.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR
         ):
-            raise BitrixError(HTTPStatus.SERVICE_UNAVAILABLE, "Битрикс24 временно недоступен")
+            raise IntegrationUnavailable("Битрикс24 временно недоступен")
         try:
             data = response.json()
         except ValueError:
-            raise BitrixError(HTTPStatus.BAD_GATEWAY, INVALID_RESPONSE) from None
+            raise IntegrationRejected(INVALID_RESPONSE) from None
         if not isinstance(data, dict):
-            raise BitrixError(HTTPStatus.BAD_GATEWAY, INVALID_RESPONSE)
+            raise IntegrationRejected(INVALID_RESPONSE)
         return response, data
 
 
@@ -416,26 +372,9 @@ def _task_order(query: TaskQuery) -> dict[str, str]:
     return order
 
 
-def _group_summary(items: list[BitrixTask]) -> list[BitrixGroupSummary]:
-    """
-    Считает задачи по проектам: сначала именованные проекты по алфавиту, затем без проекта
-    """
-    counts: dict[int | None, BitrixGroupSummary] = {}
-    for task in items:
-        group_id = task.group.id if task.group else task.group_id
-        name = task.group.name if task.group and task.group.name else None
-        summary = counts.get(group_id)
-        if summary is None:
-            fallback = NO_GROUP_NAME if group_id is None else f"Проект {group_id}"
-            counts[group_id] = BitrixGroupSummary(id=group_id, name=name or fallback, count=1)
-        else:
-            summary.count += 1
-    return sorted(counts.values(), key=lambda group: (group.id is None, group.name.casefold()))
-
-
 def _ensure_success(response: httpx.Response, data: BitrixResponse) -> None:
     """
     Отклоняет неуспешный HTTP-статус и ответ с ошибкой Битрикс24
     """
     if not response.is_success or "error" in data:
-        raise BitrixError(HTTPStatus.BAD_GATEWAY, "Битрикс24 отклонил запрос задач")
+        raise IntegrationRejected("Битрикс24 отклонил запрос задач")

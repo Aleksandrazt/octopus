@@ -1,13 +1,14 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useSectionMutation } from "@/api/mutations";
+import { useCursorList } from "@/api/useCursorList";
 import { copyText } from "@/lib/clipboard";
 import { downloadJson } from "@/lib/download";
 
 import { credentialsApi, type NewSecret, type SecretChanges, type SecretFilter } from "./api";
 import { exportFileName, readSecretsFile } from "./transfer";
 
-export const secretKeys = {
+const secretKeys = {
   all: ["credentials"] as const,
   lists: () => [...secretKeys.all, "list"] as const,
   list: (filter: SecretFilter) => [...secretKeys.lists(), filter] as const,
@@ -20,19 +21,16 @@ const NO_CACHE = { gcTime: 0 } as const;
 
 /** Список записей с подгрузкой следующих страниц по курсору */
 export function useSecretList(filter: SecretFilter) {
-  const query = useInfiniteQuery({
-    queryKey: secretKeys.list(filter),
-    queryFn: ({ pageParam, signal }) => credentialsApi.list(filter, pageParam, signal),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  });
-  return { ...query, secrets: query.data?.pages.flatMap((page) => page.items) ?? [] };
+  const list = useCursorList(secretKeys.list(filter), (cursor, signal) =>
+    credentialsApi.list(filter, cursor, signal),
+  );
+  return { ...list, secrets: list.items };
 }
 
 export function useSecret(id: string) {
   return useQuery({
     queryKey: secretKeys.detail(id),
-    queryFn: ({ signal }) => credentialsApi.read(id, signal),
+    queryFn: ({ signal }) => credentialsApi.get(id, signal),
   });
 }
 
@@ -44,85 +42,68 @@ export function useSecretGroups() {
   });
 }
 
-function useInvalidateSecrets() {
-  const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: secretKeys.all });
-}
-
+/** Создание и правка из формы: ошибку показывает сама форма */
 export function useCreateSecret() {
-  const invalidate = useInvalidateSecrets();
-  return useMutation({
-    mutationFn: (secret: NewSecret) => credentialsApi.create(secret),
-    onSuccess: invalidate,
+  return useSectionMutation((secret: NewSecret) => credentialsApi.create(secret), {
+    invalidate: secretKeys.all,
+    silent: true,
   });
 }
 
 export function useUpdateSecret(id: string) {
-  const invalidate = useInvalidateSecrets();
-  return useMutation({
-    mutationFn: (changes: SecretChanges) => credentialsApi.update(id, changes),
-    onSuccess: invalidate,
+  return useSectionMutation((changes: SecretChanges) => credentialsApi.update(id, changes), {
+    invalidate: secretKeys.all,
+    silent: true,
   });
 }
 
 /**
  * Удалённую запись убираем из кэша, а не перечитываем: иначе открытая карточка
- * получит 404 и на мгновение покажет ошибку
+ * получит 404 и на мгновение покажет ошибку. Ошибку удаления показывает кнопка
  */
 export function useDeleteSecret() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => credentialsApi.remove([id]),
-    onSuccess: async (_deleted, id) => {
-      queryClient.removeQueries({ queryKey: secretKeys.detail(id) });
-      await queryClient.invalidateQueries({ queryKey: secretKeys.lists() });
-    },
+  return useSectionMutation((id: string) => credentialsApi.remove(id), {
+    invalidate: secretKeys.lists(),
+    onSuccess: (_deleted, id) => queryClient.removeQueries({ queryKey: secretKeys.detail(id) }),
+    silent: true,
   });
 }
 
 /** Значение запрашивается по кнопке «Показать» и живёт только в состоянии мутации */
 export function useRevealSecret() {
-  return useMutation({
-    ...NO_CACHE,
-    mutationFn: (id: string) => credentialsApi.reveal(id),
-    onError: (error) => toast.error(error.message),
-  });
+  return useSectionMutation((id: string) => credentialsApi.reveal(id), NO_CACHE);
 }
 
 /** Копирует открытое значение записи, не показывая его на экране */
 export function useCopySecretValue() {
-  return useMutation({
+  return useSectionMutation(async (id: string) => copyText(await credentialsApi.reveal(id)), {
     ...NO_CACHE,
-    mutationFn: async (id: string) => copyText(await credentialsApi.reveal(id)),
-    onSuccess: () => toast.success("Значение скопировано"),
-    onError: (error) => toast.error(error.message),
+    success: "Значение скопировано",
   });
 }
 
 /** Выгружает все записи со значениями в JSON-файл; значения не остаются в кэше */
 export function useExportSecrets() {
-  return useMutation({
-    ...NO_CACHE,
-    mutationFn: async () => {
+  return useSectionMutation(
+    async () => {
       const file = await credentialsApi.exportAll();
       downloadJson(exportFileName(), file);
       return file.items.length;
     },
-    onSuccess: (count) => toast.success(`Выгружено записей: ${count}`),
-    onError: (error) => toast.error(error.message),
-  });
+    { ...NO_CACHE, success: (_, count) => `Выгружено записей: ${count}` },
+  );
 }
 
 /** Загружает записи из файла экспорта: новые создаются, совпавшие заменяются */
 export function useImportSecrets() {
-  const invalidate = useInvalidateSecrets();
-  return useMutation({
-    ...NO_CACHE,
-    mutationFn: async (file: Blob) => credentialsApi.importFile(await readSecretsFile(file)),
-    onSuccess: async ({ created, updated }) => {
-      toast.success(`Импорт завершён: создано ${created}, обновлено ${updated}`);
-      await invalidate();
+  return useSectionMutation(
+    async (file: Blob) => credentialsApi.importFile(await readSecretsFile(file)),
+    {
+      ...NO_CACHE,
+      invalidate: secretKeys.all,
+      success: (_, { created, updated }) =>
+        `Импорт завершён: создано ${created}, обновлено ${updated}`,
     },
-    onError: (error) => toast.error(error.message),
-  });
+  );
 }

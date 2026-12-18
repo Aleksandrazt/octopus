@@ -9,14 +9,25 @@ export { Button, IconButton } from "./Button";
 export { Card, CardSection } from "./Card";
 export { Confirm, Dialog } from "./Dialog";
 export { EmptyState, NoResults } from "./EmptyState";
-export { Field, FieldMessage, Input, REQUIRED, Select, Textarea, type ControlProps } from "./Field";
+export {
+  ChoiceSelect,
+  Field,
+  FieldMessage,
+  Input,
+  REQUIRED,
+  Select,
+  Textarea,
+  type ControlProps,
+} from "./Field";
 export { DropHint, FileDropZone } from "./FileDropZone";
 export { InlineNotice, StatePanel } from "./Notice";
 export { HeaderTabs, PageHeader, SectionHeader, type HeaderTab } from "./PageHeader";
 export { QuoteList, type QuoteDraft, type QuoteItem } from "./QuoteList";
+export { PageTitle } from "./PageTitle";
 export { SaveState } from "./SaveState";
 export { SearchInput } from "./SearchInput";
-export { SectionIcon } from "./SectionIcon";
+export { SectionIcon, type SectionLook } from "./SectionIcon";
+export { SidebarSection } from "./SidebarSection";
 export { Spinner } from "./Spinner";
 export {
   buttonClassName,

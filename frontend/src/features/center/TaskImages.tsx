@@ -6,6 +6,20 @@ import { ConfirmButton, IconButton } from "@/components/ui";
 import { imageFiles, taskImageSrc } from "./api";
 import { useRemoveTaskImage } from "./hooks";
 
+/** Ключ выбранного файла: держится, пока файл в списке, даже если соседей убрали */
+const fileKeys = new WeakMap<File, string>();
+let lastFileKey = 0;
+
+function fileKey(file: File): string {
+  let key = fileKeys.get(file);
+  if (!key) {
+    lastFileKey += 1;
+    key = `file-${lastFileKey}`;
+    fileKeys.set(file, key);
+  }
+  return key;
+}
+
 interface PickImagesProps {
   readonly label: string;
   readonly onFiles: (files: File[]) => void;
@@ -98,7 +112,7 @@ export function PendingImages({
     <ul aria-label="Скриншоты новой записи" className="flex w-full flex-wrap gap-1.5">
       {files.map((file, index) => (
         <li
-          key={`${file.name}-${index}`}
+          key={fileKey(file)}
           className="flex items-center gap-1 rounded-md border border-line bg-raised/40 py-0.5 pr-0.5 pl-2 text-xs text-muted"
         >
           Скриншот {index + 1}

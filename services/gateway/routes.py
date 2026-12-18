@@ -1,49 +1,29 @@
 """
 Регистрация маршрутов сервисов Gateway
+
+Каждый модуль пакета services.gateway.tables описывает маршруты одного сервиса в
+переменной router. Новый сервис подключается новым модулем, без правки этого файла.
 """
+
+from importlib import import_module
+from pkgutil import iter_modules
+from typing import Final
 
 from fastapi import APIRouter
 
-from services.gateway.development import (
-    bitrix_groups_router,
-    bitrix_router,
-    task_marks_router,
-)
-from services.gateway.development import router as development
-from services.gateway.exporter import exporter
-from services.gateway.personal import (
-    care,
-    credentials,
-    diary,
-    museum,
-    notes,
-    planner,
-    publications,
-    roadmap,
-    telegram,
-    tracker,
-    wishlist,
-)
-from services.gateway.workflow import router as workflow
+from services.gateway import tables
+
+TABLE_ROUTER: Final = "router"
+
+
+def table_routers() -> list[APIRouter]:
+    """
+    Таблицы маршрутов всех модулей пакета tables в алфавитном порядке
+    """
+    modules = sorted(module.name for module in iter_modules(tables.__path__))
+    return [getattr(import_module(f"{tables.__name__}.{name}"), TABLE_ROUTER) for name in modules]
+
 
 router = APIRouter()
-router.include_router(development)
-router.include_router(bitrix_router)
-router.include_router(bitrix_groups_router)
-router.include_router(task_marks_router)
-router.include_router(workflow)
-router.include_router(exporter)
-for personal_router in (
-    wishlist,
-    notes,
-    museum,
-    care,
-    tracker,
-    diary,
-    credentials,
-    publications,
-    roadmap,
-    planner,
-    telegram,
-):
-    router.include_router(personal_router)
+for table in table_routers():
+    router.include_router(table)

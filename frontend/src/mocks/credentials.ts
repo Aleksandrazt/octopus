@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { apiUrl } from "./url";
 
 /** Запись в формате ответа Credentials Service вместе со значением, которое отдаёт reveal */
-export interface MockSecret {
+interface MockSecret {
   id_: string;
   name: string;
   kind: string;

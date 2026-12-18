@@ -7,7 +7,7 @@ import { fileUrl, type BlockReport, type ImportReport, type Job, type Manifest }
 import { BLOCK_STATUS_VIEWS, blockTitle, describeChange, DRY_RUN_STATUS_VIEWS } from "./labels";
 
 /** Как показывать подробности отчёта по блокам: сразу или под «Подробно по блокам» */
-export type ReportDetails = "open" | "collapsed";
+type ReportDetails = "open" | "collapsed";
 
 interface JobResultProps {
   readonly job: Job;
@@ -175,7 +175,7 @@ function BlockReportItem({ block, dryRun }: BlockReportItemProps) {
         <span className={cn("text-xs", status.tone)}>{status.label}</span>
       </div>
       {block.reasons.map((reason) => (
-        <p key={reason} className="text-red-300">
+        <p key={reason} className="text-danger">
           {reason}
         </p>
       ))}

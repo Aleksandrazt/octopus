@@ -1,5 +1,5 @@
 /** Строка блока подсказок: искать можно по названию и пометке */
-export interface BlockEntry {
+interface BlockEntry {
   readonly title: string;
   readonly hint: string | null;
 }

@@ -5,7 +5,6 @@
 from collections.abc import Mapping, Sequence
 from datetime import date
 from http import HTTPStatus
-from pathlib import Path
 from typing import Final
 from uuid import UUID
 
@@ -87,19 +86,28 @@ class HttpDiary(ServiceClient):
         )
         return {UUID(entry_id) for entry_id in response.json()}
 
-    async def add_photo(
-        self, entry_id: UUID, path: Path, content_type: str, caption: str | None
+    async def add_photo_content(
+        self,
+        entry_id: UUID | str,
+        file_name: str,
+        content: bytes,
+        content_type: str,
+        caption: str | None,
+        timeout: float | None = None,
     ) -> None:
         """
-        Прикрепить изображение к записи; такой же файл в этом дне Diary не дублирует
+        Прикрепить изображение или видео из памяти; такой же файл в этом дне Diary не дублирует
+
+        timeout — бюджет загрузки, если он больше обычного; None — бюджет HTTP-клиента.
         """
-        with path.open("rb") as file:
-            response = await self._send(
-                "POST",
-                f"{ENTRIES_PATH}/{entry_id}/photos",
-                files={"file": (path.name, file, content_type)},
-                data={"caption": caption} if caption else None,
-                expected={HTTPStatus.NOT_FOUND},
-            )
+        budget = {"timeout": timeout} if timeout is not None else {}
+        response = await self._send(
+            "POST",
+            f"{ENTRIES_PATH}/{entry_id}/photos",
+            files={"file": (file_name, content, content_type)},
+            data={"caption": caption} if caption else None,
+            expected={HTTPStatus.NOT_FOUND},
+            **budget,
+        )
         if response.status_code == HTTPStatus.NOT_FOUND:
             raise DiaryEntryGoneError(entry_id)

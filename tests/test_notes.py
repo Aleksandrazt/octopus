@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
+from services.common.publications.client import HttpPublications
 from services.notes.contracts import Notes
 from services.notes.db.repository import NoteRepository
 from services.notes.enums import GoalStatus, Horizon, NoteKind
@@ -23,7 +24,6 @@ from services.notes.main import app
 from services.notes.models.note import BODY_LENGTH
 from services.notes.post_draft import POST_TITLE_LIMIT, draft_plan, draft_text, draft_title
 from services.notes.publication_sync import PostDrafter
-from services.notes.publications_client import HttpPublications
 from services.notes.schema.note import CreateNote, NoteFilter, NoteListQuery, UpdateNote
 from services.publications.main import app as publications_app
 from services.telegram.contracts import SectionUnavailableError

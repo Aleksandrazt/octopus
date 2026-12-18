@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Final, Protocol
 
 from services.common.errors import IntegrationError
-from services.telegram.bot import COMMANDS, BotService
+from services.telegram.bot import BotService
 from services.telegram.contracts import BotSettings, BotSettingsSource, Journal, Updates
 from services.telegram.journal import BotJournal, EventKind
 
@@ -157,7 +157,7 @@ class BotPoller:
         if self.state._token == settings.token:
             return
         username = await self._api.username(settings.token)
-        await self._api.set_commands(settings.token, COMMANDS)
+        await self._api.set_commands(settings.token, self._bot.commands)
         self._offset = None
         self.state = PollerState(configured=True, username=username, _token=settings.token)
         self._journal.record(EventKind.CONNECTED, f"Бот подключён как @{username}")

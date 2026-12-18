@@ -4,8 +4,7 @@
 
 from datetime import datetime
 from pathlib import PurePosixPath, PureWindowsPath
-from typing import Annotated, cast
-from uuid import UUID
+from typing import Annotated, Final, cast
 
 from pydantic import (
     MISSING,
@@ -19,8 +18,7 @@ from pydantic import (
     field_validator,
 )
 
-from services.common.constant.enums import SortDirection
-from services.common.schemas.schema import BaseObject, CursorPagination
+from services.common.schemas.schema import BaseObject, FilteredQuery, SortedPagination
 from services.common.schemas.sorting import SortField
 
 
@@ -67,7 +65,7 @@ class UpdateProject(BaseModel):
     default_branch: ProjectBranch | MISSING = MISSING
 
 
-MAX_BITRIX_GROUPS = 100
+MAX_BITRIX_GROUPS: Final = 100
 
 
 class BitrixGroupLink(BaseModel):
@@ -118,15 +116,6 @@ class ProjectSortField(SortField):
     CREATED_AT = "created_at", cast(type, AwareDatetime)
 
 
-class ProjectSort(BaseModel):
-    """
-    Поле и направление сортировки списка проектов
-    """
-
-    field: ProjectSortField
-    direction: SortDirection = SortDirection.ASC
-
-
 class ReadProject(BaseObject):
     """
     Чтение проекта
@@ -144,13 +133,12 @@ class ReadProject(BaseObject):
     updated_at: datetime
 
 
-class ProjectListQuery(ProjectFilter, CursorPagination):
+class ProjectListQuery(
+    ProjectFilter, SortedPagination[ProjectSortField], FilteredQuery[ProjectFilter]
+):
     """
     Параметры списка проектов
     """
-
-    sort_by: ProjectSortField | None = None
-    direction: SortDirection = SortDirection.ASC
 
 
 class ProjectPage(BaseModel):
@@ -160,19 +148,3 @@ class ProjectPage(BaseModel):
 
     items: list[ReadProject]
     next_cursor: str | None
-
-
-class CreatedProject(BaseModel):
-    """
-    Идентификатор созданного проекта
-    """
-
-    id: UUID
-
-
-class DeletedProjects(BaseModel):
-    """
-    Количество удалённых проектов
-    """
-
-    deleted: int

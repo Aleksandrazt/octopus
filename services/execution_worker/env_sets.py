@@ -8,7 +8,7 @@
 
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from http import HTTPStatus
@@ -24,6 +24,7 @@ from pydantic import JsonValue
 from services.common.config import secret_setting
 from services.common.timeouts import development_lookup_timeout
 from services.execution_worker.env_files import parse_env
+from services.execution_worker.env_set_contract import EnvSetStore, StoredEnvSet
 from services.execution_worker.git_cli import GitOperationError
 from services.execution_worker.git_input import required_uuid
 from services.execution_worker.project_env import (
@@ -50,6 +51,7 @@ NAME_MAX: Final = 200
 # Сравнение без учёта регистра: каталоги с хоста Windows его не различают
 FORBIDDEN_PARTS: Final = frozenset({"..", ".git"})
 JSON_TYPE: Final = "application/json"
+NOT_CONNECTED: Final = "Worker не подключён к Credentials: нет адреса или токена"
 
 
 class EnvSetError(GitOperationError):
@@ -58,21 +60,31 @@ class EnvSetError(GitOperationError):
     """
 
 
-@dataclass(frozen=True, slots=True)
-class StoredEnvSet:
-    """
-    Метаданные набора из Credentials и, если запрошено, его содержимое
-    """
-
-    id_: str
-    name: str
-    project_id: UUID
-    target: str
-    keys: list[str]
-    content: str | None = field(default=None, repr=False)
-
-
 type OpenUrl = Callable[..., AbstractContextManager[IO[bytes]]]
+
+
+@dataclass(slots=True)
+class WorkerToken:
+    """
+    Токен Worker из окружения или файла secrets-init
+
+    Запоминается только непустой токен: если secrets-init ещё не выпустил файл,
+    следующая задача прочитает его снова без перезапуска Worker.
+    """
+
+    env: Mapping[str, str]
+    _value: str = field(default="", repr=False)
+
+    def __call__(self) -> str:
+        """
+        Текущее значение токена или пустая строка, если его ещё нет
+        """
+        if not self._value:
+            try:
+                self._value = secret_setting(TOKEN_VARIABLE, self.env)
+            except OSError:
+                self._value = ""
+        return self._value
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,21 +94,22 @@ class CredentialsEnvSets:
     """
 
     base_url: str
-    token: str = field(repr=False)
+    token: Callable[[], str] = field(repr=False)
+    timeout: float
     open_url: OpenUrl = urlopen
 
     @classmethod
     def from_env(cls) -> "CredentialsEnvSets":
         """
-        Прочитать адрес Credentials и токен Worker из окружения или файла secrets-init
+        Прочитать адрес Credentials, токен Worker и бюджет запроса из окружения
         """
         env = dict(os.environ)
         env.setdefault(f"{TOKEN_VARIABLE}_FILE", DEFAULT_TOKEN_FILE)
-        try:
-            token = secret_setting(TOKEN_VARIABLE, env)
-        except OSError:
-            token = ""
-        return cls(os.getenv(URL_VARIABLE, DEFAULT_URL).strip().rstrip("/"), token)
+        return cls(
+            os.getenv(URL_VARIABLE, DEFAULT_URL).strip().rstrip("/"),
+            WorkerToken(env),
+            development_lookup_timeout(),
+        )
 
     def read(self, env_set_id: UUID, project_id: UUID) -> StoredEnvSet:
         """
@@ -132,16 +145,17 @@ class CredentialsEnvSets:
         """
         Выполнить запрос и разобрать набор из ответа; текст ошибок без значений
         """
-        if not self.base_url or not self.token:
-            raise EnvSetError("Worker не подключён к Credentials: нет адреса или токена")
+        token = self.token()
+        if not self.base_url or not token:
+            raise EnvSetError(NOT_CONNECTED)
         request = Request(
             f"{self.base_url}{path}",
             data=None if body is None else json.dumps(body).encode("utf-8"),
             method=method,
-            headers={"Authorization": f"Bearer {self.token}", "Content-Type": JSON_TYPE},
+            headers={"Authorization": f"Bearer {token}", "Content-Type": JSON_TYPE},
         )
         try:
-            with self.open_url(request, timeout=development_lookup_timeout()) as response:
+            with self.open_url(request, timeout=self.timeout) as response:
                 payload = json.load(response)
         except HTTPError as exc:
             raise EnvSetError(http_error_message(exc.code)) from exc
@@ -185,22 +199,13 @@ def stored_env_set(payload: object) -> StoredEnvSet:
         raise EnvSetError("Credentials вернул неожиданный ответ") from exc
 
 
-_configured: list[CredentialsEnvSets] = []
-
-
-def default_store() -> CredentialsEnvSets:
+def env_set_store(ctx: TaskContext) -> EnvSetStore:
     """
-    Клиент Credentials, настроенный окружением Worker
-
-    Запоминается только клиент с токеном: если secrets-init ещё не выпустил файл,
-    следующая задача прочитает его снова без перезапуска Worker.
+    Хранилище наборов, переданное Worker при сборке приложения
     """
-    if _configured:
-        return _configured[0]
-    store = CredentialsEnvSets.from_env()
-    if store.token:
-        _configured.append(store)
-    return store
+    if ctx.env_sets is None:
+        raise EnvSetError(NOT_CONNECTED)
+    return ctx.env_sets
 
 
 def requested_target(value: JsonValue, default: str = ENV_NAME) -> PurePosixPath:
@@ -264,7 +269,7 @@ def project_env_capture(ctx: TaskContext) -> dict[str, JsonValue]:
     """
     project_id = required_uuid(ctx.task, "project_id", "Ожидается UUID проекта в project_id")
     env_set_id = optional_env_set_id(ctx)
-    store = default_store()
+    store = env_set_store(ctx)
     name = None if env_set_id else requested_name(ctx.task.input.get("name"))
     default_target = store.describe(env_set_id, project_id).target if env_set_id else ENV_NAME
     target = requested_target(ctx.task.input.get("target"), default_target)
@@ -289,7 +294,7 @@ def project_env_apply(ctx: TaskContext) -> dict[str, JsonValue]:
     """
     project_id = required_uuid(ctx.task, "project_id", "Ожидается UUID проекта в project_id")
     env_set_id = required_uuid(ctx.task, "env_set_id", "Ожидается UUID набора в env_set_id")
-    stored = default_store().read(env_set_id, project_id)
+    stored = env_set_store(ctx).read(env_set_id, project_id)
     if stored.project_id != project_id or stored.content is None:
         raise EnvSetError("Набор env не найден в проекте")
     target = requested_target(ctx.task.input.get("target"), stored.target)

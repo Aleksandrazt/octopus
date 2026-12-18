@@ -3,11 +3,12 @@ import { useState } from "react";
 
 import { Button, Card, Dialog, IconButton, Input } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { WEEKDAYS } from "@/lib/weekdays";
 
 import { CARE_PERIODS, type CarePeriod, type CareSlot } from "./api";
 import { CareLayout, LoadState } from "./CareLayout";
 import { useReplaceSteps, useSchedule } from "./hooks";
-import { PERIOD_LABELS, weekdayShort, WEEKDAYS } from "./options";
+import { PERIOD_LABELS, weekdayShort } from "./options";
 import { ProductsSection } from "./ProductsSection";
 import { StepChain } from "./StepChain";
 
@@ -137,7 +138,9 @@ function SlotEditor({ slot, onClose }: { readonly slot: CareSlot; readonly onClo
     setSteps((current) => {
       const next = [...current];
       const [step] = next.splice(index, 1);
-      next.splice(index + shift, 0, step as DraftStep);
+      if (step) {
+        next.splice(index + shift, 0, step);
+      }
       return next;
     });
   const remove = (index: number) => setSteps((current) => current.filter((_, at) => at !== index));

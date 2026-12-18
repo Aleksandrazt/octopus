@@ -11,17 +11,18 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import httpx
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, Query
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.common.constant.enums import Service, Status
+from services.common.constant.enums import Service
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.db.errors import integrity_error_response
 from services.common.dependencies import state_dependency
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
+from services.common.responses import not_found, ok
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord
 from services.common.secrets import CredentialsSecrets
@@ -124,7 +125,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         credentials = CredentialsSecrets(
             credentials_http, config.credentials_url, config.credentials_token
         )
-        accounts = AppleAccounts(credentials, config.account_key)
+        accounts = AppleAccounts(credentials, config.account_key, config.fallback_account)
         calendar = CalendarDays(
             engine,
             planner_stores,
@@ -150,20 +151,6 @@ SuggestionDependency = Annotated[
 ]
 
 router = APIRouter(prefix="/planner", tags=["Planner"])
-
-
-def not_found(detail: str) -> HTTPException:
-    """
-    Формирует ответ об отсутствующем объекте
-    """
-    return HTTPException(HTTPStatus.NOT_FOUND, detail)
-
-
-def ok() -> OperationStatus:
-    """
-    Ответ об успешной операции
-    """
-    return OperationStatus(status=Status.OK)
 
 
 def calendar_state(calendar: CalendarDay) -> CalendarState:

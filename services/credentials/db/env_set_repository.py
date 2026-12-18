@@ -5,22 +5,22 @@
 from collections.abc import Mapping, Sequence
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import BaseModel
+from sqlalchemy import select, update
 
+from services.common.db.repository import Repository
 from services.credentials.models.env_set import EnvSet
 
 
-class EnvSetRepository:
+class EnvSetRepository(Repository[EnvSet, UUID, BaseModel, BaseModel, BaseModel]):
     """
     Репозиторий наборов env проектов
+
+    Чтение и удаление по UUID наследуются; запись идёт готовыми полями, потому что
+    содержимое шифрует сервис.
     """
 
-    def __init__(self, session: AsyncSession) -> None:
-        """
-        Сохранить сессию текущей транзакции
-        """
-        self._session = session
+    table = EnvSet
 
     async def add(self, values: Mapping[str, object]) -> None:
         """
@@ -28,12 +28,6 @@ class EnvSetRepository:
         """
         self._session.add(EnvSet(**values))
         await self._session.flush()
-
-    async def get(self, env_set_id: UUID) -> EnvSet | None:
-        """
-        Прочитать набор по идентификатору
-        """
-        return await self._session.get(EnvSet, env_set_id)
 
     async def get_for_update(self, env_set_id: UUID) -> EnvSet | None:
         """
@@ -58,12 +52,3 @@ class EnvSetRepository:
             update(EnvSet).where(EnvSet.id_ == env_set_id).values(**values).returning(EnvSet.id_)
         )
         return (await self._session.scalar(statement)) is not None
-
-    async def delete_many(self, env_set_ids: Sequence[UUID]) -> int:
-        """
-        Удалить наборы и вернуть число удалённых
-        """
-        if not env_set_ids:
-            return 0
-        statement = delete(EnvSet).where(EnvSet.id_.in_(env_set_ids)).returning(EnvSet.id_)
-        return len((await self._session.scalars(statement)).all())

@@ -8,16 +8,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from services.db_init.config import AdminSettings, secrets_dir
+from services.common.backup_format.volumes import DEFAULT_VOLUMES_DIR
+from services.common.db.admin import AdminSettings, secrets_dir
 
 BACKUP_DIR_VARIABLE: Final = "BACKUP_DIR"
 DEFAULT_BACKUP_DIR: Final = "/backups"
 KEEP_VARIABLE: Final = "BACKUP_KEEP"
 DEFAULT_KEEP: Final = 14
 VOLUMES_DIR_VARIABLE: Final = "BACKUP_VOLUMES_DIR"
-DEFAULT_VOLUMES_DIR: Final = "/var/lib/octopus/volumes"
-FILE_SECTIONS: Final = ("diary", "tracker", "publications", "museum", "roadmap")
-FILES_OWNER: Final = 10001
 
 
 class BackupConfigError(Exception):

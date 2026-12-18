@@ -78,7 +78,7 @@ const MIME_CANDIDATES: Readonly<Record<VideoFormat, ReadonlyArray<string>>> = {
 
 const FALLBACK_FORMAT: Readonly<Record<VideoFormat, VideoFormat>> = { mp4: "webm", webm: "mp4" };
 
-export interface MimeChoice {
+interface MimeChoice {
   readonly mimeType: string;
   readonly format: VideoFormat;
 }

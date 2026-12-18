@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
 
-from services.backup.archive import regular_files
+from services.common.backup_format.archive import regular_files
 
 HASH_CHUNK_BYTES: Final = 1024 * 1024
 

@@ -18,7 +18,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 
-from services.backup.passphrase import MIN_PASSPHRASE_LENGTH
+from services.common.backup_format.passphrase import WeakPassphraseError
 from services.common.constant.enums import Service
 from services.common.dependencies import state_dependency
 from services.common.health import health_router
@@ -29,6 +29,7 @@ from services.exporter.installer import GitRepository, InstallerBuilder, Install
 from services.exporter.jobs import Job, JobBusyError, JobKind, JobNotFoundError, JobRunner
 from services.exporter.library import (
     ExportLibrary,
+    FileBusyError,
     FileKind,
     StoredFileNotFoundError,
     UploadRejectedError,
@@ -51,7 +52,6 @@ MEDIA_TYPES: Final[dict[FileKind, str]] = {
     FileKind.ARCHIVE: "application/octet-stream",
     FileKind.INSTALLER: "application/zip",
 }
-BUSY_DELETE: Final = "Дождись конца текущего задания: оно может читать этот файл"
 NO_REPOSITORY: Final = "Репозиторий не подключён к сервису exporter: установщик не собрать"
 JOB_ERRORS: Final = (*SERVICE_ERRORS, InstallerError, StoredFileNotFoundError)
 
@@ -76,10 +76,11 @@ def components_from_env() -> ExporterComponents:
     storage = settings.archive_storage()
     clock = lambda: datetime.now(UTC)  # noqa: E731
     repository = settings.repository_dir
+    runner = JobRunner(JOB_ERRORS)
     return ExporterComponents(
         service=ExportService(settings, PostgresExchange(settings.admin), storage, clock=clock),
-        library=ExportLibrary(storage, clock),
-        runner=JobRunner(JOB_ERRORS),
+        library=ExportLibrary(storage, clock, lambda: runner.busy),
+        runner=runner,
         builder=(
             InstallerBuilder(GitRepository(repository), settings.export_dir, clock)
             if repository is not None
@@ -146,13 +147,14 @@ def download_file(name: str, components: Components) -> FileResponse:
 @router.delete("/files/{name}", status_code=HTTPStatus.NO_CONTENT)
 def delete_file(name: str, components: Components) -> Response:
     """
-    Удалить архив или установщик; пока идёт задание, файлы не удаляются: задание может
-    как раз читать этот архив
+    Удалить архив или установщик
     """
-    _stored_path(components, name)
-    if components.runner.busy:
-        raise HTTPException(HTTPStatus.CONFLICT, BUSY_DELETE)
-    components.library.delete(name)
+    try:
+        components.library.delete(name)
+    except StoredFileNotFoundError as error:
+        raise HTTPException(HTTPStatus.NOT_FOUND, str(error)) from error
+    except FileBusyError as error:
+        raise HTTPException(HTTPStatus.CONFLICT, str(error)) from error
     return Response(status_code=HTTPStatus.NO_CONTENT)
 
 
@@ -202,13 +204,13 @@ def read_job(job_id: UUID, components: Components) -> JobView:
 
 def _submit_export(request: ExportJobRequest, components: ExporterComponents) -> Job:
     """
-    Выгрузка в новый архив; пароль нового архива не короче минимума
+    Выгрузка в новый архив
     """
     passphrase = request.passphrase.get_secret_value()
-    if len(passphrase) < MIN_PASSPHRASE_LENGTH:
-        raise HTTPException(
-            HTTPStatus.UNPROCESSABLE_ENTITY, f"Пароль короче {MIN_PASSPHRASE_LENGTH} символов"
-        )
+    try:
+        components.service.check_passphrase(passphrase)
+    except WeakPassphraseError as error:
+        raise HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from error
     blocks = list(request.blocks)
     title = f"Выгрузка: {', '.join(blocks)}" if blocks else "Выгрузка всех блоков"
     return components.runner.submit(
@@ -262,7 +264,6 @@ def _submit_installer(request: InstallerJobRequest, components: ExporterComponen
     )
 
 
-# Вид задания определяет, как его поставить; новый вид — новая запись
 SUBMITTERS: Final[dict[type, Callable[..., Job]]] = {
     ExportJobRequest: _submit_export,
     InspectJobRequest: _submit_inspect,

@@ -2,11 +2,12 @@
 Личный музей в боте: работа дня, другая работа, карточка работы и развеска по залам
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from datetime import date
-from typing import Any, Final
+from typing import Final
 
-from services.telegram.contracts import Chat, Messenger, Museum, Photo, SectionUnavailableError
+from services.telegram.contracts import Chat, Messenger, Museum, Photo
+from services.telegram.models import Artwork
 from services.telegram.museum_views import (
     artwork_buttons,
     artwork_caption,
@@ -15,8 +16,8 @@ from services.telegram.museum_views import (
     hung_reply,
     text_card,
 )
+from services.telegram.sections import SectionKey, require
 
-NO_MUSEUM: Final = "Музей не подключён к боту"
 WORK_GONE: Final = "Работы больше нет в музее"
 HALL_GONE: Final = "Зала или работы больше нет"
 
@@ -87,7 +88,7 @@ class MuseumScreens:
         await self._messenger.edit(token, chat, hung_reply(work, hall.title))
         return f"Повешено в зал «{hall.title}»"
 
-    async def _show(self, token: str, chat_id: int, work: Mapping[str, Any] | None) -> None:
+    async def _show(self, token: str, chat_id: int, work: Artwork | None) -> None:
         """
         Работа картинкой-обложкой с подписью и кнопками; без изображения — текстом
         """
@@ -98,7 +99,7 @@ class MuseumScreens:
         if not images:
             await self._messenger.send(token, chat_id, text_card(work, self._can_add))
             return
-        content, content_type = await self._require().image(str(images[0]["id_"]))
+        content, content_type = await self._require().image(images[0]["id_"])
         photo = Photo(
             content,
             content_type,
@@ -111,6 +112,4 @@ class MuseumScreens:
         """
         Музей или понятный отказ, если его адрес не настроен
         """
-        if self._museum is None:
-            raise SectionUnavailableError(NO_MUSEUM)
-        return self._museum
+        return require(self._museum, SectionKey.MUSEUM)

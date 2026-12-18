@@ -54,10 +54,17 @@ export interface DiffPart {
 /** Без сегментатора jsdiff считает словами только латиницу и режет русский текст по буквам */
 const WORDS = new Intl.Segmenter("ru", { granularity: "word" });
 
+function partKind(part: { readonly added: boolean; readonly removed: boolean }): DiffPart["kind"] {
+  if (part.added) {
+    return "added";
+  }
+  return part.removed ? "removed" : "same";
+}
+
 /** Пословное сравнение двух текстов: что убрано из старого и добавлено в новом */
 export function diffWords(before: string, after: string): DiffPart[] {
   return diffWordTokens(before, after, { intlSegmenter: WORDS }).map((part) => ({
     value: part.value,
-    kind: part.added ? "added" : part.removed ? "removed" : "same",
+    kind: partKind(part),
   }));
 }

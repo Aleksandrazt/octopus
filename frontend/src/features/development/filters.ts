@@ -25,8 +25,8 @@ export interface TaskFilters {
   readonly tags: string;
 }
 
-export const DEADLINE_FILTERS = ["any", "set"] as const;
-export type DeadlineFilter = (typeof DEADLINE_FILTERS)[number];
+const DEADLINE_FILTERS = ["any", "set"] as const;
+type DeadlineFilter = (typeof DEADLINE_FILTERS)[number];
 const TAG_SEPARATOR = ",";
 
 /** Теги из фильтра списком */

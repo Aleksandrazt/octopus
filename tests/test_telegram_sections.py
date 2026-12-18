@@ -13,11 +13,11 @@ import pytest
 
 from services.telegram.callbacks import Action, Callback, pack_day, pack_id
 from services.telegram.contracts import Incoming, SectionUnavailableError
-from services.telegram.destinations import Sections
 from services.telegram.diary_client import HttpDiary
 from services.telegram.journal import BotJournal
 from services.telegram.main import build_bot
 from services.telegram.pending import Expect, Pending, PendingInputs
+from services.telegram.sections import Sections
 from services.telegram.telegram_client import TelegramBotApi, parse_update
 from services.telegram.tracker_client import HttpTracker
 from services.telegram.wishlist_client import HttpWishlist
@@ -279,7 +279,8 @@ async def test_section_clients_quotes_frames_and_lists():
         if record_id not in request.url.path and request.method != "GET":
             return httpx.Response(404, json={"detail": "нет"})
         if request.method == "GET":
-            return httpx.Response(200, json={"items": [{"id_": record_id}], "next_cursor": None})
+            items = [{"id_": record_id, "title": "Лампа"}]
+            return httpx.Response(200, json={"items": items, "next_cursor": None})
         return httpx.Response(201, json={"id": record_id})
 
     tracker, tracker_http = client(handler, HttpTracker)
@@ -290,9 +291,9 @@ async def test_section_clients_quotes_frames_and_lists():
         assert await tracker.add_quote(str(uuid4()), "Цитата") is False
         assert await tracker.add_image(record_id, b"jpg", "image/jpeg", "Кадр") is True
         assert await tracker.update(record_id, {"comment": "x"}) is True
-        assert await wishlist.planned(5) == [{"id_": record_id}]
-        assert await diary.recent(5) == [{"id_": record_id}]
-        assert await diary.add_photo(record_id, b"jpg", "image/jpeg", None) is True
+        assert await wishlist.planned(5) == [{"id_": record_id, "title": "Лампа"}]
+        assert await diary.recent(5) == [{"id_": record_id, "title": "Лампа"}]
+        assert await diary.attach(record_id, b"jpg", "image/jpeg", None) is True
     quote, _, image, update, planned, recent, diary_photo = seen
     assert json.loads(quote.content) == {"text": "Цитата"}
     assert image.url.path.endswith("/images") and b'name="caption"' in image.content
@@ -343,7 +344,7 @@ async def test_diary_entry_removed_when_photo_upload_fails():
     async def broken_photo(entry_id, content, content_type, caption):
         raise SectionUnavailableError("Дневник ответил статусом 500")
 
-    world.diary.add_photo = broken_photo
+    world.diary.attach = broken_photo
     service, messenger = world.bot()
     await service.handle(SETTINGS, press(Callback(Action.ASK, ("dr",)).pack()))
     await service.handle(SETTINGS, photo("f-4", "Море"))
@@ -359,7 +360,13 @@ async def test_service_assembly_connects_every_section_to_menu_and_screens():
     world = World()
     messenger = FakeMessenger()
     sections = Sections(
-        world.tracker, world.notes, world.wishlist, world.diary, world.planner, world.roadmap
+        world.tracker,
+        world.notes,
+        world.wishlist,
+        world.diary,
+        world.planner,
+        world.roadmap,
+        workout=world.diary,
     )
     service = build_bot(messenger, sections, ZoneInfo("Europe/Moscow"), BotJournal(), None)
     await service.handle(SETTINGS, message("/start"))

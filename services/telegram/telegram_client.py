@@ -15,6 +15,9 @@ from services.telegram.contracts import (
     Photo,
     Reply,
     TelegramError,
+    TelegramRejected,
+    TelegramTimeout,
+    TelegramUnavailable,
     Upload,
 )
 from services.telegram.files import content_type
@@ -212,17 +215,15 @@ class TelegramBotApi:
         """
         path = (await self._call(token, "getFile", data={"file_id": file_id})).get("file_path")
         if not path:
-            raise TelegramError(HTTPStatus.BAD_GATEWAY, "Telegram не отдал файл")
+            raise TelegramRejected("Telegram не отдал файл")
         try:
             response = await self._http.get(
                 f"{self._api_url}/file/bot{token}/{path}", timeout=UPLOAD_SECONDS
             )
         except httpx.RequestError:
-            raise TelegramError(HTTPStatus.SERVICE_UNAVAILABLE, "Telegram недоступен") from None
+            raise TelegramUnavailable("Telegram недоступен") from None
         if response.is_error:
-            raise TelegramError(
-                HTTPStatus.BAD_GATEWAY, f"Telegram не отдал файл: статус {response.status_code}"
-            )
+            raise TelegramRejected(f"Telegram не отдал файл: статус {response.status_code}")
         return response.content, content_type(path)
 
     async def _send_album(self, token: str, chat_id: int, photos: Sequence[Photo]) -> None:
@@ -268,17 +269,15 @@ class TelegramBotApi:
                 f"{self._api_url}/bot{token}/{method}", timeout=timeout, **kwargs
             )
         except httpx.TimeoutException:
-            raise TelegramError(HTTPStatus.GATEWAY_TIMEOUT, "Telegram не ответил вовремя") from None
+            raise TelegramTimeout("Telegram не ответил вовремя") from None
         except httpx.RequestError:
-            raise TelegramError(HTTPStatus.SERVICE_UNAVAILABLE, "Telegram недоступен") from None
+            raise TelegramUnavailable("Telegram недоступен") from None
         try:
             body = response.json()
         except ValueError:
-            raise TelegramError(
-                HTTPStatus.BAD_GATEWAY, f"Telegram ответил статусом {response.status_code}"
-            ) from None
+            raise TelegramRejected(f"Telegram ответил статусом {response.status_code}") from None
         if not body.get("ok"):
-            raise TelegramError(HTTPStatus.BAD_GATEWAY, self._refusal(response, body))
+            raise TelegramRejected(self._refusal(response, body))
         return body.get("result")
 
     @staticmethod

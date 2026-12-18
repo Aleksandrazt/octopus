@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field, Textarea } from "@/components/ui/Field";
+import { ignoreHandled } from "@/lib/promises";
 
 import type { TrackedItem } from "./api";
 import {
@@ -107,11 +108,7 @@ export function CompleteDialog({ item, shelf, onClose }: CompleteDialogProps) {
         ) : null}
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={onClose}>Отмена</Button>
-          <Button
-            variant="primary"
-            disabled={busy}
-            onClick={() => void save().catch(() => undefined)}
-          >
+          <Button variant="primary" disabled={busy} onClick={() => ignoreHandled(save())}>
             Сохранить
           </Button>
         </div>

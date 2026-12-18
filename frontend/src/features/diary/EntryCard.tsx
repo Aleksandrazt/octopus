@@ -1,18 +1,29 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { Eye, ImagePlus, Trash2, X } from "lucide-react";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Eye, Trash2, X } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 
-import { Button, IconButton } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
-import { Field, Input, Select, Textarea } from "@/components/ui/Field";
-import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
 
-import { diaryApi, type Entry, type EntryDraft, type RequiredMedia, type Template } from "./api";
-import { EntryView } from "./EntryView";
-import { TemplateInputs } from "./FieldInputs";
+import type { Entry, Template } from "./api";
 import {
-  diaryKeys,
+  buildDraft,
+  checkNumbers,
+  type EntryFields,
+  fieldsOf,
+  hasContent,
+  hasPreset,
+  lockedReason,
+  missingMedia,
+  PLAIN,
+  previousEntry,
+  requirementText,
+  useEntryFields,
+  usePrefill,
+} from "./entryDraft";
+import { EntryForm } from "./EntryForm";
+import { EntryView } from "./EntryView";
+import {
   useAddPhotos,
   useCreateEntry,
   useDeleteEntry,
@@ -20,117 +31,9 @@ import {
   useTemplates,
   useUpdateEntry,
 } from "./hooks";
-import { ACCEPTED_MEDIA_TYPES, kindOf, selectMedia, type MediaKind } from "./media";
+import { kindOf } from "./media";
 import { PhotoCard } from "./PhotoCard";
-import {
-  inputsFromValues,
-  presetInputs,
-  sameInputs,
-  titleFromPattern,
-  titleMode,
-  valuesFromInputs,
-  type FieldInputs,
-} from "./templates";
-
-/** Значение списка «Тип записи» для произвольной записи без шаблона */
-const PLAIN = "";
-
-const MEDIA_NOUNS: Readonly<Record<RequiredMedia, string>> = { photo: "фото", video: "видео" };
-
-/** Чего не хватает записи по шаблону: обязательное фото или видео, если его нет среди файлов */
-function missingMedia(
-  template: Template | undefined,
-  kinds: ReadonlyArray<MediaKind>,
-): RequiredMedia | null {
-  const required = template?.requiredMedia ?? null;
-  return required && !kinds.includes(required) ? required : null;
-}
-
-function requirementText(template: Template, media: RequiredMedia): string {
-  return `Для записи «${template.name}» нужно ${MEDIA_NOUNS[media]}`;
-}
-
-/**
- * Почему файл нельзя удалить: он последний обязательного вида. Без запрета запись
- * «Танцы» могла бы остаться без видео, ведь сервер это правило не проверяет
- */
-function lockedReason(
-  template: Template | undefined,
-  photos: ReadonlyArray<Entry["photos"][number]>,
-  photo: Entry["photos"][number],
-): string | undefined {
-  const required = template?.requiredMedia;
-  if (!template || photo.kind !== required) {
-    return undefined;
-  }
-  const sameKind = photos.filter(({ kind }) => kind === required).length;
-  return sameKind === 1
-    ? `${requirementText(template, required)}: сначала добавь другое ${MEDIA_NOUNS[required]}`
-    : undefined;
-}
-
-interface EntryFields {
-  readonly title: string;
-  readonly text: string;
-  readonly templateId: string;
-  readonly inputs: FieldInputs;
-}
-
-/** Состояние полей формы записи и их изменение */
-function useEntryFields(initial: EntryFields) {
-  const [fields, setFields] = useState(initial);
-  const change = (changes: Partial<EntryFields>) =>
-    setFields((current) => ({ ...current, ...changes }));
-  return { fields, change, update: setFields };
-}
-
-type EntryFieldsState = ReturnType<typeof useEntryFields>;
-
-function fieldsOf(entry: Entry, templates: ReadonlyArray<Template>): EntryFields {
-  const template = templates.find(({ id }) => id === entry.templateId);
-  return {
-    title: entry.title ?? "",
-    text: entry.text ?? "",
-    templateId: entry.templateId ?? PLAIN,
-    inputs: template ? inputsFromValues(template.fields, entry.values) : {},
-  };
-}
-
-interface BuiltDraft {
-  readonly draft: EntryDraft;
-  /** Подписи числовых полей, где набрано не число */
-  readonly invalid: string[];
-}
-
-/** Черновик для API: пустая строка — нет заголовка или текста, значения — по полям шаблона */
-function buildDraft(fields: EntryFields, templates: ReadonlyArray<Template>): BuiltDraft {
-  const template = templates.find(({ id }) => id === fields.templateId);
-  const { values, invalid } = template
-    ? valuesFromInputs(template.fields, fields.inputs)
-    : { values: {}, invalid: [] };
-  return {
-    draft: {
-      // Заголовок по шаблону типа собирает Diary, а цитате он не нужен
-      title: titleMode(template) === "manual" ? fields.title.trim() || null : null,
-      text: fields.text.trim() ? fields.text : null,
-      templateId: template?.id ?? null,
-      values,
-    },
-    invalid,
-  };
-}
-
-function hasContent({ title, text, values }: EntryDraft): boolean {
-  return Boolean(title ?? text) || Object.keys(values).length > 0;
-}
-
-/** Сообщить о полях с ошибкой; true — черновик можно сохранять */
-function checkNumbers(invalid: ReadonlyArray<string>): boolean {
-  if (invalid.length) {
-    toast.error(`Проверь значения: ${invalid.join(", ")}`);
-  }
-  return !invalid.length;
-}
+import { presetInputs, sameInputs } from "./templates";
 
 /**
  * Запись дня. Открывается для чтения, чтобы случайно ничего не изменить,
@@ -236,34 +139,6 @@ function EntryEditor({
   );
 }
 
-/** Есть ли у шаблона план, который подставляется в новую запись */
-function hasPreset(template: Template | undefined): boolean {
-  return Boolean(template?.fields.some(({ preset }) => preset?.length));
-}
-
-/** Последняя запись шаблона до дня новой записи: из неё переносятся рабочие веса */
-function previousEntry(entries: ReadonlyArray<Entry>, date: string): Entry | undefined {
-  return entries.filter((entry) => entry.date <= date).at(-1);
-}
-
-/** Подставить план типа записи, когда его выбрали в форме: прошлые записи догружаются */
-function usePrefill(date: string) {
-  const queryClient = useQueryClient();
-  return async (template: Template | undefined): Promise<FieldInputs> => {
-    if (!template || !hasPreset(template)) {
-      return {};
-    }
-    const entries = await queryClient
-      .fetchQuery({
-        queryKey: diaryKeys.templateEntries(template.id),
-        queryFn: ({ signal }) => diaryApi.templateEntries(template.id, signal),
-      })
-      // Без прошлых записей план всё равно подставляется, только без весов
-      .catch(() => []);
-    return presetInputs(template, previousEntry(entries, date));
-  };
-}
-
 /**
  * Черновик новой записи. На сервере запись появляется только с текстом, значениями
  * или файлами, поэтому открытый и брошенный черновик не оставляет пустых записей.
@@ -364,230 +239,5 @@ function DraftEntryForm({
         </IconButton>
       }
     />
-  );
-}
-
-interface EntryFormProps {
-  readonly label: string;
-  /** День записи: из него собирается заголовок вида «Замер от 15 декабря 2026» */
-  readonly day: string;
-  readonly state: EntryFieldsState;
-  readonly templates: ReadonlyArray<Template>;
-  /** Выбор типа записи; без обработчика меняется только тип */
-  readonly onTemplate?: (templateId: string) => void;
-  /** Подсказка об обязательном фото или видео */
-  readonly requirement?: string;
-  readonly canSave: boolean;
-  readonly uploading: boolean;
-  readonly onSave: () => void;
-  readonly onFiles: (files: File[]) => void;
-  readonly end: ReactNode;
-  readonly autoFocus?: boolean;
-  readonly children?: ReactNode;
-}
-
-/** Тип записи, поля, сохранение, выбор файлов и действия в правом углу */
-function EntryForm({
-  label,
-  day,
-  state: { fields, change },
-  templates,
-  onTemplate = (templateId) => change({ templateId }),
-  requirement,
-  canSave,
-  uploading,
-  onSave,
-  onFiles,
-  end,
-  autoFocus,
-  children,
-}: EntryFormProps) {
-  const template = templates.find(({ id }) => id === fields.templateId);
-  const mode = titleMode(template);
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    onSave();
-  };
-
-  return (
-    <FileDropZone
-      disabled={uploading}
-      dropLabel="Отпусти, чтобы добавить фото или видео"
-      onFiles={(files) => acceptMedia(files, onFiles)}
-    >
-      <article
-        aria-label={label}
-        className="flex flex-col gap-4 rounded-xl border border-line bg-panel p-4"
-      >
-        <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
-          {templates.length ? (
-            <Field label="Тип записи">
-              {(control) => (
-                <Select
-                  {...control}
-                  value={fields.templateId}
-                  onChange={(event) => onTemplate(event.target.value)}
-                >
-                  <option value={PLAIN}>Произвольная</option>
-                  {templates.map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
-          ) : null}
-          {mode === "none" ? (
-            <QuoteTextField
-              value={fields.text}
-              autoFocus={autoFocus}
-              onChange={(text) => change({ text })}
-            />
-          ) : null}
-          {mode === "manual" ? (
-            <Field label="Заголовок">
-              {(control) => (
-                <Input
-                  {...control}
-                  value={fields.title}
-                  maxLength={200}
-                  autoFocus={autoFocus}
-                  placeholder="Как прошёл день"
-                  onChange={(event) => change({ title: event.target.value })}
-                />
-              )}
-            </Field>
-          ) : null}
-          {template ? (
-            <TemplateInputs
-              template={template}
-              inputs={fields.inputs}
-              onInput={(id, value) => change({ inputs: { ...fields.inputs, [id]: value } })}
-            />
-          ) : null}
-          {template && mode === "pattern" ? (
-            <AutoTitle template={template} day={day} inputs={fields.inputs} />
-          ) : null}
-          {mode === "none" ? null : (
-            <Field label="Заметка">
-              {(control) => (
-                <Textarea
-                  {...control}
-                  value={fields.text}
-                  rows={5}
-                  placeholder="Что запомнилось сегодня"
-                  onChange={(event) => change({ text: event.target.value })}
-                />
-              )}
-            </Field>
-          )}
-          {requirement ? (
-            <p role="note" className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-              {requirement}
-            </p>
-          ) : null}
-          <div className="flex items-center gap-2">
-            <Button type="submit" variant="primary" disabled={!canSave}>
-              Сохранить
-            </Button>
-            <MediaPicker uploading={uploading} onFiles={onFiles} />
-            <DropHint className="hidden sm:inline" />
-            <span className="ml-auto">{end}</span>
-          </div>
-        </form>
-        {children}
-      </article>
-    </FileDropZone>
-  );
-}
-
-/** Текст цитаты вместо заголовка: у цитаты главное — сами слова */
-function QuoteTextField({
-  value,
-  autoFocus,
-  onChange,
-}: {
-  readonly value: string;
-  readonly autoFocus?: boolean;
-  readonly onChange: (text: string) => void;
-}) {
-  return (
-    <Field label="Текст цитаты">
-      {(control) => (
-        <Textarea
-          {...control}
-          value={value}
-          rows={3}
-          autoFocus={autoFocus}
-          placeholder="Понравившаяся цитата"
-          onChange={(event) => onChange(event.target.value)}
-        />
-      )}
-    </Field>
-  );
-}
-
-/** Каким получится заголовок, который соберёт Diary по шаблону типа */
-function AutoTitle({
-  template,
-  day,
-  inputs,
-}: {
-  readonly template: Template;
-  readonly day: string;
-  readonly inputs: FieldInputs;
-}) {
-  const title = titleFromPattern(template, day, valuesFromInputs(template.fields, inputs).values);
-  return (
-    <p className="text-xs text-muted">
-      Заголовок: <span className="text-ink">{title ?? "появится, когда заполнишь поля"}</span>
-    </p>
-  );
-}
-
-/** Отсеять неподходящие файлы с объяснением и передать остальные в загрузку */
-function acceptMedia(files: Iterable<File>, onFiles: (files: File[]) => void) {
-  const { accepted, problems } = selectMedia(files);
-  problems.forEach((problem) => toast.error(problem));
-  if (accepted.length) {
-    onFiles(accepted);
-  }
-}
-
-/** Кнопка выбора фото и видео; неподходящие файлы отсеиваются с объяснением */
-function MediaPicker({
-  uploading,
-  onFiles,
-}: {
-  readonly uploading: boolean;
-  readonly onFiles: (files: File[]) => void;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-
-  const handleFiles = (files: FileList | null) => {
-    // Выбор «Все файлы» в диалоге обходит accept, поэтому список проверяется ещё раз
-    acceptMedia(files ?? [], onFiles);
-    if (input.current) {
-      input.current.value = "";
-    }
-  };
-
-  return (
-    <>
-      <Button disabled={uploading} onClick={() => input.current?.click()}>
-        <ImagePlus className="size-4" />
-        {uploading ? "Загрузка…" : "Фото или видео"}
-      </Button>
-      <input
-        ref={input}
-        type="file"
-        accept={ACCEPTED_MEDIA_TYPES}
-        multiple
-        hidden
-        aria-label="Файлы фото и видео"
-        onChange={(event) => handleFiles(event.target.files)}
-      />
-    </>
   );
 }

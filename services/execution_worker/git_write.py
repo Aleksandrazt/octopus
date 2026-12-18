@@ -42,7 +42,7 @@ type ConflictDetails = Callable[[WriteCommand, RepositoryState], dict[str, JsonV
 type FailureExplanation = Callable[[GitAction, RepositoryState], str]
 type ResultDetails = Callable[[WriteCommand, RepositoryState, bytes], dict[str, JsonValue]]
 
-PUSH_OUTPUT_LIMIT = 4000
+PUSH_OUTPUT_LIMIT: Final = 4000
 
 
 def reserve_task(git_directory: Path, task_id: UUID) -> None:
@@ -191,16 +191,16 @@ PUSH_BEHIND_MESSAGE: Final = (
     "Удалённая ветка ушла вперёд: сначала подтяни изменения, перезапись не выполняется"
 )
 # Код 1 у push означает и отказ remote, и сбой связи: их различает отчёт --porcelain
-ALLOWED_EXIT_CODES: dict[GitAction, tuple[int, ...]] = {GitAction.PUSH: (0, 1)}
-OUTPUT_CHECKS: dict[GitAction, Callable[[bytes], None]] = {GitAction.PUSH: check_push_output}
+ALLOWED_EXIT_CODES: Final[dict[GitAction, tuple[int, ...]]] = {GitAction.PUSH: (0, 1)}
+OUTPUT_CHECKS: Final[dict[GitAction, Callable[[bytes], None]]] = {GitAction.PUSH: check_push_output}
 
-CONFLICT_DETAILS: dict[GitAction, ConflictDetails] = {
+CONFLICT_DETAILS: Final[dict[GitAction, ConflictDetails]] = {
     GitAction.MERGE: _merge_details,
 }
-RESULT_DETAILS: dict[GitAction, ResultDetails] = {
+RESULT_DETAILS: Final[dict[GitAction, ResultDetails]] = {
     GitAction.PUSH: _push_details,
 }
-FAILURE_EXPLANATIONS: dict[GitAction, FailureExplanation] = {
+FAILURE_EXPLANATIONS: Final[dict[GitAction, FailureExplanation]] = {
     GitAction.FETCH: _explain_remote_failure,
     GitAction.PULL: _explain_pull_failure,
     GitAction.PUSH: _explain_push_failure,

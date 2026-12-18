@@ -10,13 +10,14 @@ import {
   toIsoMonth,
   yearAgo,
   parseIsoDate,
-} from "./dates";
+} from "@/lib/dates";
+import { Button, EmptyState, InlineNotice, PageTitle } from "@/components/ui";
+
 import { DayPicker } from "./DatePickers";
 import { DiaryLayout } from "./DiaryLayout";
 import { DraftEntryCard, EntryCard } from "./EntryCard";
 import { useDay } from "./hooks";
 import { OnThisDay } from "./Memories";
-import { Button, EmptyState } from "@/components/ui";
 
 const NAV_LINK =
   "inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-sm text-muted hover:bg-raised hover:text-ink";
@@ -75,11 +76,11 @@ function Day({ date }: { readonly date: Date }) {
           </span>
         </nav>
         <header className="flex items-center gap-3">
-          <h1 className="text-2xl font-bold tracking-tight first-letter:uppercase md:text-3xl">
+          <PageTitle className="first-letter:uppercase md:text-3xl">
             <DayPicker date={date} onPick={(day) => void navigate(`/diary/day/${toIsoDate(day)}`)}>
               {formatDay(date)}
             </DayPicker>
-          </h1>
+          </PageTitle>
           {entries?.length && !drafting ? (
             <Button
               className="ml-auto shrink-0 whitespace-nowrap"
@@ -91,11 +92,7 @@ function Day({ date }: { readonly date: Date }) {
           ) : null}
         </header>
         {isPending ? <p className="text-muted">Загрузка…</p> : null}
-        {isError ? (
-          <p role="alert" className="text-red-300">
-            Не удалось загрузить день: {error.message}
-          </p>
-        ) : null}
+        {isError ? <InlineNotice>Не удалось загрузить день: {error.message}</InlineNotice> : null}
         {entries?.length === 0 && !drafting ? (
           <EmptyState
             icon={NotebookPen}

@@ -22,10 +22,10 @@ const serviceStatusSchema = z.object({
 
 const servicesHealthSchema = z.record(z.string(), serviceStatusSchema);
 
-export type ServicesHealth = z.output<typeof servicesHealthSchema>;
+type ServicesHealth = z.output<typeof servicesHealthSchema>;
 
 /** Служебные маршруты Gateway */
-export class GatewayApi {
+class GatewayApi {
   constructor(private readonly client: HttpClient) {}
 
   /** Состояние Gateway и всех сервисов за ним; Gateway опрашивает их параллельно */

@@ -86,9 +86,18 @@ def test_service_access():
     assert access.allows(Service.PUBLICATIONS, ["publications"])
     assert not access.allows(Service.DEVELOPMENT, ["publications"])
     with pytest.raises(ValueError):
-        ServiceAccess.from_setting("unknown-service:token")
-    with pytest.raises(ValueError):
         ServiceAccess.from_setting("publications")
+
+
+def test_service_access_accepts_new_consumer():
+    """
+    Новый потребитель из SERVICE_TOKENS узнаётся по имени без правки общего перечисления
+    """
+    access = ServiceAccess.from_setting("garden:token")
+
+    assert access.identify("token") == "garden"
+    assert access.allows("garden", ["garden"])
+    assert not access.reads_env_sets("garden")
 
 
 def test_value_hidden_from_repr():

@@ -3,6 +3,7 @@
 """
 
 import asyncio
+import logging
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
 from typing import Final
@@ -12,6 +13,7 @@ from zoneinfo import ZoneInfo
 from services.common.db.transactions import Transactions
 from services.common.db.unit_of_work import UnitOfWork
 from services.planner.contracts import (
+    MALFORMED_ANSWER_ERRORS,
     Account,
     AccountSource,
     CalendarDay,
@@ -38,8 +40,11 @@ from services.planner.schema.plan import (
     UpdateRoutine,
 )
 
+logger = logging.getLogger(__name__)
+
 ERROR_CALENDAR_SLOW: Final = "iCloud отвечает слишком долго, попробуй обновить позже"
 ERROR_SOURCE_SLOW: Final = "Раздел не ответил вовремя"
+ERROR_SOURCE_MALFORMED: Final = "Раздел прислал непонятный ответ"
 # Источники, которые ставят одно дело на день: повтор запроса возвращает уже созданное
 ONCE_PER_DAY_SOURCES: Final = frozenset({PlanSource.DIARY})
 
@@ -67,7 +72,10 @@ class PlannerService[Session]:
         """
         Вернуть дела дня и события календаря; сбой календаря не мешает показать дела
         """
-        return await asyncio.gather(self._items_of(day), self._calendar.day(day, zone))
+        async with asyncio.TaskGroup() as group:
+            items = group.create_task(self._items_of(day))
+            calendar = group.create_task(self._calendar.day(day, zone))
+        return items.result(), calendar.result()
 
     async def sync_calendar(self, day: date, zone: ZoneInfo) -> CalendarDay:
         """
@@ -273,7 +281,9 @@ class SuggestionService:
         """
         Собрать подсказки всех источников; неответивший источник попадает в сбои
         """
-        answers = await asyncio.gather(*(self._ask(source) for source in self._sources))
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(self._ask(source)) for source in self._sources]
+        answers = [task.result() for task in tasks]
         groups = [group for answer in answers if isinstance(answer, list) for group in answer]
         failures = [answer for answer in answers if isinstance(answer, SourceFailure)]
         return Suggestions(groups=groups, failures=failures)
@@ -289,3 +299,6 @@ class SuggestionService:
             return SourceFailure(source=source.name, error=ERROR_SOURCE_SLOW)
         except SourceUnavailableError as error:
             return SourceFailure(source=source.name, error=str(error))
+        except MALFORMED_ANSWER_ERRORS:
+            logger.exception("Источник подсказок %s прислал непонятный ответ", source.name)
+            return SourceFailure(source=source.name, error=ERROR_SOURCE_MALFORMED)

@@ -1,7 +1,10 @@
 import { Navigate, type RouteObject } from "react-router";
 
-import { AppShell } from "@/components/layout/AppShell";
 import { HomePage } from "@/pages/HomePage";
+
+import { AppShell } from "./AppShell";
+// Встраивания между разделами регистрируются вместе с маршрутами: их видят и приложение, и тесты
+import "./extensions";
 
 /** Маршруты приложения; новый раздел — ещё один маршрут с lazy */
 export const routes: RouteObject[] = [

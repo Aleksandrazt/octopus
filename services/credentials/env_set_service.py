@@ -3,26 +3,21 @@
 """
 
 import logging
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Final, Protocol
 from uuid import UUID, uuid4
 
 from services.common.db.transactions import Transactions
+from services.common.db.unit_of_work import UnitOfWork
 from services.credentials.cipher import Cipher, Sealed
-from services.credentials.schema.env_set import (
-    CreateEnvSet,
-    ReadEnvSet,
-    ServiceEnvSet,
-    UpdateEnvSet,
-    env_keys,
-)
+from services.credentials.schema.env_set import CreateEnvSet, UpdateEnvSet, env_keys
 
 logger = logging.getLogger(__name__)
 
 # Домен шифрования наборов: их шифротекст не откроется как запись Credentials и наоборот
-ENV_SET_DOMAIN = b"env_set:"
+ENV_SET_DOMAIN: Final = b"env_set:"
 
 
 class EnvSetNotFoundError(LookupError):
@@ -90,6 +85,16 @@ class EnvSets(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class OpenedEnvSet:
+    """
+    Набор вместе с расшифрованным содержимым файла
+    """
+
+    env_set: EnvSetData
+    content: str
+
+
 class EnvSetService[Session]:
     """
     Шифрует содержимое файлов env и выдаёт его пользователю или Execution Worker
@@ -104,17 +109,8 @@ class EnvSetService[Session]:
         """
         Сохранить движок транзакций, фабрику репозитория и шифр
         """
-        self._engine = engine
-        self._repository_factory = repository_factory
+        self._repository = UnitOfWork(engine, repository_factory)
         self._cipher = cipher
-
-    @asynccontextmanager
-    async def _repository(self) -> AsyncIterator[EnvSets]:
-        """
-        Открыть репозиторий в границах транзакции
-        """
-        async with self._engine.transaction() as session:
-            yield self._repository_factory(session)
 
     def _sealed_content(self, env_set_id: UUID, content: str) -> dict[str, object]:
         """
@@ -144,15 +140,14 @@ class EnvSetService[Session]:
             await repository.add(values)
         return env_set_id
 
-    async def list(self, project_id: UUID | None) -> list[ReadEnvSet]:
+    async def list(self, project_id: UUID | None) -> list[EnvSetData]:
         """
-        Перечислить наборы без значений
+        Перечислить наборы без расшифровки содержимого
         """
         async with self._repository() as repository:
-            items = await repository.list(project_id)
-        return [ReadEnvSet.model_validate(item) for item in items]
+            return list(await repository.list(project_id))
 
-    async def get(self, env_set_id: UUID) -> ReadEnvSet:
+    async def get(self, env_set_id: UUID) -> EnvSetData:
         """
         Прочитать метаданные набора
         """
@@ -160,7 +155,7 @@ class EnvSetService[Session]:
             item = await repository.get(env_set_id)
         if item is None:
             raise EnvSetNotFoundError(env_set_id)
-        return ReadEnvSet.model_validate(item)
+        return item
 
     async def update(self, env_set_id: UUID, record: UpdateEnvSet) -> None:
         """
@@ -183,7 +178,7 @@ class EnvSetService[Session]:
         """
         return (await self._open(env_set_id)).content
 
-    async def project_env_set(self, env_set_id: UUID, project_id: UUID) -> ReadEnvSet:
+    async def project_env_set(self, env_set_id: UUID, project_id: UUID) -> EnvSetData:
         """
         Прочитать метаданные набора проекта без расшифровки; чужой проект не подходит
         """
@@ -192,15 +187,15 @@ class EnvSetService[Session]:
             raise EnvSetNotFoundError(env_set_id)
         return env_set
 
-    async def for_worker(self, env_set_id: UUID, project_id: UUID) -> ServiceEnvSet:
+    async def for_worker(self, env_set_id: UUID, project_id: UUID) -> OpenedEnvSet:
         """
         Выдать набор проекта с содержимым Execution Worker для записи в файл проекта
         """
-        env_set = await self._open(env_set_id)
-        if env_set.project_id != project_id:
+        opened = await self._open(env_set_id)
+        if opened.env_set.project_id != project_id:
             raise EnvSetNotFoundError(env_set_id)
         logger.info("Набор env %s выдан Execution Worker", env_set_id)
-        return env_set
+        return opened
 
     async def replace_content(
         self, env_set_id: UUID, project_id: UUID, content: str, target: str | None = None
@@ -225,16 +220,10 @@ class EnvSetService[Session]:
         async with self._repository() as repository:
             return await repository.delete_many(list(dict.fromkeys(env_set_ids)))
 
-    async def _open(self, env_set_id: UUID) -> ServiceEnvSet:
+    async def _open(self, env_set_id: UUID) -> OpenedEnvSet:
         """
         Прочитать набор и расшифровать содержимое
         """
-        async with self._repository() as repository:
-            item = await repository.get(env_set_id)
-        if item is None:
-            raise EnvSetNotFoundError(env_set_id)
+        item = await self.get(env_set_id)
         sealed = Sealed(item.key_id, item.nonce, item.ciphertext)
-        content = self._cipher.open(item.id_, sealed, ENV_SET_DOMAIN)
-        return ServiceEnvSet.model_validate(
-            {**ReadEnvSet.model_validate(item).model_dump(), "content": content}
-        )
+        return OpenedEnvSet(item, self._cipher.open(item.id_, sealed, ENV_SET_DOMAIN))

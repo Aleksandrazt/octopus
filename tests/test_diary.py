@@ -10,6 +10,8 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from alembic import command
+from alembic.config import Config
 from pydantic import ValidationError
 from sqlalchemy import text
 
@@ -25,14 +27,10 @@ from services.common.files import (
 from services.diary.contracts import MonthDay
 from services.diary.main import app
 from services.diary.schema.entry import MAX_TAGS_PER_PHOTO, EntryListQuery, UpdateEntry, UpdatePhoto
-from services.diary.schema.template import (
-    CreateTemplate,
-    InvalidValuesError,
-    TemplateField,
-    TemplateRules,
-)
+from services.diary.schema.template import CreateTemplate, TemplateField
 from services.diary.service import anniversary_days, calendar_days, media_rules
-from tests.postgres import migrate_service
+from services.diary.template_policy import InvalidValuesError, TemplateRules
+from tests.postgres import ROOT, migrate_service
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
@@ -181,8 +179,8 @@ def test_calendar_days_group_entries_and_pick_cover():
         (date(2026, 3, 2), 1, 0, 1),
         (day, 2, 1, 2),
     ]
-    assert days[0].cover_url is None and days[1].cover_url is None
-    assert days[2].cover_url == f"/diary/photos/{photo.id_}/content"
+    assert days[0].cover_id is None and days[1].cover_id is None
+    assert days[2].cover_id == photo.id_
 
 
 def test_calendar_cover_skips_hidden_templates():
@@ -195,10 +193,10 @@ def test_calendar_cover_skips_hidden_templates():
     day = date(2026, 3, 8)
     only_body = [SimpleNamespace(entry_date=day, template_id=body, photos=[figure])]
     [hidden_day] = calendar_days(only_body, {body})
-    assert (hidden_day.photos, hidden_day.cover_url) == (1, None)
+    assert (hidden_day.photos, hidden_day.cover_id) == (1, None)
     both = [*only_body, SimpleNamespace(entry_date=day, template_id=plain, photos=[walk])]
     [mixed_day] = calendar_days(both, {body})
-    assert (mixed_day.photos, mixed_day.cover_url) == (2, f"/diary/photos/{walk.id_}/content")
+    assert (mixed_day.photos, mixed_day.cover_id) == (2, walk.id_)
 
 
 def test_photo_tags_are_normalized():
@@ -206,8 +204,11 @@ def test_photo_tags_are_normalized():
     Привести теги к нижнему регистру, убрать пробелы и повторы, ограничить число
     """
     assert UpdatePhoto(tags=[" Море ", "море", "Кот"]).tags == ["море", "кот"]
+    assert UpdatePhoto(tags=["#Море", "море"]).tags == ["море"]
     with pytest.raises(ValidationError):
         UpdatePhoto(tags=[" "])
+    with pytest.raises(ValidationError):
+        UpdatePhoto(tags=["#"])
     with pytest.raises(ValidationError):
         UpdatePhoto(tags=[f"t{index}" for index in range(MAX_TAGS_PER_PHOTO + 1)])
 
@@ -729,6 +730,119 @@ async def test_diary_photo_tags_search(client):
         assert (await client.get("/diary/photos", params={"tag": " "})).status_code == 422
     finally:
         await client.post("/diary/entries/bulk-delete", json=ids)
+
+
+@pytest.mark.anyio
+async def test_diary_photo_tag_without_hash_is_found(client):
+    """
+    Тег «#море» сохраняется как «море», и поиск по «море» находит фото
+    """
+    sea = f"море-{uuid4().hex[:8]}"
+    [entry_id] = await create_entries(client, "2046-09-01")
+    try:
+        uploaded = await client.post(
+            f"/diary/entries/{entry_id}/photos",
+            files={"file": ("a.png", PNG)},
+            data={"tags": [f"#{sea}"]},
+        )
+        assert uploaded.status_code == 201
+        for tag in (sea, f"#{sea}"):
+            found = (await client.get("/diary/photos", params={"tag": tag})).json()
+            assert [item["id_"] for item in found] == [uploaded.json()["id"]]
+            assert found[0]["tags"] == [sea]
+    finally:
+        await client.post("/diary/entries/bulk-delete", json=[entry_id])
+
+
+def upgrade_diary_from(revision: str) -> None:
+    """
+    Откатить миграции Diary до ревизии и снова применить их дважды
+    """
+    config = Config(str(ROOT / "services/diary/alembic.ini"))
+    command.downgrade(config, revision)
+    command.upgrade(config, "head")
+    command.upgrade(config, "head")
+
+
+@pytest.mark.anyio
+async def test_migration_removes_hash_from_saved_tags(client):
+    """
+    Миграция снимает решётку у сохранённых тегов, убирает повторы и не трогает прочие фото
+    """
+    sea, cat = f"море-{uuid4().hex[:8]}", f"кот-{uuid4().hex[:8]}"
+    [entry_id] = await create_entries(client, "2046-09-02")
+    engine = DatabaseEngine(database_url())
+    try:
+        hashed = await client.post(
+            f"/diary/entries/{entry_id}/photos", files={"file": ("a.png", PNG)}
+        )
+        plain = await client.post(
+            f"/diary/entries/{entry_id}/photos",
+            files={"file": ("b.jpg", JPEG)},
+            data={"tags": [cat]},
+        )
+        hashed_id, plain_id = hashed.json()["id"], plain.json()["id"]
+        saved = [f"#{sea}", sea, "#", f"#{cat}", cat]
+        async with engine.transaction() as session:
+            await session.execute(
+                text("UPDATE diary.photos SET tags = :tags WHERE id = :id"),
+                {"tags": saved, "id": hashed_id},
+            )
+        await asyncio.to_thread(upgrade_diary_from, "0006_workout_plan_soreness")
+        photos = (await client.get(f"/diary/entries/{entry_id}")).json()["photos"]
+        assert {photo["id_"]: photo["tags"] for photo in photos} == {
+            hashed_id: [sea, cat],
+            plain_id: [cat],
+        }
+        found = (await client.get("/diary/photos", params={"tag": sea})).json()
+        assert [item["id_"] for item in found] == [hashed_id]
+    finally:
+        await engine.dispose()
+        await client.post("/diary/entries/bulk-delete", json=[entry_id])
+
+
+async def photo_order(client, entry_id: str) -> list[tuple[str, int]]:
+    """
+    Фото записи по порядку вместе с их местами
+    """
+    entry = (await client.get(f"/diary/entries/{entry_id}")).json()
+    return [(photo["id_"], photo["position"]) for photo in entry["photos"]]
+
+
+@pytest.mark.anyio
+async def test_photo_position_repeat_and_concurrent_moves(client):
+    """
+    Перестановка фото нумерует фото записи подряд; повтор и одновременные правки
+    не дают одинаковых мест
+    """
+    [entry_id] = await create_entries(client, "2046-09-03")
+    try:
+        ids = []
+        for index in range(3):
+            uploaded = await client.post(
+                f"/diary/entries/{entry_id}/photos",
+                files={"file": (f"{index}.png", PNG + bytes([index]))},
+            )
+            ids.append(uploaded.json()["id"])
+        first, second, third = ids
+        for _ in range(2):
+            moved = await client.patch(f"/diary/photos/{third}", json={"position": 0})
+            assert moved.status_code == 200
+            assert await photo_order(client, entry_id) == [(third, 0), (first, 1), (second, 2)]
+
+        responses = await asyncio.gather(
+            client.patch(f"/diary/photos/{third}", json={"position": 9}),
+            client.patch(f"/diary/photos/{first}", json={"position": 0}),
+            client.patch(f"/diary/photos/{second}", json={"position": 1}),
+        )
+        assert all(response.status_code == 200 for response in responses)
+        order = await photo_order(client, entry_id)
+        assert sorted(photo_id for photo_id, _ in order) == sorted(ids)
+        assert [position for _, position in order] == [0, 1, 2]
+        missing = await client.patch(f"/diary/photos/{uuid4()}", json={"position": 0})
+        assert missing.status_code == 404
+    finally:
+        await client.post("/diary/entries/bulk-delete", json=[entry_id])
 
 
 async def create_template(client, **fields) -> str:

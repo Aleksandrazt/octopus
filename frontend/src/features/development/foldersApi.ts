@@ -3,7 +3,6 @@ import { z } from "zod";
 import { type WorkerTasks, workerTasks } from "./workerTasks";
 
 const folderSchema = z.object({ name: z.string(), path: z.string(), repository: z.boolean() });
-export type CodeFolder = z.output<typeof folderSchema>;
 
 const listingSchema = z.object({
   root: z.string(),
@@ -13,7 +12,7 @@ const listingSchema = z.object({
   truncated: z.boolean(),
 });
 /** Содержимое папки внутри одной из папок с кодом */
-export type FolderListing = z.output<typeof listingSchema>;
+type FolderListing = z.output<typeof listingSchema>;
 
 const infoSchema = z
   .object({
@@ -23,10 +22,10 @@ const infoSchema = z
   })
   .transform(({ default_branch: defaultBranch, ...rest }) => ({ ...rest, defaultBranch }));
 /** Что Git знает о папке: репозиторий ли это, адрес remote и основная ветка */
-export type RepositoryInfo = z.output<typeof infoSchema>;
+type RepositoryInfo = z.output<typeof infoSchema>;
 
 /** Обзор папок с кодом через Worker: браузер не отдаёт полный путь выбранной папки */
-export class FoldersApi {
+class FoldersApi {
   constructor(private readonly tasks: WorkerTasks) {}
 
   /** Папки внутри path; без path — список подключённых папок с кодом */

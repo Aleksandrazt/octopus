@@ -1,3 +1,5 @@
+import { keysOf } from "@/lib/choices";
+
 import { clamp } from "../region";
 
 /** Ручные настройки фото; все значения в процентах, у двусторонних от −100 до +100 */
@@ -40,7 +42,7 @@ export const NEUTRAL: Adjustments = {
   highlightTone: 0,
 };
 
-export interface SliderSpec {
+interface SliderSpec {
   readonly key: AdjustmentKey;
   readonly label: string;
   readonly min: number;
@@ -315,7 +317,7 @@ export function findPreset(id: string): Preset {
 }
 
 const HUE_KEYS = new Set<AdjustmentKey>(["shadowHue", "highlightHue"]);
-const ADJUSTMENT_KEYS = Object.keys(NEUTRAL) as ReadonlyArray<AdjustmentKey>;
+const ADJUSTMENT_KEYS = keysOf(NEUTRAL);
 const SLIDER_BY_KEY = new Map(
   SLIDER_GROUPS.flatMap((group) => group.sliders).map((slider) => [slider.key, slider]),
 );
@@ -353,8 +355,9 @@ export function combine(user: Adjustments, preset: Preset, strength: number): Ad
       const merge = MERGERS[key] ?? addPercents;
       return [key, clamp(merge(presetValue * strength, user[key]), min, max)];
     }),
-  ) as Record<AdjustmentKey, number>;
+  );
   return {
+    ...user,
     ...mixed,
     shadowHue: user.shadowTone > 0 ? user.shadowHue : (preset.values.shadowHue ?? user.shadowHue),
     highlightHue:

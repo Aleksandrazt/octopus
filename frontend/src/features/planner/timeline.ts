@@ -1,7 +1,7 @@
 import { format } from "date-fns";
 import { ru } from "date-fns/locale/ru";
 
-import { toIsoDate } from "@/features/diary/dates";
+import { toIsoDate } from "@/lib/dates";
 
 import type { CalendarEvent, DayPlan, PlanItem, PlanSource } from "./api";
 import { clock, SOURCE_LABELS, timeRange } from "./schedule";
@@ -9,7 +9,7 @@ import { clock, SOURCE_LABELS, timeRange } from "./schedule";
 const DAY_START = "00:00";
 
 /** Время события; если оно в другом дне, к нему добавляется дата: «22:00, 15 дек.» */
-export function momentLabel(moment: Date, day: string): string {
+function momentLabel(moment: Date, day: string): string {
   return toIsoDate(moment) === day
     ? clock(moment)
     : `${clock(moment)}, ${format(moment, "d MMM", { locale: ru })}`;
@@ -25,10 +25,15 @@ export function eventRange(event: CalendarEvent, day: string): string | null {
   if (event.start === null) {
     return null;
   }
-  const { end } = event;
-  const endLabel =
-    end === null ? null : endsAtMidnight(end, day) ? DAY_START : momentLabel(end, day);
-  return timeRange(momentLabel(event.start, day), endLabel);
+  return timeRange(momentLabel(event.start, day), endLabel(event.end, day));
+}
+
+/** Конец события: полночь следующего дня — конец открытого дня, без конца — ничего */
+function endLabel(end: Date | null, day: string): string | null {
+  if (end === null) {
+    return null;
+  }
+  return endsAtMidnight(end, day) ? DAY_START : momentLabel(end, day);
 }
 
 /** Место события в ленте: начавшееся накануне стоит в начале дня */
@@ -42,12 +47,14 @@ export type Entry =
 
 /** События календаря и дела со временем одной лентой по времени начала */
 export function timedEntries(plan: DayPlan): Entry[] {
-  const events: Entry[] = plan.calendar.events
-    .filter((event) => !event.allDay && event.start !== null)
-    .map((event) => ({ kind: "event", at: eventSlot(event.start as Date, plan.day), event }));
-  const items: Entry[] = plan.items
-    .filter((item) => item.startTime !== null)
-    .map((item) => ({ kind: "item", at: item.startTime as string, item }));
+  const events = plan.calendar.events.flatMap((event): Entry[] =>
+    !event.allDay && event.start !== null
+      ? [{ kind: "event", at: eventSlot(event.start, plan.day), event }]
+      : [],
+  );
+  const items = plan.items.flatMap((item): Entry[] =>
+    item.startTime === null ? [] : [{ kind: "item", at: item.startTime, item }],
+  );
   return [...events, ...items].sort((left, right) => left.at.localeCompare(right.at));
 }
 
@@ -63,7 +70,7 @@ const GROUP_ORDER: ReadonlyArray<PlanSource> = [
   "diary",
 ];
 
-export interface ItemGroup {
+interface ItemGroup {
   readonly key: PlanSource;
   readonly title: string;
   readonly items: ReadonlyArray<PlanItem>;

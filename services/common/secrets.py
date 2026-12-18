@@ -10,9 +10,30 @@ from typing import Final, Protocol
 
 import httpx
 
-from services.common.errors import IntegrationError, transport_errors
+from services.common.errors import (
+    IntegrationNotConfigured,
+    IntegrationRejected,
+    IntegrationTimeout,
+    IntegrationUnavailable,
+    transport_errors,
+)
 
 BEARER: Final = "Bearer"
+
+
+class SecretSourceUnavailable(IntegrationUnavailable):
+    """
+    Источник секретов не ответил: следующий источник цепочки ещё может помочь
+    """
+
+
+class SecretSourceTimeout(IntegrationTimeout):
+    """
+    Источник секретов не ответил вовремя: следующий источник цепочки ещё может помочь
+    """
+
+
+SOURCE_FAILURES: Final = (SecretSourceUnavailable, SecretSourceTimeout)
 
 
 class SecretSource(Protocol):
@@ -53,21 +74,24 @@ class CredentialsSecrets:
         """
         if not self.base_url or not self.token:
             return None
-        with transport_errors(
-            unavailable="Credentials недоступен", timeout="Истекло время ожидания Credentials"
-        ):
-            response = await self.client.get(
-                f"{self.base_url.rstrip('/')}/internal/secrets/{key}",
-                headers={"Authorization": f"{BEARER} {self.token}"},
-            )
+        try:
+            with transport_errors(
+                unavailable="Credentials недоступен", timeout="Истекло время ожидания Credentials"
+            ):
+                response = await self.client.get(
+                    f"{self.base_url.rstrip('/')}/internal/secrets/{key}",
+                    headers={"Authorization": f"{BEARER} {self.token}"},
+                )
+        except IntegrationTimeout as error:
+            raise SecretSourceTimeout(str(error)) from None
+        except IntegrationUnavailable as error:
+            raise SecretSourceUnavailable(str(error)) from None
         if response.status_code == HTTPStatus.NOT_FOUND:
             return None
         if response.status_code in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
-            raise IntegrationError(
-                HTTPStatus.SERVICE_UNAVAILABLE, f"Credentials не выдал секрет {key}"
-            )
+            raise IntegrationNotConfigured(f"Credentials не выдал секрет {key}")
         if response.is_error:
-            raise IntegrationError(HTTPStatus.BAD_GATEWAY, "Credentials вернул ошибку")
+            raise IntegrationRejected("Credentials вернул ошибку")
         body = response.json()
         return ServiceRecord(
             value=body["value"], username=body.get("username"), fields=body.get("fields", {})
@@ -105,6 +129,9 @@ class EnvSecrets:
 class ChainedSecrets:
     """
     Опрашивает источники по порядку и возвращает первое найденное значение
+
+    Недоступный источник пропускается: значение берётся из следующего, а если его
+    нет нигде, сообщается недоступность, а не отсутствие настройки.
     """
 
     sources: Sequence[SecretSource]
@@ -113,7 +140,15 @@ class ChainedSecrets:
         """
         Вернуть значение из первого источника, где секрет настроен
         """
+        unavailable: SecretSourceUnavailable | SecretSourceTimeout | None = None
         for source in self.sources:
-            if (value := await source.get(key)) is not None:
+            try:
+                value = await source.get(key)
+            except SOURCE_FAILURES as error:
+                unavailable = unavailable or error
+                continue
+            if value is not None:
                 return value
+        if unavailable is not None:
+            raise unavailable
         return None

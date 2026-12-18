@@ -4,10 +4,10 @@
 
 from typing import Final
 
-from services.telegram.contracts import Publications, Reply, SectionUnavailableError
+from services.telegram.contracts import Publications, Reply
 from services.telegram.publication_views import publication_reply, publications_reply
+from services.telegram.sections import SectionKey, require
 
-NO_PUBLICATIONS: Final = "Публикации не подключены к боту"
 POST_GONE: Final = "Публикации больше нет"
 # Столько публикаций помещается кнопками в одно сообщение без прокрутки
 POSTS_LIMIT: Final = 10
@@ -43,6 +43,4 @@ class PublicationScreens:
         """
         Раздел или понятный отказ, если его адрес не настроен
         """
-        if self._publications is None:
-            raise SectionUnavailableError(NO_PUBLICATIONS)
-        return self._publications
+        return require(self._publications, SectionKey.PUBLICATIONS)

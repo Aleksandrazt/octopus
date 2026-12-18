@@ -13,6 +13,7 @@ from alembic import command
 from alembic.config import Config
 from pydantic import ValidationError
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 
 from services.common.db.config import database_url
 from services.roadmap.enums import Area, TaskKind
@@ -259,6 +260,52 @@ def test_migration_moves_items_into_areas(migrated_postgres):
     ]
 
 
+def test_migration_renumbers_repeated_image_positions(migrated_postgres):
+    """
+    Повторы мест скриншотов одной записи перенумеровываются по порядку добавления,
+    после чего одинаковое место у записи занять нельзя
+    """
+    config = Config(str(ROOT / "services/roadmap/alembic.ini"))
+    task = "00000000-0000-0000-0000-000000000201"
+    command.downgrade(config, "0003_task_images")
+    try:
+        execute(
+            "INSERT INTO roadmap.tasks (id, kind, area, text)"
+            f" VALUES ('{task}', 'bug', 'notes', 'x')",
+            "INSERT INTO roadmap.task_images"
+            " (id, task_id, content_type, size, position, created_at) VALUES "
+            f"('00000000-0000-0000-0000-000000000301', '{task}', 'image/png', 1, 1,"
+            " '2026-12-01T10:00:00Z'),"
+            f"('00000000-0000-0000-0000-000000000302', '{task}', 'image/png', 1, 2,"
+            " '2026-12-01T10:01:00Z'),"
+            f"('00000000-0000-0000-0000-000000000303', '{task}', 'image/png', 1, 2,"
+            " '2026-12-01T10:02:00Z')",
+        )
+    finally:
+        command.upgrade(config, "head")
+    engine = create_engine(database_url())
+    try:
+        with engine.connect() as connection:
+            rows = connection.execute(
+                text("SELECT id::text, position FROM roadmap.task_images ORDER BY position")
+            ).all()
+        with pytest.raises(IntegrityError), engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO roadmap.task_images (id, task_id, content_type, size, position)"
+                    f" VALUES (gen_random_uuid(), '{task}', 'image/png', 1, 0)"
+                )
+            )
+    finally:
+        engine.dispose()
+        execute("TRUNCATE roadmap.tasks CASCADE")
+    assert [tuple(row) for row in rows] == [
+        ("00000000-0000-0000-0000-000000000301", 0),
+        ("00000000-0000-0000-0000-000000000302", 1),
+        ("00000000-0000-0000-0000-000000000303", 2),
+    ]
+
+
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
 
@@ -301,6 +348,28 @@ async def test_bug_keeps_screenshots_in_order_and_drops_them_with_itself(client,
     assert (await client.delete(f"/roadmap/tasks/{bug}")).status_code == 200
     assert not (files_dir / second).exists()
     assert (await client.get(f"/roadmap/images/{second}/content")).status_code == 404
+
+
+@pytest.mark.anyio
+async def test_new_screenshot_after_deleting_first_takes_free_place(client):
+    """
+    Скриншоты 0, 1, 2, первый удалён: новый встаёт после последнего, места не повторяются
+    """
+    bug = await add(client, "notes", "Баг со скриншотами", kind="bug")
+    first, second, third = [(await attach(client, bug)).json()["id"] for _ in range(3)]
+    assert (await client.delete(f"/roadmap/images/{first}")).status_code == 200
+    fourth = (await attach(client, bug)).json()["id"]
+    assert await images_of(client, bug) == [second, third, fourth]
+    engine = create_engine(database_url())
+    try:
+        with engine.connect() as connection:
+            positions = connection.execute(
+                text("SELECT position FROM roadmap.task_images WHERE task_id = :task"),
+                {"task": bug},
+            ).scalars()
+            assert sorted(positions) == [1, 2, 3]
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.anyio

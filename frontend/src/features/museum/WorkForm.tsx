@@ -10,7 +10,7 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field, Input, REQUIRED, Select, Textarea } from "@/components/ui/Field";
 import { FileDropZone } from "@/components/ui/FileDropZone";
-import { parseTags } from "@/features/notes/options";
+import { parseTags } from "@/lib/tags";
 
 import { WORK_KINDS, type Work, type WorkDraft } from "./api";
 import { useCreateWork, useOverview, useUpdateWork } from "./hooks";

@@ -12,25 +12,23 @@ import {
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
-import { Button, Confirm, Dialog, EmptyState, IconButton, SearchInput } from "@/components/ui";
-import { useDebouncedValue } from "@/lib/useDebouncedValue";
+import {
+  Button,
+  Confirm,
+  Dialog,
+  EmptyState,
+  IconButton,
+  InlineNotice,
+  PageTitle,
+} from "@/components/ui";
 
 import type { Exhibit, Hall } from "./api";
-import { ArtworkImage, WorkCard } from "./Artwork";
+import { WorkCard } from "./Artwork";
+import { AddWorksDialog, CaptionDialog } from "./HallDialogs";
 import { HallForm } from "./HallForm";
-import {
-  useDeleteHall,
-  useHall,
-  useHang,
-  useUnhang,
-  useUpdateExhibit,
-  useUpdateHall,
-  useWorks,
-} from "./hooks";
+import { useDeleteHall, useHall, useUnhang, useUpdateExhibit, useUpdateHall } from "./hooks";
 import { MuseumLayout } from "./MuseumLayout";
-import { coverOf, workByline, worksWord } from "./options";
-
-const SEARCH_DELAY_MS = 300;
+import { worksWord } from "./options";
 
 /** Зал: работы по порядку развески с подписями этого зала */
 export function HallPage() {
@@ -58,11 +56,7 @@ export function HallPage() {
           Все залы
         </Link>
         {isPending ? <p className="text-muted">Загрузка…</p> : null}
-        {isError ? (
-          <p role="alert" className="text-red-300">
-            Не удалось открыть зал: {error.message}
-          </p>
-        ) : null}
+        {isError ? <InlineNotice>Не удалось открыть зал: {error.message}</InlineNotice> : null}
         {hall ? <HallView hall={hall} onAdd={() => setAdding(true)} /> : null}
       </div>
       {hall && adding ? <AddWorksDialog hall={hall} onClose={() => setAdding(false)} /> : null}
@@ -80,7 +74,7 @@ function HallView({ hall, onAdd }: { readonly hall: Hall; readonly onAdd: () => 
     <section aria-label={hall.title} className="flex flex-col gap-5">
       <header className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h1 className="font-serif text-2xl font-bold">{hall.title}</h1>
+          <PageTitle variant="gallery">{hall.title}</PageTitle>
           <p className="text-sm text-muted">
             {hall.works} {worksWord(hall.works)}
           </p>
@@ -224,104 +218,5 @@ function ExhibitCard({ hall, exhibit, index, last }: ExhibitCardProps) {
         />
       ) : null}
     </div>
-  );
-}
-
-interface CaptionDialogProps {
-  readonly title: string;
-  readonly initial: string;
-  readonly onClose: () => void;
-  readonly onSave: (caption: string) => Promise<void>;
-}
-
-/** Подпись работы именно в этом зале: почему она здесь */
-function CaptionDialog({ title, initial, onClose, onSave }: CaptionDialogProps) {
-  const [caption, setCaption] = useState(initial);
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => !open && onClose()}
-      title="Подпись в зале"
-      description={title}
-    >
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          // Ошибку уже показала мутация: диалог просто остаётся открытым
-          onSave(caption.trim()).then(onClose, () => undefined);
-        }}
-      >
-        <textarea
-          aria-label="Подпись"
-          className="min-h-24 rounded-md border border-line bg-transparent p-2 text-sm"
-          maxLength={1000}
-          value={caption}
-          placeholder="Почему эта работа в этом зале"
-          onChange={(event) => setCaption(event.target.value)}
-        />
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Отмена</Button>
-          <Button type="submit" variant="primary">
-            Сохранить
-          </Button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
-/** Выбор работ из коллекции, которых ещё нет в зале */
-function AddWorksDialog({ hall, onClose }: { readonly hall: Hall; readonly onClose: () => void }) {
-  const [search, setSearch] = useState("");
-  const debounced = useDebouncedValue(search.trim(), SEARCH_DELAY_MS);
-  const { works, isPending } = useWorks({ search: debounced || undefined });
-  const hang = useHang();
-  const inHall = new Set(hall.exhibits.map((exhibit) => exhibit.work.id));
-  const candidates = works.filter((work) => !inHall.has(work.id));
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => !open && onClose()}
-      title="Добавить работы"
-      description={hall.title}
-    >
-      <div className="flex flex-col gap-3">
-        <SearchInput
-          value={search}
-          onValueChange={setSearch}
-          placeholder="Название, автор, место"
-          aria-label="Поиск работ"
-        />
-        {isPending ? <p className="text-sm text-muted">Загрузка…</p> : null}
-        {!isPending && !candidates.length ? (
-          <p className="text-sm text-muted">Все подходящие работы уже в этом зале.</p>
-        ) : null}
-        <ul className="flex max-h-[50vh] flex-col gap-1 overflow-y-auto">
-          {candidates.map((work) => (
-            <li key={work.id} className="flex items-center gap-3 rounded-md p-1 hover:bg-white/5">
-              <ArtworkImage imageId={coverOf(work)} alt="" className="size-12 shrink-0 rounded" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{work.title}</p>
-                <p className="truncate text-xs text-muted">{workByline(work)}</p>
-              </div>
-              <Button
-                size="sm"
-                aria-label={`Повесить: ${work.title}`}
-                disabled={hang.isPending}
-                onClick={() => hang.mutate({ hallId: hall.id, workId: work.id })}
-              >
-                <Plus className="size-3.5" />
-                Повесить
-              </Button>
-            </li>
-          ))}
-        </ul>
-        <div className="flex justify-end">
-          <Button onClick={onClose}>Готово</Button>
-        </div>
-      </div>
-    </Dialog>
   );
 }

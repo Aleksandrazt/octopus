@@ -1,5 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+
+import { useSectionMutation } from "@/api/mutations";
+import { planKeys } from "@/api/planner";
 
 import {
   plannerApi,
@@ -10,9 +13,8 @@ import {
   type RoutineDraft,
 } from "./api";
 
-export const plannerKeys = {
-  all: ["planner"] as const,
-  day: (day: string) => [...plannerKeys.all, "day", day] as const,
+const plannerKeys = {
+  ...planKeys,
   suggestions: () => [...plannerKeys.all, "suggestions"] as const,
   routines: () => [...plannerKeys.all, "routines"] as const,
   templates: () => [...plannerKeys.all, "templates"] as const,
@@ -32,8 +34,7 @@ export function useDayPlan(day: string) {
 /** Ручная синхронизация календаря дня: ответ сразу подставляется в открытый день */
 export function useSyncCalendar(day: string) {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => plannerApi.syncCalendar(day),
+  return useSectionMutation(() => plannerApi.syncCalendar(day), {
     onSuccess: (calendar) => {
       queryClient.setQueryData<DayPlan>(plannerKeys.day(day), (plan) =>
         plan ? { ...plan, calendar } : plan,
@@ -44,7 +45,6 @@ export function useSyncCalendar(day: string) {
         toast.success("Календарь обновлён");
       }
     },
-    onError: notifyError,
   });
 }
 
@@ -71,103 +71,54 @@ export function useTemplates() {
 }
 
 /** Правка дела или расписания может затронуть любой день, поэтому перечитываем весь раздел */
-function useInvalidatePlanner() {
-  const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: plannerKeys.all });
-}
-
-function notifyError(error: Error) {
-  toast.error(error.message);
-}
+const WHOLE_PLANNER = { invalidate: plannerKeys.all };
+/** Заготовки не влияют на дни, поэтому перечитывается только их список */
+const TEMPLATES = { invalidate: plannerKeys.templates() };
 
 export function useCreateItem() {
-  const invalidate = useInvalidatePlanner();
-  return useMutation({
-    mutationFn: (item: NewItem) => plannerApi.createItem(item),
-    onSuccess: invalidate,
-    onError: notifyError,
-  });
+  return useSectionMutation((item: NewItem) => plannerApi.createItem(item), WHOLE_PLANNER);
 }
 
 export function useUpdateItem() {
-  const invalidate = useInvalidatePlanner();
-  return useMutation({
-    mutationFn: ({ id, changes }: { id: string; changes: ItemChanges }) =>
-      plannerApi.updateItem(id, changes),
-    onSuccess: invalidate,
-    onError: notifyError,
-  });
+  return useSectionMutation(
+    ({ id, changes }: { id: string; changes: ItemChanges }) => plannerApi.updateItem(id, changes),
+    WHOLE_PLANNER,
+  );
 }
 
 export function useDeleteItem() {
-  const invalidate = useInvalidatePlanner();
-  return useMutation({
-    mutationFn: (id: string) => plannerApi.deleteItem(id),
-    onSuccess: invalidate,
-    onError: notifyError,
-  });
+  return useSectionMutation((id: string) => plannerApi.deleteItem(id), WHOLE_PLANNER);
 }
 
 export function useCreateRoutine() {
-  const invalidate = useInvalidatePlanner();
-  return useMutation({
-    mutationFn: (routine: RoutineDraft) => plannerApi.createRoutine(routine),
-    onSuccess: async () => {
-      toast.success("Регулярное дело добавлено");
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((routine: RoutineDraft) => plannerApi.createRoutine(routine), {
+    ...WHOLE_PLANNER,
+    success: "Регулярное дело добавлено",
   });
 }
 
 export function useUpdateRoutine() {
-  const invalidate = useInvalidatePlanner();
-  return useMutation({
-    mutationFn: ({ id, changes }: { id: string; changes: Partial<RoutineDraft> }) =>
+  return useSectionMutation(
+    ({ id, changes }: { id: string; changes: Partial<RoutineDraft> }) =>
       plannerApi.updateRoutine(id, changes),
-    onSuccess: async () => {
-      toast.success("Регулярное дело изменено");
-      await invalidate();
-    },
-    onError: notifyError,
-  });
+    { ...WHOLE_PLANNER, success: "Регулярное дело изменено" },
+  );
 }
 
 export function useDeleteRoutine() {
-  const invalidate = useInvalidatePlanner();
-  return useMutation({
-    mutationFn: (id: string) => plannerApi.deleteRoutine(id),
-    onSuccess: async () => {
-      toast.success("Регулярное дело удалено");
-      await invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((id: string) => plannerApi.deleteRoutine(id), {
+    ...WHOLE_PLANNER,
+    success: "Регулярное дело удалено",
   });
 }
 
-/** Заготовки не влияют на дни, поэтому перечитывается только их список */
-function useInvalidateTemplates() {
-  const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: plannerKeys.templates() });
-}
-
 export function useCreateTemplate() {
-  const invalidate = useInvalidateTemplates();
-  return useMutation({
-    mutationFn: (template: ItemDraft) => plannerApi.createTemplate(template),
-    onSuccess: () => {
-      toast.success("Заготовка сохранена в «Мои»");
-      return invalidate();
-    },
-    onError: notifyError,
+  return useSectionMutation((template: ItemDraft) => plannerApi.createTemplate(template), {
+    ...TEMPLATES,
+    success: "Заготовка сохранена в «Мои»",
   });
 }
 
 export function useDeleteTemplate() {
-  const invalidate = useInvalidateTemplates();
-  return useMutation({
-    mutationFn: (id: string) => plannerApi.deleteTemplate(id),
-    onSuccess: invalidate,
-    onError: notifyError,
-  });
+  return useSectionMutation((id: string) => plannerApi.deleteTemplate(id), TEMPLATES);
 }

@@ -17,7 +17,7 @@ from pydantic import (
     model_validator,
 )
 
-from services.common.schemas.schema import BaseObject, SortedPagination
+from services.common.schemas.schema import BaseObject, FilteredQuery, SortedPagination
 from services.common.schemas.sorting import SortField
 from services.common.schemas.tags import Tag, unique_tags
 from services.notes.enums import GoalStatus, Horizon, NoteKind
@@ -127,16 +127,10 @@ class NoteSortField(SortField):
     UPDATED_AT = "updated_at", cast(type, AwareDatetime)
 
 
-class NoteListQuery(NoteFilter, SortedPagination[NoteSortField]):
+class NoteListQuery(NoteFilter, SortedPagination[NoteSortField], FilteredQuery[NoteFilter]):
     """
     Параметры списка записей
     """
-
-    def filters(self) -> NoteFilter:
-        """
-        Выделить фильтры из параметров списка
-        """
-        return NoteFilter.model_validate(self.model_dump(include=set(NoteFilter.model_fields)))
 
 
 class ReadStep(BaseObject):

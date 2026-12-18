@@ -41,6 +41,7 @@ from services.telegram.notes_views import hashtags, note_reply
 from services.telegram.pending import Expect, Pending, PendingInputs, Target
 from services.telegram.publication_views import publication_title, split_quote
 from services.telegram.section_views import CANCEL_BUTTON, prompt_reply
+from services.telegram.sections import SectionKey, Sections, require
 from services.telegram.text import bold, html, short
 
 SECTION_OFF: Final = "Этот раздел не подключён к боту"
@@ -70,6 +71,11 @@ DIARY_PHOTO_BUTTON: Final = "📔 В дневник за сегодня"
 MUSEUM_PHOTO_BUTTON: Final = "🖼 В музей"
 ARTWORK_NO_VIDEO: Final = "В музей кладутся только фото: пришли фото работы или нажми «✖️ Отмена»"
 WORK_GONE: Final = "Работы больше нет в музее: пришли фото ещё раз"
+# Разделы быстрой записи, которые принимают фото, если подключён их раздел приложения
+MEDIA_SECTIONS: Final[Mapping[Destination, SectionKey]] = {
+    Destination.DIARY: SectionKey.DIARY,
+    Destination.ARTWORK: SectionKey.MUSEUM,
+}
 # Что принимает раздел, куда можно прислать не только текст
 MEDIA_PROMPTS: Final[Mapping[Destination, str]] = {
     Destination.DIARY: "текст, фото, видео или альбом с подписью",
@@ -96,30 +102,17 @@ class InputFlow:
         inputs: PendingInputs,
         destinations: Mapping[Destination, DestinationHandler],
         today: Callable[[], date],
-        notes: Notes | None = None,
-        tracker: Tracker | None = None,
-        diary: Diary | None = None,
-        museum: Museum | None = None,
-        publications: Publications | None = None,
+        sections: Sections,
     ) -> None:
         """
-        Запомнить отправку, ожидания, разделы, сегодняшнюю дату и нужные разделы
+        Запомнить отправку, ожидания, разделы быстрой записи, сегодняшнюю дату и разделы
         """
-        self._publications = publications
         self._messenger = messenger
         self._inputs = inputs
         self._destinations = destinations
         self._today = today
-        self._notes = notes
-        self._tracker = tracker
-        self._diary = diary
-        self._museum = museum
+        self._sections = sections
         self._albums = Albums()
-        # Разделы, которые принимают фото, если клиент раздела подключён
-        self._media_sections: Mapping[Destination, object | None] = {
-            Destination.DIARY: diary,
-            Destination.ARTWORK: museum,
-        }
 
     def current(self, chat_id: int) -> Pending | None:
         """
@@ -143,14 +136,14 @@ class InputFlow:
         if target in (Target.ILLUSTRATION, Target.POST_QUOTE):
             return await self._ask_post(chat_id, Target(target), unpack_id(callback.arg(1)))
         if target == Target.NOTE:
-            self._require(self._notes)
+            self._notes()
             self._inputs.expect(chat_id, Pending(Target.NOTE))
             return prompt_reply("Заметка: пришли текст следующим сообщением.")
         key, handler = self.handler(target)
         if key in PLACE_DESTINATIONS and not args:
             raise CallbackError("Для пункта плана нужен сервис")
         place = self._place(key, args)
-        media = self._media_sections.get(key) is not None
+        media = self._takes_media(key)
         expect = Expect.TEXT_OR_PHOTO if media else Expect.TEXT
         self._inputs.expect(chat_id, Pending(key.value, (place,) if place else (), expect))
         what = MEDIA_PROMPTS[key] if media else "текст"
@@ -174,7 +167,7 @@ class InputFlow:
         """
         Ждать цитату, мысль или кадр для позиции трекера
         """
-        item = await self._require(self._tracker).item(item_id)
+        item = await self._tracker().item(item_id)
         if item is None:
             raise SectionUnavailableError(ITEM_GONE)
         expect = Expect.PHOTO if target is Target.FRAME else Expect.TEXT
@@ -193,7 +186,7 @@ class InputFlow:
         """
         Ждать картинку или цитату для публикации
         """
-        publication = await self._require(self._publications).publication(publication_id)
+        publication = await self._publications().publication(publication_id)
         if publication is None:
             raise SectionUnavailableError(POST_GONE)
         expect = Expect.PHOTO if target is Target.ILLUSTRATION else Expect.TEXT
@@ -229,7 +222,7 @@ class InputFlow:
             _, group, *packed = pending.args
             return await self._artwork(token, chat_id, stashed(group, packed), text)
         if target == Target.NOTE:
-            notes = self._require(self._notes)
+            notes = self._notes()
             note = await notes.note(await notes.create(text, hashtags(text)))
             return note_reply(note, "📝 Заметка сохранена") if note else Reply("📝 Сохранено")
         if target == Target.QUOTE:
@@ -296,7 +289,7 @@ class InputFlow:
         """
         Добавить цитату к позиции
         """
-        tracker = self._require(self._tracker)
+        tracker = self._tracker()
         item = await tracker.item(item_id)
         if item is None or not await tracker.add_quote(item_id, text):
             return Reply(ITEM_GONE)
@@ -306,7 +299,7 @@ class InputFlow:
         """
         Дописать мысль в комментарий позиции
         """
-        tracker = self._require(self._tracker)
+        tracker = self._tracker()
         item = await tracker.item(item_id)
         if item is None:
             return Reply(ITEM_GONE)
@@ -358,7 +351,7 @@ class InputFlow:
         buttons = [
             [button]
             for key, button in choices.items()
-            if key in self._destinations and self._media_sections[key] is not None
+            if key in self._destinations and self._takes_media(key)
         ]
         if not buttons:
             return Reply(PHOTO_NOWHERE)
@@ -390,9 +383,9 @@ class InputFlow:
         """
         Добавить файл альбома в запись дневника, созданную первым файлом
         """
-        diary = self._require(self._diary)
+        diary = self._diary()
         content, content_type = await self._messenger.download(token, media.file_id)
-        if not await diary.add_photo(sink.record_id, content, content_type, None):
+        if not await diary.attach(sink.record_id, content, content_type, None):
             return Reply(ENTRY_GONE)
         return None
 
@@ -404,7 +397,7 @@ class InputFlow:
         """
         if media.video:
             return None
-        tracker = self._require(self._tracker)
+        tracker = self._tracker()
         content, content_type = await self._messenger.download(token, media.file_id)
         if not await tracker.add_image(sink.record_id, content, content_type, media.caption):
             return Reply(ITEM_GONE)
@@ -432,7 +425,7 @@ class InputFlow:
         """
         if media.video:
             return None
-        museum = self._require(self._museum)
+        museum = self._museum()
         content, content_type = await self._messenger.download(token, media.file_id)
         if not await museum.add_image(sink.record_id, content, content_type):
             return Reply(WORK_GONE)
@@ -446,7 +439,7 @@ class InputFlow:
         """
         if media.video:
             return None
-        publications = self._require(self._publications)
+        publications = self._publications()
         content, content_type = await self._messenger.download(token, media.file_id)
         if not await publications.add_illustration(
             sink.record_id, content, content_type, media.caption
@@ -466,7 +459,7 @@ class InputFlow:
         """
         Скачать фото из Telegram и прикрепить кадром к позиции
         """
-        tracker = self._require(self._tracker)
+        tracker = self._tracker()
         item = await tracker.item(item_id)
         if item is None:
             return Reply(ITEM_GONE)
@@ -479,7 +472,7 @@ class InputFlow:
         """
         Скачать фото из Telegram и добавить картинкой в публикацию
         """
-        publications = self._require(self._publications)
+        publications = self._publications()
         publication = await publications.publication(publication_id)
         if publication is None:
             return Reply(POST_GONE)
@@ -495,7 +488,7 @@ class InputFlow:
         """
         Добавить цитату к публикации; последняя строка после тире — источник
         """
-        publications = self._require(self._publications)
+        publications = self._publications()
         publication = await publications.publication(publication_id)
         quote, source = split_quote(text)
         if publication is None or not await publications.add_quote(publication_id, quote, source):
@@ -511,12 +504,12 @@ class InputFlow:
         добавятся в неё же. Если файл не прикрепился, запись удаляется
         """
         key, handler = self.handler(Destination.DIARY)
-        diary = self._require(self._diary)
+        diary = self._diary()
         downloads = [await self._messenger.download(token, item.file_id) for item in files]
         entry_id = await diary.add(self._today(), caption or "")
         try:
             for content, content_type in downloads:
-                await diary.add_photo(entry_id, content, content_type, None)
+                await diary.attach(entry_id, content, content_type, None)
         except SectionUnavailableError:
             # Запись без файлов не нужна: повторная отправка создаст её заново
             await diary.delete(entry_id)
@@ -552,7 +545,7 @@ class InputFlow:
         Скачать фото и создать из них работу; остальные фото альбома добавятся в неё же
         """
         key, handler = self.handler(Destination.ARTWORK)
-        museum = self._require(self._museum)
+        museum = self._museum()
         photos = [item for item in photos if not item.video]
         downloads = [await self._messenger.download(token, item.file_id) for item in photos]
         saved = await create_artwork(museum, text, downloads)
@@ -576,14 +569,42 @@ class InputFlow:
         card = Callback(Action.POST, (pack_id(publication_id),)).pack()
         return Reply(text, [[Button(OPEN_POST, card)]])
 
-    @staticmethod
-    def _require[T](section: T | None) -> T:
+    def _takes_media(self, key: Destination) -> bool:
         """
-        Раздел или понятный отказ, если он не подключён
+        Принимает ли раздел быстрой записи фото: его раздел приложения подключён
         """
-        if section is None:
-            raise SectionUnavailableError(SECTION_OFF)
-        return section
+        section = MEDIA_SECTIONS.get(key)
+        return section is not None and self._sections.connected(section)
+
+    def _notes(self) -> Notes:
+        """
+        Заметки или понятный отказ
+        """
+        return require(self._sections.notes, SectionKey.NOTES)
+
+    def _tracker(self) -> Tracker:
+        """
+        Трекер или понятный отказ
+        """
+        return require(self._sections.tracker, SectionKey.TRACKER)
+
+    def _diary(self) -> Diary:
+        """
+        Дневник или понятный отказ
+        """
+        return require(self._sections.diary, SectionKey.DIARY)
+
+    def _museum(self) -> Museum:
+        """
+        Музей или понятный отказ
+        """
+        return require(self._sections.museum, SectionKey.MUSEUM)
+
+    def _publications(self) -> Publications:
+        """
+        Публикации или понятный отказ
+        """
+        return require(self._sections.publications, SectionKey.PUBLICATIONS)
 
 
 def stashed(group: str, packed: list[str]) -> list[MediaInput]:

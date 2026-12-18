@@ -4,7 +4,7 @@
 
 import asyncio
 from http import HTTPStatus
-from typing import Annotated
+from typing import Annotated, Final
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -16,7 +16,7 @@ from services.gateway.proxy import forward_request
 from services.gateway.service_name import GATEWAY, Service
 
 router = APIRouter(prefix="/monitoring", tags=["Monitoring"])
-UNKNOWN_SERVICE = "Такого сервиса нет"
+UNKNOWN_SERVICE: Final = "Такого сервиса нет"
 
 
 class ServiceState(BaseModel):

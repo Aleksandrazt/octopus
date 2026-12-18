@@ -3,7 +3,7 @@
 """
 
 from collections.abc import Sequence
-from typing import Any, Final, override
+from typing import Any, override
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -24,9 +24,9 @@ from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by, array_agg,
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from services.common.db.ordering import PositionedMixin, next_position, place, split_position
 from services.common.db.repository import Repository
 from services.common.db.search import contains_text
-from services.museum.db.ordering import place
 from services.museum.models.work import Hall, HallWork, Work, WorkImage
 from services.museum.schema.hall import HallFilter, StoredHall, UpdateHall, UpdateHangedWork
 from services.museum.schema.work import (
@@ -36,8 +36,6 @@ from services.museum.schema.work import (
     UpdateImage,
     WorkFilter,
 )
-
-POSITION: Final = "position"
 
 type GroupRow = tuple[Any, int, UUID | None]
 
@@ -73,21 +71,6 @@ def same_text(column: ColumnElement[str | None], value: str) -> ColumnElement[bo
     Значение колонки совпадает с текстом без учёта регистра
     """
     return func.lower(column) == value.lower()
-
-
-class PositionedMixin:
-    """
-    Место нового элемента в конце списка своего владельца
-    """
-
-    _session: AsyncSession
-
-    async def _next_position(self, statement: Select[tuple[int | None]]) -> int:
-        """
-        Вернуть место после наибольшего из выбранных
-        """
-        last = await self._session.scalar(statement)
-        return 0 if last is None else last + 1
 
 
 class WorkRepository(Repository[Work, UUID, StoredWork, StoredWorkChange, WorkFilter]):
@@ -236,14 +219,8 @@ class ImageRepository(
     """
 
     table = WorkImage
-
-    async def next_position(self, work_id: UUID) -> int:
-        """
-        Место для нового изображения в конце работы
-        """
-        return await self._next_position(
-            select(func.max(WorkImage.position)).where(WorkImage.work_id == work_id)
-        )
+    owner = "work_id"
+    owner_key = Work.id_
 
     @override
     async def update(self, record_id: UUID, record: UpdateImage) -> WorkImage | None:
@@ -253,36 +230,10 @@ class ImageRepository(
         Сначала блокируется работа, как при загрузке изображения: одновременные
         перестановки в одной работе идут по очереди и не блокируют друг друга взаимно.
         """
-        work_id = await self._session.scalar(
-            select(WorkImage.work_id).where(WorkImage.id_ == record_id)
-        )
-        if work_id is None:
-            return None
-        await self._session.execute(select(Work.id_).where(Work.id_ == work_id).with_for_update())
-        entity = await self._session.get(WorkImage, record_id, with_for_update=True)
-        if entity is None:
-            return None
-        values = record.model_dump(exclude_unset=True)
-        index = values.pop(POSITION, None)
-        for name, value in values.items():
-            setattr(entity, name, value)
-        if index is not None:
-            await place(self._session, self._siblings(entity), entity, index)
-        await self._session.flush()
-        return entity
-
-    def _siblings(self, entity: WorkImage) -> Select[tuple[WorkImage]]:
-        """
-        Другие изображения той же работы по порядку
-        """
-        return (
-            select(WorkImage)
-            .where(WorkImage.work_id == entity.work_id, WorkImage.id_ != entity.id_)
-            .order_by(WorkImage.position, WorkImage.created_at)
-        )
+        return await self.update_placed(record_id, record)
 
 
-class HallRepository(PositionedMixin, Repository[Hall, UUID, StoredHall, UpdateHall, HallFilter]):
+class HallRepository(Repository[Hall, UUID, StoredHall, UpdateHall, HallFilter]):
     """
     Репозиторий залов-подборок
     """
@@ -293,7 +244,7 @@ class HallRepository(PositionedMixin, Repository[Hall, UUID, StoredHall, UpdateH
         """
         Место для нового зала в конце списка
         """
-        return await self._next_position(select(func.max(Hall.position)))
+        return await next_position(self._session, select(func.max(Hall.position)))
 
     async def locked(self, hall_id: UUID) -> bool:
         """
@@ -342,13 +293,12 @@ class HallRepository(PositionedMixin, Repository[Hall, UUID, StoredHall, UpdateH
         Перестановка сначала блокирует все залы в порядке UUID: одновременные
         перестановки идут по очереди и не блокируют друг друга взаимно.
         """
-        if POSITION in record.model_fields_set:
+        values, index = split_position(record)
+        if index is not None:
             await self._session.execute(select(Hall.id_).order_by(Hall.id_).with_for_update())
         entity = await self._session.get(Hall, record_id, with_for_update=True)
         if entity is None:
             return None
-        values = record.model_dump(exclude_unset=True)
-        index = values.pop(POSITION, None)
         for name, value in values.items():
             setattr(entity, name, value)
         if index is not None:
@@ -365,6 +315,10 @@ class ExhibitRepository(PositionedMixin):
     Развеска работ по залам: какая работа в каком зале, на каком месте и с какой подписью
     """
 
+    table = HallWork
+    owner = "hall_id"
+    owner_key = Hall.id_
+
     def __init__(self, session: AsyncSession) -> None:
         """
         Привязать репозиторий к сессии
@@ -380,9 +334,7 @@ class ExhibitRepository(PositionedMixin):
         """
         if await self._get(hall_id, work_id) is not None:
             return False
-        position = await self._next_position(
-            select(func.max(HallWork.position)).where(HallWork.hall_id == hall_id)
-        )
+        position = await self.next_position(hall_id)
         await self._session.execute(
             insert(HallWork).values(
                 hall_id=hall_id, work_id=work_id, position=position, caption=caption
@@ -397,17 +349,11 @@ class ExhibitRepository(PositionedMixin):
         entity = await self._get(hall_id, work_id, lock=True)
         if entity is None:
             return False
-        values = record.model_dump(exclude_unset=True)
-        index = values.pop(POSITION, None)
+        values, index = split_position(record)
         for name, value in values.items():
             setattr(entity, name, value)
         if index is not None:
-            siblings = (
-                select(HallWork)
-                .where(HallWork.hall_id == hall_id, HallWork.work_id != work_id)
-                .order_by(HallWork.position, HallWork.created_at)
-            )
-            await place(self._session, siblings, entity, index)
+            await self._place(entity, index)
         await self._session.flush()
         return True
 

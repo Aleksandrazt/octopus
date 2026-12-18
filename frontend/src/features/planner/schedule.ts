@@ -1,20 +1,10 @@
 import { format } from "date-fns";
 import { ru } from "date-fns/locale/ru";
 
-import { parseIsoDate } from "@/features/diary/dates";
+import { parseIsoDate } from "@/lib/dates";
+import { WEEKDAYS } from "@/lib/weekdays";
 
 import type { Frequency, PlanSource, Routine } from "./api";
-
-/** Дни недели по ISO, как в services/planner/recurrence.py: 1 — понедельник */
-export const WEEKDAYS = [
-  { value: 1, short: "Пн", long: "пн" },
-  { value: 2, short: "Вт", long: "вт" },
-  { value: 3, short: "Ср", long: "ср" },
-  { value: 4, short: "Чт", long: "чт" },
-  { value: 5, short: "Пт", long: "пт" },
-  { value: 6, short: "Сб", long: "сб" },
-  { value: 7, short: "Вс", long: "вс" },
-] as const;
 
 export const FREQUENCY_LABELS: Record<Frequency, string> = {
   daily: "Дни",
@@ -46,7 +36,10 @@ function plural(count: number, one: string, few: string, many: string): string {
   if (lastTwo >= 11 && lastTwo <= 14) {
     return many;
   }
-  return last === 1 ? one : last >= 2 && last <= 4 ? few : many;
+  if (last === 1) {
+    return one;
+  }
+  return last >= 2 && last <= 4 ? few : many;
 }
 
 function every(count: number, one: string, few: string, many: string, single: string): string {

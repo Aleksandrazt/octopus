@@ -5,7 +5,6 @@ import { errorText } from "@/lib/errors";
 import { renderApp } from "@/test/renderApp";
 
 import { App } from "./App";
-import { isSectionId } from "./sections";
 
 describe("приложение", () => {
   it("открывает меню входа по корневому адресу браузера", async () => {
@@ -61,12 +60,6 @@ describe("приложение", () => {
 });
 
 describe("вспомогательные функции", () => {
-  it("узнаёт разделы из реестра", () => {
-    expect(isSectionId("credentials")).toBe(true);
-    expect(isSectionId("nope")).toBe(false);
-    expect(isSectionId(undefined)).toBe(false);
-  });
-
   it("берёт текст ошибки или запасной текст", () => {
     expect(errorText(new Error("Сбой"), "Запасной")).toBe("Сбой");
     expect(errorText("строка", "Запасной")).toBe("Запасной");

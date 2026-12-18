@@ -13,3 +13,25 @@ class TaskQueue(StrEnum):
     NOW = "now"
     NEXT = "next"
     PAUSED = "paused"
+
+
+class TaskRole(StrEnum):
+    """
+    Роль владельца вебхука в задаче
+    """
+
+    RESPONSIBLE = "responsible"
+    ACCOMPLICE = "accomplice"
+    AUDITOR = "auditor"
+    CREATOR = "creator"
+
+
+class TaskSortField(StrEnum):
+    """
+    Поля сортировки списка задач
+    """
+
+    ID = "id"
+    DEADLINE = "deadline"
+    PRIORITY = "priority"
+    CHANGED = "changed"

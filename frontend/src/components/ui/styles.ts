@@ -21,7 +21,7 @@ const VARIANTS = {
   primary: "bg-accent text-white hover:bg-accent/85",
   secondary: "border border-line bg-panel text-ink hover:bg-raised",
   ghost: "text-muted hover:bg-raised hover:text-ink",
-  danger: "bg-red-600/90 text-white hover:bg-red-600",
+  danger: "bg-danger-strong/90 text-white hover:bg-danger-strong",
 } as const;
 
 /** sm — кнопки внутри строк и карточек, md — шапки, формы и окна */

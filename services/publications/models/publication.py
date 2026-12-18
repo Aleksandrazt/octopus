@@ -193,8 +193,6 @@ class Review(Base):
         Index("ix_reviews_publication_id", "publication_id"),
         {"schema": SCHEMA},
     )
-    # Результат возвращается сразу после сохранения, поэтому значения по умолчанию
-    # читаются из RETURNING той же вставки
     __mapper_args__ = {"eager_defaults": True}
 
     id_: Mapped[UUID] = mapped_column(

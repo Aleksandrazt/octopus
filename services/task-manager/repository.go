@@ -23,9 +23,9 @@ const managerGroup = "managers"
 
 const (
 	// taskField содержит JSON команды в записи потока
-	taskField = "task"
+	taskField = task.TaskField
 	// idField содержит идентификатор задачи в записи потока
-	idField = "id"
+	idField = task.IDField
 )
 
 const (
@@ -183,9 +183,9 @@ func (r *queueRepository) start(ctx context.Context, item *delivery) (int, error
 
 // finish сохраняет исход или отправляет неопознанную запись в поток ошибок
 func (r *queueRepository) finish(ctx context.Context, item *delivery, value outcome) error {
-	operation, field, detail := operationFinish, "result", string(value.Result)
+	operation, field, detail := operationFinish, task.ResultField, string(value.Result)
 	if value.Status == task.StatusFailed {
-		field, detail = "error", value.Error
+		field, detail = task.ErrorField, value.Error
 	}
 	if item.task.ID == "" {
 		operation = operationQuarantine

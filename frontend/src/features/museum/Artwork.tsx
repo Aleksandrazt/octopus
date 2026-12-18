@@ -38,7 +38,7 @@ export function ArtworkImage({ imageId, alt, className, fit = "cover" }: Artwork
 }
 
 /** Подпись к работе, как табличка в музее: название, автор и год */
-export function Label({ work, className }: { readonly work: Work; readonly className?: string }) {
+function Label({ work, className }: { readonly work: Work; readonly className?: string }) {
   const byline = workByline(work);
   return (
     <div className={cn("min-w-0", className)}>

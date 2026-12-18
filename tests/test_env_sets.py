@@ -39,6 +39,7 @@ from tests.test_gateway_personal import upstream_response
 
 KEY = urlsafe_b64encode(b"e" * 32).decode()
 WORKER_TOKEN = "execution-worker-test-token"
+LOOKUP_SECONDS = 3
 PUBLICATIONS_TOKEN = "publications-test-token"
 SECRET = "очень-секретный-пароль"
 CONTENT = f"""\
@@ -398,14 +399,20 @@ class FakeCredentials:
 
 
 @pytest.fixture
-def credentials(monkeypatch):
+def credentials():
     """
-    Подменить клиент Credentials в Worker поддельным сервисом
+    Поддельный сервис Credentials для клиента наборов Worker
     """
-    fake = FakeCredentials()
-    store = CredentialsEnvSets("http://credentials.test", WORKER_TOKEN, fake.open_url)
-    monkeypatch.setattr(env_sets, "default_store", lambda: store)
-    return fake
+    return FakeCredentials()
+
+
+def worker_store(fake: FakeCredentials) -> CredentialsEnvSets:
+    """
+    Клиент наборов Worker, который ходит в поддельный Credentials
+    """
+    return CredentialsEnvSets(
+        "http://credentials.test", lambda: WORKER_TOKEN, LOOKUP_SECONDS, fake.open_url
+    )
 
 
 @pytest.fixture
@@ -422,12 +429,15 @@ def repository(tmp_path):
 PROJECT_ID = str(uuid4())
 
 
-def run_task(repository, task: WorkerTask, payload: dict, *, allow_write: bool = True) -> dict:
+def run_task(
+    credentials, repository, task: WorkerTask, payload: dict, *, allow_write: bool = True
+) -> dict:
     """
     Выполнить задачу наборов env через HTTP-интерфейс Worker
     """
     config = WorkerConfig(project_path="/projects/demo", allow_write=allow_write)
-    client = TestClient(create_app(config, LocalProjects(repository)))
+    app = create_app(config, LocalProjects(repository), worker_store(credentials))
+    client = TestClient(app)
     return submit(client, task, {"project_id": PROJECT_ID, "confirmed": True, **payload})
 
 
@@ -437,7 +447,7 @@ def test_capture_creates_and_updates_set_without_values_in_result(repository, cr
     """
     (repository / ".env").write_text(CONTENT, encoding="utf-8", newline="")
 
-    created = run_task(repository, WorkerTask.PROJECT_ENV_CAPTURE, {"name": "local"})
+    created = run_task(credentials, repository, WorkerTask.PROJECT_ENV_CAPTURE, {"name": "local"})
 
     assert created["status"] == "succeeded", created
     result = created["result"]
@@ -449,6 +459,7 @@ def test_capture_creates_and_updates_set_without_values_in_result(repository, cr
     (repository / "api").mkdir()
     (repository / "api" / ".env").write_text("ONLY=1\n", encoding="utf-8", newline="")
     updated = run_task(
+        credentials,
         repository,
         WorkerTask.PROJECT_ENV_CAPTURE,
         {"env_set_id": result["env_set_id"], "target": "api/.env"},
@@ -461,7 +472,7 @@ def test_capture_creates_and_updates_set_without_values_in_result(repository, cr
     reads = [request for request in credentials.requests if request.method == "GET"]
     assert reads and all(r.url.params.get("include_content") == "false" for r in reads)
 
-    duplicate = run_task(repository, WorkerTask.PROJECT_ENV_CAPTURE, {"name": "local"})
+    duplicate = run_task(credentials, repository, WorkerTask.PROJECT_ENV_CAPTURE, {"name": "local"})
     assert duplicate["status"] == "failed" and "уже есть" in duplicate["error"]
 
 
@@ -481,7 +492,7 @@ def test_capture_rejects_invalid_requests(repository, credentials, payload, erro
     """
     Без подтверждения, названия, с опасным путём или отсутствующим файлом снимок не делается
     """
-    response = run_task(repository, WorkerTask.PROJECT_ENV_CAPTURE, payload)
+    response = run_task(credentials, repository, WorkerTask.PROJECT_ENV_CAPTURE, payload)
 
     assert response["status"] == "failed"
     assert error in response["error"]
@@ -504,8 +515,10 @@ def test_capture_and_apply_refuse_symlinks(repository, credentials):
         "content": "B=2\n",
     }
 
-    captured = run_task(repository, WorkerTask.PROJECT_ENV_CAPTURE, {"name": "x"})
-    applied = run_task(repository, WorkerTask.PROJECT_ENV_APPLY, {"env_set_id": env_set_id})
+    captured = run_task(credentials, repository, WorkerTask.PROJECT_ENV_CAPTURE, {"name": "x"})
+    applied = run_task(
+        credentials, repository, WorkerTask.PROJECT_ENV_APPLY, {"env_set_id": env_set_id}
+    )
 
     assert "символическая ссылка" in captured["error"]
     assert "символическая ссылка" in applied["error"]
@@ -534,7 +547,9 @@ def test_apply_writes_set_atomically_and_reports_only_names(repository, credenti
     (repository / ".env").write_text("OLD=1\nDB_HOST=x\n", encoding="utf-8", newline="")
     env_set_id = add_set(credentials, CONTENT)
 
-    response = run_task(repository, WorkerTask.PROJECT_ENV_APPLY, {"env_set_id": env_set_id})
+    response = run_task(
+        credentials, repository, WorkerTask.PROJECT_ENV_APPLY, {"env_set_id": env_set_id}
+    )
 
     assert response["status"] == "succeeded", response
     assert response["result"] == {
@@ -554,7 +569,9 @@ def test_apply_creates_new_file_owner_only_in_set_target(repository, credentials
     (repository / "api").mkdir()
     env_set_id = add_set(credentials, "PORT=9000\n", target="api/.env")
 
-    response = run_task(repository, WorkerTask.PROJECT_ENV_APPLY, {"env_set_id": env_set_id})
+    response = run_task(
+        credentials, repository, WorkerTask.PROJECT_ENV_APPLY, {"env_set_id": env_set_id}
+    )
 
     env = repository / "api" / ".env"
     assert response["result"]["previous_keys"] == []
@@ -582,6 +599,7 @@ def test_apply_rejects_invalid_requests(repository, credentials, payload, allow_
         credentials.sets[env_set_id]["project_id"] = str(uuid4())
 
     response = run_task(
+        credentials,
         repository,
         WorkerTask.PROJECT_ENV_APPLY,
         {"env_set_id": env_set_id, **payload},
@@ -605,20 +623,35 @@ def test_worker_store_without_token_fails_clearly(monkeypatch, tmp_path):
         store.read(UUID(ENV_SET_ID), uuid4())
 
 
-def test_default_store_rereads_missing_token(monkeypatch, tmp_path):
+def test_worker_token_rereads_missing_file(tmp_path):
     """
-    Клиент без токена не запоминается: выпущенный позже токен подхватится без перезапуска
+    Пустой токен не запоминается: выпущенный позже токен подхватится без перезапуска
     """
-    monkeypatch.setattr(env_sets, "_configured", [])
-    monkeypatch.delenv("CREDENTIALS_TOKEN", raising=False)
     token_file = tmp_path / "token"
-    monkeypatch.setenv("CREDENTIALS_TOKEN_FILE", str(token_file))
+    token = env_sets.WorkerToken({"CREDENTIALS_TOKEN_FILE": str(token_file)})
 
-    assert env_sets.default_store().token == ""
+    assert token() == ""
     token_file.write_text(WORKER_TOKEN, encoding="utf-8")
-    assert env_sets.default_store().token == WORKER_TOKEN
+    assert token() == WORKER_TOKEN
     token_file.unlink()
-    assert env_sets.default_store().token == WORKER_TOKEN
+    assert token() == WORKER_TOKEN
+
+
+def test_worker_without_store_reports_missing_credentials(repository):
+    """
+    Worker, собранный без клиента Credentials, отвечает, что не подключён к нему
+    """
+    config = WorkerConfig(project_path="/projects/demo", allow_write=True)
+    client = TestClient(create_app(config, LocalProjects(repository)))
+
+    response = submit(
+        client,
+        WorkerTask.PROJECT_ENV_CAPTURE,
+        {"project_id": PROJECT_ID, "confirmed": True, "name": "local"},
+    )
+
+    assert response["status"] == "failed"
+    assert "не подключён" in response["error"]
 
 
 def test_env_set_ciphertext_does_not_open_as_record():

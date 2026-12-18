@@ -2,11 +2,11 @@ import { Activity, CalendarPlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, NavLink, useNavigate, useParams } from "react-router";
 
-import { Button, Confirm, EmptyState, IconButton } from "@/components/ui";
+import { Button, Confirm, EmptyState, IconButton, InlineNotice, PageTitle } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { formatShortDay, today } from "@/lib/dates";
 
 import type { Entry, Template } from "./api";
-import { formatShortDay, today } from "./dates";
 import { DiaryLayout } from "./DiaryLayout";
 import { ExerciseComparison } from "./ExerciseComparison";
 import { useDeleteTemplate, useTemplateEntries, useTemplates } from "./hooks";
@@ -40,9 +40,7 @@ export function ProgressPage() {
           </Button>
           {isPending ? <p className="text-sm text-muted">Загрузка…</p> : null}
           {isError ? (
-            <p role="alert" className="text-sm text-red-300">
-              Не удалось загрузить шаблоны: {error.message}
-            </p>
+            <InlineNotice>Не удалось загрузить шаблоны: {error.message}</InlineNotice>
           ) : null}
           {templates?.length ? (
             <nav aria-label="Шаблоны" className="flex flex-col gap-0.5">
@@ -67,7 +65,8 @@ export function ProgressPage() {
             template={selected}
             followUp={allTemplates?.find(({ id }) => id === selected.followUpTemplateId)}
           />
-        ) : templates?.length === 0 ? (
+        ) : null}
+        {!selected && templates?.length === 0 ? (
           <EmptyState
             icon={Activity}
             action={
@@ -109,7 +108,7 @@ function TemplateProgress({
   return (
     <section aria-label={template.name} className="flex min-w-0 flex-col gap-5">
       <header className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-auto text-2xl font-bold tracking-tight">{template.name}</h1>
+        <PageTitle className="mr-auto">{template.name}</PageTitle>
         <Link
           to={`/diary/day/${today()}?template=${template.id}`}
           className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-white hover:bg-accent/85"
@@ -135,11 +134,7 @@ function TemplateProgress({
         />
       </header>
       {isPending ? <p className="text-muted">Загрузка…</p> : null}
-      {isError ? (
-        <p role="alert" className="text-red-300">
-          Не удалось загрузить записи: {error.message}
-        </p>
-      ) : null}
+      {isError ? <InlineNotice>Не удалось загрузить записи: {error.message}</InlineNotice> : null}
       {entries?.length === 0 ? (
         <p className="rounded-xl border border-dashed border-line px-6 py-10 text-center text-sm text-muted">
           По этому шаблону записей пока нет. Нажми «Запись за сегодня» или выбери тип записи «

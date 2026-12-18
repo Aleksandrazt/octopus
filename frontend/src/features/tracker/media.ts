@@ -106,7 +106,7 @@ export function subtitleLabel(track: SubtitleTrack, position: number): string {
 }
 
 /** Номер файла в списке: «S2 · E5», «Серия 3» или ничего у фильма */
-export function episodeLabel(media: TrackedMedia): string | null {
+function episodeLabel(media: TrackedMedia): string | null {
   if (media.episode === null) {
     return media.season === null ? null : `Сезон ${media.season}`;
   }

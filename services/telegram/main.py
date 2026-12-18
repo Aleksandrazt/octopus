@@ -4,8 +4,9 @@
 
 import asyncio
 import contextlib
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
+from functools import partial
 from http import HTTPStatus
 from typing import Annotated, Final
 from uuid import UUID
@@ -15,7 +16,11 @@ import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 
 from services.common.constant.enums import Service
-from services.common.errors import IntegrationError, integration_error_response
+from services.common.errors import (
+    IntegrationError,
+    IntegrationStatuses,
+    integration_error_handler,
+)
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
 from services.common.secrets import CredentialsSecrets
@@ -23,8 +28,13 @@ from services.telegram.access import CredentialsBotSettings
 from services.telegram.bot import BotService, today_in
 from services.telegram.care_client import HttpCare
 from services.telegram.config import TelegramConfig
-from services.telegram.contracts import Messenger
-from services.telegram.destinations import Sections, destinations
+from services.telegram.contracts import (
+    BotNotConfiguredError,
+    FileTooLargeError,
+    Messenger,
+    SectionUnavailableError,
+)
+from services.telegram.destinations import destinations
 from services.telegram.diary_client import HttpDiary
 from services.telegram.journal import BotJournal
 from services.telegram.museum_client import HttpMuseum
@@ -41,6 +51,7 @@ from services.telegram.schema import (
     SendMessage,
     ShareDay,
 )
+from services.telegram.sections import SectionKey, Sections
 from services.telegram.service import ShareService
 from services.telegram.telegram_client import TelegramBotApi
 from services.telegram.tracker_client import HttpTracker
@@ -51,13 +62,42 @@ SECTIONS_HTTP_TIMEOUT: Final = 15
 CREDENTIALS_HTTP_TIMEOUT: Final = 10
 ITEM_NOT_FOUND: Final = "Позиция не найдена"
 
+type SectionClientFactory = Callable[[httpx.AsyncClient, str], object]
+
+# Клиенты разделов: переменная адреса и класс клиента; без адреса раздел не подключается
+SECTION_CLIENTS: Final[Mapping[SectionKey, tuple[str, SectionClientFactory]]] = {
+    SectionKey.PLANNER: ("PLANNER_URL", HttpPlanner),
+    SectionKey.TRACKER: ("TRACKER_URL", HttpTracker),
+    SectionKey.NOTES: ("NOTES_URL", HttpNotes),
+    SectionKey.WISHLIST: ("WISHLIST_URL", HttpWishlist),
+    SectionKey.DIARY: ("DIARY_URL", HttpDiary),
+    SectionKey.ROADMAP: ("ROADMAP_URL", HttpRoadmap),
+    SectionKey.MUSEUM: ("MUSEUM_URL", HttpMuseum),
+    SectionKey.CARE: ("CARE_URL", HttpCare),
+    SectionKey.PUBLICATIONS: ("PUBLICATIONS_URL", HttpPublications),
+    SectionKey.WORKOUT: ("DIARY_URL", HttpDiary),
+}
+
+
+def connect_sections(http: httpx.AsyncClient, urls: Mapping[SectionKey, str]) -> Sections:
+    """
+    Клиенты разделов, у которых настроен адрес
+    """
+    clients = {
+        key.value: factory(http, urls[key])
+        for key, (_, factory) in SECTION_CLIENTS.items()
+        if urls.get(key)
+    }
+    return Sections(**clients)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
     Собрать бота, запустить опрос Telegram и остановить его вместе с сервисом
     """
-    config = TelegramConfig.from_env()
+    variables = {key: variable for key, (variable, _) in SECTION_CLIENTS.items()}
+    config = TelegramConfig.from_env(variables)
     zone = ZoneInfo(config.time_zone)
     async with AsyncExitStack() as stack:
         credentials_http = await stack.enter_async_context(
@@ -72,26 +112,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             config.token_key,
             config.users_key,
             config.watch_url_key,
+            env=config.bot_fallback,
         )
         api = TelegramBotApi(telegram_http, config.api_url, config.poll_seconds)
-        planner = HttpPlanner(sections_http, config.planner_url) if config.planner_url else None
-        tracker = HttpTracker(sections_http, config.tracker_url) if config.tracker_url else None
-        notes = HttpNotes(sections_http, config.notes_url) if config.notes_url else None
-        sections = Sections(
-            tracker=tracker,
-            notes=notes,
-            wishlist=HttpWishlist(sections_http, config.wishlist_url)
-            if config.wishlist_url
-            else None,
-            diary=HttpDiary(sections_http, config.diary_url) if config.diary_url else None,
-            planner=planner,
-            roadmap=HttpRoadmap(sections_http, config.roadmap_url) if config.roadmap_url else None,
-            museum=HttpMuseum(sections_http, config.museum_url) if config.museum_url else None,
-            care=HttpCare(sections_http, config.care_url) if config.care_url else None,
-            publications=HttpPublications(sections_http, config.publications_url)
-            if config.publications_url
-            else None,
-        )
+        sections = connect_sections(sections_http, config.section_urls)
         journal = BotJournal()
         links = (
             WatchLinks(WatchTokens(config.watch_link_key.encode()))
@@ -102,7 +126,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         poller = BotPoller(settings, api, bot, journal=journal)
         app.state.poller = poller
         app.state.journal = journal
-        app.state.share_service = ShareService(settings, api, planner, tracker, journal)
+        app.state.share_service = ShareService(
+            settings, api, sections.planner, sections.tracker, journal
+        )
         app.state.time_zone = zone
         task = asyncio.create_task(poller.run(), name="telegram-poller")
         app.state.poller_task = task
@@ -126,20 +152,11 @@ def build_bot(
     """
     return BotService(
         messenger,
-        sections.planner,
-        sections.tracker,
+        sections,
         zone,
         journal=journal,
         links=links,
-        notes=sections.notes,
-        destinations=destinations(sections, lambda: today_in(zone), zone.key),
-        wishlist=sections.wishlist,
-        diary=sections.diary,
-        workout=sections.diary,
-        roadmap=sections.roadmap,
-        museum=sections.museum,
-        care=sections.care,
-        publications=sections.publications,
+        destinations=destinations(sections, partial(today_in, zone), zone.key),
     )
 
 
@@ -216,8 +233,14 @@ async def share_tracker_item(item_id: UUID, service: ShareDependency) -> Deliver
     return Delivered(recipients=recipients)
 
 
+ERROR_STATUSES: Final[IntegrationStatuses] = {
+    BotNotConfiguredError: HTTPStatus.CONFLICT,
+    SectionUnavailableError: HTTPStatus.BAD_GATEWAY,
+    FileTooLargeError: HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+}
+
 app = FastAPI(lifespan=lifespan)
-app.add_exception_handler(IntegrationError, integration_error_response)
+app.add_exception_handler(IntegrationError, integration_error_handler(ERROR_STATUSES))
 install_monitoring(app, Service.TELEGRAM)
 app.include_router(health_router(Service.TELEGRAM, poller_alive))
 app.include_router(router)

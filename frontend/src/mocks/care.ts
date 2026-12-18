@@ -9,13 +9,13 @@ export interface MockStep {
   accent: boolean;
 }
 
-export interface MockSlot {
+interface MockSlot {
   weekday: number;
   period: "morning" | "evening";
   steps: MockStep[];
 }
 
-export interface MockProduct {
+interface MockProduct {
   id_: string;
   title: string;
   purpose: string | null;
@@ -25,7 +25,7 @@ export interface MockProduct {
   updated_at: string;
 }
 
-export interface MockMedicine {
+interface MockMedicine {
   id_: string;
   title: string;
   kind: "vitamin" | "supplement" | "medicine";
@@ -40,7 +40,7 @@ export interface MockMedicine {
   updated_at: string;
 }
 
-export interface MockRecipe {
+interface MockRecipe {
   id_: string;
   title: string;
   description: string | null;
@@ -94,7 +94,7 @@ function steps(titles: ReadonlyArray<string>): MockStep[] {
   }));
 }
 
-export function demoWeek(): MockSlot[] {
+function demoWeek(): MockSlot[] {
   return Object.entries(DEMO_WEEK).flatMap(([weekday, periods]) =>
     PERIODS.map((period, index) => ({
       weekday: Number(weekday),
@@ -104,7 +104,7 @@ export function demoWeek(): MockSlot[] {
   );
 }
 
-export function mockMedicine(fields: Partial<MockMedicine> & Pick<MockMedicine, "title">) {
+function mockMedicine(fields: Partial<MockMedicine> & Pick<MockMedicine, "title">) {
   return {
     id_: crypto.randomUUID(),
     kind: "vitamin",
@@ -147,7 +147,7 @@ function mockProduct(fields: Partial<MockProduct> & Pick<MockProduct, "title">):
   };
 }
 
-export interface CareData {
+interface CareData {
   readonly week?: MockSlot[];
   readonly products?: MockProduct[];
   readonly medicines?: MockMedicine[];

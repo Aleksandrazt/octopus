@@ -12,11 +12,10 @@ from services.telegram.care_views import (
     recipes_reply,
     unpack_time,
 )
-from services.telegram.contracts import Care, Planner, Reply, SectionUnavailableError
+from services.telegram.contracts import Care, Planner, Reply
+from services.telegram.sections import SectionKey, require
 from services.telegram.text import short
 
-NO_CARE: Final = "Раздел «Здоровье и уход» не подключён к боту"
-NO_PLANNER: Final = "План дня не подключён к боту"
 DOSE_GONE: Final = "Этого приёма больше нет в расписании"
 RECIPE_GONE: Final = "Этого рецепта больше нет"
 PLANNED: Final = "Добавлено в план на сегодня"
@@ -83,16 +82,15 @@ class CareScreens:
 
         Повторное нажатие или повторная доставка нажатия не добавляет второе такое же дело.
         """
-        if self._planner is None:
-            raise SectionUnavailableError(NO_PLANNER)
+        planner = require(self._planner, SectionKey.PLANNER)
         recipe = await self._require().recipe(recipe_id)
         if recipe is None:
             return RECIPE_GONE
         today = self._today()
-        if await self._planned(self._planner, today, recipe_id):
+        if await self._planned(planner, today, recipe_id):
             return ALREADY_PLANNED
         title = short(f"{RECIPE_VERB} «{recipe['title']}»", PLAN_TITLE_LIMIT)
-        await self._planner.add_item(today, title, source=RECIPE_SOURCE, source_ref=recipe_id)
+        await planner.add_item(today, title, source=RECIPE_SOURCE, source_ref=recipe_id)
         return PLANNED
 
     async def _planned(self, planner: Planner, day: date, recipe_id: str) -> bool:
@@ -109,6 +107,4 @@ class CareScreens:
         """
         Раздел или понятный отказ, если его адрес не настроен
         """
-        if self._care is None:
-            raise SectionUnavailableError(NO_CARE)
-        return self._care
+        return require(self._care, SectionKey.CARE)

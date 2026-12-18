@@ -11,6 +11,7 @@ from sqlalchemy import ColumnElement, Select, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.common.db.links import ExternalLinks
+from services.common.db.ordering import PositionedMixin
 from services.common.db.repository import Repository
 from services.common.db.search import contains_text
 from services.notes.enums import GoalStatus, NoteKind
@@ -18,7 +19,6 @@ from services.notes.models.note import SEARCH_CONFIG, Folder, Note, Step
 from services.notes.schema.folder import CreateFolder, FolderFilter, UpdateFolder
 from services.notes.schema.note import CreateNote, CreateStep, NoteFilter, UpdateNote, UpdateStep
 
-POSITION: Final = "position"
 # Сколько отмеченных записей и шагов отдавать плану дня за раз
 DAY_PLAN_LIMIT: Final = 100
 
@@ -168,12 +168,14 @@ class NoteRepository(Repository[Note, UUID, CreateNote, UpdateNote, NoteFilter])
         return statement
 
 
-class StepRepository(Repository[Step, UUID, CreateStep, UpdateStep, BaseModel]):
+class StepRepository(PositionedMixin, Repository[Step, UUID, CreateStep, UpdateStep, BaseModel]):
     """
     Репозиторий шагов записи; порядок шагов — сплошная нумерация с нуля
     """
 
     table = Step
+    owner = "note_id"
+    owner_key = Note.id_
 
     async def add(self, note_id: UUID, record: CreateStep) -> Step | None:
         """
@@ -182,14 +184,10 @@ class StepRepository(Repository[Step, UUID, CreateStep, UpdateStep, BaseModel]):
         Строка записи блокируется, чтобы два одновременных добавления не получили
         одну позицию.
         """
-        if not await self._lock_note(note_id):
+        if not await self.lock_owner(note_id):
             return None
-        last = await self._session.scalar(
-            select(func.max(self.table.position)).where(self.table.note_id == note_id)
-        )
-        entity = self.table(
-            **record.model_dump(), note_id=note_id, position=0 if last is None else last + 1
-        )
+        position = await self.next_position(note_id)
+        entity = self.table(**record.model_dump(), note_id=note_id, position=position)
         self._session.add(entity)
         await self._session.flush()
         return entity
@@ -199,47 +197,13 @@ class StepRepository(Repository[Step, UUID, CreateStep, UpdateStep, BaseModel]):
         """
         Изменить поля шага; переданная position ставит шаг на это место
         """
-        entity = await self._session.get(self.table, record_id, with_for_update=True)
-        if entity is None:
-            return None
-        values = record.model_dump(exclude_unset=True)
-        index = values.pop(POSITION, None)
-        for name, value in values.items():
-            setattr(entity, name, value)
-        if index is not None:
-            await self._place(entity, index)
-        await self._session.flush()
-        return entity
+        return await self.update_placed(record_id, record)
 
     async def delete(self, record_id: UUID) -> bool:
         """
         Удалить шаг; номера остальных шагов сохраняют порядок, пропуск не мешает
         """
         return await self.delete_many([record_id]) > 0
-
-    async def _lock_note(self, note_id: UUID) -> bool:
-        """
-        Заблокировать строку записи до конца транзакции и сообщить, есть ли запись
-        """
-        statement = select(Note.id_).where(Note.id_ == note_id).with_for_update()
-        return await self._session.scalar(statement) is not None
-
-    async def _place(self, entity: Step, index: int) -> None:
-        """
-        Вставить шаг среди соседей на index или в конец и пронумеровать их подряд
-        """
-        await self._lock_note(entity.note_id)
-        statement = (
-            select(self.table)
-            .where(self.table.note_id == entity.note_id, self._primary_key != entity.id_)
-            .order_by(self.table.position, self.table.created_at)
-            .with_for_update()
-        )
-        siblings = list(await self._session.scalars(statement))
-        siblings.insert(min(index, len(siblings)), entity)
-        for position, sibling in enumerate(siblings):
-            if sibling.position != position:
-                sibling.position = position
 
 
 class FolderRepository(Repository[Folder, UUID, CreateFolder, UpdateFolder, FolderFilter]):

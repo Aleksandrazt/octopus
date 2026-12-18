@@ -17,11 +17,11 @@ from services.telegram.contracts import (
     Messenger,
     Planner,
     Reply,
-    SectionUnavailableError,
     Tracker,
 )
 from services.telegram.journal import BotJournal, EventKind
 from services.telegram.media import item_photos
+from services.telegram.sections import SectionKey, require
 from services.telegram.text import html, short
 from services.telegram.views import day_reply, item_reply
 
@@ -71,21 +71,19 @@ class ShareService:
         """
         Отправить план дня с кнопками отметки дел
         """
-        if self._planner is None:
-            raise SectionUnavailableError("План дня не подключён к боту")
-        reply = day_reply(await self._planner.day(day, zone.key), day, zone)
+        planner = require(self._planner, SectionKey.PLANNER)
+        reply = day_reply(await planner.day(day, zone.key), day, zone)
         return await self._each(partial(self._send, reply=reply), f"План дня на {day:%d.%m.%Y}")
 
     async def share_tracker_item(self, item_id: str) -> int | None:
         """
         Отправить карточку позиции и её первые кадры; None, если позиции нет
         """
-        if self._tracker is None:
-            raise SectionUnavailableError("Трекер не подключён к боту")
-        item = await self._tracker.item(item_id)
+        tracker = require(self._tracker, SectionKey.TRACKER)
+        item = await tracker.item(item_id)
         if item is None:
             return None
-        photos = await item_photos(self._tracker, item, SHARED_PHOTOS_LIMIT)
+        photos = await item_photos(tracker, item, SHARED_PHOTOS_LIMIT)
         reply = item_reply(item, navigation=False)
 
         async def deliver(settings: BotSettings, chat: int) -> None:

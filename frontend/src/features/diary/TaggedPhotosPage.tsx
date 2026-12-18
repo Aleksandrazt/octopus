@@ -1,10 +1,10 @@
 import { Tags } from "lucide-react";
 import { Link, useParams } from "react-router";
 
-import { EmptyState } from "@/components/ui";
+import { EmptyState, InlineNotice, PageTitle } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { formatShortDay } from "@/lib/dates";
 
-import { formatShortDay } from "./dates";
 import { DiaryLayout } from "./DiaryLayout";
 import { usePhotosWithTag, useTags } from "./hooks";
 import { MediaPreview } from "./MediaPreview";
@@ -15,7 +15,7 @@ export function TaggedPhotosPage() {
   return (
     <DiaryLayout>
       <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6 md:px-8">
-        <h1 className="text-2xl font-bold tracking-tight">{tag ? `#${tag}` : "Фото по тегам"}</h1>
+        <PageTitle>{tag ? `#${tag}` : "Фото по тегам"}</PageTitle>
         <TagCloud selected={tag} />
         {tag ? <TaggedPhotos tag={tag} /> : null}
       </div>
@@ -29,11 +29,7 @@ function TagCloud({ selected }: { readonly selected: string | undefined }) {
     return <p className="text-muted">Загрузка…</p>;
   }
   if (isError) {
-    return (
-      <p role="alert" className="text-red-300">
-        Не удалось загрузить теги: {error.message}
-      </p>
-    );
+    return <InlineNotice>Не удалось загрузить теги: {error.message}</InlineNotice>;
   }
   if (!tags.length) {
     return (
@@ -69,11 +65,7 @@ function TaggedPhotos({ tag }: { readonly tag: string }) {
     return <p className="text-muted">Загрузка…</p>;
   }
   if (isError) {
-    return (
-      <p role="alert" className="text-red-300">
-        Не удалось найти фото: {error.message}
-      </p>
-    );
+    return <InlineNotice>Не удалось найти фото: {error.message}</InlineNotice>;
   }
   if (!photos.length) {
     return <p className="text-muted">С тегом #{tag} фото нет.</p>;

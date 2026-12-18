@@ -68,6 +68,7 @@ from services.common.dependencies import state_dependency
 from services.common.errors import bad_request_response
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
+from services.common.responses import not_found
 from services.common.schemas.cursor import InvalidCursor
 
 PRODUCT_NOT_FOUND: Final = "Средство не найдено"
@@ -191,7 +192,7 @@ async def mark_intake(
     except NotScheduledError as error:
         raise HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from error
     if dose is None:
-        raise HTTPException(HTTPStatus.NOT_FOUND, MEDICINE_NOT_FOUND)
+        raise not_found(MEDICINE_NOT_FOUND)
     return dose_state(dose)
 
 

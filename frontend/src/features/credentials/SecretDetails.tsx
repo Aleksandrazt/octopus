@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { Button, IconButton } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
+import { PageTitle } from "@/components/ui/PageTitle";
 import { copyText } from "@/lib/clipboard";
 import { errorText } from "@/lib/errors";
 
@@ -14,7 +15,7 @@ import { kindHasValue, type Secret } from "./api";
 import { useCopySecretValue, useDeleteSecret, useRevealSecret, useSecret } from "./hooks";
 import { KindIcon } from "./KindIcon";
 import { kindView } from "./kinds";
-import { EditSecretDialog } from "./SecretForm";
+import { EditSecretDialog } from "./SecretDialogs";
 
 const MASK = "•".repeat(12);
 
@@ -63,9 +64,7 @@ function SecretCard({ secret }: { readonly secret: Secret }) {
       <header className="mt-6 flex items-start gap-3 md:gap-4">
         <KindIcon kind={secret.kind} size="lg" />
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-bold tracking-tight break-words md:text-3xl">
-            {secret.name}
-          </h1>
+          <PageTitle className="break-words md:text-3xl">{secret.name}</PageTitle>
           <p className="mt-1 text-sm text-muted">
             {[view.label, secret.group].filter(Boolean).join(" · ")}
           </p>

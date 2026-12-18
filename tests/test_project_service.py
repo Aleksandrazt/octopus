@@ -12,15 +12,14 @@ from pydantic import ValidationError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from services.common.db.repository import Repository
-from services.common.schemas.cursor import encode_cursor
+from services.common.schemas.cursor import InvalidCursor, PageCursor, encode_cursor
 from services.common.schemas.page import PageKey
-from services.development.cursor import InvalidProjectCursor, ProjectCursor
+from services.common.schemas.sorting import SortSpec
 from services.development.models.project import Project
 from services.development.schema.project import (
     CreateProject,
     ProjectFilter,
     ProjectListQuery,
-    ProjectSort,
     ProjectSortField,
     ReadProject,
     UpdateProject,
@@ -73,8 +72,8 @@ def test_cursor_roundtrip(project, field):
     """
     Восстановить UUID и типизированное значение курсора
     """
-    sort = ProjectSort(field=field, direction="desc") if field else None
-    assert ProjectCursor.decode(ProjectCursor.encode(project, sort), sort) == PageKey(
+    sort = SortSpec[ProjectSortField](field=field, direction="desc") if field else None
+    assert PageCursor.decode(PageCursor.encode(project, sort), sort) == PageKey(
         project.id_, getattr(project, field) if field else None
     )
 
@@ -83,20 +82,30 @@ def test_cursor_rejects_bad_payloads(project):
     """
     Отклонить повреждённое значение и курсор другой сортировки
     """
-    ascending = ProjectSort(field=ProjectSortField.CREATED_AT)
-    descending = ProjectSort(field=ProjectSortField.CREATED_AT, direction="desc")
-    with pytest.raises(InvalidProjectCursor, match="Некорректный курсор"):
-        ProjectCursor.decode("broken!", ascending)
-    with pytest.raises(InvalidProjectCursor, match="не соответствует"):
-        ProjectCursor.decode(ProjectCursor.encode(project, ascending), descending)
+    ascending = SortSpec[ProjectSortField](field=ProjectSortField.CREATED_AT)
+    descending = SortSpec[ProjectSortField](field=ProjectSortField.CREATED_AT, direction="desc")
+    with pytest.raises(InvalidCursor, match="Некорректный курсор"):
+        PageCursor.decode("broken!", ascending)
+    with pytest.raises(InvalidCursor, match="не соответствует"):
+        PageCursor.decode(PageCursor.encode(project, ascending), descending)
     for invalid in ("not a datetime", "2026-11-23T12:00:00"):
-        token = encode_cursor(ProjectCursor(id=project.id_, sort=ascending, value=invalid))
-        with pytest.raises(InvalidProjectCursor, match="Некорректный курсор"):
-            ProjectCursor.decode(token, ascending)
-    by_name = ProjectSort(field=ProjectSortField.NAME)
-    token = encode_cursor(ProjectCursor(id=project.id_, sort=by_name, value="broken\x00name"))
-    with pytest.raises(InvalidProjectCursor, match="Некорректный курсор"):
-        ProjectCursor.decode(token, by_name)
+        cursor = PageCursor.of(project, ascending).model_copy(update={"value": invalid})
+        with pytest.raises(InvalidCursor, match="Некорректный курсор"):
+            PageCursor.decode(encode_cursor(cursor), ascending)
+    by_name = SortSpec[ProjectSortField](field=ProjectSortField.NAME)
+    cursor = PageCursor.of(project, by_name).model_copy(update={"value": "broken\x00name"})
+    with pytest.raises(InvalidCursor, match="Некорректный курсор"):
+        PageCursor.decode(encode_cursor(cursor), by_name)
+
+
+def test_project_query_splits_filters_and_sort():
+    """
+    Параметры списка проектов дают общие фильтры и сортировку без полей пагинации
+    """
+    query = ProjectListQuery(name="Проект", bitrix_group_id=7, sort_by="name", limit=5)
+    assert query.filters() == ProjectFilter(name="Проект", bitrix_group_id=7)
+    assert query.sort() == SortSpec[ProjectSortField](field=ProjectSortField.NAME)
+    assert ProjectListQuery().sort() is None
 
 
 def test_repository_requires_one_primary_key():
@@ -166,7 +175,7 @@ async def test_project_service_with_injected_repository(project):
     repository.get = AsyncMock(side_effect=[project, None])
     repository.update = AsyncMock(side_effect=[project, None])
     repository.delete_many = AsyncMock(return_value=1)
-    repository.project_page = AsyncMock(return_value=[project])
+    repository.page = AsyncMock(return_value=[project])
     factory = Mock(return_value=repository)
     service = ProjectService(Mock(transaction=transaction), factory)
     record = CreateProject(name=project.name, local_path=project.local_path)
@@ -177,10 +186,13 @@ async def test_project_service_with_injected_repository(project):
     assert await service.update(project.id_, patch)
     assert not await service.update(project.id_, patch)
     assert await service.delete_many([project.id_]) == 1
-    page = await service.fetch_page(ProjectListQuery(limit=1))
+    query = ProjectListQuery(limit=1)
+    page = await service.fetch_page(
+        filters=query.filters(), sort=query.sort(), cursor=query.cursor, limit=query.limit
+    )
     assert page.items == [project]
     assert page.next_cursor is None
     repository.create.assert_awaited_once_with(record)
     repository.delete_many.assert_awaited_once_with([project.id_])
-    assert repository.project_page.await_args.kwargs["limit"] == 2
+    assert repository.page.await_args.kwargs["limit"] == 2
     assert all(call.args == (session,) for call in factory.call_args_list)

@@ -2,7 +2,7 @@
 Личный музей: работы с изображениями, залы-подборки, обзор коллекции и работа дня
 """
 
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 from http import HTTPStatus
 from typing import Annotated, Final, cast
@@ -10,21 +10,19 @@ from uuid import UUID
 
 from fastapi import (
     APIRouter,
-    Body,
     Depends,
     FastAPI,
     File,
     Form,
-    HTTPException,
     Query,
-    Request,
     UploadFile,
 )
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.common.constant.enums import Service, Status
+from services.common.constant.enums import Service
+from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.db.errors import integrity_error_response
@@ -33,12 +31,21 @@ from services.common.errors import bad_request_response
 from services.common.files import LocalFileStorage, UploadError
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
+from services.common.responses import ExceptionHandler, error_response, not_found, ok
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
-from services.common.schemas.schema import CreatedRecord, DeletedRecords
+from services.common.schemas.schema import CreatedRecord
 from services.common.uploads import upload_chunks, upload_error_response
 from services.museum.config import MuseumConfig
-from services.museum.contracts import Exhibits, Halls, Images, MuseumStores, WorkData, Works
+from services.museum.contracts import (
+    Exhibits,
+    GroupRow,
+    Halls,
+    Images,
+    MuseumStores,
+    WorkData,
+    Works,
+)
 from services.museum.db.repository import (
     ExhibitRepository,
     HallRepository,
@@ -54,7 +61,7 @@ from services.museum.schema.hall import (
     UpdateHall,
     UpdateHangedWork,
 )
-from services.museum.schema.overview import Overview
+from services.museum.schema.overview import Group, Overview
 from services.museum.schema.work import (
     Caption,
     CreateWork,
@@ -68,6 +75,7 @@ from services.museum.schema.work import (
     WorkPage,
 )
 from services.museum.service import (
+    CollectionOverview,
     HallNotFoundError,
     HallService,
     HallSummaryData,
@@ -81,7 +89,8 @@ HALL_NOT_FOUND: Final = "Зал не найден"
 EXHIBIT_NOT_FOUND: Final = "Работы нет в этом зале"
 # Сколько UUID принимает один запрос удаления
 MAX_IDS_PER_REQUEST: Final = 1000
-IdBatch = Annotated[list[UUID], Body(max_length=MAX_IDS_PER_REQUEST)]
+WORKS_PREFIX: Final = "/museum/works"
+TAG: Final = "Museum"
 
 
 def museum_stores(session: AsyncSession) -> MuseumStores:
@@ -113,31 +122,37 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         await engine.dispose()
 
 
-WorkServiceDependency = Annotated[
-    WorkService, Depends(state_dependency("work_service", WorkService))
-]
+get_work_service = state_dependency("work_service", WorkService)
+WorkServiceDependency = Annotated[WorkService, Depends(get_work_service)]
 HallServiceDependency = Annotated[
     HallService, Depends(state_dependency("hall_service", HallService))
 ]
 
-works = APIRouter(prefix="/museum/works", tags=["Museum"])
-images = APIRouter(prefix="/museum/images", tags=["Museum"])
-halls = APIRouter(prefix="/museum/halls", tags=["Museum"])
-overview = APIRouter(prefix="/museum", tags=["Museum"])
+works = APIRouter(prefix=WORKS_PREFIX, tags=[TAG])
+images = APIRouter(prefix="/museum/images", tags=[TAG])
+halls = APIRouter(prefix="/museum/halls", tags=[TAG])
+overview = APIRouter(prefix="/museum", tags=[TAG])
 
 
-def not_found(detail: str) -> HTTPException:
+def groups[KeyT](rows: Sequence[GroupRow]) -> list[Group[KeyT]]:
     """
-    Формирует ответ об отсутствующей работе, изображении или зале
+    Перевести строки группировки в группы обзора
     """
-    return HTTPException(HTTPStatus.NOT_FOUND, detail)
+    return [Group[KeyT](key=key, count=count, cover_image_id=cover) for key, count, cover in rows]
 
 
-def ok() -> OperationStatus:
+def collection(found: CollectionOverview) -> Overview:
     """
-    Ответ об успешной операции
+    Обзор коллекции в ответе API
     """
-    return OperationStatus(status=Status.OK)
+    return Overview(
+        total=found.total,
+        authors=groups(found.authors),
+        kinds=groups(found.kinds),
+        tags=groups(found.tags),
+        centuries=groups(found.centuries),
+        places=groups(found.places),
+    )
 
 
 def picked(work: WorkData | None) -> PickedWork:
@@ -169,7 +184,7 @@ async def collection_overview(service: WorkServiceDependency) -> Overview:
     """
     Получить коллекцию в разрезах: авторы, виды, теги, века и места с числом работ
     """
-    return await service.overview()
+    return collection(await service.overview())
 
 
 @works.get("/daily")
@@ -190,60 +205,6 @@ async def random_work(
     Получить случайную работу с изображением, по возможности не exclude
     """
     return picked(await service.random(query.exclude))
-
-
-@works.post("", status_code=HTTPStatus.CREATED)
-async def create(record: CreateWork, service: WorkServiceDependency) -> CreatedRecord:
-    """
-    Добавить работу; изображения загружаются отдельным запросом
-    """
-    return CreatedRecord(id=await service.create(record))
-
-
-@works.get("")
-async def get_list(
-    query: Annotated[WorkListQuery, Query()], service: WorkServiceDependency
-) -> WorkPage:
-    """
-    Получить страницу работ с фильтрами, поиском и сортировкой
-    """
-    page = await service.fetch_page(
-        filters=query.filters(), sort=query.sort(), cursor=query.cursor, limit=query.limit
-    )
-    return WorkPage(
-        items=[ReadWork.model_validate(item) for item in page.items], next_cursor=page.next_cursor
-    )
-
-
-@works.post("/bulk-delete")
-async def delete_many(ids: IdBatch, service: WorkServiceDependency) -> DeletedRecords:
-    """
-    Удалить работы вместе с изображениями; из залов они снимаются
-    """
-    return DeletedRecords(deleted=await service.delete_many(ids))
-
-
-@works.get("/{work_id}")
-async def read(work_id: UUID, service: WorkServiceDependency) -> ReadWork:
-    """
-    Прочитать работу с изображениями и залами
-    """
-    work = await service.get(work_id)
-    if work is None:
-        raise not_found(WORK_NOT_FOUND)
-    return ReadWork.model_validate(work)
-
-
-@works.patch("/{work_id}")
-async def update(
-    work_id: UUID, record: UpdateWork, service: WorkServiceDependency
-) -> OperationStatus:
-    """
-    Изменить поля работы; век пересчитывается при смене года или эпохи
-    """
-    if not await service.update(work_id, record):
-        raise not_found(WORK_NOT_FOUND)
-    return ok()
 
 
 @works.post("/{work_id}/images", status_code=HTTPStatus.CREATED)
@@ -384,21 +345,12 @@ async def remove_exhibit(
     return ok()
 
 
-async def not_found_response(request: Request, exc: Exception) -> JSONResponse:
-    """
-    Вернуть 404 с причиной: работы или зала нет
-    """
-    return JSONResponse(status_code=HTTPStatus.NOT_FOUND, content={"detail": str(exc)})
-
-
-ERROR_HANDLERS: Final[
-    dict[type[Exception], Callable[[Request, Exception], Awaitable[JSONResponse]]]
-] = {
+ERROR_HANDLERS: Final[dict[type[Exception], ExceptionHandler]] = {
     InvalidCursor: bad_request_response,
     IntegrityError: integrity_error_response,
     UploadError: upload_error_response,
-    WorkNotFoundError: not_found_response,
-    HallNotFoundError: not_found_response,
+    WorkNotFoundError: error_response(HTTPStatus.NOT_FOUND, WORK_NOT_FOUND),
+    HallNotFoundError: error_response(HTTPStatus.NOT_FOUND, HALL_NOT_FOUND),
 }
 
 app = FastAPI(lifespan=lifespan)
@@ -408,5 +360,16 @@ install_monitoring(app, Service.MUSEUM)
 app.include_router(health_router(Service.MUSEUM))
 app.include_router(overview)
 app.include_router(works)
+app.include_router(
+    crud_router(
+        WORKS_PREFIX,
+        TAG,
+        get_work_service,
+        CrudSchemas(CreateWork, UpdateWork, WorkListQuery, ReadWork, WorkPage),
+        WORK_NOT_FOUND,
+        id_name="work_id",
+        max_ids=MAX_IDS_PER_REQUEST,
+    )
+)
 app.include_router(images)
 app.include_router(halls)

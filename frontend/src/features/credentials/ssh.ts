@@ -1,5 +1,5 @@
 /** Адрес сервера из команды ssh */
-export interface SshTarget {
+interface SshTarget {
   readonly user: string | null;
   readonly host: string;
   readonly port: string | null;
@@ -30,8 +30,11 @@ export function parseSsh(command: string): SshTarget | null {
     }
     const option = arg[1] ?? "";
     // Аргумент ключа идёт слитно (-p2763) или следующим словом (-p 2763)
-    const value =
-      arg.length > 2 ? arg.slice(2) : OPTIONS_WITH_ARGUMENT.has(option) ? args[++index] : undefined;
+    let value: string | undefined = arg.slice(2) || undefined;
+    if (value === undefined && OPTIONS_WITH_ARGUMENT.has(option)) {
+      index += 1;
+      value = args[index];
+    }
     if (option === "p" && value) {
       port = value;
     } else if (option === "l" && value) {

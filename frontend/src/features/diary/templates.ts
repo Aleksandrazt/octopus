@@ -1,3 +1,5 @@
+import { formatShortDay } from "@/lib/dates";
+
 import type {
   Column,
   Entry,
@@ -8,7 +10,6 @@ import type {
   Template,
   TemplateField,
 } from "./api";
-import { formatShortDay } from "./dates";
 
 /** Строка списка в форме: значения колонок строками, как их набирает пользователь */
 export type RowInput = Readonly<Record<string, string>>;
@@ -51,7 +52,7 @@ export function formatScalar(column: Pick<Column, "unit">, value: ScalarValue): 
 }
 
 /** Строка списка одной строкой: «Присед · 3 · 10 · 50 кг» */
-export function formatRow(columns: ReadonlyArray<Column>, row: ListRow): string {
+function formatRow(columns: ReadonlyArray<Column>, row: ListRow): string {
   return columns
     .flatMap((column) => {
       const value = row[column.id];
@@ -115,7 +116,7 @@ export function sameInputs(a: FieldInputs, b: FieldInputs): boolean {
   return normalize(a) === normalize(b);
 }
 
-export interface ParsedValues {
+interface ParsedValues {
   readonly values: FieldValues;
   /** Подписи полей и колонок, где набрано не число или выбран неизвестный вариант */
   readonly invalid: string[];
@@ -219,10 +220,21 @@ export function changeLabel(
   if (!first || !last || points.length < 2) {
     return "";
   }
-  const delta = last.value - first.value;
-  const sign = delta > 0 ? "+" : delta < 0 ? "−" : "±";
-  const amount = formatNumber(Math.abs(delta));
-  return column.unit ? `${sign}${amount} ${column.unit}` : `${sign}${amount}`;
+  return signedAmount(last.value - first.value, column.unit);
+}
+
+/** Знак изменения: прибавка, убыль или без изменений */
+function signOf(value: number): string {
+  if (value > 0) {
+    return "+";
+  }
+  return value < 0 ? "−" : "±";
+}
+
+/** Изменение со знаком и единицей: «+2,5 кг», «−1», «±0» */
+export function signedAmount(value: number, unit: string | null): string {
+  const amount = `${signOf(value)}${formatNumber(Math.abs(value))}`;
+  return unit ? `${amount} ${unit}` : amount;
 }
 
 /** График динамики: подпись, единица и точки по датам */
@@ -294,7 +306,7 @@ export function presetInputs(template: Template, previous?: Entry): FieldInputs 
 }
 
 /** Группа строк списка по колонке-выбору: подпись и номера строк по порядку */
-export interface RowGroup {
+interface RowGroup {
   /** Вариант выбора; пустая строка — строки без группы */
   readonly name: string;
   readonly indices: number[];
@@ -407,7 +419,7 @@ export function unknownTitleFields(
 }
 
 /** Как вводится заголовок: вручную, по шаблону типа или не нужен, как у цитаты */
-export type TitleMode = "manual" | "pattern" | "none";
+type TitleMode = "manual" | "pattern" | "none";
 
 export function titleMode(template: Template | undefined): TitleMode {
   if (template?.titlePattern) {

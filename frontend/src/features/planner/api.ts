@@ -3,20 +3,18 @@ import { z } from "zod";
 import { createdRecordSchema, operationStatusSchema } from "@/api/common";
 import { gateway } from "@/api/gateway";
 import type { HttpClient } from "@/api/http";
+import {
+  type CreatedItem,
+  createdItemSchema,
+  PLAN_ITEMS_PATH,
+  PLAN_SOURCES,
+  type PlanSource,
+} from "@/api/planner";
+import { browserTimeZone } from "@/lib/dates";
 
-/** Совпадают с PlanSource и Frequency в services/planner/enums.py */
-export const PLAN_SOURCES = [
-  "manual",
-  "tracker",
-  "publication",
-  "routine",
-  "diary",
-  "roadmap",
-  "notes",
-  "recipe",
-] as const;
-export type PlanSource = (typeof PLAN_SOURCES)[number];
+export type { PlanSource };
 
+/** Совпадает с Frequency в services/planner/enums.py */
 export const FREQUENCIES = ["daily", "weekly", "monthly"] as const;
 export type Frequency = (typeof FREQUENCIES)[number];
 
@@ -52,10 +50,6 @@ const planItemSchema = z
   }));
 
 export type PlanItem = z.output<typeof planItemSchema>;
-
-/** Добавленное дело: created=false — такое напоминание в этот день уже было */
-const createdItemSchema = z.object({ id: z.uuid(), created: z.boolean().default(true) });
-export type CreatedItem = z.output<typeof createdItemSchema>;
 
 const calendarEventSchema = z
   .object({
@@ -117,8 +111,7 @@ const suggestionsSchema = z.object({
   failures: z.array(z.object({ source: z.string(), error: z.string() })),
 });
 
-export type Suggestions = z.output<typeof suggestionsSchema>;
-export type SuggestionGroup = Suggestions["groups"][number];
+type Suggestions = z.output<typeof suggestionsSchema>;
 
 const routineSchema = z
   .object({
@@ -205,24 +198,22 @@ function toPayload(fields: Partial<NewItem & ItemChanges & RoutineDraft>) {
   };
 }
 
-/** Часовой пояс браузера: в нём сервис показывает события календаря */
-export function browserTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone;
-}
-
 /** Клиент маршрутов /planner в Gateway */
-export class PlannerApi {
+class PlannerApi {
   constructor(private readonly client: HttpClient) {}
 
   day(day: string, signal?: AbortSignal): Promise<DayPlan> {
-    const query = new URLSearchParams({ tz: browserTimeZone() });
-    return this.client.get(`${BASE_PATH}/days/${day}?${query}`, dayPlanSchema, { signal });
+    return this.client.get(`${BASE_PATH}/days/${day}`, dayPlanSchema, {
+      query: { tz: browserTimeZone() },
+      signal,
+    });
   }
 
   /** Заново получить события дня из календаря Apple, минуя сохранённые */
   syncCalendar(day: string): Promise<CalendarState> {
-    const query = new URLSearchParams({ tz: browserTimeZone() });
-    return this.client.post(`${BASE_PATH}/days/${day}/calendar-sync?${query}`, calendarStateSchema);
+    return this.client.post(`${BASE_PATH}/days/${day}/calendar-sync`, calendarStateSchema, {
+      query: { tz: browserTimeZone() },
+    });
   }
 
   suggestions(signal?: AbortSignal): Promise<Suggestions> {
@@ -230,7 +221,7 @@ export class PlannerApi {
   }
 
   createItem(item: NewItem): Promise<CreatedItem> {
-    return this.client.post(`${BASE_PATH}/items`, createdItemSchema, { body: toPayload(item) });
+    return this.client.post(PLAN_ITEMS_PATH, createdItemSchema, { body: toPayload(item) });
   }
 
   updateItem(id: string, changes: ItemChanges): Promise<void> {

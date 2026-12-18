@@ -1,7 +1,7 @@
 import type { Wish } from "./api";
 
-export const NO_CATEGORY = "Без категории";
-export const NO_PRICE = "Без цены";
+const NO_CATEGORY = "Без категории";
+const NO_PRICE = "Без цены";
 
 export interface WishGroup {
   readonly title: string;

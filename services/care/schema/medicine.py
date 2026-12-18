@@ -19,7 +19,7 @@ from pydantic import (
 
 from services.care.enums import MedicineKind
 from services.care.schema.fields import Search, Title, Weekday
-from services.common.schemas.schema import BaseObject, SortedPagination
+from services.common.schemas.schema import BaseObject, FilteredQuery, SortedPagination
 from services.common.schemas.sorting import SortField
 
 MAX_TIMES: Final = 12
@@ -120,18 +120,12 @@ class MedicineSortField(SortField):
     CREATED_AT = "created_at", cast(type, AwareDatetime)
 
 
-class MedicineListQuery(MedicineFilter, SortedPagination[MedicineSortField]):
+class MedicineListQuery(
+    MedicineFilter, SortedPagination[MedicineSortField], FilteredQuery[MedicineFilter]
+):
     """
     Параметры списка лекарств
     """
-
-    def filters(self) -> MedicineFilter:
-        """
-        Выделить фильтры из параметров списка
-        """
-        return MedicineFilter.model_validate(
-            self.model_dump(include=set(MedicineFilter.model_fields))
-        )
 
 
 class ReadMedicine(BaseObject):
@@ -185,12 +179,3 @@ class DoseState(BaseModel):
     time: time
     taken: bool
     taken_at: datetime | None
-
-
-class DayIntakes(BaseModel):
-    """
-    Все приёмы дня по времени
-    """
-
-    day: date
-    doses: list[DoseState]

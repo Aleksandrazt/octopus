@@ -32,6 +32,8 @@ from services.telegram.contracts import (
     Incoming,
     Reply,
     SectionUnavailableError,
+    TelegramRejected,
+    TelegramUnavailable,
 )
 from services.telegram.journal import BotJournal, EventKind
 from services.telegram.media import UPLOAD_LIMIT
@@ -39,6 +41,7 @@ from services.telegram.notes_client import HttpNotes
 from services.telegram.notes_views import hashtags, note_heading
 from services.telegram.planner_client import HttpPlanner
 from services.telegram.poller import BotPoller
+from services.telegram.sections import Sections
 from services.telegram.service import ShareService
 from services.telegram.telegram_client import TelegramBotApi
 from services.telegram.text import MESSAGE_LIMIT, fit
@@ -296,14 +299,11 @@ def bot(
     messenger = FakeMessenger()
     service = BotService(
         messenger,
-        planner,
-        tracker,
+        Sections(planner=planner, tracker=tracker, notes=notes, **sections),
         ZONE,
         clock=lambda zone: TODAY,
         journal=journal,
-        notes=notes,
         destinations=destinations,
-        **sections,
     )
     return service, messenger
 
@@ -470,7 +470,7 @@ async def test_sections_without_address_answer_plainly():
     await service.handle(SETTINGS, message("/tracker"))
     await service.handle(SETTINGS, message("привет"))
     assert "Трекер не подключён" in messenger.sent[0][1].text
-    assert "/today" in messenger.sent[1][1].text
+    assert "/help" in messenger.sent[1][1].text and "/today" not in messenger.sent[1][1].text
 
 
 async def test_tracker_card_progress_quotes_and_frames():
@@ -665,7 +665,7 @@ async def test_poller_waits_for_settings_and_survives_failed_event():
     poller = BotPoller(
         settings,
         api,
-        Exploding(messenger, None, None, ZONE, clock=lambda zone: TODAY),
+        Exploding(messenger, Sections(), ZONE, clock=lambda zone: TODAY),
         retry_seconds=1,
         idle_seconds=2,
     )
@@ -676,7 +676,7 @@ async def test_poller_waits_for_settings_and_survives_failed_event():
     assert await poller.poll_once() == 0
     assert await poller.poll_once() == 0
     assert api.offsets == [None, 5]
-    assert len(api.commands) == 1 and "today" in api.commands[0]
+    assert api.commands == [{"help": "Что умеет бот"}]
     assert poller.state.configured and poller.state.username == "octopus_bot"
     assert len(messenger.sent) == 1
 
@@ -834,23 +834,24 @@ async def test_tracker_client_requests_progress_and_images():
     Трекер: позиции в процессе, позиция, прогресс числом, кадр; нет позиции — None/False
     """
     item_id = str(uuid4())
+    stored = {"id_": item_id, "title": "Тед Лассо"}
     seen = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         path = request.url.path
         if path == "/tracker/items":
-            return httpx.Response(200, json={"items": [{"id_": item_id}], "next_cursor": None})
+            return httpx.Response(200, json={"items": [stored], "next_cursor": None})
         if path.startswith("/tracker/images/"):
             return httpx.Response(200, content=b"png", headers={"content-type": "image/png"})
         if item_id not in path:
             return httpx.Response(404, json={"detail": "Позиция не найдена"})
-        return httpx.Response(200, json={"id_": item_id} if request.method == "GET" else {})
+        return httpx.Response(200, json=stored if request.method == "GET" else {})
 
     tracker, http = section_client(handler, HttpTracker)
     async with http:
-        assert await tracker.in_progress() == [{"id_": item_id}]
-        assert await tracker.item(item_id) == {"id_": item_id}
+        assert await tracker.in_progress() == [stored]
+        assert await tracker.item(item_id) == stored
         assert await tracker.item(str(uuid4())) is None
         assert await tracker.set_progress(item_id, 5) is True
         assert await tracker.set_progress(str(uuid4()), 5) is False
@@ -869,6 +870,34 @@ async def test_tracker_client_rejects_strange_listing():
     async with http:
         with pytest.raises(SectionUnavailableError):
             await tracker.in_progress()
+
+
+async def test_malformed_section_answer_gets_reply_instead_of_silence():
+    """
+    Ответ раздела без нужных полей или не JSON — понятный ответ пользователю, а не падение
+    обработки события
+    """
+    item_id = str(uuid4())
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/tracker/items":
+            return httpx.Response(200, json={"items": [{"id_": item_id, "name": "без title"}]})
+        if request.url.path.startswith("/planner/days/"):
+            return httpx.Response(200, content=b"<html>proxy error</html>")
+        return httpx.Response(200, json={"id_": item_id, "title": None})
+
+    tracker, tracker_http = section_client(handler, HttpTracker)
+    planner, planner_http = section_client(handler, HttpPlanner)
+    service, messenger = bot(planner, tracker)
+    async with tracker_http, planner_http:
+        await service.handle(SETTINGS, message("/tracker"))
+        await service.handle(SETTINGS, message("/today"))
+        await service.handle(SETTINGS, press(Callback(Action.ITEM, (pack_id(item_id),)).pack()))
+    assert [reply.text for _, reply in messenger.sent] == [
+        "⚠️ Трекер прислал непонятный ответ",
+        "⚠️ План дня прислал непонятный ответ",
+    ]
+    assert messenger.answers == ["⚠️ Трекер прислал непонятный ответ"]
 
 
 async def test_tracker_client_streams_media_or_reports_failure():
@@ -919,6 +948,27 @@ async def test_start_greets_with_commands_and_menu_buttons_work():
     assert "Пятница, 18 декабря" in messenger.sent[1][1].text
     await service.handle(SETTINGS, message("❓ Помощь"))
     assert messenger.sent[2][1].menu
+
+
+async def test_commands_and_help_list_only_connected_sections():
+    """
+    Меню команд Telegram и справка перечисляют команды подключённых разделов и справку
+    """
+    service, messenger = bot(FakePlanner(), notes=FakeNotes())
+    assert list(service.commands) == ["today", "tomorrow", "notes", "add", "find", "goals", "help"]
+    await service.handle(SETTINGS, message("/help"))
+    text = messenger.sent[0][1].text
+    assert "/today" in text and "/goals" in text
+    assert "/tracker" not in text and "/gym" not in text and "/museum" not in text
+    assert [list(row) for row in messenger.sent[0][1].menu] == [
+        ["📅 План дня", "📝 Заметки"],
+        ["❓ Помощь"],
+    ]
+
+    api = FakeUpdates([])
+    poller = BotPoller(FixedSettings(SETTINGS), api, service)
+    await poller.poll_once()
+    assert api.commands == [dict(service.commands)]
 
 
 async def test_day_and_tracker_link_to_each_other():
@@ -1004,7 +1054,7 @@ async def test_poller_journals_connection_and_each_new_failure_once():
         async def updates(self, token, offset):
             if self.failures:
                 self.failures -= 1
-                raise IntegrationError(503, "Telegram недоступен")
+                raise TelegramUnavailable("Telegram недоступен")
             return await super().updates(token, offset)
 
     journal = BotJournal()
@@ -1026,7 +1076,7 @@ async def test_share_is_journaled_with_failures():
 
     class Refusing(FakeMessenger):
         async def send(self, token, chat_id, reply):
-            raise IntegrationError(502, "Telegram отказал")
+            raise TelegramRejected("Telegram отказал")
 
     journal = BotJournal()
     settings = FixedSettings(SETTINGS)
@@ -1174,7 +1224,7 @@ async def test_notes_without_address_answer_plainly():
     await service.handle(SETTINGS, message("/notes"))
     await service.handle(SETTINGS, message("просто текст"))
     assert "Заметки не подключены" in messenger.sent[0][1].text
-    assert "/today" in messenger.sent[1][1].text
+    assert "/help" in messenger.sent[1][1].text and "/notes" not in messenger.sent[1][1].text
 
 
 async def test_notes_client_requests_and_errors():
@@ -1183,6 +1233,7 @@ async def test_notes_client_requests_and_errors():
     нет записи — None или False, выключенные публикации — понятная ошибка
     """
     note_id = str(uuid4())
+    stored = {"id_": note_id, "kind": "note"}
     seen = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -1197,17 +1248,17 @@ async def test_notes_client_requests_and_errors():
         if request.method == "POST":
             return httpx.Response(201, json={"id": note_id})
         if request.method == "GET" and path == "/notes/items":
-            return httpx.Response(200, json={"items": [{"id_": note_id}], "next_cursor": None})
-        return httpx.Response(200, json={"id_": note_id})
+            return httpx.Response(200, json={"items": [stored], "next_cursor": None})
+        return httpx.Response(200, json=stored)
 
     notes, http = section_client(handler, HttpNotes)
     async with http:
         assert await notes.create("Текст #тег", ["тег"]) == note_id
-        assert await notes.note(note_id) == {"id_": note_id}
+        assert await notes.note(note_id) == stored
         assert await notes.note(str(uuid4())) is None
         assert await notes.update(note_id, {"day_plan": True}) is True
         assert await notes.update(str(uuid4()), {"day_plan": True}) is False
-        assert await notes.recent(10) == [{"id_": note_id}]
+        assert await notes.recent(10) == [stored]
         await notes.search("осьминог", 10)
         await notes.goals(10)
         with pytest.raises(SectionUnavailableError, match="Публикации не подключены"):

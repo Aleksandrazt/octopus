@@ -1,6 +1,8 @@
 import { format } from "date-fns";
 import { useEffect, useSyncExternalStore } from "react";
 
+import { optional } from "@/lib/promises";
+
 import { directoryPicker, folderStorage, type DirectoryHandle } from "./fileAccess";
 
 /** Ошибка сохранения или копирования с понятным пользователю текстом */
@@ -111,7 +113,8 @@ class SaveFolder {
       return;
     }
     this.loaded = true;
-    const stored = await folderStorage.load().catch(() => undefined);
+    // Без IndexedDB папку просто выберут заново
+    const stored = await optional(folderStorage.load());
     // Пока хранилище читалось, пользователь мог уже выбрать папку: её не затираем
     if (stored && !this.handle) {
       this.set(stored);
@@ -130,7 +133,8 @@ class SaveFolder {
         startIn: "pictures",
       });
       this.set(handle);
-      await folderStorage.save(handle).catch(() => undefined);
+      // Папка уже выбрана для этого сеанса; не запомнилась — спросим её в следующий раз
+      await optional(folderStorage.save(handle));
     } catch (error) {
       // Закрытое окно выбора — не ошибка
       if (!(error instanceof DOMException && error.name === "AbortError")) {
@@ -141,7 +145,7 @@ class SaveFolder {
 
   async forget(): Promise<void> {
     this.set(null);
-    await folderStorage.clear().catch(() => undefined);
+    await optional(folderStorage.clear());
   }
 
   /**
@@ -189,7 +193,7 @@ export function useSaveFolder() {
 }
 
 /** Где оказался файл: в выбранной папке (под каким именем) или в загрузках браузера */
-export type SaveResult =
+type SaveResult =
   | { readonly kind: "folder"; readonly folder: string; readonly fileName: string }
   | { readonly kind: "download" };
 

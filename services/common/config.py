@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Final
 
 FILE_SUFFIX: Final = "_FILE"
+# Каталог загруженных файлов в контейнере, если FILES_DIR не задан
+DEFAULT_FILES_DIR: Final = "/var/lib/octopus/files"
 
 
 def redis_url() -> str:
@@ -43,3 +45,20 @@ def optional_url(name: str) -> str:
     Адрес из переменной окружения без завершающего «/»; пустая строка выключает связь
     """
     return os.getenv(name, "").strip().rstrip("/")
+
+
+def positive_int(name: str, default: int) -> int:
+    """
+    Положительное целое из переменной окружения; пустая переменная даёт значение по умолчанию
+    """
+    value = int(os.getenv(name) or default)
+    if value <= 0:
+        raise ValueError(f"{name} должен быть больше нуля")
+    return value
+
+
+def files_dir() -> Path:
+    """
+    Каталог загруженных файлов сервиса из FILES_DIR
+    """
+    return Path(os.getenv("FILES_DIR") or DEFAULT_FILES_DIR)

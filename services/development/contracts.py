@@ -1,5 +1,5 @@
 """
-Контракты хранения проектов, нужные сценариям Development
+Контракты хранения проектов и чтения задач Битрикс24, нужные сценариям Development
 """
 
 from collections.abc import Sequence
@@ -7,13 +7,14 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from services.common.schemas.page import PageKey
+from services.common.crud import CrudStore
+from services.development.bitrix_models import BitrixComment, BitrixGroup, BitrixTask, TaskPage
 from services.development.enums import TaskQueue
+from services.development.schema.bitrix import TaskQuery
 from services.development.schema.project import (
     BitrixGroupLink,
     CreateProject,
     ProjectFilter,
-    ProjectSort,
     UpdateProject,
 )
 
@@ -43,51 +44,14 @@ class ProjectData(Protocol):
     updated_at: datetime
 
 
-class Projects(Protocol):
+class Projects(CrudStore[ProjectData, CreateProject, UpdateProject, ProjectFilter], Protocol):
     """
     Операции хранения для сценариев Development
     """
 
-    async def create(self, record: CreateProject) -> ProjectData:
-        """
-        Создаёт проект
-        """
-        ...
-
-    async def get(self, record_id: UUID) -> ProjectData | None:
-        """
-        Читает проект
-        """
-        ...
-
-    async def update(self, record_id: UUID, record: UpdateProject) -> ProjectData | None:
-        """
-        Обновляет проект
-        """
-        ...
-
     async def replace_bitrix_groups(self, project_id: UUID, groups: list[BitrixGroupLink]) -> bool:
         """
         Заменяет связи проекта с проектами Битрикс24 и сообщает, найден ли проект
-        """
-        ...
-
-    async def delete_many(self, record_ids: list[UUID]) -> int:
-        """
-        Удаляет проекты и возвращает количество
-        """
-        ...
-
-    async def project_page(
-        self,
-        *,
-        after: PageKey[UUID] | None,
-        limit: int,
-        filters: ProjectFilter,
-        sort: ProjectSort | None,
-    ) -> Sequence[ProjectData]:
-        """
-        Читает страницу по заданным критериям
         """
         ...
 
@@ -122,5 +86,35 @@ class TaskMarks(Protocol):
     async def remove(self, task_id: int) -> None:
         """
         Снимает отметку, если она была
+        """
+        ...
+
+
+class BitrixTasks(Protocol):
+    """
+    Чтение задач, комментариев и проектов Битрикс24 от имени владельца вебхука
+    """
+
+    async def fetch_page(self, query: TaskQuery) -> TaskPage:
+        """
+        Читает страницу задач с фильтрами и сортировкой
+        """
+        ...
+
+    async def get(self, task_id: int) -> BitrixTask:
+        """
+        Читает карточку задачи
+        """
+        ...
+
+    async def comments(self, task_id: int) -> list[BitrixComment]:
+        """
+        Читает комментарии задачи в порядке публикации
+        """
+        ...
+
+    async def groups(self) -> list[BitrixGroup]:
+        """
+        Читает проекты владельца вебхука вместе с заявками и приглашениями
         """
         ...

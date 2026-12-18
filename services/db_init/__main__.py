@@ -8,7 +8,7 @@ import sys
 
 import psycopg
 
-from services.db_init.config import AdminSettings, ConfigError, load_accounts, secrets_dir
+from services.common.db.admin import AdminSettings, ConfigError, load_accounts, secrets_dir
 from services.db_init.provisioner import DatabaseProvisioner
 
 logger = logging.getLogger("services.db_init")

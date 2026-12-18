@@ -5,7 +5,7 @@ import { apiUrl } from "./url";
 type Status = "draft" | "in_progress" | "published";
 
 /** Иллюстрация в формате ReadIllustration из services/publications/schema/publication.py */
-export interface MockIllustration {
+interface MockIllustration {
   id_: string;
   content_type: string;
   size: number;
@@ -25,7 +25,7 @@ export interface MockQuote {
 }
 
 /** Публикация в формате ReadPublication */
-export interface MockPublication {
+interface MockPublication {
   id_: string;
   title: string | null;
   text: string;
@@ -42,7 +42,7 @@ export interface MockPublication {
   updated_at: string;
 }
 
-export interface MockVersion {
+interface MockVersion {
   id_: string;
   publication_id: string;
   text: string;
@@ -163,17 +163,12 @@ export function mockVersions(): MockVersion[] {
   return [...versions];
 }
 
-/** Удалить публикацию, как будто её стёрли в разделе «Публикации» */
-export function deleteMockPublication(id: string) {
-  store.delete(id);
-}
-
 /** Есть ли ещё публикации: так трекер сверяет ссылки на заготовки */
 export function existingPublications(ids: ReadonlyArray<string>): string[] {
   return ids.filter((id) => store.has(id));
 }
 
-export interface TrackerDraft {
+interface TrackerDraft {
   readonly sourceKey: string;
   readonly title: string;
   readonly plan: ReadonlyArray<string>;

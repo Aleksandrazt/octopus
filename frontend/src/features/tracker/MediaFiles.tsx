@@ -1,11 +1,10 @@
 import { AudioLines, Download, FilePlus2, Play, Trash2 } from "lucide-react";
-import { useCallback, useId, useState, type KeyboardEvent } from "react";
+import { useCallback, useState, type KeyboardEvent } from "react";
 
-import { Button, IconButton } from "@/components/ui/Button";
-import { Confirm, Dialog } from "@/components/ui/Dialog";
+import { IconButton } from "@/components/ui/Button";
+import { Confirm } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Field";
 import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
-import { cn } from "@/lib/cn";
 
 import { mediaSrc, type MediaChanges, type TrackedItem, type TrackedMedia } from "./api";
 import {
@@ -15,16 +14,10 @@ import {
   useUpdateMedia,
   type MediaUpload,
 } from "./hooks";
-import {
-  audioLabel,
-  formatDuration,
-  formatSize,
-  isOpenable,
-  MEDIA_ACCEPT,
-  showsNumbers,
-  subtitleLabel,
-} from "./media";
+import { formatDuration, formatSize, isOpenable, MEDIA_ACCEPT, showsNumbers } from "./media";
 import { MediaPlayer } from "./MediaPlayer";
+import { DASHED_UPLOAD } from "./options";
+import { TrackDialog } from "./TrackDialog";
 
 const NUMBER_PATTERN = /^\d{0,5}$/;
 
@@ -73,7 +66,7 @@ export function MediaFiles({ item }: { readonly item: TrackedItem }) {
           {uploads.map((entry) => (
             <UploadProgress key={entry.key} upload={entry} />
           ))}
-          <label className="inline-flex h-8 w-fit cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-line px-3 text-sm text-muted hover:text-ink">
+          <label className={DASHED_UPLOAD}>
             <FilePlus2 className="size-4" />
             Прикрепить файлы
             <input
@@ -279,119 +272,5 @@ function TitleInput({
       }}
       onKeyDown={blurOnEnter}
     />
-  );
-}
-
-/** Выбор основной звуковой дорожки и субтитров по умолчанию */
-function TrackDialog({
-  media,
-  onClose,
-}: {
-  readonly media: TrackedMedia;
-  readonly onClose: () => void;
-}) {
-  const update = useUpdateMedia();
-  const [audio, setAudio] = useState(media.mainAudio);
-  const [subtitle, setSubtitle] = useState(media.defaultSubtitle);
-  const audioName = useId();
-  const subtitleName = useId();
-  const save = async () => {
-    const changes: MediaChanges = {
-      ...(audio !== null && audio !== media.mainAudio ? { mainAudio: audio } : {}),
-      ...(subtitle !== media.defaultSubtitle ? { defaultSubtitle: subtitle } : {}),
-    };
-    if (Object.keys(changes).length) {
-      await update.mutateAsync({ id: media.id, ...changes });
-    }
-    onClose();
-  };
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => !open && onClose()}
-      title="Дорожки и субтитры"
-      description={media.fileName}
-    >
-      <div className="flex flex-col gap-5">
-        {media.audioTracks.length ? (
-          <fieldset className="flex flex-col gap-1.5">
-            <legend className="mb-1 text-xs font-medium text-muted">Основная озвучка</legend>
-            {media.audioTracks.map((track, position) => (
-              <Choice
-                key={track.index}
-                name={audioName}
-                checked={audio === track.index}
-                onSelect={() => setAudio(track.index)}
-                label={audioLabel(track, position)}
-                note={track.default ? "по умолчанию в файле" : undefined}
-              />
-            ))}
-          </fieldset>
-        ) : null}
-        {media.subtitleTracks.length ? (
-          <fieldset className="flex flex-col gap-1.5">
-            <legend className="mb-1 text-xs font-medium text-muted">Субтитры по умолчанию</legend>
-            <Choice
-              name={subtitleName}
-              checked={subtitle === null}
-              onSelect={() => setSubtitle(null)}
-              label="Без субтитров"
-            />
-            {media.subtitleTracks.map((track, position) => (
-              <Choice
-                key={track.index}
-                name={subtitleName}
-                checked={subtitle === track.index}
-                disabled={!track.text}
-                onSelect={() => setSubtitle(track.index)}
-                label={subtitleLabel(track, position)}
-              />
-            ))}
-          </fieldset>
-        ) : null}
-        {audio !== media.mainAudio && media.audioTracks.length > 1 ? (
-          <p className="text-xs text-amber-200">
-            Видео перепакуется с выбранной озвучкой: для фильма это займёт несколько минут.
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Оставить как есть</Button>
-          <Button variant="primary" disabled={update.isPending} onClick={() => void save()}>
-            Сохранить
-          </Button>
-        </div>
-      </div>
-    </Dialog>
-  );
-}
-
-interface ChoiceProps {
-  readonly name: string;
-  readonly checked: boolean;
-  readonly disabled?: boolean;
-  readonly onSelect: () => void;
-  readonly label: string;
-  readonly note?: string;
-}
-
-function Choice({ name, checked, disabled = false, onSelect, label, note }: ChoiceProps) {
-  return (
-    <label
-      className={cn(
-        "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-raised",
-        disabled && "cursor-not-allowed opacity-50",
-      )}
-    >
-      <input
-        type="radio"
-        name={name}
-        checked={checked}
-        disabled={disabled}
-        onChange={onSelect}
-        className="accent-indigo-400"
-      />
-      <span>{label}</span>
-      {note ? <span className="text-xs text-faint">{note}</span> : null}
-    </label>
   );
 }

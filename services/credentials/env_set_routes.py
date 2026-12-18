@@ -6,14 +6,20 @@ from http import HTTPStatus
 from typing import Annotated, Final
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
-from services.common.constant.enums import Service, Status
 from services.common.dependencies import state_dependency
+from services.common.responses import not_found, ok
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord, DeletedRecords
 from services.credentials.access_policy import ServiceAccess
-from services.credentials.env_set_service import EnvSetNotFoundError, EnvSetService
+from services.credentials.auth import calling_service, get_service_access, no_store
+from services.credentials.env_set_service import (
+    EnvSetData,
+    EnvSetNotFoundError,
+    EnvSetService,
+    OpenedEnvSet,
+)
 from services.credentials.schema.env_set import (
     CreateEnvSet,
     EnvSetContent,
@@ -27,11 +33,8 @@ from services.credentials.schema.env_set import (
 )
 
 ENV_SET_NOT_FOUND: Final = "Набор env не найден"
-BEARER_PREFIX: Final = "Bearer "
-NO_STORE: Final = {"Cache-Control": "no-store"}
 
 get_env_sets = state_dependency("env_set_service", EnvSetService)
-get_service_access = state_dependency("service_access", ServiceAccess)
 EnvSetDependency = Annotated[EnvSetService, Depends(get_env_sets)]
 
 router = APIRouter(prefix="/credentials/env-sets", tags=["Наборы env"])
@@ -42,30 +45,36 @@ def env_set_not_found() -> HTTPException:
     """
     Формирует ответ об отсутствующем наборе
     """
-    return HTTPException(HTTPStatus.NOT_FOUND, ENV_SET_NOT_FOUND)
+    return not_found(ENV_SET_NOT_FOUND)
 
 
 async def env_set_reader(
     access: Annotated[ServiceAccess, Depends(get_service_access)],
-    authorization: Annotated[str, Header()] = "",
-) -> Service:
+    caller: Annotated[str, Depends(calling_service)],
+) -> str:
     """
     Пропустить только сервис с доступом к наборам env
     """
-    token = (
-        authorization.removeprefix(BEARER_PREFIX) if authorization.startswith(BEARER_PREFIX) else ""
-    )
-    caller = access.identify(token) if token else None
-    if caller is None:
-        raise HTTPException(
-            HTTPStatus.UNAUTHORIZED, "Нужен токен сервиса", {"WWW-Authenticate": "Bearer"}
-        )
     if not access.reads_env_sets(caller):
         raise HTTPException(HTTPStatus.FORBIDDEN, "Сервису не разрешён доступ к наборам env")
     return caller
 
 
-WorkerDependency = Annotated[Service, Depends(env_set_reader)]
+def env_set_response(env_set: EnvSetData) -> ReadEnvSet:
+    """
+    Метаданные набора в ответе API
+    """
+    return ReadEnvSet.model_validate(env_set)
+
+
+def service_env_set(opened: OpenedEnvSet) -> ServiceEnvSet:
+    """
+    Набор с содержимым в ответе Execution Worker
+    """
+    return ServiceEnvSet(**env_set_response(opened.env_set).model_dump(), content=opened.content)
+
+
+WorkerDependency = Annotated[str, Depends(env_set_reader)]
 
 
 @router.get("")
@@ -75,7 +84,9 @@ async def list_env_sets(
     """
     Перечислить наборы проекта без значений
     """
-    return EnvSetList(items=await service.list(query.project_id))
+    return EnvSetList(
+        items=[env_set_response(item) for item in await service.list(query.project_id)]
+    )
 
 
 @router.post("", status_code=HTTPStatus.CREATED)
@@ -100,7 +111,7 @@ async def read_env_set(env_set_id: UUID, service: EnvSetDependency) -> ReadEnvSe
     Прочитать метаданные набора
     """
     try:
-        return await service.get(env_set_id)
+        return env_set_response(await service.get(env_set_id))
     except EnvSetNotFoundError:
         raise env_set_not_found() from None
 
@@ -116,7 +127,7 @@ async def update_env_set(
         await service.update(env_set_id, record)
     except EnvSetNotFoundError:
         raise env_set_not_found() from None
-    return OperationStatus(status=Status.OK)
+    return ok()
 
 
 @router.post("/{env_set_id}/reveal")
@@ -130,7 +141,7 @@ async def reveal_env_set(
         content = await service.reveal(env_set_id)
     except EnvSetNotFoundError:
         raise env_set_not_found() from None
-    response.headers.update(NO_STORE)
+    no_store(response)
     return EnvSetContent(content=content)
 
 
@@ -141,7 +152,7 @@ async def worker_create(
     """
     Сохранить снимок файла env, присланный Execution Worker, и вернуть метаданные
     """
-    return await service.get(await service.create(record))
+    return env_set_response(await service.get(await service.create(record)))
 
 
 @internal.get("/{env_set_id}")
@@ -157,12 +168,12 @@ async def worker_read(
     """
     try:
         if not query.include_content:
-            return await service.project_env_set(env_set_id, query.project_id)
-        env_set = await service.for_worker(env_set_id, query.project_id)
+            return env_set_response(await service.project_env_set(env_set_id, query.project_id))
+        opened = await service.for_worker(env_set_id, query.project_id)
     except EnvSetNotFoundError:
         raise env_set_not_found() from None
-    response.headers.update(NO_STORE)
-    return env_set
+    no_store(response)
+    return service_env_set(opened)
 
 
 @internal.put("/{env_set_id}")
@@ -175,6 +186,6 @@ async def worker_replace(
     try:
         target = body.target if "target" in body.model_fields_set else None
         await service.replace_content(env_set_id, body.project_id, body.content, target)
-        return await service.get(env_set_id)
+        return env_set_response(await service.get(env_set_id))
     except EnvSetNotFoundError:
         raise env_set_not_found() from None

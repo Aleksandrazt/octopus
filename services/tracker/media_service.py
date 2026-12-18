@@ -4,15 +4,21 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterable
-from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from collections.abc import AsyncIterable, Callable, Iterable
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final
 from uuid import UUID, uuid4
 
 from services.common.db.transactions import Transactions
-from services.common.files import MediaFiles, StoredFile, UploadRules, save_then_record
+from services.common.db.unit_of_work import UnitOfWork
+from services.common.files import (
+    MediaFiles,
+    StoredContent,
+    StoredFile,
+    UploadRules,
+    save_then_record,
+)
 from services.tracker.contracts import ItemData, Items, MediaData, MediaStore, VideoTools
 from services.tracker.enums import EPISODIC_KINDS, MediaKind, PlaybackState
 from services.tracker.episodes import EpisodeNumber, parse_episode
@@ -72,17 +78,6 @@ class AddedFile:
 
 
 @dataclass(frozen=True, slots=True)
-class FileContent:
-    """
-    Путь к файлу на диске, его MIME-тип и имя для скачивания
-    """
-
-    path: Path
-    content_type: str
-    file_name: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class MediaStores:
     """
     Хранилища позиций и их файлов одной транзакции
@@ -90,18 +85,6 @@ class MediaStores:
 
     items: Items
     media: MediaStore
-
-
-def needs_preparation(media: MediaData) -> bool:
-    """
-    Видео нужно перепаковать или извлечь из него текстовые субтитры
-    """
-    probe = stored_probe(media)
-    if probe is None:
-        return False
-    has_text_subtitles = any(track.text for track in probe.subtitles)
-    planned = playback_plan(media.content_type, probe, media.main_audio) is not None
-    return planned or has_text_subtitles
 
 
 async def next_episode(media: MediaStore, item_id: UUID, season: int | None) -> EpisodeNumber:
@@ -160,21 +143,13 @@ class MediaService[Session]:
         """
         Сохранить хранилища, файлы, правила загрузки, инструменты видео и сигнал подготовки
         """
-        self._engine = engine
-        self._items_factory = items_factory
-        self._media_factory = media_factory
+        self._stores = UnitOfWork(
+            engine, lambda session: MediaStores(items_factory(session), media_factory(session))
+        )
         self._files = files
         self._upload_rules = upload_rules
         self._tools = tools
         self._request_preparation = request_preparation
-
-    @asynccontextmanager
-    async def _stores(self) -> AsyncIterator[MediaStores]:
-        """
-        Открыть хранилища позиций и файлов в одной транзакции
-        """
-        async with self._engine.transaction() as session:
-            yield MediaStores(self._items_factory(session), self._media_factory(session))
 
     async def add(self, item_id: UUID, chunks: AsyncIterable[bytes], file_name: str) -> AddedFile:
         """
@@ -297,17 +272,17 @@ class MediaService[Session]:
         await self._files.delete(media_keys(media))
         return True
 
-    async def content(self, media_id: UUID) -> FileContent | None:
+    async def content(self, media_id: UUID) -> StoredContent | None:
         """
-        Исходный файл для скачивания
+        Исходный файл для скачивания под его именем
         """
         media = await self._get(media_id)
         if media is None:
             return None
-        path = self._files.path(str(media.id_))
-        return FileContent(path, media.content_type, media.file_name) if path.is_file() else None
+        content = await self._files.content(str(media.id_), media.content_type)
+        return None if content is None else replace(content, file_name=media.file_name)
 
-    async def stream(self, media_id: UUID) -> FileContent | None:
+    async def stream(self, media_id: UUID) -> StoredContent | None:
         """
         Файл для просмотра: перепакованный MP4, если он есть, иначе исходный
         """
@@ -315,14 +290,11 @@ class MediaService[Session]:
         if media is None:
             return None
         key = str(media.id_)
-        if media.playback_file:
-            prepared = self._files.path(playback_key(key))
-            if prepared.is_file():
-                return FileContent(prepared, MP4)
-        source = self._files.path(key)
-        return FileContent(source, media.content_type) if source.is_file() else None
+        if media.playback_file and (prepared := await self._files.content(playback_key(key), MP4)):
+            return prepared
+        return await self._files.content(key, media.content_type)
 
-    async def subtitle(self, media_id: UUID, stream: int) -> FileContent | None:
+    async def subtitle(self, media_id: UUID, stream: int) -> StoredContent | None:
         """
         Текстовые субтитры дорожки в WebVTT
         """
@@ -332,8 +304,7 @@ class MediaService[Session]:
             return None
         if not any(track.index == stream and track.text for track in probe.subtitles):
             return None
-        path = self._files.path(subtitle_key(str(media.id_), stream))
-        return FileContent(path, WEBVTT) if path.is_file() else None
+        return await self._files.content(subtitle_key(str(media.id_), stream), WEBVTT)
 
     async def _get(self, media_id: UUID) -> MediaData | None:
         """
@@ -376,8 +347,7 @@ class MediaPreparer[Session]:
         """
         Сохранить хранилище, файлы и инструменты видео
         """
-        self._engine = engine
-        self._media_factory = media_factory
+        self._media = UnitOfWork(engine, media_factory)
         self._files = files
         self._tools = tools
         self._wake = asyncio.Event()
@@ -412,8 +382,8 @@ class MediaPreparer[Session]:
         """
         Видео, которое дольше всех ждёт подготовки
         """
-        async with self._engine.transaction() as session:
-            return await self._media_factory(session).next_to_prepare()
+        async with self._media() as store:
+            return await store.next_to_prepare()
 
     async def prepare(self, media: MediaData) -> None:
         """
@@ -430,8 +400,7 @@ class MediaPreparer[Session]:
         except Exception:
             logger.exception("Не удалось подготовить видео %s", key)
             error = PREPARATION_FAILED
-        async with self._engine.transaction() as session:
-            store = self._media_factory(session)
+        async with self._media() as store:
             finished = await store.finish_preparation(media.id_, media.revision, prepared, error)
             gone = not finished and await store.get(media.id_) is None
         if gone:
@@ -460,7 +429,7 @@ class MediaPreparer[Session]:
         """
         for stream in streams:
             target = self._files.path(subtitle_key(key, stream))
-            if target.is_file():
+            if await asyncio.to_thread(target.is_file):
                 continue
             try:
                 await self._tools.extract_subtitle(source, stream, target)

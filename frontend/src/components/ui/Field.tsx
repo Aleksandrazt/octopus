@@ -1,11 +1,12 @@
 import { useId, type ComponentProps, type ReactNode } from "react";
 
+import { isOneOf } from "@/lib/choices";
 import { cn } from "@/lib/cn";
 
 const CONTROL =
   "w-full rounded-md border border-line bg-canvas px-3 py-1.5 text-sm text-ink placeholder:text-faint " +
   "focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none " +
-  "aria-invalid:border-red-400/70";
+  "aria-invalid:border-danger/70";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={cn(CONTROL, "h-8", className)} {...props} />;
@@ -17,6 +18,51 @@ export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
 
 export function Select({ className, ...props }: ComponentProps<"select">) {
   return <select className={cn(CONTROL, "h-8", className)} {...props} />;
+}
+
+interface ChoiceSelectProps<T extends string> extends Omit<
+  ComponentProps<"select">,
+  "value" | "onChange"
+> {
+  /** Значения на выбор в порядке показа */
+  readonly choices: ReadonlyArray<T>;
+  /** Подпись значения в списке */
+  readonly label: (choice: T) => string;
+  /** Текущее значение; может быть вне choices, если его показывает дополнительный option */
+  readonly value: string;
+  /** Выбранное значение из choices; строки вне списка сюда не попадают */
+  readonly onChoose: (choice: T) => void;
+}
+
+/**
+ * Список выбора из набора значений: отдаёт выбранное значение с его типом, проверив
+ * его по choices. Дополнительные option, например недоступный статус, передаются детьми
+ */
+export function ChoiceSelect<T extends string>({
+  choices,
+  label,
+  onChoose,
+  children,
+  ...props
+}: ChoiceSelectProps<T>) {
+  return (
+    <Select
+      {...props}
+      onChange={(event) => {
+        const { value } = event.target;
+        if (isOneOf(choices, value)) {
+          onChoose(value);
+        }
+      }}
+    >
+      {choices.map((choice) => (
+        <option key={choice} value={choice}>
+          {label(choice)}
+        </option>
+      ))}
+      {children}
+    </Select>
+  );
 }
 
 /**
@@ -53,7 +99,7 @@ export function FieldMessage({ id, error = false, children }: FieldMessageProps)
         "pointer-events-none absolute top-full left-0 z-20 mt-1 max-w-full rounded-md border px-2 py-1",
         "text-xs opacity-0 shadow-lg transition-opacity",
         "group-focus-within:opacity-100 group-hover:opacity-100",
-        error ? "border-red-400/40 bg-red-950 text-red-200" : "border-line bg-raised text-muted",
+        error ? "border-danger/40 bg-canvas text-danger" : "border-line bg-raised text-muted",
       )}
     >
       {children}
@@ -100,7 +146,7 @@ export function Field({ label, required, error, hint, className, children }: Fie
           {label}
         </label>
         {required ? (
-          <span aria-hidden className="text-red-400">
+          <span aria-hidden className="text-danger">
             *
           </span>
         ) : null}
