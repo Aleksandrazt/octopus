@@ -133,16 +133,27 @@ function Get-SelectedServices {
     return Get-OctopusComposeServices -Catalog $catalog -Blocks $blocks
 }
 
-function Invoke-ComposeUp {
+function Get-UnselectedServices {
     <#
     .SYNOPSIS
-        Поднимает стенд через docker compose и пишет вывод в журнал
+        Контейнеры блоков, не выбранных в OCTOPUS_BLOCKS; без выбора — пустой список
     #>
-    $composeArgs = @('compose', '--progress', 'plain', 'up', '-d', '--wait')
-    if ($Build) {
-        $composeArgs += '--build'
+    $selection = Get-DotEnvValue -Path (Join-Path $RepoRoot '.env') -Name 'OCTOPUS_BLOCKS'
+    if (-not $selection) {
+        return @()
     }
-    $composeArgs += Get-SelectedServices
+    $catalog = Get-OctopusBlockCatalog
+    $blocks = Resolve-OctopusBlocks -Catalog $catalog -Names @($selection)
+    return Get-OctopusUnselectedServices -Catalog $catalog -Blocks $blocks
+}
+
+function Invoke-Compose {
+    <#
+    .SYNOPSIS
+        Выполняет docker compose с аргументами и пишет вывод в журнал
+    #>
+    param([Parameter(Mandatory)][string[]]$Arguments)
+    $composeArgs = @('compose', '--progress', 'plain') + $Arguments
     $command = 'docker {0} >> "{1}" 2>&1' -f ($composeArgs -join ' '), $LogFile
     Write-Log ('Выполняю: docker {0}' -f ($composeArgs -join ' '))
     Push-Location -LiteralPath $RepoRoot
@@ -154,6 +165,27 @@ function Invoke-ComposeUp {
     }
     finally {
         Pop-Location
+    }
+}
+
+function Invoke-ComposeUp {
+    <#
+    .SYNOPSIS
+        Поднимает стенд через docker compose и останавливает контейнеры убранных блоков
+
+    .DESCRIPTION
+        Остановленный контейнер блока сохраняет данные и снова запускается, когда блок
+        возвращают в OCTOPUS_BLOCKS. Остальные сервисы уже пересозданы с пустым адресом
+        блока и к нему не обращаются.
+    #>
+    $upArgs = @('up', '-d', '--wait')
+    if ($Build) {
+        $upArgs += '--build'
+    }
+    Invoke-Compose -Arguments ($upArgs + (Get-SelectedServices))
+    $unselected = Get-UnselectedServices
+    if ($unselected.Count -gt 0) {
+        Invoke-Compose -Arguments (@('stop') + $unselected)
     }
     Write-Log "Стенд запущен, Web UI: $WebUiUrl"
 }

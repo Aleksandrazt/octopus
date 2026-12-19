@@ -2,6 +2,7 @@ import { Bug, Check } from "lucide-react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
+import { ServiceGate } from "@/api/ServiceGate";
 import { IconButton, InlineNotice } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
@@ -91,7 +92,12 @@ function JournalRow({ entry, service }: { readonly entry: LogEntry; readonly ser
       >
         {decodeLogText(entry.text)}
       </span>
-      {entry.level === "info" ? null : <BugButton entry={entry} service={service} />}
+      {entry.level === "info" ? null : (
+        // Баги ведёт Roadmap: без него кнопки нет и запросов к нему тоже
+        <ServiceGate service="roadmap">
+          <BugButton entry={entry} service={service} />
+        </ServiceGate>
+      )}
     </li>
   );
 }

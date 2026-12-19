@@ -12,6 +12,8 @@ class Status(StrEnum):
 
     OK = "ok"
     ERROR = "error"
+    # Сервис отключён на стенде: адрес не задан, Gateway его не вызывает
+    DISABLED = "disabled"
 
 
 class TaskStatus(StrEnum):

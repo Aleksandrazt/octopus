@@ -3,6 +3,7 @@
 токен Credentials
 """
 
+import logging
 from collections.abc import AsyncIterator
 
 import httpx
@@ -11,7 +12,12 @@ import pytest
 from services.gateway.dependencies import GatewayDependencies
 from services.gateway.main import app
 from services.gateway.service_name import Service
-from services.gateway.settings import DEFAULT_ALLOWED_HOSTS, GatewaySettings, bearer_headers
+from services.gateway.settings import (
+    DEFAULT_ALLOWED_HOSTS,
+    MISSING_CREDENTIALS_TOKEN,
+    GatewaySettings,
+    bearer_headers,
+)
 from tests.test_gateway_health import gateway_client  # noqa: F401
 from tests.test_gateway_personal import upstream_response
 
@@ -289,6 +295,7 @@ def test_settings_from_env(monkeypatch, tmp_path):
     monkeypatch.setenv("GATEWAY_ALLOWED_HOSTS", " Octopus.Local , 127.0.0.1,")
     monkeypatch.setenv("GATEWAY_DOCS", "1")
     monkeypatch.setenv("GATEWAY_MAX_BODY_BYTES", "1024")
+    monkeypatch.setenv("CREDENTIALS_URL", "http://credentials:8000")
     monkeypatch.delenv("CREDENTIALS_TOKEN", raising=False)
     monkeypatch.setenv("CREDENTIALS_TOKEN_FILE", str(token))
 
@@ -298,3 +305,24 @@ def test_settings_from_env(monkeypatch, tmp_path):
     assert settings.docs_urls() == {}
     assert settings.max_body_bytes == 1024
     assert settings.service_headers == {Service.CREDENTIALS: {"Authorization": "Bearer file-token"}}
+
+
+@pytest.mark.parametrize(
+    ("credentials_url", "warned"), [("", False), ("http://credentials:8000", True)]
+)
+def test_settings_start_without_credentials_token_file(
+    monkeypatch, tmp_path, caplog, credentials_url, warned
+):
+    """
+    Gateway стартует без блока Credentials и без выданного файла токена: заголовка нет,
+    а при заданном адресе Credentials журнал объясняет почему
+    """
+    monkeypatch.setenv("CREDENTIALS_URL", credentials_url)
+    monkeypatch.delenv("CREDENTIALS_TOKEN", raising=False)
+    monkeypatch.setenv("CREDENTIALS_TOKEN_FILE", str(tmp_path / "missing"))
+
+    with caplog.at_level(logging.WARNING, logger="services.gateway.settings"):
+        settings = GatewaySettings.from_env()
+
+    assert settings.service_headers == {Service.CREDENTIALS: {}}
+    assert (MISSING_CREDENTIALS_TOKEN in caplog.text) is warned

@@ -1,10 +1,12 @@
 import { ArrowLeftRight, Bug, ListChecks, ScrollText } from "lucide-react";
 import { Navigate, useParams } from "react-router";
 
+import { useServicesHealth } from "@/api/useServicesHealth";
 import { HeaderTabs, SectionHeader, type HeaderTab } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 import { Slot } from "@/app/Slot";
-import { hasSlotFills } from "@/app/slotRegistry";
+import { RouteFallback } from "@/app/RouteFallback";
+import { useSlotFills } from "@/app/useSlotFills";
 
 import type { TaskKind } from "./api";
 import { useRoadmap } from "./hooks";
@@ -23,9 +25,24 @@ const HEADER_TABS: Readonly<Record<Tab, HeaderTab>> = {
 
 const TASK_TABS: Partial<Record<Tab, TaskKind>> = { plans: "plan", bugs: "bug" };
 
-/** Вкладка «Перенос данных» есть, только если раздел переноса подключён к слоту */
-function availableTabs(): ReadonlyArray<Tab> {
-  return TABS.filter((tab) => tab !== "transfer" || hasSlotFills("centerTransfer"));
+/** Сервис вкладок планов и багов: без него на стенде этих вкладок нет */
+const ROADMAP_SERVICE = "roadmap";
+
+/**
+ * Вкладки, которые работают на стенде: планы и баги — с подключённым Roadmap, перенос
+ * данных — с подключённым к слоту разделом переноса, логи ведёт сам Gateway
+ */
+function useAvailableTabs(): ReadonlyArray<Tab> {
+  const { isChecking, isConnected } = useServicesHealth();
+  const roadmap = !isChecking && isConnected(ROADMAP_SERVICE);
+  const transfer = useSlotFills("centerTransfer").length > 0;
+  const available: Readonly<Record<Tab, boolean>> = {
+    plans: roadmap,
+    bugs: roadmap,
+    logs: true,
+    transfer,
+  };
+  return TABS.filter((tab) => available[tab]);
 }
 
 function isTab(tabs: ReadonlyArray<Tab>, value: string | undefined): value is Tab {
@@ -35,9 +52,12 @@ function isTab(tabs: ReadonlyArray<Tab>, value: string | undefined): value is Ta
 /** Командный центр: планы и баги по сервисам, логи сервисов и перенос данных */
 export function CenterPage() {
   const { tab } = useParams();
-  const tabs = availableTabs();
+  const { isChecking } = useServicesHealth();
+  const tabs = useAvailableTabs();
+  // Пока Gateway не ответил, вкладки неизвестны: не уводим со ссылки на них и не грузим планы
+  if (isChecking) return <RouteFallback />;
   if (!isTab(tabs, tab)) {
-    return <Navigate replace to="/center/plans" />;
+    return <Navigate replace to={HEADER_TABS[tabs[0] ?? "logs"].to} />;
   }
   return (
     <div className="flex h-full flex-col">
