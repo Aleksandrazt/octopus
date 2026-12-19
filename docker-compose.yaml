@@ -413,7 +413,7 @@ services:
             - watch
             - watch-public
 
-    # Планы проекта в PostgreSQL; docs/progress.md подключён только для переноса планов в базу
+    # Командный центр: планы и баги по сервисам в PostgreSQL, скриншоты в томе roadmap_files
     roadmap:
         <<: *python-service
         build:
@@ -485,7 +485,7 @@ services:
             GIT_CONFIG_VALUE_3: "false"
             # Ключи SSH хоста из GIT_SSH_DIR (~/.ssh Worker) для fetch, pull и push. Чужой
             # config хоста не читается, сервер проверяется только по known_hosts хоста:
-            # незнакомый сервер отклоняется, его ключ добавляют на хосте (docs/local-development.md).
+            # незнакомый сервер отклоняется, его ключ добавляют на хосте (docs/user-guide.md).
             # Пароль к ключу не запрашивается
             GIT_SSH_COMMAND: >-
                 ssh -F /dev/null -o BatchMode=yes
