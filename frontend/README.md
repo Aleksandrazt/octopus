@@ -25,14 +25,17 @@ npm run dev
 репозитория поднимает контейнер `web` на `http://127.0.0.1:3000`. Там nginx раздаёт
 статику и проксирует `/api/*` в Gateway так же, как Vite (см. `nginx.conf`). Под Windows
 то же делает ярлык «Осьминог» — см.
-[быстрый запуск](../docs/local-development.md#быстрый-запуск-под-windows).
+[инструкцию пользователя](../docs/user-guide.md#ярлыки-под-windows).
 
-Проверки перед PR (то же запускает Frontend CI):
+Проверки перед PR (то же запускает Frontend CI, где форматирование проверяется отдельно):
 
 ```powershell
+npx prettier --check .
 npm run check
 npm run test:e2e
 ```
+
+`npm run format` исправляет форматирование Prettier.
 
 ## Связь с Gateway
 
