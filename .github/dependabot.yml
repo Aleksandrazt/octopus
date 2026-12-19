@@ -1,0 +1,8 @@
+version: 2
+updates:
+  # Версии действий в workflow; уязвимые зависимости сервисов закрывают security updates
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
