@@ -15,7 +15,7 @@ fi
 
 apply_ruleset() {
   local file=$1 name id
-  name=$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["name"])' "$file")
+  name=$(sed -n 's/^ *"name": *"\([^"]*\)".*/\1/p' "$file")
   id=$(gh api "repos/$REPO/rulesets" --jq ".[] | select(.name == \"$name\") | .id")
   if [ -n "$id" ]; then
     gh api --method PUT "repos/$REPO/rulesets/$id" --input "$file" > /dev/null
