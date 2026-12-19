@@ -95,7 +95,7 @@ export function TagLinks({ tags }: { readonly tags: ReadonlyArray<string> }) {
         <Link
           key={tag}
           to={`/diary/photos/${encodeURIComponent(tag)}`}
-          className="text-rose-300 hover:underline"
+          className="text-section-diary hover:underline"
         >
           #{tag}
         </Link>
@@ -190,7 +190,7 @@ export function VideoPlayer({
         <a
           href={photo.src}
           download
-          className="inline-flex items-center gap-1.5 text-rose-300 hover:underline"
+          className="inline-flex items-center gap-1.5 text-section-diary hover:underline"
         >
           <Download className="size-4" />
           Скачать видео

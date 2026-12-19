@@ -41,7 +41,7 @@ export function NoteCard({ note, onOpen, onTag }: NoteCardProps) {
         event.dataTransfer.setData(NOTE_DRAG_TYPE, note.id);
         event.dataTransfer.effectAllowed = "move";
       }}
-      className="group relative flex gap-3 rounded-lg border border-line bg-panel px-3 py-2.5 hover:border-yellow-300/50"
+      className="group relative flex gap-3 rounded-lg border border-line bg-panel px-3 py-2.5 hover:border-section-notes/50"
     >
       <GripVertical
         aria-hidden
@@ -86,7 +86,7 @@ export function NoteCard({ note, onOpen, onTag }: NoteCardProps) {
               key={tag}
               type="button"
               onClick={() => onTag(tag)}
-              className="text-xs text-yellow-200/80 hover:underline"
+              className="text-xs text-section-notes/80 hover:underline"
             >
               #{tag}
             </button>

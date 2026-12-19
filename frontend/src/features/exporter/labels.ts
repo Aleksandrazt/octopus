@@ -26,22 +26,22 @@ interface StatusView {
 }
 
 export const JOB_STATUS_VIEWS: Record<JobStatus, StatusView> = {
-  queued: { label: "В очереди", tone: "text-sky-300" },
-  running: { label: "Идёт", tone: "text-sky-300" },
-  succeeded: { label: "Готово", tone: "text-emerald-300" },
+  queued: { label: "В очереди", tone: "text-info" },
+  running: { label: "Идёт", tone: "text-info" },
+  succeeded: { label: "Готово", tone: "text-success" },
   failed: { label: "Ошибка", tone: "text-danger" },
 };
 
 export const BLOCK_STATUS_VIEWS: Record<BlockStatus, StatusView> = {
-  imported: { label: "перенесён", tone: "text-emerald-300" },
-  skipped: { label: "пропущен", tone: "text-amber-300" },
+  imported: { label: "перенесён", tone: "text-success" },
+  skipped: { label: "пропущен", tone: "text-warning" },
   failed: { label: "ошибка", tone: "text-danger" },
 };
 
 /** Статусы блоков при проверке «Что добавится»: ничего ещё не перенесено */
 export const DRY_RUN_STATUS_VIEWS: Record<BlockStatus, StatusView> = {
-  imported: { label: "можно перенести", tone: "text-sky-300" },
-  skipped: { label: "будет пропущен", tone: "text-amber-300" },
+  imported: { label: "можно перенести", tone: "text-info" },
+  skipped: { label: "будет пропущен", tone: "text-warning" },
   failed: { label: "не перенесётся", tone: "text-danger" },
 };
 

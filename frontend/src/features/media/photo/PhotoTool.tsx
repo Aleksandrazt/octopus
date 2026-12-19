@@ -71,7 +71,7 @@ export function PhotoTool() {
       <div className="mx-auto flex max-w-3xl flex-col items-center gap-6 px-4 py-12 text-center md:px-8">
         <div className="relative">
           <div className="absolute -inset-8 rounded-full bg-[conic-gradient(from_180deg,#f97316,#ec4899,#8b5cf6,#06b6d4,#22c55e,#f97316)] opacity-25 blur-3xl" />
-          <span className="relative inline-flex size-16 items-center justify-center rounded-2xl bg-linear-to-br from-zinc-200 to-slate-500 text-slate-900 shadow-xl shadow-slate-400/20">
+          <span className="relative inline-flex size-16 items-center justify-center rounded-2xl bg-linear-to-br from-section-media to-section-media-deep text-canvas shadow-xl shadow-section-media-deep/20">
             <ImagePlus className="size-8" />
           </span>
         </div>

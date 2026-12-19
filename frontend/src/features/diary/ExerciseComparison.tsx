@@ -25,9 +25,9 @@ const SORENESS_STRIP = 8;
 const NO_GROUP = "Без группы";
 
 const LEVEL_STYLES: Readonly<Record<SorenessLevel, string>> = {
-  none: "bg-emerald-400",
-  moderate: "bg-amber-400",
-  strong: "bg-red-400",
+  none: "bg-success",
+  moderate: "bg-warning",
+  strong: "bg-danger",
 };
 
 /**

@@ -16,8 +16,8 @@ const LOG_LIMIT = 200;
 const SEARCH_DELAY_MS = 300;
 
 const LEVEL_TONES: Record<LogLevel, string> = {
-  info: "bg-sky-400/70",
-  warning: "bg-amber-400",
+  info: "bg-info/70",
+  warning: "bg-warning",
   error: "bg-danger",
 };
 const timeFormat = new Intl.DateTimeFormat("ru-RU", {

@@ -15,11 +15,11 @@ export function Quote({
   return (
     <figure
       className={cn(
-        "relative rounded-lg bg-gradient-to-br from-violet-500/15 to-rose-500/10 px-5 py-4",
+        "relative rounded-lg bg-gradient-to-br from-quote/15 to-section-diary-deep/10 px-5 py-4",
         className,
       )}
     >
-      <QuoteIcon aria-hidden className="absolute top-3 left-3 size-5 text-violet-300/40" />
+      <QuoteIcon aria-hidden className="absolute top-3 left-3 size-5 text-quote/40" />
       <blockquote className="pl-6 font-serif text-lg leading-relaxed whitespace-pre-wrap italic">
         {quote.text}
       </blockquote>

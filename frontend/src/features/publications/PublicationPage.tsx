@@ -276,7 +276,7 @@ function TabTrigger({ value, children }: { readonly value: string; readonly chil
   return (
     <Tabs.Trigger
       value={value}
-      className="-mb-px border-b-2 border-transparent px-3 py-2 text-sm text-muted hover:text-ink data-[state=active]:border-amber-400 data-[state=active]:text-ink"
+      className="-mb-px border-b-2 border-transparent px-3 py-2 text-sm text-muted hover:text-ink data-[state=active]:border-section-notes data-[state=active]:text-ink"
     >
       {children}
     </Tabs.Trigger>

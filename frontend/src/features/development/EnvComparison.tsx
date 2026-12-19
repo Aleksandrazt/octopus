@@ -72,9 +72,9 @@ export function ComparisonCard({
         {files.length ? (
           <p className="flex flex-wrap gap-x-3 text-xs text-muted">
             <span>Файлов: {files.length}</span>
-            <span className="text-emerald-300">готово {ready}</span>
+            <span className="text-success">готово {ready}</span>
             {lacking ? <span className="text-danger">с пропусками {lacking}</span> : null}
-            {absent ? <span className="text-amber-200">без .env {absent}</span> : null}
+            {absent ? <span className="text-warning">без .env {absent}</span> : null}
             {failed ? <span className="text-danger">с ошибкой {failed}</span> : null}
           </p>
         ) : null}
@@ -95,7 +95,7 @@ export function ComparisonCard({
       ) : null}
       {files.length && !visible.length ? (
         <p className="flex items-center gap-2 p-3 text-muted">
-          <CheckCircle2 className="size-4 text-emerald-400" /> Все переменные шаблонов заданы
+          <CheckCircle2 className="size-4 text-success" /> Все переменные шаблонов заданы
         </p>
       ) : null}
       <ul className="divide-y divide-line">
@@ -116,9 +116,9 @@ interface FileStatus {
 function fileStatus(file: ComparedFile): FileStatus {
   const statuses: Record<FileState, FileStatus> = {
     error: { icon: CircleAlert, tone: "text-danger" },
-    absent: { icon: FileQuestion, tone: "text-amber-200" },
-    ready: { icon: CheckCircle2, tone: "text-emerald-400" },
-    lacking: { icon: CircleAlert, tone: file.missing.length ? "text-danger" : "text-amber-200" },
+    absent: { icon: FileQuestion, tone: "text-warning" },
+    ready: { icon: CheckCircle2, tone: "text-success" },
+    lacking: { icon: CircleAlert, tone: file.missing.length ? "text-danger" : "text-warning" },
   };
   return statuses[fileState(file)];
 }
@@ -172,7 +172,7 @@ function ComparedFileRow({ file }: { readonly file: ComparedFile }) {
         </summary>
         <div className="flex flex-col gap-2 px-3 pb-3 pl-10">
           <KeyChips label="Не хватает" keys={file.missing} tone="border-danger/30 text-danger" />
-          <KeyChips label="Пустые" keys={file.empty} tone="border-amber-500/30 text-amber-100" />
+          <KeyChips label="Пустые" keys={file.empty} tone="border-warning/30 text-warning" />
           <KeyChips label="Нет в шаблоне" keys={file.extra} tone="border-line text-muted" />
         </div>
       </details>

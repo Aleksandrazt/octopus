@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Link, NavLink } from "react-router";
 
 import { InlineNotice, StatePanel } from "@/components/ui/Notice";
+import { buttonClassName } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
 
 import { useProjects } from "./hooks";
@@ -45,10 +46,7 @@ export function ProjectPicker({ basePath, projectId, children, emptyHint }: Proj
         title="Репозиториев пока нет"
         className="flex-1"
         action={
-          <Link
-            to="/development/repos"
-            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-white hover:bg-accent/85"
-          >
+          <Link to="/development/repos" className={buttonClassName({ variant: "primary" })}>
             <Plus className="size-4" /> Добавить репозиторий
           </Link>
         }
@@ -82,7 +80,7 @@ export function ProjectPicker({ basePath, projectId, children, emptyHint }: Proj
               )
             }
           >
-            <FolderGit2 className="mt-0.5 size-4 shrink-0 text-sky-300" />
+            <FolderGit2 className="mt-0.5 size-4 shrink-0 text-section-development" />
             <span className="min-w-0">
               <span className="block truncate">{project.name}</span>
               <span className="block truncate font-mono text-xs text-faint">

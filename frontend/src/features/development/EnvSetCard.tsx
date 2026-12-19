@@ -28,7 +28,7 @@ export function EnvSetCard({ set, projectId, onEdit, onCopy }: EnvSetCardProps) 
       className="flex flex-col gap-2 rounded-lg border border-line bg-panel p-4"
     >
       <div className="flex flex-wrap items-start gap-2">
-        <FileCode2 className="mt-0.5 size-4 shrink-0 text-emerald-300" />
+        <FileCode2 className="mt-0.5 size-4 shrink-0 text-success" />
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-medium">{set.name}</h2>
           <p className="text-xs text-muted">

@@ -90,7 +90,7 @@ export function TagCloud({ tags, active, onTag }: TagCloudProps) {
               "rounded-full px-2 py-0.5 text-xs transition-colors",
               FOCUS_RING,
               active === name
-                ? "bg-yellow-300/20 text-yellow-100"
+                ? "bg-section-notes/20 text-section-notes"
                 : "text-muted hover:bg-raised hover:text-ink",
             )}
           >

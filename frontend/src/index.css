@@ -1,7 +1,12 @@
 @import "tailwindcss";
 
-/* Тёмная тема по мотивам Notion, Day One и n8n: графитовый фон, светлый текст, яркие акценты разделов */
-@theme {
+/*
+ * Токены базовой темы «Осьминог»: графитовый фон, светлый текст, яркие акценты разделов
+ * в духе Notion, Day One и n8n. Другие темы переопределяют их на html через src/theme;
+ * список имён совпадает с THEME_TOKENS в src/theme/tokens.ts.
+ * static: переменные попадают в CSS, даже если ни один класс их не использует
+ */
+@theme static {
   --color-canvas: #191919;
   --color-sidebar: #202020;
   --color-panel: #252525;
@@ -11,6 +16,8 @@
   --color-muted: #9b9b9b;
   --color-faint: #6b6b6b;
   --color-accent: #2f80ed;
+  /* Текст и значки поверх заливки accent */
+  --color-on-accent: #ffffff;
   /* Смысловые цвета состояний: значки, метки и плашки берут их, а не палитру Tailwind напрямую */
   --color-success: #6ee7b7;
   --color-warning: #fcd34d;
@@ -18,6 +25,36 @@
   /* Заливка опасной кнопки: белый текст на ней читается, на светлом danger — нет */
   --color-danger-strong: #dc2626;
   --color-info: #7dd3fc;
+  /* Цитаты и оценки */
+  --color-quote: #c4b5fd;
+  --color-rating: #fcd34d;
+  /* Цветные пятна обложки главной страницы */
+  --color-cover-a: #1e3a8a;
+  --color-cover-b: #7c2d12;
+  --color-cover-c: #065f46;
+  /* Разделы: светлый цвет для текста и рамок, глубокий — конец градиента плитки */
+  --color-section-development: #38bdf8;
+  --color-section-development-deep: #2563eb;
+  --color-section-planner: #fdba74;
+  --color-section-planner-deep: #ef4444;
+  --color-section-notes: #fde047;
+  --color-section-notes-deep: #f59e0b;
+  --color-section-diary: #fda4af;
+  --color-section-diary-deep: #e11d48;
+  --color-section-museum: #fcd34d;
+  --color-section-museum-deep: #a16207;
+  --color-section-care: #f9a8d4;
+  --color-section-care-deep: #db2777;
+  --color-section-media: #e4e4e7;
+  --color-section-media-deep: #64748b;
+  --color-section-tracker: #a5b4fc;
+  --color-section-tracker-deep: #7c3aed;
+  --color-section-wishlist: #6ee7b7;
+  --color-section-wishlist-deep: #0d9488;
+  --color-section-credentials: #67e8f9;
+  --color-section-credentials-deep: #0284c7;
+  --color-section-center: #bef264;
+  --color-section-center-deep: #16a34a;
   --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
 }
@@ -29,9 +66,13 @@
     height: 100%;
   }
 
+  /* Тема меняет схему на html; формы и полосы прокрутки браузера следуют ей */
+  html {
+    color-scheme: dark;
+  }
+
   body {
     @apply bg-canvas text-ink font-sans antialiased;
-    color-scheme: dark;
   }
 
   ::selection {

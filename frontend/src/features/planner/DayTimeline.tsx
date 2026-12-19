@@ -34,9 +34,9 @@ export function DayTimeline({ plan }: { readonly plan: DayPlan }) {
           {allDay.map((event) => (
             <li
               key={`${event.uid}-all-day`}
-              className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/10 px-3 py-1 text-xs"
+              className="inline-flex items-center gap-1.5 rounded-full border border-info/40 bg-info/10 px-3 py-1 text-xs"
             >
-              <CalendarDays className="size-3.5 text-sky-300" />
+              <CalendarDays className="size-3.5 text-info" />
               {event.title}
             </li>
           ))}
@@ -218,7 +218,7 @@ function CalendarSync({ day, syncedAt }: { readonly day: string; readonly synced
   const sync = useSyncCalendar(day);
   return (
     <div className="flex items-center gap-2 text-xs text-faint">
-      <CalendarDays aria-hidden className="size-3.5 text-sky-300" />
+      <CalendarDays aria-hidden className="size-3.5 text-info" />
       <span>
         Календарь Apple
         {syncedAt ? ` · обновлён ${syncedLabel(syncedAt)}` : " · ещё не получен"}
@@ -239,11 +239,11 @@ function CalendarSync({ day, syncedAt }: { readonly day: string; readonly synced
 function EventRow({ event, day }: { readonly event: CalendarEvent; readonly day: string }) {
   const range = eventRange(event, day);
   return (
-    <li className="flex items-start gap-3 rounded-lg border border-sky-400/30 bg-sky-500/5 px-3 py-2">
-      <CalendarDays aria-hidden className="mt-0.5 size-4 shrink-0 text-sky-300" />
+    <li className="flex items-start gap-3 rounded-lg border border-info/30 bg-info/5 px-3 py-2">
+      <CalendarDays aria-hidden className="mt-0.5 size-4 shrink-0 text-info" />
       <div className="min-w-0 flex-1">
         <p className="text-sm">
-          <span className="mr-2 font-mono text-xs text-sky-200">{range}</span>
+          <span className="mr-2 font-mono text-xs text-info">{range}</span>
           {event.title}
         </p>
         <p className="flex flex-wrap gap-x-3 text-xs text-faint">

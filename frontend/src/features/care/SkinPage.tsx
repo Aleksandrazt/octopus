@@ -184,7 +184,9 @@ function SlotEditor({ slot, onClose }: { readonly slot: CareSlot; readonly onClo
                 aria-pressed={step.accent}
                 onClick={() => change(index, { accent: !step.accent })}
               >
-                <Star className={cn("size-4", step.accent && "fill-pink-300 text-pink-300")} />
+                <Star
+                  className={cn("size-4", step.accent && "fill-section-care text-section-care")}
+                />
               </IconButton>
               <IconButton
                 label={`Поднять шаг ${index + 1}`}

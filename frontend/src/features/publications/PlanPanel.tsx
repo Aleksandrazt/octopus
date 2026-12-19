@@ -33,7 +33,7 @@ export function PlanPanel({ plan, onChange, open, onToggle }: PlanPanelProps) {
         onClick={onToggle}
         className="flex w-full items-center gap-2 rounded-xl border border-line bg-panel px-3 py-2 text-sm font-semibold hover:bg-raised"
       >
-        <ListChecks className="size-4 text-emerald-300" />
+        <ListChecks className="size-4 text-success" />
         План
         {progress ? <span className="text-xs font-normal text-faint">{progress}</span> : null}
         <PanelRightOpen className="ml-auto size-4 text-muted lg:ml-0" />
@@ -57,7 +57,7 @@ export function PlanPanel({ plan, onChange, open, onToggle }: PlanPanelProps) {
           onClick={onToggle}
           className="flex w-full items-center gap-2 rounded-md hover:text-ink"
         >
-          <ListChecks className="size-4 text-emerald-300" />
+          <ListChecks className="size-4 text-success" />
           План
           {progress ? (
             <span className="text-xs font-normal text-faint">упомянуто {progress}</span>
@@ -106,7 +106,7 @@ function PlanRow({ point, onChange, onRemove }: PlanRowProps) {
         aria-label={`Упомянуто: ${name}`}
         checked={point.done}
         onChange={(event) => onChange({ ...point, done: event.target.checked })}
-        className="mt-1.5 shrink-0 accent-emerald-400"
+        className="mt-1.5 shrink-0 accent-success"
       />
       <textarea
         aria-label={`Пункт плана: ${name}`}

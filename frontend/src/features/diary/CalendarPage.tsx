@@ -120,9 +120,9 @@ function DayCell({ date, iso, day, outside, isToday }: DayCellProps) {
       aria-label={label}
       className={cn(
         "group relative flex aspect-square flex-col overflow-hidden rounded-lg border border-line bg-panel p-1.5 text-sm",
-        "hover:border-rose-400/60 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none",
+        "hover:border-section-diary/60 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none",
         outside && "opacity-40",
-        day && !day.coverSrc && "bg-rose-500/10",
+        day && !day.coverSrc && "bg-section-diary-deep/10",
       )}
     >
       {day?.coverSrc ? (
@@ -136,7 +136,7 @@ function DayCell({ date, iso, day, outside, isToday }: DayCellProps) {
       <span
         className={cn(
           "relative inline-flex size-6 items-center justify-center rounded-full text-xs font-medium",
-          isToday ? "bg-accent text-white" : day?.coverSrc && "bg-black/50 text-white",
+          isToday ? "bg-accent text-on-accent" : day?.coverSrc && "bg-black/50 text-white",
         )}
       >
         {date.getDate()}

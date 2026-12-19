@@ -33,6 +33,8 @@ export {
   buttonClassName,
   FOCUS_RING,
   iconButtonClassName,
+  POPOVER_CLASS,
+  POPOVER_TRIGGER_CLASS,
   TONES,
   type ButtonSize,
   type ButtonVariant,

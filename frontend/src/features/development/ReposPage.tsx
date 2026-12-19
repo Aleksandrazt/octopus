@@ -60,7 +60,7 @@ export function ReposPage() {
               className="flex flex-col gap-2 rounded-lg border border-line bg-panel p-4"
             >
               <div className="flex items-start gap-2">
-                <FolderGit2 className="mt-0.5 size-4 shrink-0 text-sky-300" />
+                <FolderGit2 className="mt-0.5 size-4 shrink-0 text-section-development" />
                 <div className="min-w-0 flex-1">
                   <h2 className="truncate text-sm font-medium">{project.name}</h2>
                   <p className="truncate font-mono text-xs text-muted">{project.localPath}</p>
@@ -92,7 +92,7 @@ export function ReposPage() {
                   project.bitrixGroups.map((group) => (
                     <span
                       key={group.id}
-                      className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-xs text-sky-200"
+                      className="rounded-full border border-section-development/30 bg-section-development/10 px-2 py-0.5 text-xs text-section-development"
                     >
                       {group.name || `Проект ${group.id}`}
                     </span>

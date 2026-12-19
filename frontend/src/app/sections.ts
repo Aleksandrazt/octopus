@@ -14,7 +14,9 @@ import {
 } from "lucide-react";
 
 import type { ServiceName } from "@/api/services";
+import type { SectionAccent } from "@/theme";
 
+/** У каждого раздела есть цвета в теме: раздел без токенов section-<id> не соберётся */
 export const SECTION_IDS = [
   "development",
   "planner",
@@ -27,7 +29,7 @@ export const SECTION_IDS = [
   "wishlist",
   "credentials",
   "center",
-] as const;
+] as const satisfies ReadonlyArray<SectionAccent>;
 
 type SectionId = (typeof SECTION_IDS)[number];
 
@@ -36,7 +38,10 @@ export interface Section {
   readonly title: string;
   readonly description: string;
   readonly icon: LucideIcon;
-  /** Неоновый цвет раздела: плитка значка, свечение карточки и метка в боковом меню */
+  /**
+   * Неоновый цвет раздела: плитка значка, свечение карточки и метка в боковом меню.
+   * Берётся из токенов темы section-<id>, поэтому тема может перекрасить раздел
+   */
   readonly tone: string;
   readonly glow: string;
   /** Сервисы за Gateway, без которых раздел не работает */
@@ -59,8 +64,8 @@ export const SECTIONS = {
     title: "Разработка",
     description: "Задачи Битрикс24 по проектам, репозитории и сценарий разработки",
     icon: FolderGit2,
-    tone: "from-sky-400 to-blue-600",
-    glow: "shadow-sky-500/30",
+    tone: "from-section-development to-section-development-deep",
+    glow: "shadow-section-development-deep/30",
     services: ["development"],
   },
   planner: {
@@ -69,8 +74,8 @@ export const SECTIONS = {
     description:
       "События календаря Apple, свои и регулярные дела, подсказки из трекера и публикаций",
     icon: CalendarCheck,
-    tone: "from-orange-300 to-red-500",
-    glow: "shadow-orange-500/30",
+    tone: "from-section-planner to-section-planner-deep",
+    glow: "shadow-section-planner-deep/30",
     services: ["planner"],
   },
   notes: {
@@ -79,8 +84,8 @@ export const SECTIONS = {
     description:
       "Заметки, идеи и цели по папкам и тегам, заготовки постов с редактором, цитатами и версиями",
     icon: StickyNote,
-    tone: "from-yellow-200 to-amber-500",
-    glow: "shadow-yellow-400/30",
+    tone: "from-section-notes to-section-notes-deep",
+    glow: "shadow-section-notes-deep/30",
     services: ["notes", "publications"],
     paths: ["/publications"],
     home: "/publications",
@@ -90,8 +95,8 @@ export const SECTIONS = {
     title: "Дневник",
     description: "Календарь заметок и фото, воспоминания и поиск фото по тегам",
     icon: BookHeart,
-    tone: "from-rose-400 to-pink-600",
-    glow: "shadow-rose-500/30",
+    tone: "from-section-diary to-section-diary-deep",
+    glow: "shadow-section-diary-deep/30",
     services: ["diary"],
   },
   museum: {
@@ -99,8 +104,8 @@ export const SECTIONS = {
     title: "Личный музей",
     description: "Любимые картины, фото и другие работы: авторы, эпохи, теги и свои залы",
     icon: Landmark,
-    tone: "from-amber-200 to-yellow-700",
-    glow: "shadow-yellow-600/30",
+    tone: "from-section-museum to-section-museum-deep",
+    glow: "shadow-section-museum-deep/30",
     services: ["museum"],
   },
   care: {
@@ -108,8 +113,8 @@ export const SECTIONS = {
     title: "Здоровье и уход",
     description: "Уход за кожей по дням недели, витамины и лекарства с отметками, рецепты",
     icon: HeartPulse,
-    tone: "from-rose-200 to-pink-600",
-    glow: "shadow-pink-500/30",
+    tone: "from-section-care to-section-care-deep",
+    glow: "shadow-section-care-deep/30",
     services: ["care"],
   },
   media: {
@@ -118,8 +123,8 @@ export const SECTIONS = {
     description:
       "Скриншоты с пометками, запись экрана со звуком и фоторедактор с плёночными фильтрами",
     icon: Camera,
-    tone: "from-zinc-200 to-slate-500",
-    glow: "shadow-slate-400/30",
+    tone: "from-section-media to-section-media-deep",
+    glow: "shadow-section-media-deep/30",
     // Всё работает в браузере, сервисы за Gateway не нужны
     services: [],
   },
@@ -128,8 +133,8 @@ export const SECTIONS = {
     title: "Трекер",
     description: "Фильмы, сериалы, аниме, игры и книги: статусы, оценки, кадры и топ авторов",
     icon: Clapperboard,
-    tone: "from-indigo-400 to-purple-600",
-    glow: "shadow-indigo-500/30",
+    tone: "from-section-tracker to-section-tracker-deep",
+    glow: "shadow-section-tracker-deep/30",
     services: ["tracker"],
   },
   wishlist: {
@@ -137,8 +142,8 @@ export const SECTIONS = {
     title: "Покупки",
     description: "Список желаний с ценами и ссылками, сортировка по цене, категории и приоритету",
     icon: ShoppingBag,
-    tone: "from-emerald-300 to-teal-600",
-    glow: "shadow-emerald-500/30",
+    tone: "from-section-wishlist to-section-wishlist-deep",
+    glow: "shadow-section-wishlist-deep/30",
     services: ["wishlist"],
   },
   credentials: {
@@ -146,8 +151,8 @@ export const SECTIONS = {
     title: "Учётные данные",
     description: "Пароли, ключи API и токены в зашифрованном хранилище",
     icon: KeyRound,
-    tone: "from-cyan-300 to-sky-600",
-    glow: "shadow-cyan-500/30",
+    tone: "from-section-credentials to-section-credentials-deep",
+    glow: "shadow-section-credentials-deep/30",
     services: ["credentials"],
   },
   center: {
@@ -155,8 +160,8 @@ export const SECTIONS = {
     title: "Командный центр",
     description: "Планы и баги по сервисам, логи и нагрузка сервисов, перенос данных",
     icon: Gauge,
-    tone: "from-lime-300 to-green-600",
-    glow: "shadow-lime-500/30",
+    tone: "from-section-center to-section-center-deep",
+    glow: "shadow-section-center-deep/30",
     services: ["roadmap"],
   },
 } as const satisfies Record<SectionId, Section>;

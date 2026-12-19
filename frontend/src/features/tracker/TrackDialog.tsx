@@ -76,7 +76,7 @@ export function TrackDialog({
           </fieldset>
         ) : null}
         {audio !== media.mainAudio && media.audioTracks.length > 1 ? (
-          <p className="text-xs text-amber-200">
+          <p className="text-xs text-warning">
             Видео перепакуется с выбранной озвучкой: для фильма это займёт несколько минут.
           </p>
         ) : null}
@@ -114,7 +114,7 @@ function Choice({ name, checked, disabled = false, onSelect, label, note }: Choi
         checked={checked}
         disabled={disabled}
         onChange={onSelect}
-        className="accent-indigo-400"
+        className="accent-section-tracker"
       />
       <span>{label}</span>
       {note ? <span className="text-xs text-faint">{note}</span> : null}

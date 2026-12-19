@@ -7,6 +7,7 @@ import { useConnectedSections } from "@/app/useConnectedSections";
 import { Badge, BrandMark, PageTitle, SectionIcon } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { formatDay } from "@/lib/dates";
+import { ThemeDecoration } from "@/theme";
 
 /** Меню входа: выбор раздела карточками, как галерея в Notion */
 export function HomePage() {
@@ -15,8 +16,9 @@ export function HomePage() {
   const sections = useConnectedSections();
   return (
     <div className="h-full overflow-y-auto">
-      <div className="relative h-28 overflow-hidden md:h-44 border-b border-line bg-[radial-gradient(circle_at_20%_30%,#1e3a8a_0,transparent_45%),radial-gradient(circle_at_80%_20%,#7c2d12_0,transparent_40%),radial-gradient(circle_at_60%_90%,#065f46_0,transparent_45%)]">
+      <div className="relative h-28 overflow-hidden md:h-44 border-b border-line bg-[radial-gradient(circle_at_20%_30%,var(--color-cover-a)_0,transparent_45%),radial-gradient(circle_at_80%_20%,var(--color-cover-b)_0,transparent_40%),radial-gradient(circle_at_60%_90%,var(--color-cover-c)_0,transparent_45%)]">
         <div className="absolute inset-0 bg-[radial-gradient(#ffffff14_1px,transparent_1px)] bg-size-[18px_18px]" />
+        <ThemeDecoration slot="homeCover" />
       </div>
       <div className="mx-auto max-w-5xl px-5 pb-16 md:px-10">
         {/* Знак заходит на обложку, как значок страницы в Notion */}

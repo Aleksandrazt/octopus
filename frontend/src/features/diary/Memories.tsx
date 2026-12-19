@@ -22,7 +22,7 @@ interface OnThisDayProps {
 export function OnThisDay({ on, title }: OnThisDayProps) {
   const { data: entries, isPending, isError, error } = useOnThisDay(on);
   return (
-    <SidebarSection icon={<History className="size-4 text-rose-300" />} title={title}>
+    <SidebarSection icon={<History className="size-4 text-section-diary" />} title={title}>
       {isPending ? <Hint>Загрузка…</Hint> : null}
       {isError ? <Hint>Не удалось загрузить: {error.message}</Hint> : null}
       {entries?.length === 0 ? <Hint>В этот день в прошлые годы записей нет.</Hint> : null}
@@ -42,7 +42,7 @@ export function RandomMemories() {
   const { data: entries, isPending, isError, error, refetch, isFetching } = useRandomMemories();
   return (
     <SidebarSection
-      icon={<Sparkles className="size-4 text-amber-300" />}
+      icon={<Sparkles className="size-4 text-rating" />}
       title="Воспоминания"
       action={
         <IconButton label="Перемешать" disabled={isFetching} onClick={() => void refetch()}>
@@ -83,7 +83,7 @@ export function RandomQuote() {
   }
   return (
     <SidebarSection
-      icon={<QuoteIcon className="size-4 text-violet-300" />}
+      icon={<QuoteIcon className="size-4 text-quote" />}
       title="Цитата"
       action={
         quotes.length > 1 ? (
@@ -116,7 +116,7 @@ function MemoryCard({ entry, badge }: { readonly entry: Entry; readonly badge: s
     <Link
       to={`/diary/day/${entry.date}`}
       aria-label={`${badge}: ${summary}`}
-      className="group flex gap-3 overflow-hidden rounded-xl border border-line bg-panel p-2 hover:border-rose-400/60"
+      className="group flex gap-3 overflow-hidden rounded-xl border border-line bg-panel p-2 hover:border-section-diary/60"
     >
       <span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-raised">
         {cover ? (
@@ -126,7 +126,7 @@ function MemoryCard({ entry, badge }: { readonly entry: Entry; readonly badge: s
         )}
       </span>
       <span className="min-w-0 py-0.5">
-        <span className="block text-xs text-rose-300">{badge}</span>
+        <span className="block text-xs text-section-diary">{badge}</span>
         <span className="mt-0.5 line-clamp-2 block text-sm group-hover:text-ink">{summary}</span>
       </span>
     </Link>

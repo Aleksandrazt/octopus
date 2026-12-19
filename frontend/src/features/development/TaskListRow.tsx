@@ -43,7 +43,7 @@ export function TaskRow({
       <span className="flex items-start gap-2">
         {high ? (
           <span role="img" aria-label="Высокий приоритет" className="mt-0.5 shrink-0">
-            <Flame className="size-4 text-orange-400" />
+            <Flame className="size-4 text-warning" />
           </span>
         ) : null}
         <span className="min-w-0 flex-1 text-sm leading-snug">{task.title}</span>
@@ -56,7 +56,9 @@ export function TaskRow({
           <span>{STATUS_LABELS[task.status] ?? `Статус ${task.status}`}</span>
         ) : null}
         {showGroup && task.groupName ? (
-          <span className={cn("truncate", linked && "text-sky-300/80")}>{task.groupName}</span>
+          <span className={cn("truncate", linked && "text-section-development/80")}>
+            {task.groupName}
+          </span>
         ) : null}
         {task.tags.map((tag) => (
           <span key={tag} className="rounded bg-raised px-1.5 text-[11px] text-muted">

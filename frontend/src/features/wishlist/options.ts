@@ -4,9 +4,9 @@ import type { WishPriority, WishSort, WishStatus } from "./api";
 export const PRIORITY_VIEWS: Readonly<
   Record<WishPriority, { readonly label: string; readonly tone: string }>
 > = {
-  high: { label: "Высокий", tone: "bg-rose-500" },
-  medium: { label: "Средний", tone: "bg-amber-400" },
-  low: { label: "Низкий", tone: "bg-sky-400" },
+  high: { label: "Высокий", tone: "bg-danger" },
+  medium: { label: "Средний", tone: "bg-warning" },
+  low: { label: "Низкий", tone: "bg-info" },
 };
 
 export const PRIORITY_ORDER: ReadonlyArray<WishPriority> = ["high", "medium", "low"];

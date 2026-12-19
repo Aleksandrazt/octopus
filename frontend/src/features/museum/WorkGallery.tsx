@@ -65,7 +65,7 @@ function Thumbnail({ image, isCover, selected, onSelect }: ThumbnailProps) {
         onClick={onSelect}
         className={cn(
           "block size-20 overflow-hidden rounded-lg border-2 border-transparent",
-          selected && "border-amber-300",
+          selected && "border-section-museum",
         )}
       >
         <ArtworkImage imageId={image.id} alt={label} className="size-full" />

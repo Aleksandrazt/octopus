@@ -166,12 +166,12 @@ export function TaskList({
         ) : null}
       </div>
       {marksFailed ? (
-        <p className="border-b border-line bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+        <p className="border-b border-line bg-warning/10 px-3 py-2 text-xs text-warning">
           Моя очередь не загрузилась — задачи показаны без отметок.
         </p>
       ) : null}
       {board.data?.truncated ? (
-        <p className="border-b border-line bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+        <p className="border-b border-line bg-warning/10 px-3 py-2 text-xs text-warning">
           Задач больше 500 — показаны первые. Сузь выборку статусом или ролью.
         </p>
       ) : null}

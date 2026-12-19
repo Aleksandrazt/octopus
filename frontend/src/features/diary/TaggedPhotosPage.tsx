@@ -46,8 +46,8 @@ function TagCloud({ selected }: { readonly selected: string | undefined }) {
             to={`/diary/photos/${encodeURIComponent(name)}`}
             aria-current={name === selected ? "page" : undefined}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-sm text-muted hover:border-rose-400/60 hover:text-ink",
-              name === selected && "border-rose-400 bg-rose-500/15 text-rose-100",
+              "inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-sm text-muted hover:border-section-diary/60 hover:text-ink",
+              name === selected && "border-section-diary bg-section-diary-deep/15 text-ink",
             )}
           >
             #{name}
@@ -80,7 +80,7 @@ function TaggedPhotos({ tag }: { readonly tag: string }) {
           <Link
             to={`/diary/day/${photo.entryDate}`}
             aria-label={`${formatShortDay(photo.entryDate)}: ${photo.caption ?? (photo.kind === "video" ? "видео" : "фото")}`}
-            className="group block overflow-hidden rounded-xl border border-line bg-panel hover:border-rose-400/60"
+            className="group block overflow-hidden rounded-xl border border-line bg-panel hover:border-section-diary/60"
           >
             <MediaPreview
               media={photo}
@@ -88,7 +88,7 @@ function TaggedPhotos({ tag }: { readonly tag: string }) {
               className="aspect-square w-full"
             />
             <span className="block p-2 text-xs">
-              <span className="block text-rose-300">{formatShortDay(photo.entryDate)}</span>
+              <span className="block text-section-diary">{formatShortDay(photo.entryDate)}</span>
               {photo.caption ? (
                 <span className="line-clamp-1 text-ink">{photo.caption}</span>
               ) : null}

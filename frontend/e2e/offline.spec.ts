@@ -7,7 +7,7 @@ test.describe("без Gateway", () => {
   test("помечает разделы без связи", async ({ page }) => {
     await page.goto("/");
 
-    await expect(page.getByText("Gateway недоступен")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Сервисы: Gateway недоступен" })).toBeVisible();
     // Разделы, которые работают целиком в браузере, от Gateway не зависят
     const dependent = SECTION_LIST.filter((section) => section.services.length > 0);
     await expect(page.getByText("нет связи")).toHaveCount(dependent.length);

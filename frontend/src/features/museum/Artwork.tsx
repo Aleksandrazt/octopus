@@ -60,7 +60,7 @@ export function WorkCard({
     <li aria-label={work.title}>
       <Link
         to={`/museum/works/${work.id}`}
-        className="group flex h-full flex-col gap-2 rounded-xl border border-line bg-panel p-2 transition hover:border-amber-300/50"
+        className="group flex h-full flex-col gap-2 rounded-xl border border-line bg-panel p-2 transition hover:border-section-museum/50"
       >
         <div className="overflow-hidden rounded-lg bg-black/30 p-2">
           <ArtworkImage

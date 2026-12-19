@@ -230,7 +230,7 @@ function Toolbar({ editor, disabled }: { readonly editor: Editor; readonly disab
                 onClick={() => action.run(editor)}
                 className={cn(
                   "inline-flex size-7 items-center justify-center rounded text-muted hover:bg-raised hover:text-ink disabled:pointer-events-none disabled:opacity-50",
-                  pressed && "bg-amber-500/20 text-ink",
+                  pressed && "bg-section-notes/20 text-ink",
                 )}
               >
                 <Icon className="size-4" />

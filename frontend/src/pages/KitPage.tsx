@@ -25,24 +25,9 @@ import {
   TONES,
   type Tone,
 } from "@/components/ui";
+import { THEME_TOKENS, tokenVariable } from "@/theme";
 
 const TONE_NAMES = Object.keys(TONES).filter((name): name is Tone => name in TONES);
-
-const COLOR_TOKENS = [
-  "canvas",
-  "sidebar",
-  "panel",
-  "raised",
-  "line",
-  "ink",
-  "muted",
-  "faint",
-  "accent",
-  "success",
-  "warning",
-  "danger",
-  "info",
-] as const;
 
 /** Витрина библиотеки компонентов: все детали с вариантами на одной странице */
 export function KitPage() {
@@ -78,14 +63,14 @@ function ColorsDemo() {
   return (
     <CardSection
       title="Цвета"
-      description="Токены темы из index.css. Смысловые цвета success, warning, danger и info — для состояний, а не для украшения"
+      description="Токены текущей темы: значения по умолчанию из index.css, поверх них — тема из src/theme. Смысловые цвета success, warning, danger и info — для состояний, а не для украшения"
     >
       <Swatches>
-        {COLOR_TOKENS.map((token) => (
+        {THEME_TOKENS.map((token) => (
           <div key={token} className="flex flex-col gap-1">
             <span
               className="h-10 rounded-md border border-line"
-              style={{ background: `var(--color-${token})` }}
+              style={{ background: `var(${tokenVariable(token)})` }}
             />
             <code className="text-xs text-muted">{token}</code>
           </div>
@@ -265,7 +250,7 @@ function HeadingsDemo() {
         <PageTitle variant="gallery">Заголовок зала</PageTitle>
       </div>
       <SidebarSection
-        icon={<Landmark className="size-4 text-amber-300" />}
+        icon={<Landmark className="size-4 text-section-museum" />}
         title="Блок боковой колонки"
         action={<Button size="sm">Ещё</Button>}
       >

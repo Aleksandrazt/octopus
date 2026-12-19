@@ -6,8 +6,8 @@ import { type DeadlineState, deadlineState, formatDeadline } from "./tasks";
 
 const TONES = {
   overdue: "bg-danger/15 text-danger",
-  today: "bg-amber-500/15 text-amber-200",
-  soon: "bg-yellow-500/10 text-yellow-100/80",
+  today: "bg-warning/15 text-warning",
+  soon: "bg-warning/10 text-warning/80",
   later: "text-muted",
   none: "",
 } as const satisfies Record<DeadlineState, string>;

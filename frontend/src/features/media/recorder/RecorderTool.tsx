@@ -149,11 +149,11 @@ export function RecorderTool() {
                 className={cn(
                   "flex items-center gap-3 rounded-xl border border-line bg-panel p-4 text-left transition hover:bg-raised",
                   "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none",
-                  settings.surface === value && "border-red-400/60 bg-red-500/5",
+                  settings.surface === value && "border-danger/60 bg-danger/5",
                 )}
               >
                 <Icon
-                  className={cn("size-6 text-muted", settings.surface === value && "text-red-300")}
+                  className={cn("size-6 text-muted", settings.surface === value && "text-danger")}
                 />
                 <span>
                   <span className="block font-medium">{title}</span>
@@ -246,8 +246,8 @@ export function RecorderTool() {
             disabled={busy}
             onClick={() => void recorder.start(settings)}
             className={cn(
-              "group inline-flex items-center gap-3 rounded-full bg-red-600 px-7 py-3 text-base font-semibold text-white shadow-xl shadow-red-600/30 transition",
-              "hover:bg-red-500 hover:shadow-red-500/40 focus-visible:ring-2 focus-visible:ring-red-300 focus-visible:outline-none",
+              "group inline-flex items-center gap-3 rounded-full bg-danger-strong px-7 py-3 text-base font-semibold text-white shadow-xl shadow-danger-strong/30 transition",
+              "hover:bg-danger-strong/90 hover:shadow-danger-strong/40 focus-visible:ring-2 focus-visible:ring-danger focus-visible:outline-none",
               "disabled:pointer-events-none disabled:opacity-50",
             )}
           >

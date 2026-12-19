@@ -143,10 +143,10 @@ export const NEXT_STEP_LABELS: Partial<Readonly<Record<TitleKind, string>>> = {
 };
 
 export const STATUS_TONES: Readonly<Record<TrackStatus, string>> = {
-  planned: "bg-sky-400/15 text-sky-200",
-  in_progress: "bg-amber-400/15 text-amber-200",
-  completed: "bg-emerald-400/15 text-emerald-200",
-  dropped: "bg-zinc-400/15 text-zinc-300",
+  planned: "bg-info/15 text-info",
+  in_progress: "bg-warning/15 text-warning",
+  completed: "bg-success/15 text-success",
+  dropped: "bg-faint/15 text-muted",
 };
 
 /** Вкладки статусов; «Все» показывает весь раздел */
