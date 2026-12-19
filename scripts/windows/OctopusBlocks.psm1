@@ -81,6 +81,23 @@ function Get-OctopusComposeServices {
     return @($services | Select-Object -Unique)
 }
 
+function Get-OctopusUnselectedServices {
+    <#
+    .SYNOPSIS
+        Контейнеры Compose блоков, которые не выбраны: стенд их останавливает
+
+    .DESCRIPTION
+        Контейнер, который входит и в выбранный блок или ядро, в список не попадает.
+    #>
+    param(
+        [Parameter(Mandatory)]$Catalog,
+        [Parameter(Mandatory)][string[]]$Blocks
+    )
+    $selected = Get-OctopusComposeServices -Catalog $Catalog -Blocks $Blocks
+    $all = Get-OctopusComposeServices -Catalog $Catalog -Blocks (Get-OctopusBlockNames -Catalog $Catalog)
+    return @($all | Where-Object { $selected -notcontains $_ })
+}
+
 function Get-OctopusServiceAddressVariable {
     <#
     .SYNOPSIS
@@ -323,6 +340,6 @@ function Invoke-OctopusExporter {
 }
 
 Export-ModuleMember -Function Get-OctopusBlockCatalog, Get-OctopusBlockNames, Resolve-OctopusBlocks,
-    Get-OctopusComposeServices, Write-OctopusBlockAddresses, Get-OctopusDataBlocks, Get-DotEnvValue, Set-DotEnvValue,
+    Get-OctopusComposeServices, Get-OctopusUnselectedServices, Write-OctopusBlockAddresses, Get-OctopusDataBlocks, Get-DotEnvValue, Set-DotEnvValue,
     Get-OctopusSelectedBlocks, Set-OctopusSelectedBlocks, Invoke-OctopusDocker,
     Get-OctopusExportDir, Resolve-OctopusArchiveName, Invoke-OctopusExporter

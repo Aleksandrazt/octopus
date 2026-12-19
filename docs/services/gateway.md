@@ -65,12 +65,13 @@
 | Метод и путь | Результат |
 | --- | --- |
 | `GET /health` | `{"status":"ok","service":"gateway"}` |
-| `GET /check_all_services` | `{gateway: ..., <сервис>: {status, error?}}` по всем заданным адресам; при сбое зависимости ответ всё равно `200` |
+| `GET /check_all_services` | `{gateway: ..., <сервис>: {status, error?}}` по всем сервисам `Service`: `ok` или `error` у сервисов с адресом, `disabled` у сервисов без адреса (отключены на стенде, Gateway их не опрашивает); при сбое зависимости ответ всё равно `200` |
 | `GET /monitoring/services` | Снимки нагрузки Gateway и всех сервисов; недоступный приходит с `error` |
 | `GET /monitoring/services/{service}/log` | Журнал сервиса с отбором `kind`, `level`, `query`, `limit`; `gateway` — журнал самого Gateway |
 
 Gateway сверяет имя в ответе `/health` с запрошенным сервисом: ответ Diary не подтвердит
-работоспособность Development. PostgreSQL и Redis в сводку не входят.
+работоспособность Development. PostgreSQL и Redis в сводку не входят. По отметке `disabled`
+Web UI убирает разделы и вкладки отключённых сервисов, а `error` показывает как «нет связи».
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8000/check_all_services | ConvertTo-Json -Depth 10

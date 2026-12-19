@@ -46,6 +46,11 @@ export interface Section {
   readonly glow: string;
   /** Сервисы за Gateway, без которых раздел не работает */
   readonly services: ReadonlyArray<ServiceName>;
+  /**
+   * Часть раздела ведёт сам Gateway: раздел есть и без своих сервисов, но без связи с
+   * Gateway помечен «нет связи»
+   */
+  readonly usesGateway?: boolean;
   /** Адреса вкладок вне /<id>, при которых пункт меню тоже подсвечен */
   readonly paths?: ReadonlyArray<string>;
   /** Куда ведёт пункт меню, если первой открывается не /<id> */
@@ -162,7 +167,10 @@ export const SECTIONS = {
     icon: Gauge,
     tone: "from-section-center to-section-center-deep",
     glow: "shadow-section-center-deep/30",
-    services: ["roadmap"],
+    // Вкладки планов и переноса данных появляются вместе со своими сервисами, а логи ведёт
+    // сам Gateway, поэтому раздел есть и без них
+    services: ["roadmap", "exporter"],
+    usesGateway: true,
   },
 } as const satisfies Record<SectionId, Section>;
 

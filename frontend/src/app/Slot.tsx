@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 
-import { type SlotContracts, slotFills, type SlotName } from "./slotRegistry";
+import type { SlotContracts, SlotName } from "./slotRegistry";
+import { useSlotFills } from "./useSlotFills";
 
 interface SlotProps<N extends SlotName> {
   readonly name: N;
@@ -9,14 +10,15 @@ interface SlotProps<N extends SlotName> {
 
 /**
  * Место, куда другие разделы встраивают свои компоненты. Компоненты гостей грузятся
- * отдельными чанками, поэтому до загрузки слот пуст
+ * отдельными чанками, поэтому до загрузки слот пуст. Гостя, чей сервис отключён на стенде,
+ * в слоте нет
  */
 export function Slot<N extends SlotName>({ name, props }: SlotProps<N>) {
+  const fills = useSlotFills(name);
   return (
     <Suspense fallback={null}>
-      {slotFills(name).map((Fill, index) => (
-        // Список задаётся при сборке приложения и не меняется: порядок и есть ключ
-        <Fill key={index} {...props} />
+      {fills.map(({ key, fill: Fill }) => (
+        <Fill key={key} {...props} />
       ))}
     </Suspense>
   );

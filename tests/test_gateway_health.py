@@ -188,3 +188,41 @@ async def test_gateway_handles_development_transport_failure(gateway_client, fai
         app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
         response = await gateway_client.get("/projects")
     assert response.status_code == status
+
+
+async def test_gateway_marks_services_without_url_disabled(monkeypatch):
+    """
+    Сервис без адреса отмечен disabled и не опрашивается, остальные проверяются как обычно
+    """
+    for service in Service:
+        monkeypatch.delenv(f"{service.name}_URL", raising=False)
+    monkeypatch.setenv("DIARY_URL", "http://diary.test")
+    visited = set()
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        """
+        Ответить здоровым статусом от имени запрошенного сервиса
+        """
+        service = request.url.host.removesuffix(".test")
+        visited.add(service)
+        return httpx.Response(200, json={"status": "ok", "service": service})
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.MockTransport(handle_request)) as upstream,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://gateway"
+        ) as client,
+    ):
+        urls = app.state.dependencies.urls
+        app.dependency_overrides[get_dependencies] = lambda: GatewayDependencies(upstream, urls)
+        try:
+            response = await client.get("/check_all_services")
+        finally:
+            app.dependency_overrides.clear()
+    assert response.status_code == 200
+    expected = {service.value: {"status": "disabled"} for service in Service}
+    expected["gateway"] = {"status": "ok"}
+    expected["diary"] = {"status": "ok"}
+    assert response.json() == expected
+    assert visited == {"diary"}

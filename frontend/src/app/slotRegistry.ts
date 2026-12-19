@@ -1,5 +1,7 @@
 import type { ComponentType } from "react";
 
+import type { ServiceName } from "@/api/services";
+
 /**
  * Точки встраивания между разделами. Раздел-хозяин показывает слот и передаёт в него
  * данные по контракту ниже, а другой раздел регистрирует для слота свой компонент в
@@ -52,7 +54,16 @@ export type SlotName = keyof SlotContracts;
 
 type SlotFill<N extends SlotName> = ComponentType<SlotContracts[N]>;
 
-type SlotFills = { readonly [N in SlotName]: Array<SlotFill<N>> };
+/** Компонент гостя и сервис, без которого он не работает */
+export interface SlotEntry<N extends SlotName> {
+  /** Номер регистрации: постоянный ключ гостя, даже когда соседние гости спрятаны */
+  readonly key: number;
+  readonly fill: SlotFill<N>;
+  /** Сервис гостя за Gateway: если он отключён на стенде, слот компонент не показывает */
+  readonly service?: ServiceName;
+}
+
+type SlotFills = { readonly [N in SlotName]: Array<SlotEntry<N>> };
 
 function emptyFills(): SlotFills {
   return {
@@ -67,22 +78,39 @@ function emptyFills(): SlotFills {
 }
 
 let fills = emptyFills();
+let registered = 0;
 
-/** Добавить компонент раздела в слот; слот показывает компоненты в порядке регистрации */
-export function registerSlotFill<N extends SlotName>(name: N, fill: SlotFill<N>): void {
-  const list: Array<SlotFill<N>> = fills[name];
-  if (!list.includes(fill)) {
-    list.push(fill);
+/**
+ * Добавить компонент раздела в слот; слот показывает компоненты в порядке регистрации.
+ * service — сервис гостя: пока он отключён на стенде, компонента в слоте нет
+ */
+export function registerSlotFill<N extends SlotName>(
+  name: N,
+  fill: SlotFill<N>,
+  service?: ServiceName,
+): void {
+  const list: Array<SlotEntry<N>> = fills[name];
+  if (!list.some((entry) => entry.fill === fill)) {
+    registered += 1;
+    list.push({ key: registered, fill, service });
   }
 }
 
-export function slotFills<N extends SlotName>(name: N): ReadonlyArray<SlotFill<N>> {
-  return fills[name];
+/** Гости слота, чей сервис подключён; гость без сервиса работает всегда */
+export function slotEntries<N extends SlotName>(
+  name: N,
+  isConnected: (service: ServiceName) => boolean = () => true,
+): ReadonlyArray<SlotEntry<N>> {
+  const list: ReadonlyArray<SlotEntry<N>> = fills[name];
+  return list.filter((entry) => entry.service === undefined || isConnected(entry.service));
 }
 
-/** Есть ли кому заполнить слот: без этого хозяин прячет, например, пустую вкладку */
-export function hasSlotFills(name: SlotName): boolean {
-  return fills[name].length > 0;
+/** Компоненты гостей слота, чей сервис подключён */
+export function slotFills<N extends SlotName>(
+  name: N,
+  isConnected?: (service: ServiceName) => boolean,
+): ReadonlyArray<SlotFill<N>> {
+  return slotEntries(name, isConnected).map((entry) => entry.fill);
 }
 
 /** Очистить реестр; нужно тестам, которые проверяют раздел без гостей */

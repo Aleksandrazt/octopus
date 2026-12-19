@@ -3,9 +3,8 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 import { buttonClassName, type HeaderTab, HeaderTabs, SectionHeader } from "@/components/ui";
-import { useServicesHealth } from "@/api/useServicesHealth";
 import { SECTIONS } from "@/app/sections";
-import { hasSlotFills } from "@/app/slotRegistry";
+import { useSlotFills } from "@/app/useSlotFills";
 import { today } from "@/lib/dates";
 
 const TABS = [
@@ -24,8 +23,7 @@ const ACHIEVEMENTS_TAB = {
 
 /** Шапка дневника с вкладками и общая прокручиваемая область содержимого */
 export function DiaryLayout({ children }: { readonly children: ReactNode }) {
-  const { isConnected } = useServicesHealth();
-  const achievements = hasSlotFills("diaryAchievements") && isConnected("achievements");
+  const achievements = useSlotFills("diaryAchievements").length > 0;
   const tabs = achievements ? [...TABS, ACHIEVEMENTS_TAB] : TABS;
   return (
     <div className="flex h-full flex-col">

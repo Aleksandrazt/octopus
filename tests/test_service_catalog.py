@@ -428,3 +428,23 @@ def test_no_block_or_service_requires_credentials():
 
     assert needing == []
     assert waiting == []
+
+
+def test_services_with_block_addresses_read_blocks_env():
+    """
+    Сервис, чей шаблон настроек задаёт адрес сервиса блока, читает .env.blocks после шаблона
+    и до своего .env: иначе связь с невыбранным блоком не выключается и сервис ходит в
+    несуществующий контейнер
+    """
+    for name, description in compose_services().items():
+        templates = SERVICE_ENV_EXAMPLE.findall(description)
+        addresses = {
+            variable
+            for template in templates
+            for variable in URL_VARIABLE.findall((ROOT / template).read_text("utf-8"))
+        }
+        if not {f"{variable}_URL" for variable in addresses} & block_addresses():
+            continue
+        assert BLOCKS_ENV in description, f"{name} не читает .env.blocks"
+        own_env = description.index(templates[0].removesuffix(".example") + "\n")
+        assert description.index(templates[0]) < description.index(BLOCKS_ENV) < own_env, name

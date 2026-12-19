@@ -45,8 +45,11 @@ function summarize(gateway: Availability, services: ReadonlyArray<Availability>)
 
 /** Кнопка внизу боковой панели: по нажатию — доступность Gateway и сервисов за ним */
 export function ServicesStatus() {
-  const { gateway, services, availabilityOf } = useServicesHealth();
-  const names = Object.keys(services).filter((name) => name !== GATEWAY_SERVICE);
+  const { gateway, services, availabilityOf, isConnected } = useServicesHealth();
+  // Отключённые на стенде сервисы не сбой: в сводке их нет
+  const names = Object.keys(services).filter(
+    (name) => name !== GATEWAY_SERVICE && isConnected(name),
+  );
   const alert = ALERT_DOTS[summarize(gateway, names.map(availabilityOf))];
   return (
     <Popover.Root>

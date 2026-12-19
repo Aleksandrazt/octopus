@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { GATEWAY_SERVICE, gatewayApi } from "./gateway";
+import { DISABLED_STATUS, GATEWAY_SERVICE, gatewayApi } from "./gateway";
 import type { ServiceName } from "./services";
 
 const POLL_INTERVAL_MS = 30_000;
@@ -33,14 +33,21 @@ export function useServicesHealth() {
   };
 
   /**
-   * Подключён ли сервис к Gateway. Gateway перечисляет только сервисы с адресом, поэтому
-   * сервиса нет в ответе — он отключён на стенде. Пока ответа нет или Gateway недоступен,
-   * считаем сервис подключённым: «нет связи» ещё не значит «отключён»
+   * Подключён ли сервис к Gateway. Сервис без адреса Gateway отмечает статусом disabled;
+   * сервиса нет в ответе — он тоже отключён (так отвечал Gateway до этой отметки). Пока
+   * ответа нет или Gateway недоступен, считаем сервис подключённым: «нет связи» ещё не
+   * значит «отключён»
    */
   const isConnected = (service: string): boolean =>
-    !query.isSuccess || Object.hasOwn(query.data, service);
+    !query.isSuccess ||
+    (Object.hasOwn(query.data, service) && query.data[service]?.status !== DISABLED_STATUS);
 
   return {
+    /**
+     * Первый ответ Gateway ещё не пришёл. Пока так, всё, что обращается к другому сервису,
+     * не показывается: отключённый сервис иначе получил бы запросы и ответил бы 503
+     */
+    isChecking: query.isPending,
     gateway: availabilityOf(GATEWAY_SERVICE),
     isConnected,
     availabilityOf,
@@ -50,9 +57,10 @@ export function useServicesHealth() {
 }
 
 /**
- * Можно ли писать в сервис: пока доступность проверяется, считаем, что можно, чтобы кнопки
- * не мигали; если сервис не отвечает, действие прячется
+ * Можно ли писать в сервис: только когда Gateway подтвердил, что сервис отвечает. Пока
+ * доступность проверяется, действие не показывается и запросов в сервис не делает; если
+ * сервис не отвечает или отключён, действие прячется
  */
 export function useServiceWritable(service: ServiceName): boolean {
-  return useServicesHealth().availabilityOf(service) !== "offline";
+  return useServicesHealth().availabilityOf(service) === "online";
 }

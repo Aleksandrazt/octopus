@@ -1,16 +1,34 @@
+import { GATEWAY_SERVICE } from "@/api/gateway";
 import { useServicesHealth } from "@/api/useServicesHealth";
 
 import { SECTION_LIST, type Section } from "./sections";
 
 /**
  * Раздел виден, если подключён хотя бы один его сервис: «Заметки и публикации» живут и с
- * одной из двух половин. Разделу без сервисов, как «Фото и видео», Gateway не нужен
+ * одной из двух половин. Разделу без сервисов, как «Фото и видео», Gateway не нужен, а
+ * раздел, часть которого ведёт сам Gateway, есть всегда
  */
 export function isSectionConnected(
   section: Section,
   isConnected: (service: string) => boolean,
 ): boolean {
-  return section.services.length === 0 || section.services.some(isConnected);
+  return (
+    section.usesGateway === true ||
+    section.services.length === 0 ||
+    section.services.some(isConnected)
+  );
+}
+
+/**
+ * Что проверять для отметки «нет связи»: подключённые сервисы раздела и сам Gateway, если
+ * часть раздела ведёт он. Отключённая половина раздела не делает его «без связи»
+ */
+export function sectionHealthServices(
+  section: Section,
+  isConnected: (service: string) => boolean,
+): ReadonlyArray<string> {
+  const connected = section.services.filter(isConnected);
+  return section.usesGateway ? [GATEWAY_SERVICE, ...connected] : connected;
 }
 
 /**

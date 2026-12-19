@@ -15,8 +15,11 @@ export const gateway = new HttpClient(API_BASE_URL);
 /** Имена в ответе /check_all_services: сам Gateway и сервисы из Service в services/common */
 export const GATEWAY_SERVICE = "gateway";
 
+/** disabled — сервис отключён на стенде: адрес не задан, Gateway его не вызывает */
+export const DISABLED_STATUS = "disabled";
+
 const serviceStatusSchema = z.object({
-  status: z.enum(["ok", "error"]),
+  status: z.enum(["ok", "error", DISABLED_STATUS]),
   error: z.union([z.string(), z.number()]).nullish(),
 });
 

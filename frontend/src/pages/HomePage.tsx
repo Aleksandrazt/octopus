@@ -3,7 +3,7 @@ import { Link } from "react-router";
 
 import { useServicesHealth, type Availability } from "@/api/useServicesHealth";
 import { type Section, sectionHome } from "@/app/sections";
-import { useConnectedSections } from "@/app/useConnectedSections";
+import { sectionHealthServices, useConnectedSections } from "@/app/useConnectedSections";
 import { Badge, BrandMark, PageTitle, SectionIcon } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { formatDay } from "@/lib/dates";
@@ -31,8 +31,7 @@ export function HomePage() {
             <SectionCard
               key={section.id}
               section={section}
-              // Отключённая половина раздела не делает его «без связи»
-              availability={availabilityOfAll(section.services.filter(isConnected))}
+              availability={availabilityOfAll(sectionHealthServices(section, isConnected))}
             />
           ))}
         </div>

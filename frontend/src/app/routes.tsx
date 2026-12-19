@@ -1,14 +1,25 @@
 import { Navigate, type RouteObject } from "react-router";
 
+import type { ServiceName } from "@/api/services";
+
 import { HomePage } from "@/pages/HomePage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 
 import { AppShell } from "./AppShell";
+import { RequireServices } from "./RequireServices";
 import { RouteFallback } from "./RouteFallback";
 // Встраивания между разделами регистрируются вместе с маршрутами: их видят и приложение, и тесты
 import "./extensions";
 
-/** Маршруты приложения; новый раздел — ещё один маршрут с lazy */
+/**
+ * Маршруты, которые открываются, только пока подключены сервисы: без них страница
+ * объясняет, что раздел не установлен
+ */
+function requires(services: ReadonlyArray<ServiceName>, children: RouteObject[]): RouteObject {
+  return { element: <RequireServices services={services} />, children };
+}
+
+/** Маршруты приложения; новый раздел — ещё один маршрут с lazy под requires своих сервисов */
 export const routes: RouteObject[] = [
   {
     element: <AppShell />,
@@ -21,164 +32,220 @@ export const routes: RouteObject[] = [
         path: "kit",
         lazy: async () => ({ Component: (await import("@/pages/KitPage")).KitPage }),
       },
-      {
-        path: "credentials/:secretId?",
-        // Каждый раздел грузится отдельным чанком, когда пользователь в него заходит
-        lazy: async () => ({
-          Component: (await import("@/features/credentials/CredentialsPage")).CredentialsPage,
-        }),
-      },
-      { path: "development", element: <Navigate replace to="/development/tasks" /> },
-      {
-        path: "development/tasks/:taskId?",
-        lazy: async () => ({
-          Component: (await import("@/features/development/TasksPage")).TasksPage,
-        }),
-      },
-      // Убранные «Запуски» ведут к задачам: оттуда текст копируется в Claude
-      { path: "development/runs/*", element: <Navigate replace to="/development/tasks" /> },
-      {
-        path: "development/git/:projectId?",
-        lazy: async () => ({
-          Component: (await import("@/features/development/GitPage")).GitPage,
-        }),
-      },
-      {
-        path: "development/env/:projectId?",
-        lazy: async () => ({
-          Component: (await import("@/features/development/EnvPage")).EnvPage,
-        }),
-      },
-      {
-        path: "development/repos",
-        lazy: async () => ({
-          Component: (await import("@/features/development/ReposPage")).ReposPage,
-        }),
-      },
-      {
-        path: "diary",
-        lazy: async () => ({
-          Component: (await import("@/features/diary/CalendarPage")).CalendarPage,
-        }),
-      },
-      {
-        path: "diary/day/:date",
-        lazy: async () => ({ Component: (await import("@/features/diary/DayPage")).DayPage }),
-      },
-      {
-        path: "diary/photos/:tag?",
-        lazy: async () => ({
-          Component: (await import("@/features/diary/TaggedPhotosPage")).TaggedPhotosPage,
-        }),
-      },
-      {
-        path: "diary/progress/:templateId?",
-        lazy: async () => ({
-          Component: (await import("@/features/diary/ProgressPage")).ProgressPage,
-        }),
-      },
-      {
-        path: "diary/achievements",
-        lazy: async () => ({
-          Component: (await import("@/features/diary/AchievementsTab")).AchievementsTab,
-        }),
-      },
-      {
-        path: "museum",
-        lazy: async () => ({
-          Component: (await import("@/features/museum/CollectionPage")).CollectionPage,
-        }),
-      },
-      {
-        path: "museum/works/:workId",
-        lazy: async () => ({
-          Component: (await import("@/features/museum/WorkPage")).WorkPage,
-        }),
-      },
-      {
-        path: "museum/halls",
-        lazy: async () => ({
-          Component: (await import("@/features/museum/HallsPage")).HallsPage,
-        }),
-      },
-      {
-        path: "care",
-        lazy: async () => ({
-          Component: (await import("@/features/care/TodayPage")).TodayPage,
-        }),
-      },
-      {
-        path: "care/skin",
-        lazy: async () => ({
-          Component: (await import("@/features/care/SkinPage")).SkinPage,
-        }),
-      },
-      {
-        path: "care/medicines",
-        lazy: async () => ({
-          Component: (await import("@/features/care/MedicinesPage")).MedicinesPage,
-        }),
-      },
-      {
-        path: "care/recipes",
-        lazy: async () => ({
-          Component: (await import("@/features/care/RecipesPage")).RecipesPage,
-        }),
-      },
-      {
-        path: "care/recipes/:recipeId",
-        lazy: async () => ({
-          Component: (await import("@/features/care/RecipePage")).RecipePage,
-        }),
-      },
-      {
-        path: "museum/halls/:hallId",
-        lazy: async () => ({
-          Component: (await import("@/features/museum/HallPage")).HallPage,
-        }),
-      },
+      requires(
+        ["credentials"],
+        [
+          {
+            path: "credentials/:secretId?",
+            // Каждый раздел грузится отдельным чанком, когда пользователь в него заходит
+            lazy: async () => ({
+              Component: (await import("@/features/credentials/CredentialsPage")).CredentialsPage,
+            }),
+          },
+        ],
+      ),
+      requires(
+        ["development"],
+        [
+          { path: "development", element: <Navigate replace to="/development/tasks" /> },
+          {
+            path: "development/tasks/:taskId?",
+            lazy: async () => ({
+              Component: (await import("@/features/development/TasksPage")).TasksPage,
+            }),
+          },
+          // Убранные «Запуски» ведут к задачам: оттуда текст копируется в Claude
+          { path: "development/runs/*", element: <Navigate replace to="/development/tasks" /> },
+          {
+            path: "development/git/:projectId?",
+            lazy: async () => ({
+              Component: (await import("@/features/development/GitPage")).GitPage,
+            }),
+          },
+          {
+            path: "development/env/:projectId?",
+            lazy: async () => ({
+              Component: (await import("@/features/development/EnvPage")).EnvPage,
+            }),
+          },
+          {
+            path: "development/repos",
+            lazy: async () => ({
+              Component: (await import("@/features/development/ReposPage")).ReposPage,
+            }),
+          },
+        ],
+      ),
+      requires(
+        ["diary"],
+        [
+          {
+            path: "diary",
+            lazy: async () => ({
+              Component: (await import("@/features/diary/CalendarPage")).CalendarPage,
+            }),
+          },
+          {
+            path: "diary/day/:date",
+            lazy: async () => ({ Component: (await import("@/features/diary/DayPage")).DayPage }),
+          },
+          {
+            path: "diary/photos/:tag?",
+            lazy: async () => ({
+              Component: (await import("@/features/diary/TaggedPhotosPage")).TaggedPhotosPage,
+            }),
+          },
+          {
+            path: "diary/progress/:templateId?",
+            lazy: async () => ({
+              Component: (await import("@/features/diary/ProgressPage")).ProgressPage,
+            }),
+          },
+        ],
+      ),
+      requires(
+        ["diary", "achievements"],
+        [
+          {
+            path: "diary/achievements",
+            lazy: async () => ({
+              Component: (await import("@/features/diary/AchievementsTab")).AchievementsTab,
+            }),
+          },
+        ],
+      ),
+      requires(
+        ["museum"],
+        [
+          {
+            path: "museum",
+            lazy: async () => ({
+              Component: (await import("@/features/museum/CollectionPage")).CollectionPage,
+            }),
+          },
+          {
+            path: "museum/works/:workId",
+            lazy: async () => ({
+              Component: (await import("@/features/museum/WorkPage")).WorkPage,
+            }),
+          },
+          {
+            path: "museum/halls",
+            lazy: async () => ({
+              Component: (await import("@/features/museum/HallsPage")).HallsPage,
+            }),
+          },
+          {
+            path: "museum/halls/:hallId",
+            lazy: async () => ({
+              Component: (await import("@/features/museum/HallPage")).HallPage,
+            }),
+          },
+        ],
+      ),
+      requires(
+        ["care"],
+        [
+          {
+            path: "care",
+            lazy: async () => ({
+              Component: (await import("@/features/care/TodayPage")).TodayPage,
+            }),
+          },
+          {
+            path: "care/skin",
+            lazy: async () => ({
+              Component: (await import("@/features/care/SkinPage")).SkinPage,
+            }),
+          },
+          {
+            path: "care/medicines",
+            lazy: async () => ({
+              Component: (await import("@/features/care/MedicinesPage")).MedicinesPage,
+            }),
+          },
+          {
+            path: "care/recipes",
+            lazy: async () => ({
+              Component: (await import("@/features/care/RecipesPage")).RecipesPage,
+            }),
+          },
+          {
+            path: "care/recipes/:recipeId",
+            lazy: async () => ({
+              Component: (await import("@/features/care/RecipePage")).RecipePage,
+            }),
+          },
+        ],
+      ),
       {
         path: "media/:tool?",
         lazy: async () => ({
           Component: (await import("@/features/media/MediaPage")).MediaPage,
         }),
       },
-      {
-        path: "tracker/:shelfId?",
-        lazy: async () => ({
-          Component: (await import("@/features/tracker/TrackerPage")).TrackerPage,
-        }),
-      },
-      {
-        path: "publications",
-        lazy: async () => ({
-          Component: (await import("@/features/publications/PublicationsPage")).PublicationsPage,
-        }),
-      },
-      {
-        path: "publications/:publicationId",
-        lazy: async () => ({
-          Component: (await import("@/features/publications/PublicationPage")).PublicationPage,
-        }),
-      },
-      {
-        path: "planner/:date?",
-        lazy: async () => ({
-          Component: (await import("@/features/planner/PlannerPage")).PlannerPage,
-        }),
-      },
-      {
-        path: "notes",
-        lazy: async () => ({
-          Component: (await import("@/features/notes/NotesPage")).NotesPage,
-        }),
-      },
-      {
-        path: "wishlist",
-        lazy: async () => ({
-          Component: (await import("@/features/wishlist/WishlistPage")).WishlistPage,
-        }),
-      },
+      requires(
+        ["tracker"],
+        [
+          {
+            path: "tracker/:shelfId?",
+            lazy: async () => ({
+              Component: (await import("@/features/tracker/TrackerPage")).TrackerPage,
+            }),
+          },
+        ],
+      ),
+      requires(
+        ["publications"],
+        [
+          {
+            path: "publications",
+            lazy: async () => ({
+              Component: (await import("@/features/publications/PublicationsPage"))
+                .PublicationsPage,
+            }),
+          },
+          {
+            path: "publications/:publicationId",
+            lazy: async () => ({
+              Component: (await import("@/features/publications/PublicationPage")).PublicationPage,
+            }),
+          },
+        ],
+      ),
+      requires(
+        ["planner"],
+        [
+          {
+            path: "planner/:date?",
+            lazy: async () => ({
+              Component: (await import("@/features/planner/PlannerPage")).PlannerPage,
+            }),
+          },
+        ],
+      ),
+      requires(
+        ["notes"],
+        [
+          {
+            path: "notes",
+            lazy: async () => ({
+              Component: (await import("@/features/notes/NotesPage")).NotesPage,
+            }),
+          },
+        ],
+      ),
+      requires(
+        ["wishlist"],
+        [
+          {
+            path: "wishlist",
+            lazy: async () => ({
+              Component: (await import("@/features/wishlist/WishlistPage")).WishlistPage,
+            }),
+          },
+        ],
+      ),
       {
         path: "center/:tab?",
         lazy: async () => ({

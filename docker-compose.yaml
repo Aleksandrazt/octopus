@@ -86,6 +86,7 @@ services:
                 SERVICE: development
         env_file:
             - ./services/development/.env.example
+            - *blocks-env
             - path: ./services/development/.env
               required: false
         environment:
@@ -528,6 +529,7 @@ services:
         pids_limit: ${WORKER_PIDS_LIMIT:-512}
         env_file:
             - ./services/execution_worker/.env.example
+            - *blocks-env
             - path: ./services/execution_worker/.env
               required: false
         # Токен Credentials с доступом только к наборам env проектов и токен задач
