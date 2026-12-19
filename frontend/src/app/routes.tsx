@@ -78,6 +78,12 @@ export const routes: RouteObject[] = [
         }),
       },
       {
+        path: "diary/achievements",
+        lazy: async () => ({
+          Component: (await import("@/features/diary/AchievementsTab")).AchievementsTab,
+        }),
+      },
+      {
         path: "museum",
         lazy: async () => ({
           Component: (await import("@/features/museum/CollectionPage")).CollectionPage,

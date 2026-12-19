@@ -17,6 +17,7 @@ Python-образ, модуль `services/common_go` подключается к
 | `service_client.py`, `errors.py`, `timeouts.py` | Внутренний HTTP-клиент, ошибки интеграций, бюджеты времени вызовов |
 | `queue_contract.py`, `task_queue.py` | Контракт очереди (поток `tasks`, хеши `task:<id>`, типы задач `WorkerTask`) и атомарная постановка задачи скриптом Lua |
 | `files.py`, `uploads.py`, `file_responses.py` | Хранение файлов на томе, приём загрузок, безопасная выдача файлов с `Range` |
+| `achievements/` | Каталог ачивок раздела, запросы метрик (`count_rows`, `count_distinct`, `longest_streak`), подсчёт прогресса и общий маршрут `GET /achievements/progress` |
 | `diary/`, `publications/` | Клиенты Diary и Publications с идемпотентной доставкой и сверкой ссылок на удалённые записи |
 | `backup_format/` | Шифрование AES-256-GCM с ключом из пароля (scrypt), архив tar, ротация копий; общее для Backup и Exporter |
 | `hashtags.py`, `post_html.py` | Разбор `#тегов`, перевод HTML поста в текст для дневника |

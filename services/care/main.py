@@ -13,7 +13,9 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.care.achievements import ACHIEVEMENTS
 from services.care.contracts import Intakes, Medicines, Products, Recipes, SkinSteps
+from services.care.db.achievement_metrics import METRICS as ACHIEVEMENT_METRICS
 from services.care.db.repository import (
     IntakeRepository,
     MedicineRepository,
@@ -59,6 +61,8 @@ from services.care.service import (
     RecipeService,
     SkinService,
 )
+from services.common.achievements.board import AchievementBoard
+from services.common.achievements.routes import achievements_router, provide_board
 from services.common.constant.enums import Service
 from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
@@ -84,6 +88,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     Собрать сервисы раздела и освободить пул соединений при остановке
     """
     engine = DatabaseEngine(database_url())
+    provide_board(app, AchievementBoard(engine, ACHIEVEMENTS, ACHIEVEMENT_METRICS))
     # На экземплярах ORM поля Mapped возвращают значения, описанные в контрактах Care.
     app.state.skin_service = SkinService(
         engine, cast(Callable[[AsyncSession], SkinSteps], SkinStepRepository)
@@ -201,6 +206,7 @@ app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
 install_monitoring(app, Service.CARE)
 app.include_router(health_router(Service.CARE))
+app.include_router(achievements_router())
 app.include_router(router)
 app.include_router(
     crud_router(

@@ -13,6 +13,8 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.common.achievements.board import AchievementBoard
+from services.common.achievements.routes import achievements_router, provide_board
 from services.common.constant.enums import Service
 from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
@@ -28,8 +30,10 @@ from services.common.responses import not_found, ok
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord
+from services.notes.achievements import ACHIEVEMENTS
 from services.notes.config import NotesConfig
 from services.notes.contracts import Folders, Notes, Steps
+from services.notes.db.achievement_metrics import METRICS as ACHIEVEMENT_METRICS
 from services.notes.db.repository import FolderRepository, NoteRepository, StepRepository
 from services.notes.publication_sync import NoteNotFoundError, PostDrafter
 from services.notes.schema.folder import CreateFolder, FolderUsage, InboxUsage, UpdateFolder
@@ -66,6 +70,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     при остановке
     """
     engine = DatabaseEngine(database_url())
+    provide_board(app, AchievementBoard(engine, ACHIEVEMENTS, ACHIEVEMENT_METRICS))
     # На экземплярах ORM поля Mapped возвращают значения, описанные в контрактах хранения
     app.state.note_service = NoteService(
         engine, cast(Callable[[AsyncSession], Notes], NoteRepository)
@@ -290,6 +295,7 @@ app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
 install_monitoring(app, Service.NOTES)
 app.include_router(health_router(Service.NOTES))
+app.include_router(achievements_router())
 app.include_router(overview)
 app.include_router(items)
 app.include_router(

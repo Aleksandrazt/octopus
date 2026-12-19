@@ -69,6 +69,7 @@ describe("встраивания разделов", () => {
   it("регистрируются вместе с маршрутами приложения", () => {
     for (const name of [
       "diaryCalendarAside",
+      "diaryAchievements",
       "museumWorkActions",
       "plannerDayActions",
       "trackerItemActions",

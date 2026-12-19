@@ -70,6 +70,12 @@
             "data": ["roadmap"],
             "requires": []
         },
+        "achievements": {
+            "title": "Ачивки: награды за активность в подключённых разделах",
+            "services": ["achievements"],
+            "data": ["achievements"],
+            "requires": []
+        },
         "telegram": {
             "title": "Бот Telegram и просмотр файлов трекера по ссылке",
             "services": ["telegram", "telegram-watch"],

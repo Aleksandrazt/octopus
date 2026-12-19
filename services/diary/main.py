@@ -26,6 +26,8 @@ from fastapi.responses import FileResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.common.achievements.board import AchievementBoard
+from services.common.achievements.routes import achievements_router, provide_board
 from services.common.constant.enums import Service
 from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
@@ -42,8 +44,10 @@ from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord
 from services.common.uploads import upload_chunks, upload_error_response
+from services.diary.achievements import ACHIEVEMENTS
 from services.diary.config import DiaryConfig
 from services.diary.contracts import Entries, EntryData, Photos, Templates
+from services.diary.db.achievement_metrics import METRICS as ACHIEVEMENT_METRICS
 from services.diary.db.repository import EntryRepository, PhotoRepository, TemplateRepository
 from services.diary.schema.entry import (
     AddedPhoto,
@@ -112,6 +116,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
     config = DiaryConfig.from_env()
     engine = DatabaseEngine(database_url())
+    provide_board(app, AchievementBoard(engine, ACHIEVEMENTS, ACHIEVEMENT_METRICS))
     # На экземплярах ORM поля Mapped возвращают значения, описанные в контрактах.
     templates_factory = cast(Callable[[AsyncSession], Templates], TemplateRepository)
     app.state.diary_service = DiaryService(
@@ -362,6 +367,7 @@ app.add_exception_handler(FutureEntryError, unprocessable_response)
 app.add_exception_handler(TemplateNotFoundError, template_not_found_response)
 install_monitoring(app, Service.DIARY)
 app.include_router(health_router(Service.DIARY))
+app.include_router(achievements_router())
 app.include_router(entries)
 app.include_router(
     crud_router(

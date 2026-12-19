@@ -55,3 +55,4 @@ class Service(StrEnum):
     PLANNER = "planner"
     TELEGRAM = "telegram"
     EXPORTER = "exporter"
+    ACHIEVEMENTS = "achievements"

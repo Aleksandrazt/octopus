@@ -170,7 +170,10 @@ export function DraftEntryCard({
       // Форма пересоздаётся один раз, когда план и прошлые веса загрузились
       key={ready ? "ready" : "loading"}
       date={date}
-      templates={templates.data ?? []}
+      // Служебные типы вроде «Ачивки» заполняют другие сервисы, вручную их не выбирают
+      templates={(templates.data ?? []).filter(
+        (choice) => choice.countsAsActivity || choice.id === templateId,
+      )}
       initial={{ title: "", text: "", templateId, inputs }}
       onClose={onClose}
     />

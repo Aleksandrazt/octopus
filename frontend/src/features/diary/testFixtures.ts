@@ -22,6 +22,7 @@ export function template(
     name: "Шаблон",
     fields,
     showInMemories: false,
+    countsAsActivity: true,
     requiredMedia: null,
     display,
     titlePattern: null,

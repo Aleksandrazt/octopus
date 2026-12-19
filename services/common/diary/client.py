@@ -17,6 +17,8 @@ QUOTE_DISPLAY: Final = "quote"
 QUOTE_AUTHOR_FIELD: Final = "author"
 QUOTE_SOURCE_FIELD: Final = "source"
 TEXT_FIELD_KIND: Final = "text"
+# Служебный тип «Ачивка»: его записи не засчитываются в ачивки дневника, раздел — в поле
+ACHIEVEMENT_SECTION_FIELD: Final = "section"
 # Бюджет одного запроса к Diary, включая загрузку изображения
 DIARY_HTTP_TIMEOUT: Final = 30
 
@@ -74,6 +76,24 @@ class HttpDiary(ServiceClient):
                 field["id"] for field in template["fields"] if field["kind"] == TEXT_FIELD_KIND
             }
             if template["display"] == QUOTE_DISPLAY and needed <= text_fields:
+                return UUID(template["id_"])
+        return None
+
+    async def achievement_template(self) -> UUID | None:
+        """
+        Найти тип записи «Ачивка»: не засчитывается как активность и с текстовым полем раздела
+
+        Тип ищется по признаку и полям, а не по названию: его можно переименовать.
+        None — такого типа в дневнике нет.
+        """
+        response = await self._send("GET", TEMPLATES_PATH)
+        for template in response.json():
+            text_fields = {
+                field["id"] for field in template["fields"] if field["kind"] == TEXT_FIELD_KIND
+            }
+            if not template.get("counts_as_activity", True) and (
+                ACHIEVEMENT_SECTION_FIELD in text_fields
+            ):
                 return UUID(template["id_"])
         return None
 

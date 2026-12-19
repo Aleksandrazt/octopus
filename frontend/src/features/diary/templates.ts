@@ -467,3 +467,15 @@ export function titleMode(template: Template | undefined): TitleMode {
   }
   return template?.display === "quote" ? "none" : "manual";
 }
+
+/** Записи служебных типов, например «Ачивка», уходят в конец дня, порядок внутри групп прежний */
+export function serviceEntriesLast<T extends Pick<Entry, "templateId">>(
+  entries: ReadonlyArray<T>,
+  templates: ReadonlyArray<Pick<Template, "id" | "countsAsActivity">>,
+): T[] {
+  const service = new Set(
+    templates.filter(({ countsAsActivity }) => !countsAsActivity).map(({ id }) => id),
+  );
+  const isService = ({ templateId }: T) => templateId !== null && service.has(templateId);
+  return [...entries.filter((entry) => !isService(entry)), ...entries.filter(isService)];
+}

@@ -151,6 +151,7 @@ npm run dev        # настоящий Gateway на http://127.0.0.1:8000
    `scripts/windows/blocks.json`; том файлов — в `backup` и `exporter`.
 9. Раздел Web UI — запись в `frontend/src/app/sections.ts` и папка `src/features/<раздел>`.
 10. Тесты в `tests/test_<сервис>.py` и описание в `docs/services/<сервис>.md`.
+11. Ачивки раздела — каталог и метрики по образцу из [описания Achievements](services/achievements.md#как-добавить-ачивки-разделу).
 
 Состав томов, сети и пути `*_FILE` сверяет `tests/test_service_catalog.py`, зависимости
 `requirements.txt` — `tests/test_service_requirements.py`, миграции — `test_service_migrations.py`.

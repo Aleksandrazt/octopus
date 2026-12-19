@@ -26,6 +26,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.common.achievements.board import AchievementBoard
+from services.common.achievements.routes import achievements_router, provide_board
 from services.common.constant.enums import Service
 from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
@@ -53,6 +55,7 @@ from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord
 from services.common.uploads import upload_chunks, upload_error_response
+from services.publications.achievements import ACHIEVEMENTS
 from services.publications.config import PublicationsConfig
 from services.publications.contracts import (
     Illustrations,
@@ -61,6 +64,7 @@ from services.publications.contracts import (
     Quotes,
     Versions,
 )
+from services.publications.db.achievement_metrics import METRICS as ACHIEVEMENT_METRICS
 from services.publications.db.repository import (
     IllustrationRepository,
     PublicationRepository,
@@ -130,6 +134,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
     config = PublicationsConfig.from_env()
     engine = DatabaseEngine(database_url())
+    provide_board(app, AchievementBoard(engine, ACHIEVEMENTS, ACHIEVEMENT_METRICS))
     files = LocalFileStorage(config.files_dir)
     async with AsyncExitStack() as stack:
         delivery = None
@@ -370,6 +375,7 @@ for error, status in ERROR_STATUSES.items():
     app.add_exception_handler(error, error_response(status))
 install_monitoring(app, Service.PUBLICATIONS)
 app.include_router(health_router(Service.PUBLICATIONS))
+app.include_router(achievements_router())
 app.include_router(router)
 app.include_router(
     crud_router(

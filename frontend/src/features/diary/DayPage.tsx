@@ -17,7 +17,8 @@ import { Button, EmptyState, InlineNotice, PageTitle } from "@/components/ui";
 import { DayPicker } from "./DatePickers";
 import { DiaryLayout } from "./DiaryLayout";
 import { DraftEntryCard, EntryCard } from "./EntryCard";
-import { useDay } from "./hooks";
+import { useDay, useTemplates } from "./hooks";
+import { serviceEntriesLast } from "./templates";
 import { OnThisDay } from "./Memories";
 
 const FUTURE_DAY =
@@ -43,7 +44,10 @@ export function DayPage() {
 
 function Day({ date }: { readonly date: Date }) {
   const iso = toIsoDate(date);
-  const { data: entries, isPending, isError, error } = useDay(iso);
+  const { data: dayEntries, isPending, isError, error } = useDay(iso);
+  const { data: templates = [] } = useTemplates();
+  // Записи об ачивках и другие служебные не оттесняют свои записи дня
+  const entries = dayEntries && serviceEntriesLast(dayEntries, templates);
   // ?template= открывает черновик особой записи, например со страницы прогресса
   const [params, setParams] = useSearchParams();
   const templateId = params.get("template") ?? undefined;

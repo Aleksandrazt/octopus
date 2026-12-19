@@ -17,6 +17,7 @@ const SERVICE_TITLES: Readonly<Record<string, string>> = {
   planner: "План дня",
   telegram: "Telegram",
   exporter: "Перенос данных",
+  achievements: "Ачивки",
 };
 
 export function serviceTitle(service: string): string {

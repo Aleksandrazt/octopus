@@ -15,6 +15,8 @@ from fastapi import APIRouter, Depends, FastAPI, Query
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.common.achievements.board import AchievementBoard
+from services.common.achievements.routes import achievements_router, provide_board
 from services.common.constant.enums import Service
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
@@ -27,6 +29,7 @@ from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord
 from services.common.secrets import credentials_or_env
 from services.common.timeouts import planner_calendar_timeout, planner_suggestions_timeout
+from services.planner.achievements import ACHIEVEMENTS
 from services.planner.calendar.account import AppleAccounts
 from services.planner.calendar.caldav import CALDAV_HTTP_TIMEOUT, CalDavCalendar
 from services.planner.config import PlannerConfig
@@ -38,6 +41,7 @@ from services.planner.contracts import (
     SuggestionSource,
     Templates,
 )
+from services.planner.db.achievement_metrics import METRICS as ACHIEVEMENT_METRICS
 from services.planner.db.repository import (
     CalendarSnapshotRepository,
     PlanItemRepository,
@@ -122,6 +126,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
     config = PlannerConfig.from_env()
     engine = DatabaseEngine(database_url())
+    provide_board(app, AchievementBoard(engine, ACHIEVEMENTS, ACHIEVEMENT_METRICS))
     async with AsyncExitStack() as stack:
         credentials_http = await stack.enter_async_context(
             httpx.AsyncClient(timeout=CREDENTIALS_HTTP_TIMEOUT)
@@ -315,4 +320,5 @@ app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(IntegrityError, integrity_error_response)
 install_monitoring(app, Service.PLANNER)
 app.include_router(health_router(Service.PLANNER))
+app.include_router(achievements_router())
 app.include_router(router)

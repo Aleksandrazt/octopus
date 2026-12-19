@@ -27,6 +27,8 @@ from fastapi.responses import FileResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.common.achievements.board import AchievementBoard
+from services.common.achievements.routes import achievements_router, provide_board
 from services.common.constant.enums import Service
 from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
@@ -55,8 +57,10 @@ from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord
 from services.common.uploads import read_limited, upload_chunks, upload_error_response
+from services.tracker.achievements import ACHIEVEMENTS
 from services.tracker.config import TrackerConfig
 from services.tracker.contracts import Images, Items, MediaStore, Quotes
+from services.tracker.db.achievement_metrics import METRICS as ACHIEVEMENT_METRICS
 from services.tracker.db.repository import (
     ImageRepository,
     ItemRepository,
@@ -149,6 +153,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
     config = TrackerConfig.from_env()
     engine = DatabaseEngine(database_url())
+    provide_board(app, AchievementBoard(engine, ACHIEVEMENTS, ACHIEVEMENT_METRICS))
     files = LocalFileStorage(config.files_dir)
     media_files = LocalFileStorage(config.media_dir)
     tools = FfmpegTools(
@@ -517,6 +522,7 @@ app.add_exception_handler(UploadError, upload_error_response)
 app.add_exception_handler(NoBooksError, error_response(HTTPStatus.UNPROCESSABLE_ENTITY))
 install_monitoring(app, Service.TRACKER)
 app.include_router(health_router(Service.TRACKER))
+app.include_router(achievements_router())
 app.include_router(items)
 app.include_router(
     crud_router(

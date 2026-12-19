@@ -212,6 +212,8 @@ class CreateTemplate(BaseModel):
     fields: TemplateFields
     # Записи прогресса вроде фото фигуры и веса обычно не нужны среди воспоминаний
     show_in_memories: bool = False
+    # Служебные записи, например о полученных ачивках, не засчитываются в ачивки дневника
+    counts_as_activity: bool = True
     required_media: RequiredMedia | None = None
     display: TemplateDisplay = TemplateDisplay.DEFAULT
     # Заголовок собирается из даты и полей, например «Замер от {дата}»; без него вводится вручную
@@ -236,6 +238,7 @@ class UpdateTemplate(BaseModel):
     name: TemplateName | MISSING = MISSING
     fields: TemplateFields | MISSING = MISSING
     show_in_memories: bool | MISSING = MISSING
+    counts_as_activity: bool | MISSING = MISSING
     required_media: RequiredMedia | None | MISSING = MISSING
     display: TemplateDisplay | MISSING = MISSING
     title_pattern: TitlePattern | None | MISSING = MISSING
@@ -252,6 +255,7 @@ class ReadTemplate(BaseObject):
     name: str
     fields: list[TemplateField]
     show_in_memories: bool
+    counts_as_activity: bool
     required_media: RequiredMedia | None
     display: TemplateDisplay
     title_pattern: str | None
