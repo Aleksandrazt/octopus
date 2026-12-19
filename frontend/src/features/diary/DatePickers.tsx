@@ -11,9 +11,9 @@ const CONTENT =
   "z-50 w-72 rounded-xl border border-line bg-panel p-3 text-sm shadow-2xl shadow-black/40";
 const CELL =
   "rounded-md py-1.5 text-center hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none";
-const SELECTED = "bg-rose-500 font-semibold text-white hover:bg-rose-500";
-const CURRENT = "ring-1 ring-rose-400/60";
-const FOOTER_LINK = "text-xs text-rose-300 hover:text-rose-200";
+const SELECTED = "bg-section-diary-deep font-semibold text-white hover:bg-section-diary-deep";
+const CURRENT = "ring-1 ring-section-diary/60";
+const FOOTER_LINK = "text-xs text-section-diary hover:underline";
 
 interface PickerProps {
   readonly label: string;
@@ -30,12 +30,12 @@ function Picker({ label, open, onOpenChange, trigger, children }: PickerProps) {
       {/* Имя кнопки — сам заголовок, чтобы он оставался понятным; подсказка — во всплывающем title */}
       <Popover.Trigger
         title={label}
-        className="group inline-flex items-center gap-1.5 rounded-md text-left hover:text-rose-200 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+        className="group inline-flex items-center gap-1.5 rounded-md text-left hover:text-section-diary focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
       >
         <span className="first-letter:uppercase">{trigger}</span>
         <ChevronDown
           aria-hidden
-          className="size-5 shrink-0 text-faint transition-transform group-hover:text-rose-200 group-data-[state=open]:rotate-180"
+          className="size-5 shrink-0 text-faint transition-transform group-hover:text-section-diary group-data-[state=open]:rotate-180"
         />
       </Popover.Trigger>
       <Popover.Portal>

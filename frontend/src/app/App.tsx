@@ -3,6 +3,7 @@ import { createBrowserRouter, RouterProvider } from "react-router";
 import { Toaster } from "sonner";
 
 import { createQueryClient } from "@/api/queryClient";
+import { createThemeRegistry, ThemeProvider, type ThemeRegistry, useTheme } from "@/theme";
 
 import { routes } from "./routes";
 
@@ -11,21 +12,33 @@ type Router = Parameters<typeof RouterProvider>[0]["router"];
 interface AppProvidersProps {
   readonly router: Router;
   readonly queryClient: QueryClient;
+  readonly themes: ThemeRegistry;
+  /** Дата для темы по умолчанию, пока тема не выбрана; тесты задают свою */
+  readonly now?: Date;
 }
 
-/** Провайдеры приложения; тесты подставляют сюда свой роутер и чистый кэш */
-export function AppProviders({ router, queryClient }: AppProvidersProps) {
+/** Уведомления в светлой или тёмной схеме текущей темы */
+function ThemedToaster() {
+  const { theme } = useTheme();
+  return <Toaster theme={theme.colorScheme} position="bottom-right" richColors />;
+}
+
+/** Провайдеры приложения; тесты подставляют сюда свой роутер, чистый кэш и дату */
+export function AppProviders({ router, queryClient, themes, now }: AppProvidersProps) {
   return (
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-      <Toaster theme="dark" position="bottom-right" richColors />
-    </QueryClientProvider>
+    <ThemeProvider registry={themes} now={now}>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+        <ThemedToaster />
+      </QueryClientProvider>
+    </ThemeProvider>
   );
 }
 
 const router = createBrowserRouter(routes);
 const queryClient = createQueryClient();
+const themes = createThemeRegistry();
 
 export function App() {
-  return <AppProviders router={router} queryClient={queryClient} />;
+  return <AppProviders router={router} queryClient={queryClient} themes={themes} />;
 }

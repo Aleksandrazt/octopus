@@ -59,7 +59,7 @@ export function FolderBrowser({ start, onPick, onClose }: FolderBrowserProps) {
                 className="flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1 text-left text-sm hover:bg-raised"
               >
                 {folder.repository ? (
-                  <FolderGit2 className="size-4 shrink-0 text-sky-300" />
+                  <FolderGit2 className="size-4 shrink-0 text-section-development" />
                 ) : (
                   <Folder className="size-4 shrink-0 text-faint" />
                 )}

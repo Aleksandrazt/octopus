@@ -7,6 +7,11 @@ import { SECTION_LIST } from "@/app/sections";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
 
+/** Кнопка сервисов внизу боковой панели; её имя говорит о связи с Gateway */
+function gatewayButton(state: string) {
+  return screen.findByRole("button", { name: `Сервисы: ${state}` });
+}
+
 describe("меню входа", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -25,7 +30,7 @@ describe("меню входа", () => {
 
     expect(screen.getByRole("heading", { name: "С чего начнём?" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Учётные данные" })).toBeInTheDocument();
-    expect(await screen.findByText("Gateway подключён")).toBeInTheDocument();
+    expect(await gatewayButton("Gateway подключён")).toBeInTheDocument();
     expect(screen.queryByText("нет связи")).not.toBeInTheDocument();
   });
 
@@ -33,7 +38,8 @@ describe("меню входа", () => {
     server.use(http.get("/api/check_all_services", () => HttpResponse.error()));
     renderApp("/");
 
-    expect(await screen.findByText("Gateway недоступен")).toBeInTheDocument();
+    expect(await gatewayButton("Gateway недоступен")).toBeInTheDocument();
+    expect(screen.getByTestId("services-alert")).toHaveClass("bg-danger");
     // Разделы, которые работают целиком в браузере, от Gateway не зависят
     const dependent = SECTION_LIST.filter((section) => section.services.length > 0);
     expect(await screen.findAllByText("нет связи")).toHaveLength(dependent.length);
@@ -51,7 +57,8 @@ describe("меню входа", () => {
     );
     renderApp("/");
 
-    expect(await screen.findByText("Gateway подключён")).toBeInTheDocument();
+    expect(await gatewayButton("Gateway подключён")).toBeInTheDocument();
+    expect(await screen.findByTestId("services-alert")).toHaveClass("bg-warning");
     const [badge, ...rest] = await screen.findAllByText("нет связи");
     expect(rest).toHaveLength(0);
     expect(badge?.closest("a")).toHaveAttribute("href", "/credentials");
@@ -91,7 +98,7 @@ describe("отключённые сервисы", () => {
     server.use(http.get("/api/check_all_services", () => HttpResponse.error()));
     renderApp("/");
 
-    expect(await screen.findByText("Gateway недоступен")).toBeInTheDocument();
+    expect(await gatewayButton("Gateway недоступен")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Трекер" })).toBeInTheDocument();
   });
 

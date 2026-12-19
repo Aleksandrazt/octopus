@@ -29,8 +29,8 @@ export function RecordingPanel({
   return (
     <div className="flex h-full flex-col items-center justify-center gap-8 px-4">
       <div className="flex flex-col items-center gap-3">
-        <span className="flex items-center gap-2 text-sm font-medium text-red-300">
-          <span className={cn("size-2.5 rounded-full bg-red-500", !paused && "animate-pulse")} />
+        <span className="flex items-center gap-2 text-sm font-medium text-danger">
+          <span className={cn("size-2.5 rounded-full bg-danger", !paused && "animate-pulse")} />
           {paused ? "Пауза" : "Идёт запись"}
         </span>
         <span
@@ -50,7 +50,7 @@ export function RecordingPanel({
           <Button
             onClick={onMic}
             aria-pressed={micMuted}
-            className={cn("h-10 px-4", micMuted && "border-amber-400/60 text-amber-200")}
+            className={cn("h-10 px-4", micMuted && "border-warning/60 text-warning")}
           >
             {micMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
             {micMuted ? "Включить микрофон" : "Выключить микрофон"}

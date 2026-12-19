@@ -18,7 +18,7 @@ export const TONES = {
 export type Tone = keyof typeof TONES;
 
 const VARIANTS = {
-  primary: "bg-accent text-white hover:bg-accent/85",
+  primary: "bg-accent text-on-accent hover:bg-accent/85",
   secondary: "border border-line bg-panel text-ink hover:bg-raised",
   ghost: "text-muted hover:bg-raised hover:text-ink",
   danger: "bg-danger-strong/90 text-white hover:bg-danger-strong",
@@ -40,6 +40,13 @@ export type ButtonSize = keyof typeof SIZES;
 
 export const FOCUS_RING =
   "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none";
+
+/** Всплывающее окно или меню Radix: панель с рамкой и тенью поверх страницы */
+export const POPOVER_CLASS =
+  "z-50 rounded-xl border border-line bg-panel p-1.5 text-sm shadow-2xl shadow-black/40";
+
+/** Квадратная кнопка со значком, которая открывает всплывающее окно: подсвечена, пока оно открыто */
+export const POPOVER_TRIGGER_CLASS = "data-[state=open]:bg-raised data-[state=open]:text-ink";
 
 interface ButtonLook {
   readonly variant?: ButtonVariant;

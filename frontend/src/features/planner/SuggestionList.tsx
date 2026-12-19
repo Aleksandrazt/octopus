@@ -112,7 +112,7 @@ export function SuggestionList({ onPick, onQuickAdd, planned }: SuggestionListPr
         <p className="text-sm text-danger">Подсказки сейчас недоступны</p>
       ) : null}
       {suggestions.data?.failures.map(({ source, error }) => (
-        <p key={source} className="text-xs text-amber-300">
+        <p key={source} className="text-xs text-warning">
           {error}
         </p>
       ))}
@@ -186,7 +186,7 @@ export function SuggestionList({ onPick, onQuickAdd, planned }: SuggestionListPr
                     role="img"
                     aria-label={`Уже в плане: ${entry.title}`}
                     title="Уже в плане дня"
-                    className="inline-flex size-8 shrink-0 items-center justify-center text-emerald-400"
+                    className="inline-flex size-8 shrink-0 items-center justify-center text-success"
                   >
                     <Check className="size-4" />
                   </span>

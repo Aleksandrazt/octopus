@@ -106,7 +106,7 @@ function GroupList<K extends string | number>({
               onClick={() => onPick(group.key)}
               className={cn(
                 "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-muted hover:bg-white/5 hover:text-ink",
-                selected(group.key) && "bg-amber-300/15 text-ink",
+                selected(group.key) && "bg-section-museum/15 text-ink",
               )}
             >
               {withCovers ? (
@@ -161,7 +161,7 @@ function FilterChip({
   readonly onRemove: () => void;
 }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-amber-300/15 py-1 pr-1 pl-3 text-sm">
+    <span className="inline-flex items-center gap-1 rounded-full bg-section-museum/15 py-1 pr-1 pl-3 text-sm">
       {children}
       <button
         type="button"

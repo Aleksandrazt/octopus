@@ -27,8 +27,8 @@ type Health = "missing" | "failing" | "healthy";
 
 const HEALTH_DOTS: Record<Health, string> = {
   missing: "bg-danger",
-  failing: "bg-amber-400",
-  healthy: "bg-emerald-400",
+  failing: "bg-warning",
+  healthy: "bg-success",
 };
 
 function healthOf(state: ServiceState): Health {

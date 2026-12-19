@@ -34,11 +34,11 @@ export function CaptureCard({
       onClick={onClick}
       className={cn(
         "group flex flex-col items-start gap-3 rounded-xl border border-line bg-panel p-4 text-left transition",
-        "hover:-translate-y-0.5 hover:border-white/20 hover:bg-raised hover:shadow-xl hover:shadow-slate-400/10",
+        "hover:-translate-y-0.5 hover:border-white/20 hover:bg-raised hover:shadow-xl hover:shadow-section-media-deep/10",
         "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50",
       )}
     >
-      <span className="inline-flex size-10 items-center justify-center rounded-lg bg-linear-to-br from-zinc-200 to-slate-500 text-slate-900 shadow-lg shadow-slate-400/20">
+      <span className="inline-flex size-10 items-center justify-center rounded-lg bg-linear-to-br from-section-media to-section-media-deep text-canvas shadow-lg shadow-section-media-deep/20">
         <Icon className="size-5" />
       </span>
       <span>

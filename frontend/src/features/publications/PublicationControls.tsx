@@ -49,9 +49,9 @@ export function PublishedBar({ publication }: { readonly publication: Publicatio
   return (
     <section
       aria-label="Пост выложен"
-      className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-sm"
+      className="flex flex-wrap items-center gap-3 rounded-xl border border-success/30 bg-success/10 px-3 py-2 text-sm"
     >
-      <span className="text-emerald-200">
+      <span className="text-success">
         Выложено
         {publication.publishedAt ? ` ${publication.publishedAt.toLocaleDateString("ru-RU")}` : ""}
       </span>
@@ -77,7 +77,7 @@ export function PublishedBar({ publication }: { readonly publication: Publicatio
       {publication.diaryEntryId && diaryDate ? (
         <Link
           to={`/diary/day/${diaryDate}`}
-          className="inline-flex items-center gap-1 text-rose-300 hover:underline"
+          className="inline-flex items-center gap-1 text-danger hover:underline"
         >
           <BookHeart className="size-3.5" />
           Запись в дневнике

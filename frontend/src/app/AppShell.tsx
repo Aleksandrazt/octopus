@@ -3,9 +3,11 @@ import { Dialog, VisuallyHidden } from "radix-ui";
 import { useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 
-import { GatewayStatus } from "@/components/layout/GatewayStatus";
+import { ServicesStatus } from "@/components/layout/ServicesStatus";
+import { ThemePicker } from "@/components/layout/ThemePicker";
 import { BrandMark, IconButton, SectionIcon } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { ThemeDecoration } from "@/theme";
 
 import { type Section, sectionHome } from "./sections";
 import { useConnectedSections } from "./useConnectedSections";
@@ -59,12 +61,13 @@ function MobileTopBar() {
   );
 }
 
-/** Логотип, разделы и состояние Gateway; одно содержимое для панели и выдвижного меню */
+/** Логотип, разделы, кнопки сервисов и темы; одно содержимое для панели и выдвижного меню */
 function SidebarContent({ onNavigate }: { readonly onNavigate?: () => void }) {
   const { pathname } = useLocation();
   const sections = useConnectedSections();
   return (
     <div className="flex w-full flex-col px-2 py-3">
+      <ThemeDecoration slot="sidebarTop" />
       <div className="mb-4">
         <Logo onClick={onNavigate} />
       </div>
@@ -89,8 +92,9 @@ function SidebarContent({ onNavigate }: { readonly onNavigate?: () => void }) {
           );
         })}
       </nav>
-      <div className="mt-auto border-t border-line pt-2">
-        <GatewayStatus />
+      <div className="mt-auto flex items-center gap-1 border-t border-line pt-2">
+        <ServicesStatus />
+        <ThemePicker />
       </div>
     </div>
   );

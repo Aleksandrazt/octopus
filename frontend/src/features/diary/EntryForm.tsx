@@ -130,7 +130,7 @@ export function EntryForm({
             </Field>
           )}
           {requirement ? (
-            <p role="note" className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            <p role="note" className="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
               {requirement}
             </p>
           ) : null}

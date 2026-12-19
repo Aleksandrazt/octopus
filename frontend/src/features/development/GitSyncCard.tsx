@@ -46,7 +46,7 @@ export function SyncCard({
     <CardSection title="Синхронизация">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <span className="flex items-center gap-1.5 font-mono">
-          <BranchIcon className="size-4 text-sky-300" />
+          <BranchIcon className="size-4 text-section-development" />
           {branch ?? "detached HEAD"}
         </span>
         <span className="text-muted">
@@ -101,7 +101,7 @@ export function SyncCard({
         />
       </div>
       {status.hasConflicts ? (
-        <p className="text-sm text-amber-200">Есть конфликтующие файлы: разреши их в редакторе.</p>
+        <p className="text-sm text-warning">Есть конфликтующие файлы: разреши их в редакторе.</p>
       ) : null}
     </CardSection>
   );
@@ -119,7 +119,7 @@ export function ChangesCard({
   if (!status.dirty) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted">
-        <Check className="size-4 text-emerald-400" /> Рабочее дерево чистое
+        <Check className="size-4 text-success" /> Рабочее дерево чистое
       </p>
     );
   }
@@ -137,7 +137,7 @@ export function ChangesCard({
     >
       <ul className="flex flex-col gap-0.5 font-mono text-xs">
         {status.files.slice(0, VISIBLE_FILES).map((file) => (
-          <li key={file.path} className={cn("flex gap-2", file.conflict && "text-amber-200")}>
+          <li key={file.path} className={cn("flex gap-2", file.conflict && "text-warning")}>
             <span className="w-5 shrink-0 text-faint">{file.status}</span>
             <span className="min-w-0 break-all">{file.path}</span>
           </li>

@@ -124,7 +124,7 @@ export function TrackerPage() {
                     cn(
                       "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm text-muted hover:bg-raised hover:text-ink",
                       (isActive || (id === DEFAULT_SHELF && !shelfId)) &&
-                        "bg-indigo-500/15 text-ink",
+                        "bg-section-tracker-deep/15 text-ink",
                     )
                   }
                 >

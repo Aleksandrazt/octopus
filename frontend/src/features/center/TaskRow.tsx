@@ -84,7 +84,7 @@ export function TaskRow({
         className={cn(
           "mt-0.5 inline-flex size-4.5 shrink-0 items-center justify-center rounded border transition-colors",
           task.done
-            ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-300"
+            ? "border-success/60 bg-success/20 text-success"
             : "border-faint hover:border-accent",
         )}
       >

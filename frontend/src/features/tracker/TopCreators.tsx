@@ -44,7 +44,7 @@ export function TopCreators({ shelf, onPick }: TopCreatorsProps) {
                 <span className="text-xs text-muted tabular-nums">
                   {entry.count} шт. · ср. {entry.average.toFixed(1)}
                 </span>
-                <span className="w-10 text-right font-semibold text-amber-200 tabular-nums">
+                <span className="w-10 text-right font-semibold text-rating tabular-nums">
                   {entry.score.toFixed(2)}
                 </span>
               </button>

@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 
 import { Button, IconButton } from "@/components/ui/Button";
 import { StatePanel } from "@/components/ui/Notice";
+import { buttonClassName } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
 
 import { BitrixSetupHint } from "./BitrixSetupHint";
@@ -47,10 +48,7 @@ export function TasksPage() {
           className="flex-1"
           action={
             <div className="flex flex-wrap justify-center gap-2">
-              <Link
-                to="/credentials"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-white hover:bg-accent/85"
-              >
+              <Link to="/credentials" className={buttonClassName({ variant: "primary" })}>
                 <KeyRound className="size-4" /> Открыть учётные данные
               </Link>
               <Button onClick={() => void board.refetch()} disabled={board.isFetching}>

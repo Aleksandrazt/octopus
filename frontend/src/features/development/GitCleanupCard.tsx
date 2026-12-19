@@ -61,7 +61,7 @@ export function CleanupCard({
         </p>
       ) : null}
       {merged.data?.truncated ? (
-        <p className="text-sm text-amber-200">
+        <p className="text-sm text-warning">
           Список обрезан, удаление недоступно. Удали часть веток вручную.
         </p>
       ) : null}

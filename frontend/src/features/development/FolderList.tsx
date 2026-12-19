@@ -55,7 +55,11 @@ function GroupIcon({ inbox, linked }: { readonly inbox: boolean; readonly linked
   if (inbox) {
     return <Inbox className="size-4" />;
   }
-  return linked ? <FolderGit2 className="size-4 text-sky-300" /> : <Folder className="size-4" />;
+  return linked ? (
+    <FolderGit2 className="size-4 text-section-development" />
+  ) : (
+    <Folder className="size-4" />
+  );
 }
 
 /** Подсказка папки: связанные репозитории или что их нет */

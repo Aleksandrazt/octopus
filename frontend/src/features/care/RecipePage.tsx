@@ -100,7 +100,7 @@ function RecipeView({ recipe }: { readonly recipe: Recipe }) {
             <ol aria-label="Шаги" className="flex flex-col gap-3">
               {recipe.steps.map((step, index) => (
                 <li key={index} className="flex gap-3">
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-pink-500/15 text-sm font-semibold text-pink-200">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-section-care-deep/15 text-sm font-semibold text-section-care">
                     {index + 1}
                   </span>
                   <span className="whitespace-pre-line">{step}</span>

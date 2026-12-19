@@ -2,7 +2,15 @@ import { Activity, CalendarPlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, NavLink, useNavigate, useParams } from "react-router";
 
-import { Button, Confirm, EmptyState, IconButton, InlineNotice, PageTitle } from "@/components/ui";
+import {
+  Button,
+  buttonClassName,
+  Confirm,
+  EmptyState,
+  IconButton,
+  InlineNotice,
+  PageTitle,
+} from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { formatShortDay, today } from "@/lib/dates";
 
@@ -111,7 +119,7 @@ function TemplateProgress({
         <PageTitle className="mr-auto">{template.name}</PageTitle>
         <Link
           to={`/diary/day/${today()}?template=${template.id}`}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-white hover:bg-accent/85"
+          className={buttonClassName({ variant: "primary" })}
         >
           <CalendarPlus className="size-4" />
           Запись за сегодня
@@ -198,7 +206,10 @@ function ProgressTable({
           {[...entries].reverse().map((entry) => (
             <tr key={entry.id} className="border-t border-line align-top">
               <td className="px-3 py-2 whitespace-nowrap">
-                <Link to={`/diary/day/${entry.date}`} className="text-rose-300 hover:underline">
+                <Link
+                  to={`/diary/day/${entry.date}`}
+                  className="text-section-diary hover:underline"
+                >
                   {formatShortDay(entry.date)}
                 </Link>
               </td>

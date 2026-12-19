@@ -24,7 +24,7 @@ export function WishRow({ wish }: { readonly wish: Wish }) {
   return (
     <li
       aria-label={wish.title}
-      className="group flex items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2.5 hover:border-emerald-400/50"
+      className="group flex items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2.5 hover:border-section-wishlist/50"
     >
       <span
         title={`Приоритет: ${priority.label}`}
@@ -46,13 +46,13 @@ export function WishRow({ wish }: { readonly wish: Wish }) {
             {wish.title}
           </button>
           {wish.status === "in_progress" ? (
-            <span className="shrink-0 rounded bg-amber-400/15 px-1.5 text-[11px] text-amber-200">
+            <span className="shrink-0 rounded bg-warning/15 px-1.5 text-[11px] text-warning">
               {STATUS_LABELS.in_progress}
             </span>
           ) : null}
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted">
-          {wish.category ? <span className="text-emerald-300">{wish.category}</span> : null}
+          {wish.category ? <span className="text-section-wishlist">{wish.category}</span> : null}
           {wishHref ? (
             <a
               href={wishHref}
@@ -94,7 +94,7 @@ export function WishRow({ wish }: { readonly wish: Wish }) {
           <IconButton
             label={`Куплено: ${wish.title}`}
             disabled={changeStatus.isPending}
-            className="hover:text-emerald-300"
+            className="hover:text-section-wishlist"
             onClick={() => changeStatus.mutate("purchased")}
           >
             <Check className="size-4" />

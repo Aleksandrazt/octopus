@@ -1,0 +1,53 @@
+/* Движение украшений новогодней темы. Классы ставят компоненты из этой папки */
+
+@keyframes new-year-snow {
+  from {
+    transform: translate3d(0, -2vh, 0);
+  }
+  to {
+    transform: translate3d(var(--snow-drift, 0), 104vh, 0);
+  }
+}
+
+@keyframes new-year-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes new-year-swing {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
+.new-year-snowflake {
+  animation-name: new-year-snow;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  filter: blur(0.3px);
+}
+
+.new-year-bulb {
+  animation: new-year-blink 1.8s ease-in-out infinite;
+}
+
+.new-year-ornament {
+  transform-origin: top center;
+  animation: new-year-swing 5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-year-bulb,
+  .new-year-ornament {
+    animation: none;
+  }
+}

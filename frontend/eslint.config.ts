@@ -81,4 +81,22 @@ export default defineConfig([
       ],
     },
   },
+  {
+    // Библиотека тем — отдельный слой: её используют компоненты и оболочка, а она сама
+    // не знает ни о них, ни о связи с Gateway
+    files: ["src/theme/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/app", "@/app/*", "@/features/*", "@/pages/*", "@/components/*", "@/api/*"],
+              message: "src/theme не зависит от приложения, разделов, компонентов и API",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);

@@ -202,7 +202,7 @@ function QuoteRow({ quote, name, placeholder, onUpdate, onRemove, onSendToDiary 
 
   return (
     <li aria-label={name} className="flex gap-2 rounded-xl border border-line bg-panel px-3 py-2">
-      <blockquote className="min-w-0 flex-1 border-l-2 border-amber-400/60 pl-3">
+      <blockquote className="min-w-0 flex-1 border-l-2 border-quote/60 pl-3">
         <p className="text-sm whitespace-pre-wrap">{quote.text}</p>
         {quote.source ? (
           <footer className="mt-1 text-xs text-muted">— {quote.source}</footer>
@@ -251,7 +251,7 @@ function DiaryMark({ name, inDiary, sending, onSend }: DiaryMarkProps) {
         role="img"
         aria-label={`Есть запись в дневнике: ${name}`}
         title="Есть запись в дневнике"
-        className="inline-flex size-8 items-center justify-center text-rose-300"
+        className="inline-flex size-8 items-center justify-center text-danger"
       >
         <BookHeart className="size-3.5" />
       </span>
@@ -261,7 +261,7 @@ function DiaryMark({ name, inDiary, sending, onSend }: DiaryMarkProps) {
     <IconButton
       label={`В дневник: ${name}`}
       disabled={sending}
-      className="hover:text-rose-300"
+      className="hover:text-danger"
       onClick={onSend}
     >
       <BookPlus className="size-3.5" />

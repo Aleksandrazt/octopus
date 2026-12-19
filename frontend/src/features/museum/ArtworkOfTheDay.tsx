@@ -25,7 +25,7 @@ export function ArtworkOfTheDay() {
   const byline = workByline(work);
   return (
     <SidebarSection
-      icon={<Landmark className="size-4 text-amber-300" />}
+      icon={<Landmark className="size-4 text-section-museum" />}
       title="Работа дня"
       action={
         <IconButton
@@ -39,7 +39,7 @@ export function ArtworkOfTheDay() {
     >
       <Link
         to={`/museum/works/${work.id}`}
-        className="group block overflow-hidden rounded-lg bg-gradient-to-br from-amber-500/15 to-yellow-900/10 p-3 hover:opacity-90"
+        className="group block overflow-hidden rounded-lg bg-gradient-to-br from-section-museum/15 to-section-museum-deep/10 p-3 hover:opacity-90"
       >
         <figure className="flex flex-col gap-2">
           <div className="rounded-md bg-black/30 p-2">

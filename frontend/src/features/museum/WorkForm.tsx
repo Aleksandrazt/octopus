@@ -167,7 +167,7 @@ function ImagePicker({
                 key={`${file.name}-${index}`}
                 className="flex items-center gap-1 rounded-md bg-black/20 px-2 py-1 text-xs"
               >
-                {index === 0 ? <span className="text-amber-300">обложка · </span> : null}
+                {index === 0 ? <span className="text-section-museum">обложка · </span> : null}
                 {file.name}
                 <IconButton
                   label={`Убрать ${file.name}`}

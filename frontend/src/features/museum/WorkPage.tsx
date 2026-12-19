@@ -136,7 +136,7 @@ function HallsOfWork({ work }: { readonly work: Work }) {
           {hanging.map((hall) => (
             <li
               key={hall.id}
-              className="inline-flex items-center gap-1 rounded-full bg-amber-300/15 py-1 pr-1 pl-3 text-sm"
+              className="inline-flex items-center gap-1 rounded-full bg-section-museum/15 py-1 pr-1 pl-3 text-sm"
             >
               <Link to={`/museum/halls/${hall.id}`} className="hover:underline">
                 {hall.title}

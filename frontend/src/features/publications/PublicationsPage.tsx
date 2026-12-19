@@ -97,7 +97,7 @@ export function PublicationsPage() {
                 onClick={() => choose({ tab: key })}
                 className={cn(
                   "inline-flex h-7 items-center rounded-full border border-line px-3 text-sm text-muted hover:text-ink",
-                  tab === key && "border-amber-400/70 bg-amber-500/15 text-ink",
+                  tab === key && "border-section-notes/70 bg-section-notes/15 text-ink",
                 )}
               >
                 {LIST_TABS[key].label}
@@ -186,7 +186,7 @@ function PublicationRow({ publication }: { readonly publication: Publication }) 
   return (
     <li
       aria-label={title}
-      className="group flex gap-3 rounded-xl border border-line bg-panel p-3 hover:border-amber-400/50"
+      className="group flex gap-3 rounded-xl border border-line bg-panel p-3 hover:border-section-notes/50"
     >
       <button
         type="button"

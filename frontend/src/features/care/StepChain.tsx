@@ -13,7 +13,7 @@ export function StepChain({ steps }: { readonly steps: ReadonlyArray<SkinStep> }
         <Fragment key={step.id}>
           {index ? <span className="text-faint"> → </span> : null}
           {step.accent ? (
-            <strong className="font-semibold text-pink-200">{step.title}</strong>
+            <strong className="font-semibold text-section-care">{step.title}</strong>
           ) : (
             <span>{step.title}</span>
           )}

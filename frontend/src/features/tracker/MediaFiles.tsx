@@ -108,7 +108,7 @@ function UploadProgress({ upload }: { readonly upload: MediaUpload }) {
         aria-label={`Загрузка ${upload.name}`}
         max={100}
         value={percent}
-        className="h-1 w-full overflow-hidden rounded accent-indigo-400"
+        className="h-1 w-full overflow-hidden rounded accent-section-tracker"
       />
     </div>
   );
@@ -169,7 +169,7 @@ function MediaRow({ media, numbered, onWatch, onTracks }: MediaRowProps) {
         {isOpenable(media) ? (
           <IconButton
             label={`${media.kind === "video" ? "Смотреть" : "Читать"}: ${name}`}
-            className="hover:text-emerald-300"
+            className="hover:text-success"
             onClick={onWatch}
           >
             <Play className="size-4" />

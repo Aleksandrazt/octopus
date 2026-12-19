@@ -73,7 +73,7 @@ export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
   return (
     <li
       aria-label={item.title}
-      className="group flex flex-col overflow-hidden rounded-xl border border-line bg-panel hover:border-indigo-400/50"
+      className="group flex flex-col overflow-hidden rounded-xl border border-line bg-panel hover:border-section-tracker/50"
     >
       <button
         type="button"
@@ -97,7 +97,7 @@ export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
         {item.rating !== null ? (
           <span
             aria-label={`Оценка ${item.rating} из ${MAX_RATING}`}
-            className="absolute top-2 right-2 inline-flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-xs font-semibold text-amber-200"
+            className="absolute top-2 right-2 inline-flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-xs font-semibold text-rating"
           >
             <Star className="size-3 fill-current" />
             {item.rating}
@@ -116,20 +116,20 @@ export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
             .filter(Boolean)
             .join(" · ")}
         </p>
-        {progress ? <p className="text-xs text-amber-200">{progress}</p> : null}
+        {progress ? <p className="text-xs text-info">{progress}</p> : null}
         {item.finishedAt ? (
           <p className="text-xs text-faint">
             {shelf.statuses[item.status]} {formatShortDay(item.finishedAt)}
             {item.diaryEntryId ? (
               <BookHeart
                 aria-label="Есть запись в дневнике"
-                className="ml-1 inline size-3 text-rose-300"
+                className="ml-1 inline size-3 text-danger"
               />
             ) : null}
           </p>
         ) : null}
         {item.genres.length ? (
-          <p className="truncate text-xs text-indigo-300">{item.genres.join(", ")}</p>
+          <p className="truncate text-xs text-section-tracker">{item.genres.join(", ")}</p>
         ) : null}
         <div className="mt-auto flex items-center justify-end pt-1">
           {itemHref ? (
@@ -146,7 +146,7 @@ export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
           {firstMedia ? (
             <IconButton
               label={`${firstMedia.kind === "video" ? "Смотреть" : "Читать"}: ${item.title}`}
-              className="hover:text-emerald-300"
+              className="hover:text-success"
               onClick={() => setWatching(firstMedia.id)}
             >
               <MonitorPlay className="size-4" />
@@ -174,7 +174,7 @@ export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
             <IconButton
               label={`${shelf.statuses.completed}: ${item.title}`}
               disabled={update.isPending}
-              className="hover:text-emerald-300"
+              className="hover:text-success"
               onClick={() => setCompleting(true)}
             >
               <Check className="size-4" />
@@ -184,7 +184,7 @@ export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
             <IconButton
               label={`Добавить в дневник: ${item.title}`}
               disabled={addToDiary.isPending}
-              className="hover:text-rose-300"
+              className="hover:text-danger"
               onClick={() => addToDiary.mutate(item.id)}
             >
               <BookPlus className="size-4" />
@@ -229,7 +229,7 @@ function PublicationDraftLink({ item }: { readonly item: TrackedItem }) {
         to={`/publications/${item.publicationId}`}
         aria-label={`Открыть заготовку поста: ${item.title}`}
         title="Открыть заготовку поста"
-        className="inline-flex size-8 items-center justify-center rounded-md text-amber-300 hover:bg-raised"
+        className="inline-flex size-8 items-center justify-center rounded-md text-rating hover:bg-raised"
       >
         <FilePen className="size-4" />
       </Link>
@@ -239,7 +239,7 @@ function PublicationDraftLink({ item }: { readonly item: TrackedItem }) {
     <IconButton
       label={`Создать заготовку поста: ${item.title}`}
       disabled={createDraft.isPending}
-      className="hover:text-amber-300"
+      className="hover:text-rating"
       onClick={() => createDraft.mutate(item.id)}
     >
       <FilePlus2 className="size-4" />

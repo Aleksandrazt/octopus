@@ -39,9 +39,9 @@ export function BotPanel() {
 type BotState = "working" | "broken" | "unconfigured";
 
 const BOT_STATES: Record<BotState, { readonly label: string; readonly dot: string }> = {
-  working: { label: "Работает", dot: "bg-emerald-400" },
+  working: { label: "Работает", dot: "bg-success" },
   broken: { label: "Сбой связи", dot: "bg-danger" },
-  unconfigured: { label: "Не настроен", dot: "bg-amber-400" },
+  unconfigured: { label: "Не настроен", dot: "bg-warning" },
 };
 
 function botState(status: BotStatus): BotState {
@@ -64,7 +64,7 @@ function StatusCard({ status }: { readonly status: BotStatus }) {
         <span className="font-medium">{BOT_STATES[state].label}</span>
         {status.username ? (
           <a
-            className="text-sm text-sky-300 hover:underline"
+            className="text-sm text-info hover:underline"
             href={`https://t.me/${status.username}`}
             target="_blank"
             rel="noreferrer"
@@ -102,7 +102,7 @@ function SetupSteps() {
         </li>
         <li>
           В разделе{" "}
-          <Link className="text-sky-300 hover:underline" to="/credentials">
+          <Link className="text-info hover:underline" to="/credentials">
             «Учётные данные»
           </Link>{" "}
           создай запись «Токен» с ключом <code>telegram.bot_token</code> и запись «Произвольная» с

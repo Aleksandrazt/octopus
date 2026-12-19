@@ -19,9 +19,9 @@ export const STATUS_LABELS: Readonly<Record<PublicationStatus, string>> = {
 };
 
 export const STATUS_TONES: Readonly<Record<PublicationStatus, string>> = {
-  draft: "bg-slate-500/20 text-slate-200",
-  in_progress: "bg-amber-500/20 text-amber-200",
-  published: "bg-emerald-500/20 text-emerald-200",
+  draft: "bg-faint/20 text-ink",
+  in_progress: "bg-warning/20 text-warning",
+  published: "bg-success/20 text-success",
 };
 
 /** Вкладки списка: незаконченное вместе, выложенное отдельно */

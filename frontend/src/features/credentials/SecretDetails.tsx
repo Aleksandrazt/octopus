@@ -172,7 +172,7 @@ function SecretLink({ url }: { readonly url: string }) {
       href={href}
       target="_blank"
       rel="noreferrer"
-      className={`${LINK_CLASS} text-sky-400 hover:underline`}
+      className={`${LINK_CLASS} text-info hover:underline`}
     >
       {url}
     </a>

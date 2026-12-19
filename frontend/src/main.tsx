@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "@/app/App";
+import { applyChosenTheme, createThemeRegistry } from "@/theme";
 
 import "./index.css";
 
@@ -19,6 +20,8 @@ if (!root) {
   throw new Error("Нет элемента #root в index.html");
 }
 
+// Тема — до ожидания моков и первой отрисовки, чтобы фон не мелькнул цветами по умолчанию
+applyChosenTheme(createThemeRegistry(), document.documentElement);
 await enableMocks();
 createRoot(root).render(
   <StrictMode>

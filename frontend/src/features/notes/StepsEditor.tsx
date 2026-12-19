@@ -84,7 +84,7 @@ function StepRow({ noteId, step }: { readonly noteId: string; readonly step: Ste
         onChange={(event) =>
           change.mutate({ id: step.id, changes: { done: event.target.checked } })
         }
-        className="size-4 shrink-0 accent-yellow-300"
+        className="size-4 shrink-0 accent-section-notes"
       />
       <input
         aria-label="Текст шага"

@@ -185,7 +185,7 @@ function ExhibitCard({ hall, exhibit, index, last }: ExhibitCardProps) {
         <IconButton
           label={isCover ? "Обложка зала" : `Сделать обложкой зала: ${work.title}`}
           size="sm"
-          className={isCover ? "bg-amber-400/80 text-black" : "bg-black/60 text-white"}
+          className={isCover ? "bg-section-museum/80 text-black" : "bg-black/60 text-white"}
           disabled={isCover}
           onClick={() => setCover.mutate({ coverWorkId: work.id })}
         >

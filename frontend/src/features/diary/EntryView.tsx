@@ -44,7 +44,7 @@ export function EntryView({
           {template ? (
             <Link
               to={`/diary/progress/${template.id}`}
-              className="inline-flex w-fit items-center gap-1 rounded-full bg-sky-500/15 px-2.5 py-0.5 text-xs text-sky-200 hover:bg-sky-500/25"
+              className="inline-flex w-fit items-center gap-1 rounded-full bg-info/15 px-2.5 py-0.5 text-xs text-info hover:bg-info/25"
             >
               <Activity className="size-3" />
               {template.name}

@@ -42,13 +42,13 @@ export function TagInput({ value, onChange, control }: TagInputProps) {
           {value.map((tag) => (
             <li
               key={tag}
-              className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 py-0.5 pr-1 pl-2.5 text-xs text-rose-200"
+              className="inline-flex items-center gap-1 rounded-full bg-section-diary-deep/15 py-0.5 pr-1 pl-2.5 text-xs text-section-diary"
             >
               #{tag}
               <button
                 type="button"
                 aria-label={`Убрать тег ${tag}`}
-                className="rounded-full p-0.5 hover:bg-rose-500/30"
+                className="rounded-full p-0.5 hover:bg-section-diary-deep/30"
                 onClick={() => onChange(value.filter((item) => item !== tag))}
               >
                 <X className="size-3" />

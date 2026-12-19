@@ -67,7 +67,7 @@ function HallCard({ hall, index, last }: HallCardProps) {
     <li aria-label={hall.title} className="group relative">
       <Link
         to={`/museum/halls/${hall.id}`}
-        className="flex h-full flex-col overflow-hidden rounded-xl border border-line bg-panel transition hover:border-amber-300/50"
+        className="flex h-full flex-col overflow-hidden rounded-xl border border-line bg-panel transition hover:border-section-museum/50"
       >
         <ArtworkImage
           imageId={hall.coverImageId}

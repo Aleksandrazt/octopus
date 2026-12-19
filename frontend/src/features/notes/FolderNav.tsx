@@ -159,7 +159,7 @@ function PlaceLink({ icon, active, onClick, count, hint, dropTo, children }: Pla
         "flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
         FOCUS_RING,
         active ? "bg-raised text-ink" : "text-muted hover:bg-raised/60 hover:text-ink",
-        over && "bg-yellow-400/15 text-ink ring-1 ring-yellow-300/60",
+        over && "bg-section-notes/15 text-ink ring-1 ring-section-notes/60",
       )}
     >
       {icon}

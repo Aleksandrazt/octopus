@@ -69,7 +69,7 @@ function RecipeCard({ recipe }: { readonly recipe: Recipe }) {
     <li>
       <Link
         to={`/care/recipes/${recipe.id}`}
-        className="flex h-full flex-col gap-1 rounded-xl border border-line bg-panel p-4 transition hover:border-pink-300/50"
+        className="flex h-full flex-col gap-1 rounded-xl border border-line bg-panel p-4 transition hover:border-section-care/50"
       >
         <span className="font-semibold">{recipe.title}</span>
         <span className="flex items-center gap-2 text-sm text-muted">

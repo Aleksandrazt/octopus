@@ -77,7 +77,7 @@ export function VersionsTab({ publicationId, currentText, flush, changeText }: V
                   onClick={() => setSelectedId(version.id)}
                   className={cn(
                     "flex w-full flex-col rounded-md px-2 py-1.5 text-left text-sm hover:bg-raised",
-                    version.id === selected.id && "bg-amber-500/15",
+                    version.id === selected.id && "bg-section-notes/15",
                   )}
                 >
                   <span>{versionTitle(version)}</span>
@@ -89,12 +89,10 @@ export function VersionsTab({ publicationId, currentText, flush, changeText }: V
           <section aria-label="Сравнение с текущим текстом" className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-xs text-muted">
-                <span className="rounded bg-red-500/20 px-1 text-red-200 line-through">
+                <span className="rounded bg-danger/20 px-1 text-danger line-through">
                   было в версии
                 </span>{" "}
-                <span className="rounded bg-emerald-500/20 px-1 text-emerald-200">
-                  стало сейчас
-                </span>
+                <span className="rounded bg-success/20 px-1 text-success">стало сейчас</span>
               </p>
               <Button
                 className="ml-auto"
@@ -140,8 +138,8 @@ function DiffChunk({ part }: { readonly part: DiffPart }) {
     return <span>{part.value}</span>;
   }
   return part.kind === "added" ? (
-    <ins className="rounded bg-emerald-500/20 text-emerald-200 no-underline">{part.value}</ins>
+    <ins className="rounded bg-success/20 text-success no-underline">{part.value}</ins>
   ) : (
-    <del className="rounded bg-red-500/20 text-red-200">{part.value}</del>
+    <del className="rounded bg-danger/20 text-danger">{part.value}</del>
   );
 }

@@ -24,9 +24,7 @@ export function RatingPicker({ value, onChange, labelId }: RatingPickerProps) {
           onClick={() => onChange(value === rating ? null : rating)}
           className={cn(
             "inline-flex size-8 items-center justify-center rounded-md border border-line text-sm text-muted hover:text-ink",
-            value !== null &&
-              rating <= value &&
-              "border-amber-400/70 bg-amber-400/15 text-amber-100",
+            value !== null && rating <= value && "border-rating/70 bg-rating/15 text-rating",
           )}
         >
           {rating}

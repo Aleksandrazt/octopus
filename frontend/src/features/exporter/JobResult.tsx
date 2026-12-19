@@ -27,7 +27,7 @@ export function JobResult({ job, details = "open" }: JobResultProps) {
         </p>
       ) : null}
       {job.kind === "inspect" && job.manifest ? (
-        <p className="text-sm text-emerald-300">Архив цел, пароль подходит</p>
+        <p className="text-sm text-success">Архив цел, пароль подходит</p>
       ) : null}
       {job.manifest ? <ManifestTable manifest={job.manifest} /> : null}
       {job.report ? <ReportView report={job.report} details={details} /> : null}
@@ -52,7 +52,7 @@ export function JobResult({ job, details = "open" }: JobResultProps) {
 function DownloadLink({ name }: { readonly name: string }) {
   return (
     <a
-      className="inline-flex items-center gap-1 text-sky-300 hover:underline"
+      className="inline-flex items-center gap-1 text-info hover:underline"
       href={fileUrl(name)}
       download={name}
     >
@@ -180,7 +180,7 @@ function BlockReportItem({ block, dryRun }: BlockReportItemProps) {
         </p>
       ))}
       {block.warnings.map((warning) => (
-        <p key={warning} className="text-amber-300">
+        <p key={warning} className="text-warning">
           {warning}
         </p>
       ))}

@@ -68,13 +68,19 @@ describe("приложение", () => {
     expect(screen.queryByRole("dialog", { name: "Разделы" })).not.toBeInTheDocument();
   });
 
-  it("раскрывает список сервисов под индикатором Gateway", async () => {
+  it("показывает сервисы по кнопке внизу боковой панели", async () => {
     const { user } = renderApp("/");
     const sidebar = await screen.findByRole("complementary");
 
-    await user.click(await within(sidebar).findByText("Gateway подключён"));
+    await user.click(
+      await within(sidebar).findByRole("button", { name: "Сервисы: Gateway подключён" }),
+    );
 
-    expect(screen.getAllByText("credentials")[0]).toBeVisible();
+    const panel = await screen.findByRole("dialog", { name: "Состояние сервисов" });
+    expect(within(panel).getByText("Gateway подключён")).toBeVisible();
+    expect(within(panel).getByText("credentials")).toBeVisible();
+    // Всё работает — тревожной точки на кнопке нет
+    expect(screen.queryByTestId("services-alert")).toBeNull();
   });
 });
 
