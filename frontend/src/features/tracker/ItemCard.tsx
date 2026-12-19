@@ -128,9 +128,6 @@ export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
             ) : null}
           </p>
         ) : null}
-        {item.genres.length ? (
-          <p className="truncate text-xs text-section-tracker">{item.genres.join(", ")}</p>
-        ) : null}
         <div className="mt-auto flex items-center justify-end pt-1">
           {itemHref ? (
             <a

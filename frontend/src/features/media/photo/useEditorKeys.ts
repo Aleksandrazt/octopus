@@ -23,7 +23,11 @@ export function useEditorKeys(keys: EditorKeys) {
       c: () => void latest.current.copy(),
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLInputElement && event.target.type !== "range") {
+      // В полях ввода клавиши правят набранный текст, а не картинку
+      const typing =
+        event.target instanceof HTMLTextAreaElement ||
+        (event.target instanceof HTMLInputElement && event.target.type !== "range");
+      if (typing) {
         return;
       }
       if (event.key === COMPARE_KEY) {

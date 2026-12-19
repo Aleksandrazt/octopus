@@ -403,6 +403,39 @@ describe("публикации: вкладки и ошибки", () => {
     await waitFor(() => expect(stored(draft.id_)?.illustrations).toHaveLength(1));
   });
 
+  it("делает картинку обложкой публикации", async () => {
+    resetPublications([
+      {
+        ...draft,
+        illustrations: [
+          mockIllustration("Зона", 0),
+          mockIllustration("Комната", 1),
+          mockIllustration("Дождь", 2),
+        ],
+      },
+    ]);
+    const { user } = renderApp(`/publications/${draft.id_}`);
+    await user.click(await screen.findByRole("tab", { name: /Картинки/ }));
+    const first = screen.getByRole("listitem", { name: "Картинка 1" });
+    expect(within(first).getByText("Обложка")).toBeInTheDocument();
+    expect(
+      within(first).queryByRole("button", { name: "Сделать обложкой" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      within(screen.getByRole("listitem", { name: "Картинка 3" })).getByRole("button", {
+        name: "Сделать обложкой",
+      }),
+    );
+    await waitFor(() =>
+      expect(stored(draft.id_)?.illustrations.map((item) => item.caption)).toEqual([
+        "Дождь",
+        "Зона",
+        "Комната",
+      ]),
+    );
+  });
+
   it("правит, копирует и удаляет цитаты", async () => {
     resetPublications([
       {

@@ -1,15 +1,19 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Controller, useWatch, type UseFormRegister, type UseFormReturn } from "react-hook-form";
 
 import { Field, Input, Select, Textarea } from "@/components/ui/Field";
+import { SuggestInput } from "@/components/ui/SuggestInput";
 
-import { TRACK_STATUSES } from "./api";
+import { TRACK_STATUSES, type TitleKind } from "./api";
+import { useCreators } from "./hooks";
 import type { FormValues } from "./itemValues";
 import {
   CREATOR_LABELS,
   EPISODIC_KINDS,
+  GAME_PLATFORMS,
   KIND_LABELS,
   PROGRESS_LABELS,
+  sameCreatorKinds,
   type TrackerShelf,
 } from "./options";
 import { RatingPicker } from "./RatingPicker";
@@ -30,6 +34,7 @@ export function ItemFields({ shelf, form, images }: ItemFieldsProps) {
   } = form;
   const kind = useWatch({ control, name: "kind" });
   const status = useWatch({ control, name: "status" });
+  const platform = useWatch({ control, name: "platform" });
   const progressLabels = PROGRESS_LABELS[kind];
   const finished = status === "completed" || status === "dropped";
   // У того, что ещё не начато, нет ни прогресса, ни даты начала
@@ -82,7 +87,23 @@ export function ItemFields({ shelf, form, images }: ItemFieldsProps) {
       ) : null}
       <div className="grid gap-3 sm:grid-cols-[1fr_6rem]">
         <Field label={CREATOR_LABELS[kind]} error={errors.creator?.message}>
-          {(props) => <Input {...props} {...register("creator")} />}
+          {(props) => (
+            <Controller
+              control={control}
+              name="creator"
+              render={({ field }) => (
+                <CreatorInput
+                  {...props}
+                  kind={kind}
+                  ref={field.ref}
+                  name={field.name}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                />
+              )}
+            />
+          )}
         </Field>
         <Field label="Год" error={errors.year?.message}>
           {(props) => (
@@ -91,20 +112,22 @@ export function ItemFields({ shelf, form, images }: ItemFieldsProps) {
         </Field>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Жанры" hint="Через запятую">
-          {(props) => <Input {...props} {...register("genres")} placeholder="драма, фантастика" />}
-        </Field>
         {kind === "game" ? (
           <Field label="Платформа" error={errors.platform?.message}>
-            {(props) => <Input {...props} {...register("platform")} placeholder="PC, Switch" />}
+            {(props) => (
+              <Select {...props} {...register("platform")}>
+                <option value="">Не указана</option>
+                {platformChoices(platform).map((choice) => (
+                  <option key={choice} value={choice}>
+                    {choice}
+                  </option>
+                ))}
+              </Select>
+            )}
           </Field>
-        ) : (
-          <RecommendedField register={register} error={errors.recommendedBy?.message} />
-        )}
-      </div>
-      {kind === "game" ? (
+        ) : null}
         <RecommendedField register={register} error={errors.recommendedBy?.message} />
-      ) : null}
+      </div>
       {progressLabels && started ? (
         <div className="grid grid-cols-3 gap-3">
           {EPISODIC_KINDS.has(kind) ? (
@@ -136,11 +159,37 @@ export function ItemFields({ shelf, form, images }: ItemFieldsProps) {
         {(props) => <Input {...props} {...register("url")} type="url" placeholder="https://…" />}
       </Field>
       <Field label="Мысли и впечатления">
-        {(props) => <Textarea {...props} {...register("comment")} />}
+        {(props) => (
+          // Поле растёт по тексту, чтобы длинные мысли не прятались за прокруткой
+          <Textarea
+            {...props}
+            {...register("comment")}
+            className="field-sizing-content min-h-28 max-h-[60vh]"
+          />
+        )}
       </Field>
       {images}
     </>
   );
+}
+
+/**
+ * Платформы на выбор. Старые записи хранят платформу свободным текстом вроде «PC, Switch»:
+ * такое значение остаётся в списке, чтобы правка позиции его не стёрла
+ */
+function platformChoices(current: string): ReadonlyArray<string> {
+  const value = current.trim();
+  return value && !GAME_PLATFORMS.includes(value) ? [...GAME_PLATFORMS, value] : GAME_PLATFORMS;
+}
+
+type CreatorInputProps = Omit<ComponentProps<typeof SuggestInput>, "suggestions"> & {
+  readonly kind: TitleKind;
+};
+
+/** Автор с подсказками из уже записанных авторов той же роли: режиссёры, студии, авторы */
+function CreatorInput({ kind, ...props }: CreatorInputProps) {
+  const { data: creators = [] } = useCreators(sameCreatorKinds(kind));
+  return <SuggestInput {...props} suggestions={creators} />;
 }
 
 interface RecommendedFieldProps {

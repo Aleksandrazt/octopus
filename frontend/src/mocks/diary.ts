@@ -3,6 +3,7 @@ import { http, HttpResponse } from "msw";
 
 import { titleFromPattern } from "@/features/diary/templates";
 
+import { placed } from "./ordering";
 import { apiUrl } from "./url";
 
 /** Фото в формате ReadPhoto из services/diary/schema/entry.py */
@@ -595,7 +596,11 @@ export const diaryHandlers = [
     if (!found) {
       return notFound("Фотография не найдена");
     }
-    Object.assign(found.photo, await request.json());
+    const { position, ...changes } = (await request.json()) as Partial<MockPhoto>;
+    Object.assign(found.photo, changes);
+    if (position !== undefined) {
+      found.entry.photos = placed(found.entry.photos, found.photo, position);
+    }
     return ok();
   }),
   http.delete(url("/photos/:id"), ({ params }) => {

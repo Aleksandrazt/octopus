@@ -138,6 +138,12 @@ class Items(CrudStore[ItemData, CreateItem, UpdateItem, ItemFilter], Protocol):
         """
         ...
 
+    async def creators(self, kinds: Collection[TitleKind] | None) -> Sequence[str]:
+        """
+        Возвращает всех авторов позиций, частые первыми
+        """
+        ...
+
     async def set_diary_entry(self, item_id: UUID, entry_id: UUID | None) -> None:
         """
         Запоминает запись дневника о завершении позиции

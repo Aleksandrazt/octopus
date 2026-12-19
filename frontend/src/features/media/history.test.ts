@@ -38,6 +38,15 @@ describe("история правок", () => {
     expect(later.past).toEqual([0, 2]);
   });
 
+  it("склеивает медленное перетаскивание в один шаг, а новое — отдельно", () => {
+    const first = pushHistory(createHistory(0), 1, "drag-1", 1000, "gesture");
+    const slow = pushHistory(first, 2, "drag-1", 1000 + COALESCE_MS * 5, "gesture");
+    expect(slow.past).toEqual([0]);
+    expect(undoHistory(slow).present).toBe(0);
+    const next = pushHistory(slow, 3, "drag-2", 1000 + COALESCE_MS * 5 + 1, "gesture");
+    expect(next.past).toEqual([0, 2]);
+  });
+
   it("новая правка стирает отменённые шаги", () => {
     const history = undoHistory(pushHistory(createHistory(1), 2));
     expect(pushHistory(history, 5).future).toEqual([]);

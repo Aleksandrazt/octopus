@@ -3,12 +3,13 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
 import { Button, IconButton } from "@/components/ui/Button";
+import { CoverBadge, MakeCoverButton } from "@/components/ui/Cover";
 import { Confirm, Dialog } from "@/components/ui/Dialog";
 import { Field, Textarea } from "@/components/ui/Field";
 import { cn } from "@/lib/cn";
 
 import type { Photo } from "./api";
-import { useDeletePhoto, useUpdatePhoto } from "./hooks";
+import { useDeletePhoto, useMakePhotoCover, useUpdatePhoto } from "./hooks";
 import { MediaPreview } from "./MediaPreview";
 import { TagInput } from "./TagInput";
 
@@ -17,17 +18,21 @@ const TITLES = { photo: "Фото", video: "Видео" } as const;
 
 /**
  * Фото или видео записи с подписью и тегами; теги ведут в поиск по теме.
- * lockedReason запрещает удаление, например последнего видео в записи «Танцы»
+ * lockedReason запрещает удаление, например последнего видео в записи «Танцы».
+ * cover задают, когда в записи есть из чего выбирать обложку: true — это она
  */
 export function PhotoCard({
   photo,
   lockedReason,
+  cover,
 }: {
   readonly photo: Photo;
   readonly lockedReason?: string;
+  readonly cover?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const remove = useDeletePhoto();
+  const makeCover = useMakePhotoCover();
   const noun = NOUNS[photo.kind];
   const label = photo.caption ?? `${TITLES[photo.kind]} без подписи`;
 
@@ -41,7 +46,15 @@ export function PhotoCard({
       >
         <MediaPreview media={photo} alt={label} className="size-full" />
       </button>
+      {cover ? <CoverBadge /> : null}
       <span className="absolute top-1.5 right-1.5 flex gap-1 opacity-100 transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
+        {cover === false ? (
+          <MakeCoverButton
+            size="md"
+            disabled={makeCover.isPending}
+            onClick={() => makeCover.mutate(photo.id)}
+          />
+        ) : null}
         <IconButton
           label={`Изменить ${noun}`}
           className="bg-black/60 text-white"

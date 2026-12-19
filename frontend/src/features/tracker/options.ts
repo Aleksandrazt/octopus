@@ -2,7 +2,7 @@ import { BookOpen, Clapperboard, Gamepad2, ListVideo, type LucideIcon, Tv } from
 
 import { buttonClassName } from "@/components/ui/styles";
 
-import type { ItemSort, TitleKind, TrackStatus } from "./api";
+import { TITLE_KINDS, type ItemSort, type TitleKind, type TrackStatus } from "./api";
 
 /** Глаголы статусов раздела: «Хочу посмотреть», «Смотрю», «Посмотрела», «Бросила» */
 type StatusLabels = Readonly<Record<TrackStatus, string>>;
@@ -119,6 +119,26 @@ export const CREATOR_LABELS: Readonly<Record<TitleKind, string>> = {
   book: "Автор",
   playlist: "Канал",
 };
+
+/** Виды, у которых автор той же роли: режиссёры фильмов подсказываются и для сериалов */
+export function sameCreatorKinds(kind: TitleKind): TitleKind[] {
+  return TITLE_KINDS.filter((other) => CREATOR_LABELS[other] === CREATOR_LABELS[kind]);
+}
+
+/** Платформы игр для выбора: новая платформа — новая строка */
+export const GAME_PLATFORMS: ReadonlyArray<string> = [
+  "PC",
+  "PlayStation 5",
+  "PlayStation 4",
+  "Xbox Series X|S",
+  "Xbox One",
+  "Nintendo Switch 2",
+  "Nintendo Switch",
+  "Steam Deck",
+  "iOS",
+  "Android",
+  "VR",
+];
 
 /** Виды с сериями: у них есть сезон, серия и кнопка «+1 серия» */
 export const EPISODIC_KINDS: ReadonlySet<TitleKind> = new Set(["series", "anime", "cartoon"]);

@@ -24,6 +24,7 @@ from services.tracker.livelib import parse_read_shelf
 from services.tracker.media_keys import media_keys
 from services.tracker.schema.item import (
     CreateItem,
+    CreatorsQuery,
     ImageSlot,
     ImportedItem,
     ItemFilter,
@@ -189,6 +190,13 @@ class TrackerService[Session](
         if not books:
             raise NoBooksError
         return await self.import_items([book.to_item() for book in books])
+
+    async def creators(self, query: CreatorsQuery) -> list[str]:
+        """
+        Вернуть авторов для подсказок при вводе, частые первыми
+        """
+        async with self._stores() as stores:
+            return list(await stores.items.creators(query.kind))
 
     async def top_creators(self, query: TopCreatorsQuery) -> list[RankedCreator]:
         """

@@ -28,6 +28,19 @@ function keepOpen(event: Event) {
   event.preventDefault();
 }
 
+/** Раскрытый список внутри окна: поле с подсказками, выпадающее меню */
+const EXPANDED_POPUP = '[aria-expanded="true"]';
+
+/**
+ * Esc в раскрытом списке закрывает только список. Radix ловит Esc на документе
+ * раньше самого поля, поэтому окно уступает ему здесь, а список закрывает поле
+ */
+function yieldEscapeToPopup(event: KeyboardEvent) {
+  if (event.target instanceof Element && event.target.closest(EXPANDED_POPUP)) {
+    event.preventDefault();
+  }
+}
+
 /**
  * Модальное окно на Radix: фокус, Esc и блокировку прокрутки берёт на себя библиотека.
  * По умолчанию клик мимо окна его не закрывает, закрывают крестик, «Отмена» и Esc
@@ -49,6 +62,7 @@ export function Dialog({
         <RadixDialog.Content
           className={`${CONTENT} ${wide ? "w-[min(1200px,96vw)]" : "w-[min(560px,92vw)]"}`}
           onInteractOutside={closeOnOutsideClick ? undefined : keepOpen}
+          onEscapeKeyDown={yieldEscapeToPopup}
           // Без описания окну не на что ссылаться: пустая ссылка путает экранного диктора
           {...(description ? {} : { "aria-describedby": undefined })}
         >
