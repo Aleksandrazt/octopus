@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, ImagePlus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { buttonClassName } from "@/components/ui";
+import { buttonClassName, ImageLink } from "@/components/ui";
 import { IconButton } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
@@ -114,12 +114,14 @@ function IllustrationCard({
       aria-label={name}
       className="flex flex-col gap-1.5 rounded-xl border border-line bg-panel p-2"
     >
-      <img
-        src={illustrationSrc(illustration)}
-        alt={illustration.caption ?? name}
-        className="aspect-video w-full rounded-lg bg-raised object-cover"
-        loading="lazy"
-      />
+      <ImageLink href={illustrationSrc(illustration)} className="rounded-lg">
+        <img
+          src={illustrationSrc(illustration)}
+          alt={illustration.caption ?? name}
+          className="aspect-video w-full rounded-lg bg-raised object-cover"
+          loading="lazy"
+        />
+      </ImageLink>
       <Input
         aria-label={`Подпись: ${name}`}
         placeholder="Подпись"

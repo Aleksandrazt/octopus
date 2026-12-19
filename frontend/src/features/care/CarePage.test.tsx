@@ -38,7 +38,7 @@ describe("здоровье и уход", () => {
     const dialog = await screen.findByRole("dialog", { name: "Уход: Пт, вечер" });
     await user.click(within(dialog).getByRole("button", { name: "Удалить шаг 3" }));
     await user.click(within(dialog).getByRole("button", { name: "Добавить шаг" }));
-    await user.type(within(dialog).getByRole("textbox", { name: "Шаг 5" }), "маска");
+    await user.type(within(dialog).getByRole("combobox", { name: "Шаг 5" }), "маска");
     await user.click(within(dialog).getByRole("button", { name: "Выделить шаг 5" }));
     await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
 

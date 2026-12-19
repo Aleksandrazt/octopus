@@ -1,10 +1,10 @@
 import { ImagePlus, Star, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 
-import { buttonClassName, IconButton } from "@/components/ui";
+import { buttonClassName, IconButton, ImageLink } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-import type { Work, WorkImage } from "./api";
+import { imageSrc, type Work, type WorkImage } from "./api";
 import { ArtworkImage } from "./Artwork";
 import { useAddImages, useDeleteImage, useMakeCover } from "./hooks";
 
@@ -12,15 +12,19 @@ import { useAddImages, useDeleteImage, useMakeCover } from "./hooks";
 export function Gallery({ work }: { readonly work: Work }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = work.images.find((image) => image.id === selectedId) ?? work.images[0];
+  const shown = (
+    <ArtworkImage
+      imageId={selected?.id ?? null}
+      alt={selected?.caption ?? work.title}
+      fit="contain"
+      className="max-h-[70vh] min-h-64 w-full"
+    />
+  );
   return (
     <section aria-label="Изображения" className="flex flex-col gap-3">
       <figure className="rounded-xl border border-line bg-black/40 p-4">
-        <ArtworkImage
-          imageId={selected?.id ?? null}
-          alt={selected?.caption ?? work.title}
-          fit="contain"
-          className="max-h-[70vh] min-h-64 w-full"
-        />
+        {/* Изображение открывается отдельно во весь размер; пустая рамка — нет */}
+        {selected ? <ImageLink href={imageSrc(selected.id)}>{shown}</ImageLink> : shown}
         {selected?.caption ? (
           <figcaption className="mt-2 text-center text-sm text-muted">
             {selected.caption}

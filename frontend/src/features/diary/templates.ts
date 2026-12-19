@@ -333,6 +333,29 @@ function presetRows(field: TemplateField, previous: ListRow[]): RowInput[] {
   });
 }
 
+/**
+ * Знакомые названия строк списка, например упражнения тренировки: сначала из плана,
+ * затем из прошлых записей от новых к старым. Повторы с другим регистром не дублируются
+ */
+export function knownNames(field: TemplateField, entries: ReadonlyArray<Entry>): string[] {
+  const name = nameColumn(field);
+  if (!name) {
+    return [];
+  }
+  const recorded = [...entries].reverse().flatMap((entry) => {
+    const rows = entry.values[field.id];
+    return Array.isArray(rows) ? rows : [];
+  });
+  const names = new Map<string, string>();
+  for (const row of [...(field.preset ?? []), ...recorded]) {
+    const title = row[name.id];
+    if (typeof title === "string" && title.trim() && !names.has(nameKey(title))) {
+      names.set(nameKey(title), title.trim());
+    }
+  }
+  return [...names.values()];
+}
+
 /** Значения новой записи: у списков с планом — его строки, остальные поля пусты */
 export function presetInputs(template: Template, previous?: Entry): FieldInputs {
   return Object.fromEntries(

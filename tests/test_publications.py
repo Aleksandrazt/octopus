@@ -222,6 +222,38 @@ async def test_plan_is_kept_apart_from_text(harness):
 
 
 @pytest.mark.anyio
+async def test_plan_points_are_appended_without_losing_parallel_ones(harness):
+    """
+    Пункты из бота дописываются в конец плана и не затирают друг друга
+    """
+    client = harness.client
+    publication_id = await create_publication(client, plan=[{"text": "Год", "done": True}])
+    url = f"/publications/{publication_id}"
+    try:
+        responses = await asyncio.gather(
+            *(client.post(f"{url}/plan", json={"text": f" Пункт {index} "}) for index in range(5))
+        )
+        assert all(response.status_code == 201 for response in responses)
+        assert sorted(response.json()["position"] for response in responses) == [1, 2, 3, 4, 5]
+        plan = (await client.get(url)).json()["plan"]
+        assert plan[0] == {"text": "Год", "done": True}
+        assert sorted(point["text"] for point in plan[1:]) == [f"Пункт {i}" for i in range(5)]
+        assert all(point["done"] is False for point in plan[1:])
+
+        assert (await client.post(f"{url}/plan", json={"text": "  "})).status_code == 422
+        missing = await client.post(f"/publications/{uuid4()}/plan", json={"text": "x"})
+        assert missing.status_code == 404
+
+        full = [{"text": str(index)} for index in range(200)]
+        assert (await client.patch(url, json={"plan": full})).status_code == 200
+        overflow = await client.post(f"{url}/plan", json={"text": "лишний"})
+        assert overflow.status_code == 409
+        assert len((await client.get(url)).json()["plan"]) == 200
+    finally:
+        await client.post("/publications/bulk-delete", json=[publication_id])
+
+
+@pytest.mark.anyio
 async def test_posts_and_fiction_are_listed_apart(harness):
     """
     Разделять посты для канала и художественные тексты в списке и менять вид

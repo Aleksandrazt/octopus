@@ -1,9 +1,12 @@
+import { useMemo } from "react";
+
 import { Field, Input } from "@/components/ui/Field";
 import { cn } from "@/lib/cn";
 
 import type { Template } from "./api";
+import { useTemplateEntries } from "./hooks";
 import { ListInput } from "./ListInput";
-import { labelWithUnit, type FieldInputs } from "./templates";
+import { knownNames, labelWithUnit, type FieldInputs } from "./templates";
 
 /** Поля шаблона: числа с единицей в подписи, текст, выбор варианта и списки строк */
 export function TemplateInputs({
@@ -18,6 +21,19 @@ export function TemplateInputs({
   readonly errors: Readonly<Record<string, string>>;
   readonly onInput: (id: string, value: FieldInputs[string]) => void;
 }) {
+  // Прошлые записи нужны только спискам: из них подсказываются знакомые названия
+  const hasList = template.fields.some(({ kind }) => kind === "list");
+  const { data: entries } = useTemplateEntries(hasList ? template.id : undefined);
+  // Подсказки по id поля-списка: пересчитываются при новых записях, а не на каждый ввод
+  const names = useMemo(
+    () =>
+      Object.fromEntries(
+        template.fields
+          .filter(({ kind }) => kind === "list")
+          .map((field) => [field.id, knownNames(field, entries ?? [])]),
+      ),
+    [template, entries],
+  );
   return (
     <fieldset className="grid grid-cols-2 gap-3 rounded-lg border border-line p-3 sm:grid-cols-3">
       <legend className="px-1 text-xs font-medium text-muted">{template.name}</legend>
@@ -30,6 +46,7 @@ export function TemplateInputs({
               field={field}
               rows={typeof input === "string" || !input ? [] : input}
               errors={errors}
+              names={names[field.id]}
               onRows={(rows) => onInput(field.id, rows)}
             />
           );

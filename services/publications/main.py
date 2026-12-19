@@ -32,7 +32,7 @@ from services.common.constant.enums import Service
 from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
-from services.common.db.errors import integrity_error_response
+from services.common.db.errors import handle_unavailable_database, integrity_error_response
 from services.common.dependencies import state_dependency
 from services.common.diary.client import (
     DIARY_HTTP_TIMEOUT,
@@ -74,10 +74,12 @@ from services.publications.db.repository import (
 from services.publications.publication_policy import PublicationConflictError
 from services.publications.publish_service import DiaryDisabledError, PublishService
 from services.publications.schema.publication import (
+    AddedPlanPoint,
     Caption,
     CreatePublication,
     CreateQuote,
     ForgottenDiaryEntries,
+    PlanPoint,
     PublicationFeatures,
     PublicationListQuery,
     PublicationPage,
@@ -93,6 +95,7 @@ from services.publications.schema.publication import (
 )
 from services.publications.service import (
     NewIllustration,
+    PlanFullError,
     PublicationNotFoundError,
     PublicationService,
 )
@@ -279,6 +282,16 @@ async def add_quote(
     return CreatedRecord(id=await service.add_quote(publication_id, record))
 
 
+@router.post("/{publication_id}/plan", status_code=HTTPStatus.CREATED)
+async def add_plan_point(
+    publication_id: UUID, point: PlanPoint, service: PublicationDependency
+) -> AddedPlanPoint:
+    """
+    Дописать пункт в конец плана, не трогая остальные
+    """
+    return AddedPlanPoint(position=await service.add_plan_point(publication_id, point))
+
+
 @router.patch("/quotes/{quote_id}")
 async def update_quote(
     quote_id: UUID, record: UpdateQuote, service: PublicationDependency
@@ -362,6 +375,7 @@ async def validation_error_response(request: Request, error: Exception) -> Respo
 ERROR_STATUSES: Final = {
     PublicationNotFoundError: HTTPStatus.NOT_FOUND,
     PublicationConflictError: HTTPStatus.CONFLICT,
+    PlanFullError: HTTPStatus.CONFLICT,
     DiaryDisabledError: HTTPStatus.SERVICE_UNAVAILABLE,
 }
 
@@ -373,6 +387,7 @@ app.add_exception_handler(UploadError, upload_error_response)
 app.add_exception_handler(IntegrationError, integration_error_response)
 for error, status in ERROR_STATUSES.items():
     app.add_exception_handler(error, error_response(status))
+handle_unavailable_database(app)
 install_monitoring(app, Service.PUBLICATIONS)
 app.include_router(health_router(Service.PUBLICATIONS))
 app.include_router(achievements_router())

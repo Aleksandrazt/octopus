@@ -20,6 +20,7 @@ export {
   type ControlProps,
 } from "./Field";
 export { DropHint, FileDropZone } from "./FileDropZone";
+export { ImageLink } from "./ImageLink";
 export { InlineNotice, StatePanel } from "./Notice";
 export { HeaderTabs, PageHeader, SectionHeader, type HeaderTab } from "./PageHeader";
 export { QuoteList, type QuoteDraft, type QuoteItem } from "./QuoteList";

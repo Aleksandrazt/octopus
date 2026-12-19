@@ -20,7 +20,7 @@ from services.common.constant.enums import Service
 from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
-from services.common.db.errors import integrity_error_response
+from services.common.db.errors import handle_unavailable_database, integrity_error_response
 from services.common.dependencies import state_dependency
 from services.common.errors import bad_request_response
 from services.common.health import health_router
@@ -228,6 +228,7 @@ async def value_for_service(
 app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
+handle_unavailable_database(app)
 app.add_exception_handler(KindValueError, error_response(HTTPStatus.UNPROCESSABLE_ENTITY))
 app.add_exception_handler(TransferFileError, error_response(HTTPStatus.UNPROCESSABLE_ENTITY))
 install_monitoring(app, Service.CREDENTIALS)

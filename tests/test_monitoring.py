@@ -16,7 +16,7 @@ from services.common.monitoring import (
     ServiceJournal,
     install_monitoring,
 )
-from services.common.monitoring.journal import JournalHandler, percentile
+from services.common.monitoring.journal import JournalHandler, percentile, status_level
 from services.common.monitoring.process import read_memory
 from services.gateway.dependencies import GatewayDependencies
 from services.gateway.main import app as gateway_app
@@ -62,7 +62,7 @@ def test_snapshot_counts_requests_and_timing_window():
     moments.append(NOW + timedelta(minutes=10))
     for duration in (10, 20, 30):
         journal.request("GET", "/fresh", 200, duration)
-    journal.request("GET", "/fail", 503, 40)
+    journal.request("GET", "/fail", 500, 40)
     journal.event(LogLevel.WARNING, "Медленный ответ")
 
     snapshot = journal.snapshot()
@@ -223,3 +223,14 @@ async def test_gateway_collects_snapshots_and_forwards_log(gateway_client):
     assert dict(forwarded.params) == {"level": "error", "query": "папка"}
     assert own.status_code == 200 and isinstance(own.json(), list)
     assert unknown.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("status", "level"),
+    [(200, LogLevel.INFO), (404, LogLevel.WARNING), (503, LogLevel.WARNING), (500, LogLevel.ERROR)],
+)
+def test_service_unavailable_is_warning(status, level):
+    """
+    503 — временная недоступность (база перезапускается), а не сбой сервиса
+    """
+    assert status_level(status) == level

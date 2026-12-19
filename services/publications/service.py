@@ -28,9 +28,11 @@ from services.publications.contracts import (
 from services.publications.enums import VersionSource
 from services.publications.publication_policy import needs_snapshot
 from services.publications.schema.publication import (
+    PLAN_POINTS_LIMIT,
     CreatePublication,
     CreateQuote,
     IllustrationSlot,
+    PlanPoint,
     PublicationFilter,
     QuoteSlot,
     StoredVersion,
@@ -50,6 +52,18 @@ class PublicationNotFoundError(LookupError):
         Текст ответа API без внутренних идентификаторов
         """
         return "Публикация не найдена"
+
+
+class PlanFullError(ValueError):
+    """
+    В плане публикации уже предельное число пунктов
+    """
+
+    def __str__(self) -> str:
+        """
+        Текст ответа API
+        """
+        return f"В плане уже {PLAN_POINTS_LIMIT} пунктов"
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,6 +276,21 @@ class PublicationService[Session](
                 )
             )
             return quote.id_
+
+    async def add_plan_point(self, publication_id: UUID, point: PlanPoint) -> int:
+        """
+        Дописать пункт в конец плана и вернуть его номер с нуля
+
+        Публикация блокируется до записи: пункт из бота и правка плана в Web UI
+        не затирают друг друга.
+        """
+        async with self._stores() as stores:
+            publication = await locked_publication(stores, publication_id)
+            plan = [PlanPoint.model_validate(stored) for stored in publication.plan]
+            if len(plan) >= PLAN_POINTS_LIMIT:
+                raise PlanFullError
+            await stores.publications.update(publication_id, UpdatePublication(plan=[*plan, point]))
+            return len(plan)
 
     async def update_quote(self, quote_id: UUID, record: UpdateQuote) -> bool:
         """

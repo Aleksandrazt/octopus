@@ -156,3 +156,18 @@ func decode(t *testing.T, body []byte, target any) {
 		t.Fatalf("decode %s: %v", body, err)
 	}
 }
+
+// TestServiceUnavailableIsWarning проверяет, что 503 — предупреждение, а 500 — ошибка
+func TestServiceUnavailableIsWarning(t *testing.T) {
+	cases := map[int]Level{
+		http.StatusOK:                  LevelInfo,
+		http.StatusNotFound:            LevelWarning,
+		http.StatusServiceUnavailable:  LevelWarning,
+		http.StatusInternalServerError: LevelError,
+	}
+	for status, want := range cases {
+		if got := statusLevel(status); got != want {
+			t.Errorf("statusLevel(%d) = %q, want %q", status, got, want)
+		}
+	}
+}

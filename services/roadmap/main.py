@@ -16,6 +16,7 @@ from services.common.achievements.routes import achievements_router, provide_boa
 from services.common.constant.enums import Service
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
+from services.common.db.errors import handle_unavailable_database
 from services.common.dependencies import state_dependency
 from services.common.file_responses import image_response
 from services.common.files import LocalFileStorage, UploadError
@@ -145,6 +146,7 @@ app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(UploadError, upload_error_response)
 app.add_exception_handler(TaskNotFoundError, error_response(HTTPStatus.NOT_FOUND, TASK_NOT_FOUND))
 app.add_exception_handler(TooManyImagesError, error_response(HTTPStatus.CONFLICT, TOO_MANY_IMAGES))
+handle_unavailable_database(app)
 install_monitoring(app, Service.ROADMAP)
 app.include_router(health_router(Service.ROADMAP))
 app.include_router(achievements_router())

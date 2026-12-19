@@ -102,6 +102,10 @@ class CredentialsSecrets:
             return None
         if response.status_code in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
             raise IntegrationNotConfigured(f"Credentials не выдал секрет {key}")
+        if response.is_server_error:
+            # Например, Credentials перезапускается вместе с Postgres: это недоступность,
+            # и цепочка источников возьмёт значение из окружения
+            raise SecretSourceUnavailable("Credentials временно не отвечает")
         if response.is_error:
             raise IntegrationRejected("Credentials вернул ошибку")
         body = response.json()

@@ -7,6 +7,7 @@ import threading
 from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 from typing import Final, override
 
 from services.common.monitoring.process import CpuMeter, read_memory
@@ -39,9 +40,9 @@ OWN_LOGGERS: Final = "services"
 
 def status_level(status: int) -> LogLevel:
     """
-    Важность запроса по коду ответа
+    Важность запроса по коду ответа; 503 — временная недоступность, а не сбой сервиса
     """
-    if status >= ERROR_STATUS:
+    if status >= ERROR_STATUS and status != HTTPStatus.SERVICE_UNAVAILABLE:
         return LogLevel.ERROR
     return LogLevel.WARNING if status >= WARNING_STATUS else LogLevel.INFO
 

@@ -16,7 +16,7 @@ from services.common.constant.enums import Service
 from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
-from services.common.db.errors import integrity_error_response
+from services.common.db.errors import handle_unavailable_database, integrity_error_response
 from services.common.dependencies import state_dependency
 from services.common.errors import bad_request_response
 from services.common.health import health_router
@@ -89,6 +89,7 @@ async def totals(
 app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
+handle_unavailable_database(app)
 install_monitoring(app, Service.WISHLIST)
 app.include_router(health_router(Service.WISHLIST))
 app.include_router(achievements_router())

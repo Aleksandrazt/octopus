@@ -3,6 +3,7 @@
 """
 
 import json
+import logging
 from base64 import b64decode, urlsafe_b64encode
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -15,7 +16,9 @@ from sqlalchemy import create_engine, text
 
 from services.common.constant.enums import Service
 from services.common.db.config import database_url
+from services.common.db.errors import DATABASE_UNAVAILABLE
 from services.common.db.search import contains_pattern
+from services.common.monitoring.schema import LogLevel, LogQuery
 from services.credentials.access_journal import PRUNE_INTERVAL_SECONDS, AccessJournal, AccessRecord
 from services.credentials.access_policy import GATEWAY_SERVICE, ServiceAccess
 from services.credentials.cipher import CipherError, ReloadingCipher, SecretCipher
@@ -800,3 +803,34 @@ async def test_access_journal_persists_grants_and_refusals(client, cleanup):
         ("service_value", "granted", "publications"),
         ("service_value", "denied", "gateway"),
     ]
+
+
+@pytest.mark.anyio
+async def test_unreachable_database_is_temporary_unavailability(monkeypatch, caplog):
+    """
+    Пока Postgres перезапускается, Credentials отвечает 503 и пишет предупреждение, а не
+    ошибку с трассировкой: сервисы берут значение из окружения и повторяют запрос позже
+    """
+    monkeypatch.setenv("CREDENTIALS_KEYS", f"k1:{NEW_KEY}")
+    monkeypatch.setenv("SERVICE_TOKENS", f"publications:{TOKEN},gateway:{GATEWAY_TOKEN}")
+    # Имя, которое не разрешается: как контейнер postgres, пока его пересоздают
+    for name, value in {
+        "DB_HOST": "postgres.invalid",
+        "DB_NAME": "octopus",
+        "DB_USER": "octopus",
+        "DB_PASSWORD": "octopus",
+    }.items():
+        monkeypatch.setenv(name, value)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        with caplog.at_level(logging.WARNING):
+            answer = await client.get(
+                "/internal/secrets/telegram.bot_token",
+                headers={"Authorization": f"Bearer {TOKEN}"},
+            )
+        journal = app.state.journal_monitor.entries(LogQuery(level=LogLevel.ERROR))
+    assert (answer.status_code, answer.json()) == (503, {"detail": DATABASE_UNAVAILABLE})
+    assert journal == []
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]

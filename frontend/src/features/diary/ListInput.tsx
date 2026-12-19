@@ -6,10 +6,20 @@ import { Input, Select } from "@/components/ui/Field";
 import { cn } from "@/lib/cn";
 
 import type { Column, TemplateField } from "./api";
-import { cellKey, groupColumn, labelWithUnit, rowGroups, type RowInput } from "./templates";
+import {
+  cellKey,
+  groupColumn,
+  labelWithUnit,
+  nameColumn,
+  rowGroups,
+  type RowInput,
+} from "./templates";
 
 /** Ячейки без ошибок */
 const NO_ERRORS: Readonly<Record<string, string>> = {};
+
+/** Список без подсказок названий */
+const NO_NAMES: ReadonlyArray<string> = [];
 
 /** Подпись строки без группы в списке с группами */
 const NO_GROUP = "Без группы";
@@ -20,6 +30,7 @@ function CellInput({
   label,
   value,
   error,
+  list,
   onChange,
 }: {
   readonly column: Column;
@@ -27,6 +38,8 @@ function CellInput({
   readonly value: string;
   /** Текст ошибки ячейки: ячейка краснеет, текст стоит под ней */
   readonly error: string | undefined;
+  /** id подсказок для текстовой ячейки, например знакомых упражнений */
+  readonly list?: string;
   readonly onChange: (value: string) => void;
 }) {
   const errorId = useId();
@@ -56,6 +69,7 @@ function CellInput({
         value={value}
         inputMode={column.kind === "number" ? "decimal" : undefined}
         maxLength={column.kind === "number" ? 20 : 2000}
+        list={list}
         onChange={(event) => onChange(event.target.value)}
       />
       {message}
@@ -127,14 +141,18 @@ export function ListInput({
   field,
   rows,
   errors = NO_ERRORS,
+  names = NO_NAMES,
   onRows,
 }: {
   readonly field: TemplateField;
   readonly rows: ReadonlyArray<RowInput>;
   /** Текст ошибки по ключу ячейки (cellKey) */
   readonly errors?: Readonly<Record<string, string>>;
+  /** Знакомые названия строк, например упражнения из плана и прошлых тренировок */
+  readonly names?: ReadonlyArray<string>;
   readonly onRows: (rows: RowInput[]) => void;
 }) {
+  const namesId = useId();
   const group = groupColumn(field);
   // В списке без групп пустая строка в конце не нужна: новую добавляет кнопка
   const shown = rows.length || group ? rows : [{}];
@@ -168,6 +186,7 @@ export function ListInput({
               rowKeys={keys}
               indices={indices}
               errors={errors}
+              names={names.length ? namesId : undefined}
               onCell={changeCell}
               onRemove={remove}
             />
@@ -184,6 +203,14 @@ export function ListInput({
           </section>
         ),
       )}
+      {/* Название выбирается из знакомых или вводится заново */}
+      {names.length ? (
+        <datalist id={namesId}>
+          {names.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+      ) : null}
       {group ? null : (
         <Button className="w-fit" onClick={() => onRows([...shown, {}])}>
           <Plus className="size-4" />
@@ -232,6 +259,7 @@ function RowsTable({
   rowKeys,
   indices,
   errors,
+  names,
   onCell,
   onRemove,
 }: {
@@ -245,10 +273,13 @@ function RowsTable({
   readonly rowKeys: ReadonlyArray<string>;
   readonly indices: ReadonlyArray<number>;
   readonly errors: Readonly<Record<string, string>>;
+  /** id подсказок для колонки названия */
+  readonly names: string | undefined;
   readonly onCell: (index: number, column: string, value: string) => void;
   readonly onRemove: (index: number) => void;
 }) {
   const columns = (field.columns ?? []).filter(({ id }) => id !== hidden);
+  const name = nameColumn(field);
   if (!indices.length) {
     return null;
   }
@@ -290,6 +321,7 @@ function RowsTable({
                   label={`${column.label}, ${label}`}
                   value={rows[index]?.[column.id] ?? ""}
                   error={errors[cellKey(field.id, index, column.id)]}
+                  list={column.id === name?.id ? names : undefined}
                   onChange={(value) => onCell(index, column.id, value)}
                 />
               </label>
