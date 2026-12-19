@@ -16,6 +16,14 @@ registerSlotFill(
   })),
 );
 
+// Ачивки: вкладка дневника
+registerSlotFill(
+  "diaryAchievements",
+  lazy(async () => ({
+    default: (await import("@/features/achievements/AchievementsPanel")).AchievementsPanel,
+  })),
+);
+
 // Публикации: изображения работы музея в картинки публикации
 registerSlotFill(
   "museumWorkActions",

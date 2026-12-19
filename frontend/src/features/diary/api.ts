@@ -87,6 +87,8 @@ const templateSchema = z
     name: z.string(),
     fields: z.array(templateFieldSchema),
     show_in_memories: z.boolean(),
+    // Служебный тип, например «Ачивка»: его записи пишут другие сервисы, это не активность
+    counts_as_activity: z.boolean().default(true),
     required_media: z.enum(REQUIRED_MEDIA).nullable(),
     display: z.enum(DISPLAYS),
     // Шаблон заголовка, например «Замер от {дата}»; без него заголовок вводится вручную
@@ -95,10 +97,19 @@ const templateSchema = z
     follow_up_template_id: z.uuid().nullable().default(null),
   })
   .transform(
-    ({ id_, show_in_memories, required_media, title_pattern, follow_up_template_id, ...rest }) => ({
+    ({
+      id_,
+      show_in_memories,
+      counts_as_activity,
+      required_media,
+      title_pattern,
+      follow_up_template_id,
+      ...rest
+    }) => ({
       ...rest,
       id: id_,
       showInMemories: show_in_memories,
+      countsAsActivity: counts_as_activity,
       requiredMedia: required_media,
       titlePattern: title_pattern,
       followUpTemplateId: follow_up_template_id,

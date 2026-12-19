@@ -34,6 +34,8 @@ type NoSlotProps = Readonly<Record<never, never>>;
 export interface SlotContracts {
   /** Боковая колонка календаря дневника, между цитатой и «В этот день» */
   readonly diaryCalendarAside: NoSlotProps;
+  /** Вкладка «Ачивки» дневника */
+  readonly diaryAchievements: NoSlotProps;
   /** Кнопки в шапке дня плана */
   readonly plannerDayActions: { readonly day: string };
   /** Кнопки в форме позиции трекера */
@@ -55,6 +57,7 @@ type SlotFills = { readonly [N in SlotName]: Array<SlotFill<N>> };
 function emptyFills(): SlotFills {
   return {
     diaryCalendarAside: [],
+    diaryAchievements: [],
     plannerDayActions: [],
     trackerItemActions: [],
     museumWorkActions: [],

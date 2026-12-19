@@ -67,6 +67,7 @@ Git, перезапись `.env`, восстановление копии) тр�
 | [tracker](services/tracker.md) | FastAPI, ffmpeg | Трекер и медиатека |
 | [wishlist](services/wishlist.md) | FastAPI | Покупки |
 | [roadmap](services/roadmap.md) | FastAPI | Планы и баги по сервисам |
+| [achievements](services/achievements.md) | FastAPI | Ачивки разделов, записи о них в дневник |
 | [telegram](services/telegram.md), `telegram-watch` | FastAPI | Бот и просмотр больших файлов по ссылке |
 | [exporter](services/exporter.md) | FastAPI, CLI | Перенос данных и установщик |
 | [backup](services/backup.md) | CLI, `pg_dump` | Резервные копии (профиль `tools`) |
@@ -82,7 +83,7 @@ Git, перезапись `.env`, восстановление копии) тр�
 
 Стенд делится на ядро (Gateway, Web UI, Exporter) и блоки, которые ставятся по выбору: Credentials,
 Разработка (Development, Workflow, Task Manager, Execution Worker), Дневник, Трекер, Публикации,
-План дня, Покупки, Заметки, Музей, Уход, Командный центр, Telegram. Каталог —
+План дня, Покупки, Заметки, Музей, Уход, Командный центр, Ачивки, Telegram. Каталог —
 `scripts/windows/blocks.json`. Выбор хранится в `OCTOPUS_BLOCKS`; `start-octopus.ps1` пишет в
 `.env.blocks` пустые адреса невыбранных блоков, и Compose подключает этот файл к сервисам после их
 `.env.example`, поэтому связи с неустановленными разделами выключаются.
@@ -99,6 +100,8 @@ telegram ──► planner, tracker, notes, wishlist, diary, roadmap, museum, ca
 tracker ──► diary (записи), publications (заготовки)
 notes ──► publications (заготовки)
 publications ──► diary (запись выложенного поста)
+achievements ──► diary, tracker, notes, publications, planner, museum, care, wishlist,
+                 roadmap (прогресс ачивок); diary (запись о полученной ачивке)
 development ──► credentials (вебхук); Битрикс24
 workflow ──► redis ──► task-manager ──► execution-worker ──► development (проекты),
                                                             credentials (наборы env)

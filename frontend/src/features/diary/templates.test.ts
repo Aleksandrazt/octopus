@@ -10,6 +10,7 @@ import {
   quoteOf,
   rowGroups,
   sameInputs,
+  serviceEntriesLast,
   titleFieldIds,
   titleFromPattern,
   titleMode,
@@ -231,5 +232,24 @@ describe("заголовок по типу записи", () => {
     expect(titleMode(template([weight]))).toBe("manual");
     expect(titleMode(template([note], "quote"))).toBe("none");
     expect(titleMode({ ...template([weight]), titlePattern: "{дата}" })).toBe("pattern");
+  });
+});
+
+describe("служебные записи", () => {
+  it("уходят в конец дня, порядок внутри групп прежний", () => {
+    const own = template([]);
+    const award = { ...template([]), id: "award", countsAsActivity: false };
+    const day = [
+      { id: "a1", templateId: "award" },
+      { id: "mine", templateId: null },
+      { id: "a2", templateId: "award" },
+      { id: "typed", templateId: own.id },
+    ];
+    expect(serviceEntriesLast(day, [own, award]).map(({ id }) => id)).toEqual([
+      "mine",
+      "typed",
+      "a1",
+      "a2",
+    ]);
   });
 });

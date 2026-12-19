@@ -54,6 +54,7 @@ export interface MockTemplate {
   name: string;
   fields: MockField[];
   show_in_memories: boolean;
+  counts_as_activity: boolean;
   required_media: "photo" | "video" | null;
   display: "default" | "quote";
   title_pattern: string | null;
@@ -69,6 +70,7 @@ export function mockTemplate(
   return {
     id_: crypto.randomUUID(),
     show_in_memories: false,
+    counts_as_activity: true,
     required_media: null,
     display: "default",
     title_pattern: null,
@@ -363,6 +365,7 @@ function withTitle(entry: MockEntry): MockEntry {
         preset: preset ?? null,
       })),
       showInMemories: template.show_in_memories,
+      countsAsActivity: template.counts_as_activity,
       requiredMedia: template.required_media,
       display: template.display,
       titlePattern: template.title_pattern,

@@ -1,3 +1,4 @@
+import { achievementsHandlers } from "./achievements";
 import { credentialsHandlers } from "./credentials";
 import { developmentExtraHandlers, developmentHandlers } from "./development";
 import { diaryHandlers } from "./diary";
@@ -33,4 +34,5 @@ export const handlers = [
   ...plannerHandlers,
   ...telegramHandlers,
   ...exporterHandlers,
+  ...achievementsHandlers,
 ];

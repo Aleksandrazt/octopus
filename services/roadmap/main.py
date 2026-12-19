@@ -11,6 +11,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, FastAPI, File, UploadFile
 from fastapi.responses import FileResponse
 
+from services.common.achievements.board import AchievementBoard
+from services.common.achievements.routes import achievements_router, provide_board
 from services.common.constant.enums import Service
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
@@ -23,7 +25,9 @@ from services.common.responses import error_response, not_found, ok
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord
 from services.common.uploads import upload_chunks, upload_error_response
+from services.roadmap.achievements import ACHIEVEMENTS
 from services.roadmap.config import RoadmapConfig
+from services.roadmap.db.achievement_metrics import METRICS as ACHIEVEMENT_METRICS
 from services.roadmap.db.repository import roadmap_stores
 from services.roadmap.limits import MAX_IMAGES_PER_TASK
 from services.roadmap.schema import CreateTask, Roadmap, RoadmapExport, UpdateTask
@@ -41,6 +45,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
     config = RoadmapConfig.from_env()
     engine = DatabaseEngine(database_url())
+    provide_board(app, AchievementBoard(engine, ACHIEVEMENTS, ACHIEVEMENT_METRICS))
     files = LocalFileStorage(config.files_dir)
     app.state.roadmap_service = RoadmapService(
         engine, roadmap_stores, files, config.max_image_bytes
@@ -142,4 +147,5 @@ app.add_exception_handler(TaskNotFoundError, error_response(HTTPStatus.NOT_FOUND
 app.add_exception_handler(TooManyImagesError, error_response(HTTPStatus.CONFLICT, TOO_MANY_IMAGES))
 install_monitoring(app, Service.ROADMAP)
 app.include_router(health_router(Service.ROADMAP))
+app.include_router(achievements_router())
 app.include_router(router)

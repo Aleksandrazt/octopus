@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
 
+import { resetAchievements } from "@/mocks/achievements";
 import { resetSecrets } from "@/mocks/credentials";
 import { resetCare } from "@/mocks/care";
 import { resetDevelopment, resetDevelopmentWorkspace } from "@/mocks/development";
@@ -52,6 +53,7 @@ afterEach(() => {
   resetRoadmap();
   resetTelegram();
   resetExporter();
+  resetAchievements();
   localStorage.clear();
 });
 

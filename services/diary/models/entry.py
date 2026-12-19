@@ -20,6 +20,7 @@ from sqlalchemy import (
     false,
     func,
     text,
+    true,
 )
 from sqlalchemy import text as sql_text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -53,6 +54,9 @@ class DiaryTemplate(Base):
     fields: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
     # Попадают ли записи по шаблону в «В этот день» и случайные воспоминания
     show_in_memories: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    # Засчитываются ли записи по шаблону как активность в ачивках дневника; служебные
+    # записи, например о полученных ачивках, не засчитываются
+    counts_as_activity: Mapped[bool] = mapped_column(Boolean, server_default=true())
     # Вложение, без которого запись не сохраняется в форме: photo или video
     required_media: Mapped[str | None] = mapped_column(String(10))
     # Вид показа записи: default или quote

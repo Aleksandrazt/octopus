@@ -10,6 +10,8 @@ from fastapi import APIRouter, Depends, FastAPI, Query
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.common.achievements.board import AchievementBoard
+from services.common.achievements.routes import achievements_router, provide_board
 from services.common.constant.enums import Service
 from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
@@ -20,7 +22,9 @@ from services.common.errors import bad_request_response
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
 from services.common.schemas.cursor import InvalidCursor
+from services.wishlist.achievements import ACHIEVEMENTS
 from services.wishlist.contracts import Wishes
+from services.wishlist.db.achievement_metrics import METRICS as ACHIEVEMENT_METRICS
 from services.wishlist.db.repository import WishRepository
 from services.wishlist.schema.item import (
     CategoryUsage,
@@ -45,6 +49,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     Собрать сервис покупок и освободить пул соединений при остановке
     """
     engine = DatabaseEngine(database_url())
+    provide_board(app, AchievementBoard(engine, ACHIEVEMENTS, ACHIEVEMENT_METRICS))
     # На экземплярах ORM поля Mapped возвращают значения, описанные в контракте Wishes.
     repository_factory = cast(Callable[[AsyncSession], Wishes], WishRepository)
     app.state.wish_service = WishService(engine, repository_factory)
@@ -86,6 +91,7 @@ app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
 install_monitoring(app, Service.WISHLIST)
 app.include_router(health_router(Service.WISHLIST))
+app.include_router(achievements_router())
 app.include_router(
     crud_router(
         ITEMS_PREFIX,

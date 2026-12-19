@@ -32,6 +32,7 @@ Python-сервисы написаны на FastAPI, слушают порт 800
 | [Wishlist](wishlist.md) | Покупки | Список желаний с ценами и приоритетами | `wishlist` | — |
 | [Credentials](credentials.md) | Учётные данные | Зашифрованные секреты и наборы env | `credentials` | — |
 | [Roadmap](roadmap.md) | Командный центр | Планы и баги по сервисам | `roadmap` | `roadmap_files` |
+| [Achievements](achievements.md) | Дневник | Ачивки разделов и записи о них в дневнике | `achievements` | — |
 | [Telegram](telegram.md) | Бот | Бот Telegram и просмотр больших файлов по ссылке | — | — |
 
 ## Фоновое исполнение

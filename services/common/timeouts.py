@@ -11,6 +11,10 @@ from typing import Final
 
 INTEGRATION_REQUEST_SECONDS: Final = 5
 GATEWAY_RESPONSE_MARGIN_SECONDS: Final = 2
+# Ожидание ответа раздела с прогрессом ачивок: раздел считает метрики запросами к своей базе
+ACHIEVEMENT_SOURCE_SECONDS: Final = 10
+# Ручной опрос ачивок: разделы опрашиваются параллельно, затем идут записи в дневник
+ACHIEVEMENTS_SYNC_SECONDS: Final = 3 * ACHIEVEMENT_SOURCE_SECONDS + GATEWAY_RESPONSE_MARGIN_SECONDS
 
 
 def seconds(name: str, default: int) -> int:

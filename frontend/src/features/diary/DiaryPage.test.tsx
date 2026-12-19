@@ -9,6 +9,7 @@ import {
   diaryTemplates,
   mockEntry,
   mockPhoto,
+  mockTemplate,
   resetDiary,
 } from "@/mocks/diary";
 import { mockPlanItem, plannerItems, resetPlanner } from "@/mocks/planner";
@@ -1207,6 +1208,20 @@ describe("прогресс", () => {
     const nav = await screen.findByRole("navigation", { name: "Шаблоны" });
     expect(within(nav).getByRole("link", { name: "Танцы" })).toBeVisible();
     expect(within(nav).queryByRole("link", { name: "Цитата" })).toBeNull();
+  });
+
+  it("не показывает служебные типы в прогрессе", async () => {
+    const award = mockTemplate({
+      name: "Ачивка",
+      counts_as_activity: false,
+      fields: [{ id: "section", label: "Раздел", kind: "text", unit: null, columns: null }],
+    });
+    const { BODY } = DEFAULT_TEMPLATES;
+    resetDiary([], [award, BODY]);
+    renderApp("/diary/progress");
+    const nav = await screen.findByRole("navigation", { name: "Шаблоны" });
+    expect(within(nav).getByRole("link", { name: BODY.name })).toBeVisible();
+    expect(within(nav).queryByRole("link", { name: "Ачивка" })).toBeNull();
   });
 
   it("создаёт шаблон со списком и правилами", async () => {

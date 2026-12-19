@@ -204,6 +204,31 @@ services:
             - apps
             - database
 
+    # Ачивки: опрашивает подключённые разделы и пишет о полученных ачивках в дневник
+    achievements:
+        <<: *python-service
+        build:
+            context: .
+            dockerfile: ./services/images/python/Dockerfile
+            target: migrated
+            args:
+                SERVICE: achievements
+        env_file:
+            - ./services/achievements/.env.example
+            - *blocks-env
+            - path: ./services/achievements/.env
+              required: false
+        environment:
+            <<: *database
+            DB_USER: achievements
+            DB_PASSWORD_FILE: /run/octopus/secrets/achievements_db_password
+        volumes:
+            - secrets-achievements:/run/octopus/secrets:ro
+        depends_on: *postgres-dependency
+        networks:
+            - apps
+            - database
+
     # Заметки, идеи и личные долгосрочные планы с шагами
     notes:
         <<: *python-service
@@ -603,6 +628,7 @@ services:
         network_mode: none
         volumes:
             - secrets:/run/octopus/secrets
+            - secrets-achievements:/run/octopus/services/achievements
             - secrets-care:/run/octopus/services/care
             - secrets-credentials:/run/octopus/services/credentials
             - secrets-development:/run/octopus/services/development
@@ -789,6 +815,7 @@ volumes:
     # Пароли, мастер-ключ Credentials и токены сервисов; удаление тома теряет доступ к данным
     secrets:
     # Копии секретов для каждого сервиса; secrets-init пересоздаёт их из тома secrets
+    secrets-achievements:
     secrets-care:
     secrets-credentials:
     secrets-development:

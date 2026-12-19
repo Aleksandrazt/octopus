@@ -67,6 +67,7 @@ MIGRATIONS = [
         "roadmap.tasks",
         ["DROP TYPE roadmap.item_priority", "DROP TYPE roadmap.item_status"],
     ),
+    ("achievements", "0001_create_achievements", "achievements.achievements", []),
 ]
 
 

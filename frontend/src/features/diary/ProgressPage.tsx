@@ -32,8 +32,11 @@ const QUOTE_DISPLAY = "quote";
 export function ProgressPage() {
   const { templateId } = useParams();
   const { data: allTemplates, isPending, isError, error } = useTemplates();
-  // Цитаты не про развитие: их тип живёт в дневнике и воспоминаниях, но не в прогрессе
-  const templates = allTemplates?.filter((template) => template.display !== QUOTE_DISPLAY);
+  // Цитаты не про развитие: их тип живёт в дневнике и воспоминаниях, но не в прогрессе.
+  // Служебные типы вроде «Ачивки» заполняют другие сервисы, им тут тоже не место
+  const templates = allTemplates?.filter(
+    (template) => template.display !== QUOTE_DISPLAY && template.countsAsActivity,
+  );
   const [creating, setCreating] = useState(false);
   const navigate = useNavigate();
   const selected = allTemplates?.find(({ id }) => id === templateId) ?? templates?.[0];
