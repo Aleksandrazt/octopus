@@ -9,8 +9,20 @@ from typing import Annotated, Final, cast
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Body, Depends, FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+)
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -88,6 +100,14 @@ ILLUSTRATION_NOT_FOUND: Final = "Иллюстрация не найдена"
 QUOTE_NOT_FOUND: Final = "Цитата не найдена"
 VERSION_NOT_FOUND: Final = "Версия не найдена"
 DIARY_UNAVAILABLE: Final = "Дневник сейчас недоступен, попробуй позже"
+# Что не нашлось, если в параметре пути вместо UUID записи пришла строка вроде «notes»
+NOT_FOUND_BY_PATH_ID: Final = {
+    "publication_id": PUBLICATION_NOT_FOUND,
+    "illustration_id": ILLUSTRATION_NOT_FOUND,
+    "quote_id": QUOTE_NOT_FOUND,
+    "version_id": VERSION_NOT_FOUND,
+}
+UUID_PARSING_ERROR: Final = "uuid_parsing"
 
 
 def publication_stores(session: AsyncSession) -> PublicationStores:
@@ -307,6 +327,33 @@ async def restore_version(version_id: UUID, service: PublicationDependency) -> O
     return ok()
 
 
+def malformed_id_detail(error: RequestValidationError) -> str | None:
+    """
+    Причина «не найдено», если запись запросили по строке, которая не UUID
+    """
+    names = (
+        issue["loc"][-1]
+        for issue in error.errors()
+        if issue["type"] == UUID_PARSING_ERROR and issue["loc"][0] == "path"
+    )
+    return next(
+        (NOT_FOUND_BY_PATH_ID[name] for name in names if name in NOT_FOUND_BY_PATH_ID), None
+    )
+
+
+async def validation_error_response(request: Request, error: Exception) -> Response:
+    """
+    Неверный UUID в адресе записи — та же запись, которой нет: 404 с понятной причиной
+
+    Остальные ошибки проверки ввода отвечают обычным 422 FastAPI.
+    """
+    invalid = cast(RequestValidationError, error)
+    detail = malformed_id_detail(invalid)
+    if detail is None:
+        return await request_validation_exception_handler(request, invalid)
+    return JSONResponse(status_code=HTTPStatus.NOT_FOUND, content={"detail": detail})
+
+
 ERROR_STATUSES: Final = {
     PublicationNotFoundError: HTTPStatus.NOT_FOUND,
     PublicationConflictError: HTTPStatus.CONFLICT,
@@ -314,6 +361,7 @@ ERROR_STATUSES: Final = {
 }
 
 app = FastAPI(lifespan=lifespan)
+app.add_exception_handler(RequestValidationError, validation_error_response)
 app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
 app.add_exception_handler(UploadError, upload_error_response)

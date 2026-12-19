@@ -2,12 +2,14 @@
 Записи о завершённой позиции и о цитате из неё в дневнике по просьбе пользователя
 """
 
+import logging
 from collections.abc import Callable
 from datetime import date
 from uuid import UUID
 
 from services.common.db.transactions import Transactions
 from services.common.db.unit_of_work import UnitOfWork
+from services.common.diary.client import DiaryUnavailableError
 from services.common.diary.delivery import NoteImage
 from services.tracker.contracts import (
     DiaryNotes,
@@ -21,6 +23,8 @@ from services.tracker.contracts import (
 from services.tracker.diary_note import FinishedItem, QuotedItem, diary_note, quote_diary_note
 from services.tracker.enums import TrackStatus
 from services.tracker.service import ItemNotFoundError
+
+logger = logging.getLogger(__name__)
 
 
 def finished_item(item: ItemData) -> FinishedItem:
@@ -143,11 +147,18 @@ class DiaryWriter[Session]:
     async def forget_deleted(self) -> int:
         """
         Убрать у позиций и цитат ссылки на записи, удалённые в дневнике, и вернуть их число
+
+        Сверка фоновая и идёт при каждом открытии трекера: пока Diary недоступен, ссылки
+        остаются до следующей сверки, а недоступность не считается ошибкой запроса.
         """
         async with self._stores() as stores:
             linked = await stores.items.diary_entries()
             linked += await stores.quotes.diary_entries()
-        gone = await self._delivery.gone(linked)
+        try:
+            gone = await self._delivery.gone(linked)
+        except DiaryUnavailableError as error:
+            logger.warning("Сверка записей дневника отложена: %s", error)
+            return 0
         if not gone:
             return 0
         async with self._stores() as stores:

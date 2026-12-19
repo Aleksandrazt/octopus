@@ -241,11 +241,12 @@ describe("запись экрана", () => {
     expect(await screen.findByText(/1280 × 720/)).toBeInTheDocument();
   });
 
-  it("не даёт начать запись в браузере без захвата экрана", async () => {
+  it("на телефоне без захвата экрана объясняет причину вместо кнопки записи", async () => {
     vi.stubGlobal("navigator", { mediaDevices: {} });
     renderApp("/media/recorder");
-    expect(await screen.findByRole("alert")).toHaveTextContent(/не умеет записывать экран/);
-    expect(screen.getByRole("button", { name: "Начать запись" })).toBeDisabled();
+    const notice = (await screen.findByText("Запись экрана недоступна")).closest("[role=status]");
+    expect(notice).toHaveTextContent(/не умеет снимать экран — так бывает на телефоне/);
+    expect(screen.queryByRole("button", { name: "Начать запись" })).not.toBeInTheDocument();
   });
 });
 

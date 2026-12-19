@@ -25,12 +25,20 @@ interface TemplateFieldsProps {
   readonly onRows: Dispatch<SetStateAction<FieldRow[]>>;
   /** Что мешает сохранить шаблон */
   readonly problems: ReadonlyArray<string>;
+  /** Текст ошибки ячейки плана по ключу ячейки (cellKey) */
+  readonly presetErrors: Readonly<Record<string, string>>;
   /** Правится сохранённый шаблон, а не создаётся новый */
   readonly editing: boolean;
 }
 
 /** Поля шаблона: подпись, вид и единица каждого, варианты выбора и списки с колонками */
-export function TemplateFields({ rows, onRows: setRows, problems, editing }: TemplateFieldsProps) {
+export function TemplateFields({
+  rows,
+  onRows: setRows,
+  problems,
+  presetErrors,
+  editing,
+}: TemplateFieldsProps) {
   const changeRow = (id: string, changes: Partial<FieldRow>) =>
     setRows((current) => current.map((row) => (row.id === id ? { ...row, ...changes } : row)));
 
@@ -86,6 +94,7 @@ export function TemplateFields({ rows, onRows: setRows, problems, editing }: Tem
             <ListEditor
               owner={row.label || `Поле ${index + 1}`}
               row={row}
+              presetErrors={presetErrors}
               onChange={(changes) => changeRow(row.id, changes)}
             />
           ) : null}
@@ -137,10 +146,12 @@ function OptionsInput({
 function ListEditor({
   owner,
   row,
+  presetErrors,
   onChange,
 }: {
   readonly owner: string;
   readonly row: FieldRow;
+  readonly presetErrors: Readonly<Record<string, string>>;
   readonly onChange: (changes: Partial<FieldRow>) => void;
 }) {
   const choices = row.columns.filter(({ kind, label }) => kind === "choice" && label.trim());
@@ -179,6 +190,7 @@ function ListEditor({
           <ListInput
             field={{ ...field, label: `План: ${owner}` }}
             rows={row.preset}
+            errors={presetErrors}
             onRows={(preset) => onChange({ preset })}
           />
         </div>

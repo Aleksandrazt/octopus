@@ -4,7 +4,7 @@
 """
 
 import asyncio
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 import httpx
@@ -114,6 +114,39 @@ def test_patch_rejects_null_title():
     with pytest.raises(ValidationError):
         UpdateWork(title=None)
     assert UpdateWork(author=None).model_fields_set == {"author"}
+
+
+def test_seen_on_rejects_future_date():
+    """
+    Дату встречи с работой в будущем не принимать ни при добавлении, ни при изменении
+    """
+    today = datetime.now(UTC).date()
+    assert CreateWork(title="x", seen_on=today).seen_on == today
+    assert UpdateWork(seen_on=today - timedelta(days=365)).seen_on is not None
+    far = today + timedelta(days=30)
+    for model in (CreateWork, UpdateWork):
+        with pytest.raises(ValidationError, match="не может быть в будущем"):
+            model(title="x", seen_on=far)
+
+
+def test_api_rejects_future_seen_on(monkeypatch):
+    """
+    API отвечает 422 с понятной причиной на дату встречи в будущем, не трогая базу
+    """
+    future = (datetime.now(UTC).date() + timedelta(days=30)).isoformat()
+
+    async def post() -> httpx.Response:
+        """
+        Отправить работу с датой встречи в будущем
+        """
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.post(WORKS, json={"title": "x", "seen_on": future})
+
+    monkeypatch.setattr(app.state, "work_service", object(), raising=False)
+    response = asyncio.run(post())
+    assert response.status_code == 422
+    assert "не может быть в будущем" in response.text
 
 
 @pytest.fixture(scope="module")

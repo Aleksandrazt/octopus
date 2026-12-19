@@ -212,6 +212,27 @@ describe("репозитории", () => {
     expect(dialog.queryByRole("region", { name: "Обзор папок" })).not.toBeInTheDocument();
   });
 
+  it("не сохраняет репозиторий с папкой, которой нет на компьютере", async () => {
+    resetDevelopment({ projects: [] });
+    const { user } = renderApp("/development/repos");
+    workerHandlers.set("repository_info", () => ({ error: "Папка не найдена на компьютере" }));
+    await user.click(
+      (await screen.findAllByRole("button", { name: "Добавить репозиторий" }))[0] as HTMLElement,
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: "Новый репозиторий" }));
+    await user.type(dialog.getByRole("textbox", { name: "Название" }), "ghost");
+    await user.type(dialog.getByRole("textbox", { name: "Папка с кодом" }), "Z:\\no\\such\\folder");
+    await user.click(dialog.getByRole("button", { name: "Добавить" }));
+
+    expect(await dialog.findByText("Папка не найдена на компьютере")).toBeInTheDocument();
+    expect(dialog.getByRole("textbox", { name: "Папка с кодом" })).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.getByRole("dialog", { name: "Новый репозиторий" })).toBeInTheDocument();
+    expect(screen.getByText("Репозиториев пока нет")).toBeInTheDocument();
+  });
+
   it("оставляет окно открытым, если сохранить не удалось", async () => {
     server.use(
       http.patch(apiUrl("/projects/:id"), () =>
@@ -237,6 +258,8 @@ describe("репозитории", () => {
 
     await user.click(await screen.findByRole("button", { name: "Удалить site-frontend" }));
     const confirm = within(await screen.findByRole("alertdialog"));
+    expect(confirm.getByRole("heading", { name: "Удалить репозиторий?" })).toBeInTheDocument();
+    expect(confirm.getByText("«site-frontend»")).toBeInTheDocument();
     expect(confirm.getByText(/Папка с кодом на диске не меняется/)).toBeInTheDocument();
     await user.click(confirm.getByRole("button", { name: "Удалить" }));
 

@@ -25,7 +25,7 @@ from services.common.monitoring import install_monitoring
 from services.common.responses import not_found, ok
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord
-from services.common.secrets import CredentialsSecrets
+from services.common.secrets import credentials_or_env
 from services.common.timeouts import planner_calendar_timeout, planner_suggestions_timeout
 from services.planner.calendar.account import AppleAccounts
 from services.planner.calendar.caldav import CALDAV_HTTP_TIMEOUT, CalDavCalendar
@@ -105,6 +105,16 @@ def suggestion_sources(http: httpx.AsyncClient, config: PlannerConfig) -> list[S
     return [client(http, url) for client, url in clients if url]
 
 
+def apple_accounts(client: httpx.AsyncClient, config: PlannerConfig) -> AppleAccounts:
+    """
+    Учётная запись iCloud: запись Credentials, а без неё или без связи — переменные окружения
+    """
+    records = credentials_or_env(
+        client, config.credentials_url, config.credentials_token, config.account_environment()
+    )
+    return AppleAccounts(records, config.account_key)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
@@ -122,10 +132,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         sources_http = await stack.enter_async_context(
             httpx.AsyncClient(timeout=SUGGESTIONS_HTTP_TIMEOUT)
         )
-        credentials = CredentialsSecrets(
-            credentials_http, config.credentials_url, config.credentials_token
-        )
-        accounts = AppleAccounts(credentials, config.account_key, config.fallback_account)
+        accounts = apple_accounts(credentials_http, config)
         calendar = CalendarDays(
             engine,
             planner_stores,

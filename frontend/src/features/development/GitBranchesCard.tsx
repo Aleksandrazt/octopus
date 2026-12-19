@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Button, CardSection, InlineNotice, Input } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -6,8 +6,10 @@ import { cn } from "@/lib/cn";
 import type { GitStatus } from "./gitApi";
 import { useCreateBranch, useGitBranches, useSwitchBranch } from "./gitHooks";
 
-/** Имя ветки: без пробелов и символов, которые Git не примет */
-const BRANCH_NAME = /^(?!-)(?!.*\.\.)(?!.*\/\/)[\w./-]+(?<![./])$/u;
+/** Имя ветки: буквы, цифры и «_ . / -», без пробелов и сочетаний, которые Git не примет */
+const BRANCH_NAME = /^(?!-)(?!.*\.\.)(?!.*\/\/)[\p{L}\p{N}_./-]+(?<![./])$/u;
+const BRANCH_NAME_ERROR =
+  "Имя ветки — буквы, цифры, «_», «-», «.» и «/» без пробелов; нельзя «..», «//», «-» в начале и «.» или «/» в конце";
 
 /** Локальные ветки: переключение и создание новой от текущего коммита */
 export function BranchesCard({
@@ -21,10 +23,13 @@ export function BranchesCard({
   const switchTo = useSwitchBranch(projectId);
   const create = useCreateBranch(projectId);
   const [name, setName] = useState("");
+  const errorId = useId();
   const [showRemote, setShowRemote] = useState(false);
   const local = branches.data?.branches.filter((branch) => !branch.remote) ?? [];
   const remote = branches.data?.branches.filter((branch) => branch.remote) ?? [];
   const validName = BRANCH_NAME.test(name.trim());
+  // Пустое поле — не ошибка: кнопка просто ждёт имени
+  const nameError = name.trim() && !validName ? BRANCH_NAME_ERROR : undefined;
 
   return (
     <CardSection title="Ветки">
@@ -88,11 +93,18 @@ export function BranchesCard({
           placeholder="feature/новая-ветка от текущего коммита"
           value={name}
           onChange={(event) => setName(event.target.value)}
+          aria-invalid={nameError ? true : undefined}
+          aria-describedby={nameError ? errorId : undefined}
           className="min-w-56 flex-1 font-mono"
         />
         <Button type="submit" disabled={!validName || create.isPending}>
           Создать ветку
         </Button>
+        {nameError ? (
+          <p id={errorId} className="w-full text-xs text-danger">
+            {nameError}
+          </p>
+        ) : null}
       </form>
     </CardSection>
   );

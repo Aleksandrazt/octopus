@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from types import MappingProxyType
 from typing import Any, Final, Protocol
 
 from services.diary.enums import ColumnKind, FieldKind
@@ -15,6 +16,7 @@ __all__ = [
     "MAX_TITLE_LENGTH",
     "InvalidTitlePatternError",
     "InvalidValuesError",
+    "NumberLimits",
     "TemplateRules",
     "check_entry_values",
     "check_title_pattern",
@@ -59,10 +61,11 @@ class InvalidTitlePatternError(ValueError):
 
 class Valued(Protocol):
     """
-    Поле или колонка с видом значения и вариантами выбора
+    Поле или колонка с видом значения, единицей для чисел и вариантами выбора
     """
 
     kind: ColumnKind | FieldKind
+    unit: str | None
     options: Sequence[str] | None
 
 
@@ -97,6 +100,44 @@ SCALAR_CHECKS: Final[Mapping[str, Callable[[Valued, Any], bool]]] = {
     # Вариант сверяется точно: так он совпадёт с подписью группы в сравнениях
     ColumnKind.CHOICE: lambda valued, value: value in (valued.options or []),
 }
+
+
+@dataclass(frozen=True, slots=True)
+class NumberLimits:
+    """
+    Границы чисел записи: дневник хранит счётные величины — подходы, повторы, вес, шаги, —
+    поэтому отрицательных нет, а у единиц с понятным пределом граница уже
+
+    Совпадают с границами формы записи во frontend/src/features/diary/templates.ts.
+    """
+
+    minimum: float = 0
+    maximum: float = 1_000_000
+    by_unit: Mapping[str, float] = MappingProxyType({"кг": 1_000})
+
+    def upper(self, unit: str | None) -> float:
+        """
+        Наибольшее число для поля или колонки с этой единицей
+        """
+        return self.by_unit.get((unit or "").strip().casefold(), self.maximum)
+
+    def allows(self, valued: Valued, value: Any) -> bool:
+        """
+        Число в границах поля; не числа проверяет вид поля, а не границы
+        """
+        return not is_number(value) or self.minimum <= value <= self.upper(valued.unit)
+
+    def fits(self, field: FieldSpec, value: Any) -> bool:
+        """
+        Все числа значения поля в границах: у списка — в каждой ячейке каждой строки
+        """
+        if field.kind is not FieldKind.LIST:
+            return self.allows(field, value)
+        columns = {column.id: column for column in field.columns or []}
+        return all(self.allows(columns[key], cell) for row in value for key, cell in row.items())
+
+
+NUMBER_LIMITS: Final = NumberLimits()
 
 
 def row_fits(columns: Sequence[ColumnSpec], row: Any) -> bool:
@@ -202,6 +243,12 @@ class TemplateRules:
             key for key, value in values.items() if not value_fits(fields[key], value)
         ):
             raise InvalidValuesError(f"Значение не подходит к виду поля: {', '.join(wrong)}")
+        if beyond := [
+            fields[key].label
+            for key, value in values.items()
+            if not NUMBER_LIMITS.fits(fields[key], value)
+        ]:
+            raise InvalidValuesError(f"Число вне допустимых границ: {', '.join(beyond)}")
 
 
 def check_entry_values(rules: TemplateRules | None, values: Mapping[str, Any]) -> None:

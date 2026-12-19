@@ -14,13 +14,26 @@ import type { EnvComparison } from "./envApi";
 
 type ComparedFile = EnvComparison["files"][number];
 
-/** Строгость состояния файла: сначала то, что требует внимания */
-function fileRank(file: ComparedFile): number {
-  if (file.error) return 0;
-  if (!file.envExists) return 1;
-  if (file.missing.length) return 2;
-  if (file.empty.length) return 3;
-  return 4;
+/** Итог сверки файла: каждый файл попадает ровно в одно состояние и в один счётчик */
+type FileState = "error" | "absent" | "lacking" | "ready";
+
+/**
+ * Состояние файла. Готов файл, где заданы все переменные шаблона; без .env готов только
+ * шаблон без переменных: ему .env не нужен
+ */
+function fileState(file: ComparedFile): FileState {
+  if (file.error) return "error";
+  if (file.ok) return "ready";
+  return file.envExists ? "lacking" : "absent";
+}
+
+/** Порядок в списке: сначала то, что требует внимания */
+const STATE_RANK: Record<FileState, number> = { error: 0, absent: 1, lacking: 2, ready: 3 };
+
+function countStates(files: ReadonlyArray<ComparedFile>): Record<FileState, number> {
+  const counts: Record<FileState, number> = { error: 0, absent: 0, lacking: 0, ready: 0 };
+  for (const file of files) counts[fileState(file)] += 1;
+  return counts;
 }
 
 /** Папка шаблона внутри репозитория или «корень» для файлов верхнего уровня */
@@ -43,12 +56,11 @@ export function ComparisonCard({
   const [showAll, setShowAll] = useState(false);
   const files = [...comparison.files].sort(
     (left, right) =>
-      fileRank(left) - fileRank(right) || left.template.localeCompare(right.template),
+      STATE_RANK[fileState(left)] - STATE_RANK[fileState(right)] ||
+      left.template.localeCompare(right.template),
   );
-  const ready = files.filter((file) => file.ok).length;
-  const absent = files.filter((file) => !file.error && !file.envExists).length;
-  const lacking = files.length - ready - absent;
-  const visible = showAll ? files : files.filter((file) => !file.ok);
+  const { error: failed, absent, lacking, ready } = countStates(files);
+  const visible = showAll ? files : files.filter((file) => fileState(file) !== "ready");
 
   return (
     <section
@@ -63,6 +75,7 @@ export function ComparisonCard({
             <span className="text-emerald-300">готово {ready}</span>
             {lacking ? <span className="text-danger">с пропусками {lacking}</span> : null}
             {absent ? <span className="text-amber-200">без .env {absent}</span> : null}
+            {failed ? <span className="text-danger">с ошибкой {failed}</span> : null}
           </p>
         ) : null}
         <span className="flex-1" />
@@ -101,17 +114,21 @@ interface FileStatus {
 
 /** Значок и цвет состояния файла: ошибка, нет .env, всё задано или есть пропуски */
 function fileStatus(file: ComparedFile): FileStatus {
-  if (file.error) return { icon: CircleAlert, tone: "text-danger" };
-  if (!file.envExists) return { icon: FileQuestion, tone: "text-amber-200" };
-  if (file.ok) return { icon: CheckCircle2, tone: "text-emerald-400" };
-  return { icon: CircleAlert, tone: file.missing.length ? "text-danger" : "text-amber-200" };
+  const statuses: Record<FileState, FileStatus> = {
+    error: { icon: CircleAlert, tone: "text-danger" },
+    absent: { icon: FileQuestion, tone: "text-amber-200" },
+    ready: { icon: CheckCircle2, tone: "text-emerald-400" },
+    lacking: { icon: CircleAlert, tone: file.missing.length ? "text-danger" : "text-amber-200" },
+  };
+  return statuses[fileState(file)];
 }
 
 /** Файл одной строкой со счётчиками; имена переменных раскрываются по нажатию */
 function ComparedFileRow({ file }: { readonly file: ComparedFile }) {
+  const state = fileState(file);
   const status = fileStatus(file);
   const Icon = status.icon;
-  const expandable = file.envExists && !file.error && !file.ok;
+  const lacking = state === "lacking";
   const summary = (
     <>
       <Icon className={`size-4 shrink-0 ${status.tone}`} aria-hidden />
@@ -123,23 +140,27 @@ function ComparedFileRow({ file }: { readonly file: ComparedFile }) {
       </span>
       <span className="flex shrink-0 flex-wrap justify-end gap-1 *:text-[11px]">
         {file.error ? <Badge tone="danger">{file.error}</Badge> : null}
-        {!file.error && !file.envExists ? (
+        {state === "absent" ? (
           <Badge tone="warning">нет файла {fileName(file.envFile)}</Badge>
         ) : null}
-        {file.envExists && file.missing.length ? (
+        {lacking && file.missing.length ? (
           <Badge tone="danger">не хватает {file.missing.length}</Badge>
         ) : null}
-        {file.envExists && file.empty.length ? (
+        {lacking && file.empty.length ? (
           <Badge tone="warning">пустых {file.empty.length}</Badge>
         ) : null}
-        {file.envExists && file.extra.length ? (
+        {file.envExists && !file.error && file.extra.length ? (
           <Badge tone="neutral">лишних {file.extra.length}</Badge>
         ) : null}
-        {file.ok ? <span className="text-muted">Все переменные шаблона заданы</span> : null}
+        {state === "ready" ? (
+          <span className="text-muted">
+            {file.envExists ? "Все переменные шаблона заданы" : "В шаблоне нет переменных"}
+          </span>
+        ) : null}
       </span>
     </>
   );
-  if (!expandable) {
+  if (!lacking) {
     return <li className="flex items-center gap-3 px-3 py-2">{summary}</li>;
   }
   return (

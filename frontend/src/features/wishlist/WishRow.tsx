@@ -32,13 +32,14 @@ export function WishRow({ wish }: { readonly wish: Wish }) {
         className={cn("size-2.5 shrink-0 rounded-full", priority.tone, done && "opacity-40")}
       />
       <div className="min-w-0 flex-1">
-        {/* Метка статуса уходит на вторую строку, если рядом с ней название не помещается */}
+        {/* Длинное название переносится целиком, а не обрезается: на телефоне иначе видно
+            только «iPhone 18 Pro M…». Метка статуса уходит на следующую строку */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <button
             type="button"
             onClick={() => setEditing(true)}
             className={cn(
-              "max-w-full truncate text-left text-sm font-medium hover:underline",
+              "max-w-full text-left text-sm font-medium break-words hover:underline",
               done && "text-muted line-through",
             )}
           >
@@ -109,7 +110,8 @@ export function WishRow({ wish }: { readonly wish: Wish }) {
             </IconButton>
           }
           title="Удалить покупку?"
-          description={`«${wish.title}» будет удалена без возможности восстановления.`}
+          subject={wish.title}
+          description="Покупка будет удалена без возможности восстановления."
           confirmLabel="Удалить"
           onConfirm={() => remove.mutate(wish.id)}
         />

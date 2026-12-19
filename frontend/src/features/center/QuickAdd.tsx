@@ -58,38 +58,37 @@ export function QuickAdd({
   }
 
   return (
-    <form
-      onSubmit={submit}
-      aria-label="Быстрая запись"
-      className="flex flex-wrap gap-2 sm:flex-nowrap"
-    >
-      <Select
-        aria-label="Сервис"
-        value={area}
-        onChange={(event) => setArea(event.target.value)}
-        className="w-full sm:w-44 sm:shrink-0"
-      >
-        {areas.map((item) => (
-          <option key={item.area} value={item.area}>
-            {item.title}
-          </option>
-        ))}
-      </Select>
-      <Input
-        aria-label={`Новый ${KIND_VIEWS[kind].noun}`}
-        placeholder={KIND_VIEWS[kind].placeholder}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onPaste={(event) => pastedImages(event, addShots)}
-        className="min-w-0 flex-1"
-      />
-      <span className="flex items-center">
-        <PickImages label="Прикрепить скриншот" onFiles={addShots} />
-      </span>
-      <Button type="submit" variant="primary" disabled={create.isPending || !text.trim()}>
-        <Plus className="size-4" />
-        Записать
-      </Button>
+    <form onSubmit={submit} aria-label="Быстрая запись" className="flex flex-col gap-2">
+      {/* Скриншоты лежат под строкой ввода, чтобы не сжимать поле текста */}
+      <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+        <Select
+          aria-label="Сервис"
+          value={area}
+          onChange={(event) => setArea(event.target.value)}
+          className="w-full sm:w-44 sm:shrink-0"
+        >
+          {areas.map((item) => (
+            <option key={item.area} value={item.area}>
+              {item.title}
+            </option>
+          ))}
+        </Select>
+        <Input
+          aria-label={`Новый ${KIND_VIEWS[kind].noun}`}
+          placeholder={KIND_VIEWS[kind].placeholder}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onPaste={(event) => pastedImages(event, addShots)}
+          className="min-w-0 flex-1"
+        />
+        <span className="flex items-center">
+          <PickImages label="Прикрепить скриншот" onFiles={addShots} />
+        </span>
+        <Button type="submit" variant="primary" disabled={create.isPending || !text.trim()}>
+          <Plus className="size-4" />
+          Записать
+        </Button>
+      </div>
       <PendingImages
         files={shots}
         onRemove={(index) => setShots((current) => current.filter((_, at) => at !== index))}

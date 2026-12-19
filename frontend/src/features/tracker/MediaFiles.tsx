@@ -195,7 +195,8 @@ function MediaRow({ media, numbered, onWatch, onTracks }: MediaRowProps) {
             </IconButton>
           }
           title="Удалить файл?"
-          description={`«${media.fileName}» удалится с диска без возможности восстановления.`}
+          subject={media.fileName}
+          description="Удалится с диска без возможности восстановления."
           confirmLabel="Удалить"
           onConfirm={() => remove.mutate(media.id)}
         />

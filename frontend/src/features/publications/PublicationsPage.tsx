@@ -16,6 +16,7 @@ import { cn } from "@/lib/cn";
 import { ignoreHandled } from "@/lib/promises";
 
 import { illustrationSrc, PUBLICATION_KINDS, type Publication, type PublicationKind } from "./api";
+import { FRESH_DRAFT_STATE } from "./blankDraft";
 import { useCreatePublication, useDeletePublication, usePublicationList } from "./hooks";
 import {
   DEFAULT_KIND,
@@ -47,7 +48,7 @@ export function PublicationsPage() {
 
   const createDraft = async () => {
     const id = await create.mutateAsync(kind);
-    await navigate(`/publications/${id}`);
+    await navigate(`/publications/${id}`, { state: FRESH_DRAFT_STATE });
   };
 
   return (
@@ -55,15 +56,17 @@ export function PublicationsPage() {
       <SectionHeader
         section={SECTIONS.notes}
         tabs={<WritingTabs />}
-        hideTitleOnMobile
         actions={
           <Button
             variant="primary"
+            aria-label="Новая заготовка"
+            title="Новая заготовка"
             disabled={create.isPending}
             onClick={() => ignoreHandled(createDraft())}
           >
             <Plus className="size-4" />
-            Новая заготовка
+            {/* На телефоне только значок, иначе подпись забирает место у названия раздела */}
+            <span className="hidden sm:inline">Новая заготовка</span>
           </Button>
         }
       />
@@ -228,7 +231,8 @@ function PublicationRow({ publication }: { readonly publication: Publication }) 
           </IconButton>
         }
         title="Удалить публикацию?"
-        description={`«${title}», картинки, цитаты и версии удалятся без возможности восстановления. Запись в дневнике останется.`}
+        subject={title}
+        description="Публикация, картинки, цитаты и версии удалятся без возможности восстановления. Запись в дневнике останется."
         confirmLabel="Удалить"
         onConfirm={() => remove.mutate(publication.id)}
       />

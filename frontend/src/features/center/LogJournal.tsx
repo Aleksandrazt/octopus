@@ -8,7 +8,7 @@ import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 import type { LogEntry, LogKind, LogLevel } from "./api";
 import { useCreateTask, useRoadmap, useServiceLog } from "./hooks";
-import { bugArea, serviceTitle } from "./services";
+import { bugArea, decodeLogText, serviceTitle } from "./services";
 
 /** Сколько последних строк журнала показывать */
 const LOG_LIMIT = 200;
@@ -89,7 +89,7 @@ function JournalRow({ entry, service }: { readonly entry: LogEntry; readonly ser
           entry.level === "error" && "text-danger",
         )}
       >
-        {entry.text}
+        {decodeLogText(entry.text)}
       </span>
       {entry.level === "info" ? null : <BugButton entry={entry} service={service} />}
     </li>
@@ -112,7 +112,7 @@ function BugButton({ entry, service }: { readonly entry: LogEntry; readonly serv
       {
         kind: "bug",
         area,
-        text: `${dateTimeFormat.format(entry.at)} · ${serviceTitle(service)}: ${entry.text}`.slice(
+        text: `${dateTimeFormat.format(entry.at)} · ${serviceTitle(service)}: ${decodeLogText(entry.text)}`.slice(
           0,
           BUG_TEXT_LIMIT,
         ),

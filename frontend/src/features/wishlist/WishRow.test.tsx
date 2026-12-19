@@ -19,3 +19,16 @@ describe("ссылка желания", () => {
     ]);
   });
 });
+
+describe("название желания", () => {
+  it("переносит длинное название, а не обрезает его многоточием", async () => {
+    const title = "iPhone 18 Pro Max 1 ТБ, космический чёрный, с гравировкой";
+    resetWishes([mockWish({ title })]);
+    renderApp("/wishlist");
+
+    const button = await screen.findByRole("button", { name: title });
+    expect(button).toHaveTextContent(title);
+    expect(button).not.toHaveClass("truncate");
+    expect(button).toHaveClass("break-words");
+  });
+});

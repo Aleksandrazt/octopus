@@ -6,6 +6,7 @@ import {
   endOfMonth,
   endOfWeek,
   format,
+  isSameYear,
   isValid,
   parse,
   startOfMonth,
@@ -118,9 +119,14 @@ export function formatMonth(month: Date): string {
   return format(month, "LLLL yyyy", { locale: ru });
 }
 
-/** «15 декабря 2026, вторник» */
-export function formatDay(date: Date): string {
-  return format(date, "d MMMM yyyy, EEEE", { locale: ru });
+/**
+ * Заголовок дня во всех разделах: «Вторник, 15 декабря», а для другого года —
+ * «Вторник, 15 декабря 2025»
+ */
+export function formatDay(date: Date, now: Date = new Date()): string {
+  const pattern = isSameYear(date, now) ? "EEEE, d MMMM" : "EEEE, d MMMM yyyy";
+  const text = format(date, pattern, { locale: ru });
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** «15 декабря 2025» из даты YYYY-MM-DD: карточки воспоминаний, сроки и даты покупок */

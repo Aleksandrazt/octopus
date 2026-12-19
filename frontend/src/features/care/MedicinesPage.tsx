@@ -96,7 +96,8 @@ function MedicineCard({
               </IconButton>
             }
             title="Удалить из списка?"
-            description={`«${medicine.title}» пропадёт вместе с отметками о приёме. Чтобы сохранить историю, лучше снять «Принимаю сейчас».`}
+            subject={medicine.title}
+            description="Пропадёт вместе с отметками о приёме. Чтобы сохранить историю, лучше снять «Принимаю сейчас»."
             confirmLabel="Удалить"
             onConfirm={() => remove.mutate(medicine.id)}
           />

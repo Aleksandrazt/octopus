@@ -335,10 +335,9 @@ services:
             CREDENTIALS_TOKEN_FILE: /run/octopus/secrets/planner_credentials_token
         volumes:
             - secrets-planner:/run/octopus/secrets:ro
+        # Credentials не нужен для старта: без него календарь берёт APPLE_ID из окружения
         depends_on:
             <<: *postgres-dependency
-            credentials:
-                condition: service_healthy
         networks:
             - apps
             - secrets-access
@@ -365,11 +364,10 @@ services:
             WATCH_LINK_KEY_FILE: /run/octopus/secrets/watch_link_key
         volumes:
             - secrets-telegram:/run/octopus/secrets:ro
+        # Credentials не нужен для старта: без него токен бота берётся из окружения
         depends_on:
             secrets-init:
                 condition: service_completed_successfully
-            credentials:
-                condition: service_healthy
         networks:
             - apps
             - secrets-access

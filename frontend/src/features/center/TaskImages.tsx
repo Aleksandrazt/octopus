@@ -1,7 +1,7 @@
 import { ImagePlus, Trash2, X } from "lucide-react";
 import { useRef } from "react";
 
-import { ConfirmButton, IconButton } from "@/components/ui";
+import { Confirm, IconButton } from "@/components/ui";
 
 import { imageFiles, taskImageSrc } from "./api";
 import { useRemoveTaskImage } from "./hooks";
@@ -84,14 +84,22 @@ export function TaskImages({
             />
           </a>
           <span className="absolute -top-1.5 -right-1.5 rounded-full bg-panel opacity-0 group-hover/shot:opacity-100 focus-within:opacity-100">
-            <ConfirmButton
-              label={`Удалить скриншот ${index + 1}`}
-              confirmLabel="Точно удалить скриншот? Нажми ещё раз"
-              disabled={remove.isPending}
+            <Confirm
+              trigger={
+                <IconButton
+                  label={`Удалить скриншот ${index + 1}`}
+                  size="sm"
+                  disabled={remove.isPending}
+                >
+                  <Trash2 className="size-3" />
+                </IconButton>
+              }
+              title="Удалить скриншот?"
+              subject={text}
+              description={`Скриншот ${index + 1} к этой записи удалится без возможности вернуть.`}
+              confirmLabel="Удалить"
               onConfirm={() => remove.mutate(id)}
-            >
-              <Trash2 className="size-3" />
-            </ConfirmButton>
+            />
           </span>
         </li>
       ))}

@@ -160,11 +160,14 @@ interface BuiltDraft {
   readonly draft: TemplateDraft;
   /** Ячейки плана с не числом или неизвестным вариантом */
   readonly invalidPreset: string[];
+  /** Текст ошибки ячейки плана по ключу ячейки (cellKey) — для подсветки в редакторе */
+  readonly presetErrors: Readonly<Record<string, string>>;
 }
 
 /** Строки формы в шаблон для API: пустые строки отбрасываются */
 export function toDraft(settings: Settings, rows: ReadonlyArray<FieldRow>): BuiltDraft {
   const invalidPreset: string[] = [];
+  const presetErrors: Record<string, string> = {};
   const fields = rows
     .filter(({ label }) => label.trim())
     .map((row): FieldDraft => {
@@ -172,8 +175,9 @@ export function toDraft(settings: Settings, rows: ReadonlyArray<FieldRow>): Buil
         return { ...toColumn(row), kind: row.kind, columns: null, groupBy: null, preset: null };
       }
       const field = listField(row);
-      const { values, invalid } = valuesFromInputs([field], { [field.id]: row.preset });
+      const { values, invalid, errors } = valuesFromInputs([field], { [field.id]: row.preset });
       invalidPreset.push(...invalid);
+      Object.assign(presetErrors, errors);
       const preset = values[field.id];
       return { ...field, preset: Array.isArray(preset) ? preset : null };
     });
@@ -186,6 +190,7 @@ export function toDraft(settings: Settings, rows: ReadonlyArray<FieldRow>): Buil
       fields,
     },
     invalidPreset,
+    presetErrors,
   };
 }
 

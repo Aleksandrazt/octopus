@@ -63,8 +63,8 @@ export function ProjectPicker({ basePath, projectId, children, emptyHint }: Proj
       <nav
         aria-label="Репозитории"
         className={cn(
-          "w-full shrink-0 flex-col gap-0.5 overflow-y-auto border-line bg-sidebar/60 p-2 md:w-60 md:border-r",
-          projectId ? "hidden md:flex" : "flex",
+          "w-full shrink-0 flex-col gap-0.5 overflow-y-auto border-line bg-sidebar/60 p-2 lg:w-60 lg:border-r",
+          projectId ? "hidden lg:flex" : "flex",
         )}
       >
         {projects.isPending ? <p className="p-2 text-sm text-muted">Загрузка…</p> : null}
@@ -92,7 +92,7 @@ export function ProjectPicker({ basePath, projectId, children, emptyHint }: Proj
           </NavLink>
         ))}
       </nav>
-      <div className={cn("min-w-0 flex-1 overflow-y-auto", !projectId && "hidden md:block")}>
+      <div className={cn("min-w-0 flex-1 overflow-y-auto", !projectId && "hidden lg:block")}>
         {selected ?? (
           <StatePanel icon={FolderSearch} title="Репозиторий не выбран">
             {emptyHint}

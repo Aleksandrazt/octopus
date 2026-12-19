@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -13,6 +13,7 @@ import {
   type MockWork,
 } from "@/mocks/museum";
 import { mockPublication, publicationItems, resetPublications } from "@/mocks/publications";
+import { today } from "@/lib/dates";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
 
@@ -273,6 +274,37 @@ describe("правка коллекции", () => {
     expect(storedWorks()).toEqual([]);
   });
 
+  it("не принимает дату встречи в будущем", async () => {
+    const { user } = open("/museum", []);
+    await user.click(await screen.findByRole("button", { name: "Добавить работу" }));
+    const dialog = await screen.findByRole("dialog", { name: "Новая работа" });
+    await user.type(within(dialog).getByLabelText(/Название/), "Будущее");
+    const when = within(dialog).getByLabelText("Когда");
+    expect(when).toHaveAttribute("max", today());
+    fireEvent.change(when, { target: { value: "2030-05-05" } });
+    await user.click(within(dialog).getByRole("button", { name: "Добавить в музей" }));
+    expect(
+      await within(dialog).findByText("Дата встречи с работой не может быть в будущем"),
+    ).toBeVisible();
+    expect(when).toHaveAttribute("aria-invalid", "true");
+    expect(storedWorks()).toEqual([]);
+
+    fireEvent.change(when, { target: { value: today() } });
+    await user.click(within(dialog).getByRole("button", { name: "Добавить в музей" }));
+    await waitFor(() => expect(storedWorks()).toHaveLength(1));
+    expect(storedWorks()[0]?.seen_on).toBe(today());
+  });
+
+  it("переносит длинное слово в названии, а не растягивает страницу вбок", async () => {
+    const long = mockWork({ title: "Оченьдлинноеназваниебезединогопробела".repeat(4) });
+    open(`/museum/works/${long.id_}`, [long]);
+    const article = await screen.findByRole("article", { name: long.title });
+    expect(article).toHaveClass("grid-cols-1", "[overflow-wrap:anywhere]");
+    expect(within(article).getByRole("heading", { name: long.title }).parentElement).toHaveClass(
+      "min-w-0",
+    );
+  });
+
   it("убирает выбранное изображение до сохранения", async () => {
     const { user } = open("/museum", []);
     await user.click(await screen.findByRole("button", { name: "Добавить работу" }));
@@ -331,9 +363,9 @@ describe("правка коллекции", () => {
   it("удаляет работу и возвращает к коллекции", async () => {
     const { user, router } = open(`/museum/works/${lunch.id_}`);
     await user.click(await screen.findByRole("button", { name: "Удалить работу" }));
-    await user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Удалить" }),
-    );
+    const confirm = await screen.findByRole("alertdialog", { name: "Удалить работу?" });
+    expect(confirm).toHaveTextContent("«Обед на небоскрёбе»");
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/museum"));
     expect(storedWorks().map((work) => work.title)).toEqual(["Звёздная ночь", "Ирисы"]);
   });
@@ -460,9 +492,9 @@ describe("правка залов", () => {
     try {
       const { user, router } = open(`/museum/halls/${hall.id_}`, [night], [hall]);
       await user.click(await screen.findByRole("button", { name: "Удалить зал" }));
-      await user.click(
-        within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Удалить" }),
-      );
+      const confirm = await screen.findByRole("alertdialog", { name: "Удалить зал?" });
+      expect(confirm).toHaveTextContent(`«${hall.title}»`);
+      await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
       await waitFor(() => expect(router.state.location.pathname).toBe("/museum/halls"));
       expect(storedHalls()).toEqual([]);
       expect(storedWorks()).toHaveLength(1);

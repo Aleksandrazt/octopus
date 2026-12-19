@@ -1,6 +1,6 @@
 import { Plus, X } from "lucide-react";
 import type { FieldArrayWithId, FieldErrors, UseFormRegisterReturn } from "react-hook-form";
-import { Button, FieldMessage, IconButton, Input, REQUIRED } from "@/components/ui";
+import { Button, FieldMessage, IconButton, Input } from "@/components/ui";
 
 /** Поля формы, которые нужны редактору доп. полей */
 interface FieldsFormValues {
@@ -36,8 +36,6 @@ export function FieldsEditor({
       {rows.map((row, index) => {
         const valueField = fieldProps(index, "value");
         const nameError = errors?.[index]?.name?.message;
-        // Пустое название только краснеет, а текст показывается для повтора
-        const nameText = nameError === REQUIRED ? undefined : nameError;
         const errorId = `${row.id}-error`;
         return (
           <div key={row.id} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] gap-1">
@@ -45,13 +43,13 @@ export function FieldsEditor({
               <Input
                 aria-label={`Название поля ${index + 1}`}
                 aria-invalid={nameError !== undefined}
-                aria-describedby={nameText ? errorId : undefined}
+                aria-describedby={nameError ? errorId : undefined}
                 placeholder="Название"
                 {...fieldProps(index, "name")}
               />
-              {nameText ? (
+              {nameError ? (
                 <FieldMessage id={errorId} error>
-                  {nameText}
+                  {nameError}
                 </FieldMessage>
               ) : null}
             </div>

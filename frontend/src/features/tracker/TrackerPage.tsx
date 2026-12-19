@@ -18,6 +18,7 @@ import { cn } from "@/lib/cn";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 import type { ItemFilter } from "./api";
+import { repeatedTitles, titleKey } from "./duplicates";
 import {
   useDiaryConnected,
   usePublicationsConnected,
@@ -36,6 +37,7 @@ import {
   isSortKey,
   isStatusFilter,
   SHELF_IDS,
+  sortLabel,
   SHELVES,
   SORT_OPTIONS,
   STATUS_FILTERS,
@@ -77,6 +79,12 @@ export function TrackerPage() {
   const shelf = SHELVES[isShelfId(shelfId) ? shelfId : DEFAULT_SHELF];
   const { status, sort, creator, update } = useListParams();
   const [search, setSearch] = useState("");
+  // Поиск принадлежит вкладке, как и статус в адресе: при смене вкладки сбрасываются оба
+  const [searchShelf, setSearchShelf] = useState(shelf.id);
+  if (searchShelf !== shelf.id) {
+    setSearchShelf(shelf.id);
+    setSearch("");
+  }
   const [creating, setCreating] = useState(false);
   const [showTop, setShowTop] = useState(false);
   const debouncedSearch = useDebouncedValue(search.trim(), SEARCH_DELAY_MS);
@@ -155,7 +163,7 @@ export function TrackerPage() {
             >
               {keysOf(SORT_OPTIONS).map((key) => (
                 <option key={key} value={key}>
-                  {SORT_OPTIONS[key].label}
+                  {sortLabel(key, shelf)}
                 </option>
               ))}
             </Select>
@@ -239,6 +247,7 @@ function ItemGrid({ shelf, filter, sortKey, onCreate, onReset }: ItemGridProps) 
   const { items, isPending, isError, error, hasNextPage, fetchNextPage, isFetchingNextPage } =
     useItemList(filter, SORT_OPTIONS[sortKey].sort);
   const Icon = shelf.icon;
+  const repeated = repeatedTitles(items);
 
   if (isPending) {
     return <p className="text-muted">Загрузка…</p>;
@@ -268,7 +277,12 @@ function ItemGrid({ shelf, filter, sortKey, onCreate, onReset }: ItemGridProps) 
     <div className="flex flex-col gap-4">
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {items.map((item) => (
-          <ItemCard key={item.id} item={item} shelf={shelf} />
+          <ItemCard
+            key={item.id}
+            item={item}
+            shelf={shelf}
+            repeated={repeated.has(titleKey(item.title))}
+          />
         ))}
       </ul>
       {hasNextPage ? (

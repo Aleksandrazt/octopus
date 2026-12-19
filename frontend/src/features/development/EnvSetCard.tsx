@@ -43,7 +43,8 @@ export function EnvSetCard({ set, projectId, onEdit, onCopy }: EnvSetCardProps) 
               {apply.isPending ? "Подставляю…" : "Подставить"}
             </Button>
           }
-          title={`Подставить «${set.name}»?`}
+          title="Подставить набор?"
+          subject={set.name}
           description={`Файл ${set.target} в репозитории будет перезаписан этим набором. Если текущий файл нужен, сначала запомни его отдельным набором.`}
           confirmLabel="Перезаписать"
           onConfirm={() => apply.mutate({ id: set.id, target: set.target })}
@@ -61,6 +62,7 @@ export function EnvSetCard({ set, projectId, onEdit, onCopy }: EnvSetCardProps) 
             </IconButton>
           }
           title="Удалить набор?"
+          subject={set.name}
           description="Значения удалятся из хранилища. Файл в репозитории не меняется."
           confirmLabel="Удалить"
           onConfirm={() => remove.mutate(set.id)}

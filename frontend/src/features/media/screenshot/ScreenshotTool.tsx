@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
+import { InlineNotice } from "@/components/ui/Notice";
 import { FileDropZone } from "@/components/ui/FileDropZone";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/errors";
@@ -15,7 +16,12 @@ import { handOff } from "../handoff";
 import { cropPicture, decodeImage, IMAGE_TYPES, type Picture } from "../images";
 import { RegionSelector } from "../RegionSelector";
 import { useHandoffPicture } from "../useHandoffPicture";
-import { CaptureCancelledError, captureScreenshot, isCaptureSupported } from "../screen";
+import {
+  CAPTURE_UNSUPPORTED,
+  CaptureCancelledError,
+  captureScreenshot,
+  isCaptureSupported,
+} from "../screen";
 import { Kbd, OpenFileButton } from "../controls";
 import { AnnotationEditor } from "./AnnotationEditor";
 import { CaptureCard, type CaptureMode, Countdown } from "./CaptureCard";
@@ -159,41 +165,50 @@ export function ScreenshotTool() {
             После снимка откроется редактор: стрелки, рамки, подписи, шаги, маркер и скрытие
             личного. Готовое — Ctrl+C в буфер или Ctrl+S в папку.
           </p>
-          <div className="mt-5 grid gap-3 sm:grid-cols-3">
-            {CAPTURE_MODES.map((mode) => (
-              <CaptureCard
-                key={mode.id}
-                mode={mode}
-                disabled={!isCaptureSupported() || stage.kind !== "start"}
-                onClick={() => void capture(mode)}
-              />
-            ))}
-          </div>
-          <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-muted">Пауза перед снимком экрана:</span>
-            <div role="radiogroup" aria-label="Пауза перед снимком" className="flex gap-1">
-              {DELAYS.map((seconds) => (
-                <button
-                  key={seconds}
-                  type="button"
-                  role="radio"
-                  aria-checked={delay === seconds}
-                  onClick={() => setDelay(seconds)}
-                  className={cn(
-                    "h-7 rounded-md border border-line px-2.5 text-xs",
-                    delay === seconds
-                      ? "border-accent bg-accent/15 text-ink"
-                      : "text-muted hover:bg-raised",
-                  )}
-                >
-                  {seconds ? `${seconds} с` : "сразу"}
-                </button>
-              ))}
-            </div>
-            <span className="text-xs text-faint">
-              за паузу успеешь переключиться на нужное окно
-            </span>
-          </div>
+          {isCaptureSupported() ? (
+            <>
+              <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                {CAPTURE_MODES.map((mode) => (
+                  <CaptureCard
+                    key={mode.id}
+                    mode={mode}
+                    disabled={stage.kind !== "start"}
+                    onClick={() => void capture(mode)}
+                  />
+                ))}
+              </div>
+              <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-muted">Пауза перед снимком экрана:</span>
+                <div role="radiogroup" aria-label="Пауза перед снимком" className="flex gap-1">
+                  {DELAYS.map((seconds) => (
+                    <button
+                      key={seconds}
+                      type="button"
+                      role="radio"
+                      aria-checked={delay === seconds}
+                      onClick={() => setDelay(seconds)}
+                      className={cn(
+                        "h-7 rounded-md border border-line px-2.5 text-xs",
+                        delay === seconds
+                          ? "border-accent bg-accent/15 text-ink"
+                          : "text-muted hover:bg-raised",
+                      )}
+                    >
+                      {seconds ? `${seconds} с` : "сразу"}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-xs text-faint">
+                  за паузу успеешь переключиться на нужное окно
+                </span>
+              </div>
+            </>
+          ) : (
+            // Съёмку экрана не предлагаем: кнопки без поддержки браузера ничего не сделают
+            <InlineNotice tone="info" title="Снимок экрана недоступен" className="mt-5">
+              {CAPTURE_UNSUPPORTED} Здесь можно вставить картинку из буфера или открыть файл.
+            </InlineNotice>
+          )}
         </section>
 
         <section className="rounded-xl border border-line bg-panel p-5">
@@ -227,12 +242,6 @@ export function ScreenshotTool() {
             </div>
           </div>
         </section>
-
-        {!isCaptureSupported() ? (
-          <p role="alert" className="text-sm text-amber-300">
-            Этот браузер не умеет снимать экран. Вставка из буфера и файлы работают.
-          </p>
-        ) : null}
       </div>
 
       {stage.kind === "countdown" ? <Countdown left={stage.left} /> : null}

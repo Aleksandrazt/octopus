@@ -65,15 +65,14 @@ export function ChoiceSelect<T extends string>({
   );
 }
 
-/**
- * Ошибка «обязательное поле не заполнено»: поле краснеет без всплывающего текста,
- * потому что звёздочка у подписи уже говорит, что делать
- */
+/** Ошибка «обязательное поле не заполнено»: её текст виден под полем, как и у других ошибок */
 export const REQUIRED = "Обязательное поле";
 
 /** Атрибуты, которые связывают поле с подписью, подсказкой и ошибкой */
 export interface ControlProps {
   readonly id: string;
+  /** Имя поля — его подпись, даже если у поля есть плейсхолдер */
+  readonly "aria-labelledby": string;
   readonly "aria-describedby": string | undefined;
   readonly "aria-invalid": boolean;
   readonly "aria-required": boolean | undefined;
@@ -85,22 +84,29 @@ interface FieldMessageProps {
   readonly children: string;
 }
 
+const MESSAGE_STYLES = {
+  // Ошибка видна всегда: человек не должен искать её наведением мыши, а на телефоне её
+  // и не навести
+  error: "text-xs text-danger",
+  // Подсказка всплывает поверх формы при наведении и фокусе и не сдвигает соседние поля.
+  // Родитель должен быть с классами relative и group
+  hint: cn(
+    "pointer-events-none absolute top-full left-0 z-20 mt-1 max-w-full rounded-md border px-2 py-1",
+    "border-line bg-raised text-xs text-muted opacity-0 shadow-lg transition-opacity",
+    "group-focus-within:opacity-100 group-hover:opacity-100",
+  ),
+} as const;
+
 /**
- * Подсказка или ошибка поля всплывает поверх формы при наведении и фокусе.
- * Остаётся в разметке для экранного диктора, поэтому форма не меняет высоту.
- * Родитель должен быть с классами relative и group
+ * Текст ошибки под полем или всплывающая подсказка. Обе остаются в разметке для
+ * экранного диктора, ошибка ещё и объявляется им сразу через role="alert"
  */
 export function FieldMessage({ id, error = false, children }: FieldMessageProps) {
   return (
     <span
       id={id}
       role={error ? "alert" : undefined}
-      className={cn(
-        "pointer-events-none absolute top-full left-0 z-20 mt-1 max-w-full rounded-md border px-2 py-1",
-        "text-xs opacity-0 shadow-lg transition-opacity",
-        "group-focus-within:opacity-100 group-hover:opacity-100",
-        error ? "border-danger/40 bg-canvas text-danger" : "border-line bg-raised text-muted",
-      )}
+      className={MESSAGE_STYLES[error ? "error" : "hint"]}
     >
       {children}
     </span>
@@ -111,7 +117,7 @@ interface FieldProps {
   readonly label: string;
   /** Звёздочка у подписи с самого начала, а не только после ошибки */
   readonly required?: boolean;
-  /** REQUIRED подсвечивает поле без всплывающего текста */
+  /** Текст ошибки под полем, например REQUIRED */
   readonly error?: string;
   readonly hint?: string;
   /** Место поля в сетке формы, например на всю строку */
@@ -120,22 +126,27 @@ interface FieldProps {
   readonly children: (control: ControlProps, labelId: string) => ReactNode;
 }
 
+/** id через пробел для aria-describedby; без единого id атрибута нет */
+function describedBy(...ids: ReadonlyArray<string | undefined>): string | undefined {
+  return ids.filter(Boolean).join(" ") || undefined;
+}
+
 /**
- * Подпись, поле, подсказка и ошибка формы. Ошибка подсвечивает поле красным, а её
- * текст и подсказка всплывают при наведении и фокусе, не сдвигая соседние поля.
+ * Подпись, поле, подсказка и ошибка формы. Ошибка подсвечивает поле красным, и её
+ * текст виден под полем постоянно; подсказка всплывает при наведении и фокусе.
  * Подпись связана с полем через htmlFor, подсказка и ошибка — через aria-describedby
  */
 export function Field({ label, required, error, hint, className, children }: FieldProps) {
   const id = useId();
   const labelId = `${id}-label`;
-  const messageId = `${id}-message`;
-  const invalid = error !== undefined;
-  // У незаполненного поля нет текста ошибки, тогда остаётся обычная подсказка
-  const message = error === REQUIRED ? hint : (error ?? hint);
+  const hintId = hint ? `${id}-hint` : undefined;
+  const errorId = error ? `${id}-error` : undefined;
   const control: ControlProps = {
     id,
-    "aria-describedby": message ? messageId : undefined,
-    "aria-invalid": invalid,
+    "aria-labelledby": labelId,
+    // Сначала ошибка: диктор зачитывает её первой
+    "aria-describedby": describedBy(errorId, hintId),
+    "aria-invalid": error !== undefined,
     "aria-required": required || undefined,
   };
   return (
@@ -152,11 +163,12 @@ export function Field({ label, required, error, hint, className, children }: Fie
         ) : null}
       </span>
       {children(control, labelId)}
-      {message ? (
-        <FieldMessage id={messageId} error={message === error}>
-          {message}
+      {error && errorId ? (
+        <FieldMessage id={errorId} error>
+          {error}
         </FieldMessage>
       ) : null}
+      {hint && hintId ? <FieldMessage id={hintId}>{hint}</FieldMessage> : null}
     </div>
   );
 }

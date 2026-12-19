@@ -71,7 +71,7 @@ function HallView({ hall, onAdd }: { readonly hall: Hall; readonly onAdd: () => 
   const navigate = useNavigate();
 
   return (
-    <section aria-label={hall.title} className="flex flex-col gap-5">
+    <section aria-label={hall.title} className="flex flex-col gap-5 [overflow-wrap:anywhere]">
       <header className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <PageTitle variant="gallery">{hall.title}</PageTitle>
@@ -92,6 +92,7 @@ function HallView({ hall, onAdd }: { readonly hall: Hall; readonly onAdd: () => 
             </IconButton>
           }
           title="Удалить зал?"
+          subject={hall.title}
           description="Зал пропадёт, а работы останутся в коллекции и других залах."
           confirmLabel="Удалить"
           onConfirm={() =>

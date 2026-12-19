@@ -156,6 +156,38 @@ async def test_publication_crud_and_idempotent_source(harness):
         await client.post("/publications/bulk-delete", json=[first, empty])
 
 
+@pytest.fixture
+async def offline_client(monkeypatch):
+    """
+    Клиент Publications без базы: запросы с неверным вводом до сервиса не доходят
+    """
+    monkeypatch.setattr(app.state, "publication_service", object(), raising=False)
+    monkeypatch.setattr(app.state, "publish_service", object(), raising=False)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        yield client
+
+
+@pytest.mark.anyio
+async def test_malformed_id_answers_not_found(offline_client):
+    """
+    Адрес вроде /publications/notes — та же отсутствующая запись: 404 с понятной причиной
+    """
+    client = offline_client
+    read = await client.get("/publications/notes")
+    assert read.status_code == 404
+    assert read.json() == {"detail": "Публикация не найдена"}
+    versions = await client.get("/publications/notes/versions")
+    assert versions.json() == {"detail": "Публикация не найдена"}
+    quote = await client.patch("/publications/quotes/x", json={"text": "цитата"})
+    assert quote.status_code == 404 and quote.json() == {"detail": "Цитата не найдена"}
+    restore = await client.post("/publications/versions/x/restore")
+    assert restore.json() == {"detail": "Версия не найдена"}
+    bad_body = await client.patch(f"/publications/{uuid4()}", json={"kind": None})
+    assert bad_body.status_code == 422
+
+
 @pytest.mark.anyio
 async def test_plan_is_kept_apart_from_text(harness):
     """

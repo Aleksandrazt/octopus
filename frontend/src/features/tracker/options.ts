@@ -16,6 +16,8 @@ export interface TrackerShelf {
   readonly statuses: StatusLabels;
   /** Подпись автора в топе: режиссёры, авторы, студии */
   readonly creators: string;
+  /** Сортировка по автору в словах вкладки: «По каналу», «По режиссёру» */
+  readonly creatorSort: string;
 }
 
 export const SHELF_IDS = ["books", "movies", "shows", "games", "playlists"] as const;
@@ -35,6 +37,7 @@ export const SHELVES: Readonly<Record<ShelfId, TrackerShelf>> = {
       dropped: "Бросила",
     },
     creators: "режиссёров",
+    creatorSort: "По режиссёру",
   },
   shows: {
     id: "shows",
@@ -48,6 +51,7 @@ export const SHELVES: Readonly<Record<ShelfId, TrackerShelf>> = {
       dropped: "Бросила",
     },
     creators: "режиссёров и студий",
+    creatorSort: "По режиссёру или студии",
   },
   games: {
     id: "games",
@@ -61,6 +65,7 @@ export const SHELVES: Readonly<Record<ShelfId, TrackerShelf>> = {
       dropped: "Бросила",
     },
     creators: "разработчиков",
+    creatorSort: "По разработчику",
   },
   books: {
     id: "books",
@@ -74,6 +79,7 @@ export const SHELVES: Readonly<Record<ShelfId, TrackerShelf>> = {
       dropped: "Бросила",
     },
     creators: "авторов",
+    creatorSort: "По автору",
   },
   playlists: {
     id: "playlists",
@@ -87,6 +93,7 @@ export const SHELVES: Readonly<Record<ShelfId, TrackerShelf>> = {
       dropped: "Бросила",
     },
     creators: "каналов",
+    creatorSort: "По каналу",
   },
 };
 
@@ -158,6 +165,11 @@ export const SORT_OPTIONS = {
 
 export type SortKey = keyof typeof SORT_OPTIONS;
 export const DEFAULT_SORT: SortKey = "newest";
+
+/** Подпись сортировки во вкладке: автор называется так же, как в топе и карточке */
+export function sortLabel(key: SortKey, shelf: TrackerShelf): string {
+  return key === "creator" ? shelf.creatorSort : SORT_OPTIONS[key].label;
+}
 
 /** Шкала оценки совпадает с Rating в services/tracker/schema/item.py */
 export const MAX_RATING = 10;

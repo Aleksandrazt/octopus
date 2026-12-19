@@ -1,12 +1,15 @@
 import { Plus, X } from "lucide-react";
-import { useState, type CSSProperties } from "react";
+import { useId, useState, type CSSProperties } from "react";
 
 import { Button, IconButton } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Field";
 import { cn } from "@/lib/cn";
 
 import type { Column, TemplateField } from "./api";
-import { groupColumn, labelWithUnit, rowGroups, type RowInput } from "./templates";
+import { cellKey, groupColumn, labelWithUnit, rowGroups, type RowInput } from "./templates";
+
+/** Ячейки без ошибок */
+const NO_ERRORS: Readonly<Record<string, string>> = {};
 
 /** Подпись строки без группы в списке с группами */
 const NO_GROUP = "Без группы";
@@ -16,35 +19,80 @@ function CellInput({
   column,
   label,
   value,
+  error,
   onChange,
 }: {
   readonly column: Column;
   readonly label: string;
   readonly value: string;
+  /** Текст ошибки ячейки: ячейка краснеет, текст стоит под ней */
+  readonly error: string | undefined;
   readonly onChange: (value: string) => void;
 }) {
+  const errorId = useId();
+  const invalid = {
+    "aria-invalid": error !== undefined,
+    "aria-describedby": error === undefined ? undefined : errorId,
+  };
+  const message =
+    error === undefined ? null : (
+      <span id={errorId} role="alert" className="text-xs text-danger">
+        {error}
+      </span>
+    );
   if (column.kind === "choice") {
     return (
-      <Select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">—</option>
-        {(column.options ?? []).map((option) => (
-          <option key={option} value={option}>
-            {option}
-          </option>
-        ))}
-        {/* Вариант могли убрать из шаблона: значение записи всё равно видно */}
-        {value && !column.options?.includes(value) ? <option value={value}>{value}</option> : null}
-      </Select>
+      <>
+        <ChoiceCell column={column} label={label} value={value} onChange={onChange} {...invalid} />
+        {message}
+      </>
     );
   }
   return (
-    <Input
+    <>
+      <Input
+        aria-label={label}
+        {...invalid}
+        value={value}
+        inputMode={column.kind === "number" ? "decimal" : undefined}
+        maxLength={column.kind === "number" ? 20 : 2000}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {message}
+    </>
+  );
+}
+
+/** Выбор варианта в ячейке; вариант, убранный из шаблона, всё равно виден */
+function ChoiceCell({
+  column,
+  label,
+  value,
+  onChange,
+  ...aria
+}: {
+  readonly column: Column;
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly "aria-invalid": boolean;
+  readonly "aria-describedby": string | undefined;
+}) {
+  return (
+    <Select
       aria-label={label}
+      {...aria}
       value={value}
-      inputMode={column.kind === "number" ? "decimal" : undefined}
-      maxLength={column.kind === "number" ? 20 : 2000}
       onChange={(event) => onChange(event.target.value)}
-    />
+    >
+      <option value="">—</option>
+      {(column.options ?? []).map((option) => (
+        <option key={option} value={option}>
+          {option}
+        </option>
+      ))}
+      {value && !column.options?.includes(value) ? <option value={value}>{value}</option> : null}
+    </Select>
   );
 }
 
@@ -78,10 +126,13 @@ const REMOVE_TRACK = "2rem";
 export function ListInput({
   field,
   rows,
+  errors = NO_ERRORS,
   onRows,
 }: {
   readonly field: TemplateField;
   readonly rows: ReadonlyArray<RowInput>;
+  /** Текст ошибки по ключу ячейки (cellKey) */
+  readonly errors?: Readonly<Record<string, string>>;
   readonly onRows: (rows: RowInput[]) => void;
 }) {
   const group = groupColumn(field);
@@ -116,6 +167,7 @@ export function ListInput({
               rows={shown}
               rowKeys={keys}
               indices={indices}
+              errors={errors}
               onCell={changeCell}
               onRemove={remove}
             />
@@ -179,6 +231,7 @@ function RowsTable({
   rows,
   rowKeys,
   indices,
+  errors,
   onCell,
   onRemove,
 }: {
@@ -191,6 +244,7 @@ function RowsTable({
   /** Ключи строк в том же порядке, что rows */
   readonly rowKeys: ReadonlyArray<string>;
   readonly indices: ReadonlyArray<number>;
+  readonly errors: Readonly<Record<string, string>>;
   readonly onCell: (index: number, column: string, value: string) => void;
   readonly onRemove: (index: number) => void;
 }) {
@@ -235,6 +289,7 @@ function RowsTable({
                   column={column}
                   label={`${column.label}, ${label}`}
                   value={rows[index]?.[column.id] ?? ""}
+                  error={errors[cellKey(field.id, index, column.id)]}
                   onChange={(value) => onCell(index, column.id, value)}
                 />
               </label>

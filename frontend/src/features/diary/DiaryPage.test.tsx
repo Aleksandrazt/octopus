@@ -106,7 +106,7 @@ describe("календарь дневника", () => {
   it("открывает другой день по нажатию на дату дня", async () => {
     const { user, router } = renderApp("/diary/day/2026-12-15");
 
-    await user.click(await screen.findByRole("button", { name: /15 декабря 2026/ }));
+    await user.click(await screen.findByRole("button", { name: "Вторник, 15 декабря" }));
     const picker = await screen.findByRole("dialog", { name: "Выбрать другой день" });
     expect(within(picker).getByRole("button", { name: "15 декабря 2026 г." })).toHaveAttribute(
       "aria-pressed",
@@ -117,7 +117,7 @@ describe("календарь дневника", () => {
     await user.click(within(picker).getByRole("button", { name: "3 декабря 2026 г." }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/diary/day/2026-12-03"));
 
-    await user.click(await screen.findByRole("button", { name: /3 декабря 2026/ }));
+    await user.click(await screen.findByRole("button", { name: "Четверг, 3 декабря" }));
     await user.click(screen.getByRole("button", { name: "Сменить месяц и год: декабрь 2026" }));
     await user.click(screen.getByRole("button", { name: "Предыдущий год" }));
     await user.click(screen.getByRole("button", { name: "Следующий год" }));
@@ -126,7 +126,7 @@ describe("календарь дневника", () => {
     await user.click(screen.getByRole("button", { name: "21 июля 2025 г." }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/diary/day/2025-07-21"));
 
-    await user.click(await screen.findByRole("button", { name: /21 июля 2025/ }));
+    await user.click(await screen.findByRole("button", { name: "Понедельник, 21 июля 2025" }));
     await user.click(screen.getByRole("button", { name: "Сегодня" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/diary/day/${TODAY}`));
   });
@@ -184,9 +184,7 @@ describe("день дневника", () => {
   it("открывает день с заметкой, фото и тегами", async () => {
     renderApp(`/diary/day/${TODAY}`);
 
-    expect(
-      await screen.findByRole("heading", { name: "15 декабря 2026, вторник" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Вторник, 15 декабря" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Первый снег" })).toBeInTheDocument();
     expect(screen.getByText("Гуляли в парке")).toBeInTheDocument();
     // Запись открывается для чтения: полей ввода нет, пока не нажата «Изменить»
@@ -543,11 +541,21 @@ describe("день дневника", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Удалить запись" }));
-    await user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Удалить" }),
-    );
+    const confirm = await screen.findByRole("alertdialog");
+    expect(within(confirm).getByText("«Первый снег»")).toBeVisible();
+    expect(within(confirm).getByText(/Запись и все её фото/)).toBeVisible();
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     expect(await screen.findByText("Запись удалена")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Новая запись" })).toBeInTheDocument();
+  });
+
+  it("не даёт начать запись за день, который ещё не наступил", async () => {
+    renderApp(`/diary/day/2026-12-16?template=${DEFAULT_TEMPLATES.SPORT.id_}`);
+
+    expect(await screen.findByText(/Этот день ещё не наступил/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Новая запись" })).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Что запомнилось сегодня")).not.toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: "Новая запись" })).not.toBeInTheDocument();
   });
 
   it("сообщает о несуществующей дате", async () => {
@@ -819,6 +827,11 @@ describe("типы записей", () => {
     expect(
       await screen.findByText("Проверь значения: Упражнения: Рабочий вес"),
     ).toBeInTheDocument();
+    // Ошибка видна у самой ячейки, а не только во всплывающем сообщении
+    const weight = screen.getByLabelText("Рабочий вес, Ноги, строка 1");
+    expect(weight).toHaveAttribute("aria-invalid", "true");
+    expect(weight).toHaveAccessibleDescription("Нужно число");
+    expect(weight).toHaveAttribute("inputmode", "decimal");
     expect(diaryEntries()).toHaveLength(0);
 
     await user.clear(screen.getByLabelText("Рабочий вес, Ноги, строка 1"));
@@ -859,11 +872,40 @@ describe("типы записей", () => {
     );
   });
 
+  it("не сохраняет отрицательные подходы и неправдоподобный вес", async () => {
+    resetDiary([], templates);
+    resetPlanner([]);
+    const { user } = renderApp(`/diary/day/2026-12-07?template=${SPORT.id_}`);
+
+    const legs = await screen.findByRole("region", { name: "Ноги" });
+    await user.click(within(legs).getByRole("button", { name: "Добавить строку: Ноги" }));
+    await user.type(screen.getByLabelText("Упражнение, Ноги, строка 1"), "Присед");
+    await user.type(screen.getByLabelText("Подходы, Ноги, строка 1"), "-3");
+    await user.type(screen.getByLabelText("Рабочий вес, Ноги, строка 1"), "99 999 999");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+
+    expect(
+      await screen.findByText("Проверь значения: Упражнения: Подходы, Упражнения: Рабочий вес"),
+    ).toBeInTheDocument();
+    const sets = screen.getByLabelText("Подходы, Ноги, строка 1");
+    const weight = screen.getByLabelText("Рабочий вес, Ноги, строка 1");
+    expect(sets).toHaveAttribute("aria-invalid", "true");
+    expect(sets).toHaveAccessibleDescription(/^Число от 0 до 1\s000\s000$/);
+    expect(weight).toHaveAccessibleDescription(/^Число от 0 до 1\s000$/);
+    expect(diaryEntries()).toHaveLength(0);
+
+    // Исправленное поле перестаёт краснеть сразу
+    await user.clear(sets);
+    await user.type(sets, "3");
+    expect(sets).toHaveAttribute("aria-invalid", "false");
+    expect(weight).toHaveAttribute("aria-invalid", "true");
+  });
+
   it("не сообщает о напоминании снова, если оно уже стоит на следующий день", async () => {
     resetDiary([], templates);
     resetPlanner([
       mockPlanItem({
-        day: "2026-12-21",
+        day: "2026-12-11",
         title: "Заполнить «Крепатура»",
         source: "diary",
         source_ref: SORENESS.id_,
@@ -877,7 +919,7 @@ describe("типы записей", () => {
       }
     };
     server.events.on("response:mocked", onResponse);
-    const { user } = renderApp(`/diary/day/2026-12-20?template=${SPORT.id_}`);
+    const { user } = renderApp(`/diary/day/2026-12-10?template=${SPORT.id_}`);
 
     const legs = await screen.findByRole("region", { name: "Ноги" });
     await user.click(within(legs).getByRole("button", { name: "Добавить строку: Ноги" }));
@@ -892,6 +934,54 @@ describe("типы записей", () => {
     expect(success).not.toHaveBeenCalledWith(expect.stringContaining("Напоминание"));
     server.events.removeListener("response:mocked", onResponse);
     success.mockRestore();
+  });
+
+  it("убирает напоминание о крепатуре из плана вместе с удалённой тренировкой", async () => {
+    const workout = mockEntry({ entry_date: "2026-12-10", template_id: SPORT.id_ });
+    resetDiary([workout], templates);
+    resetPlanner([
+      mockPlanItem({
+        day: "2026-12-11",
+        title: "Заполнить «Крепатура»",
+        source: "diary",
+        source_ref: SORENESS.id_,
+      }),
+      mockPlanItem({ day: "2026-12-11", title: "Своё дело" }),
+    ]);
+    const { user } = renderApp("/diary/day/2026-12-10");
+
+    await openEditor(user);
+    await user.click(screen.getByRole("button", { name: "Удалить запись" }));
+    const confirm = await screen.findByRole("alertdialog");
+    expect(within(confirm).getByText("«Спорт»")).toBeVisible();
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
+
+    await waitFor(() => expect(diaryEntries()).toHaveLength(0));
+    await waitFor(() => expect(plannerItems().map(({ title }) => title)).toEqual(["Своё дело"]));
+  });
+
+  it("оставляет напоминание, пока в дне есть другая тренировка", async () => {
+    const morning = mockEntry({ entry_date: "2026-12-10", template_id: SPORT.id_, title: "Утро" });
+    const evening = mockEntry({ entry_date: "2026-12-10", template_id: SPORT.id_, title: "Вечер" });
+    resetDiary([morning, evening], templates);
+    const reminder = mockPlanItem({
+      day: "2026-12-11",
+      title: "Заполнить «Крепатура»",
+      source: "diary",
+      source_ref: SORENESS.id_,
+    });
+    resetPlanner([reminder]);
+    const { user } = renderApp("/diary/day/2026-12-10");
+
+    await openEditor(user, await screen.findByRole("article", { name: "Утро" }));
+    await user.click(screen.getByRole("button", { name: "Удалить запись" }));
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Удалить" }),
+    );
+
+    await waitFor(() => expect(diaryEntries()).toHaveLength(1));
+    expect(await screen.findByText("Запись удалена")).toBeInTheDocument();
+    expect(plannerItems()).toEqual([reminder]);
   });
 
   it("подставляет план тренировки с весами прошлой записи", async () => {
@@ -1208,6 +1298,25 @@ describe("прогресс", () => {
       group_by: group?.id,
       preset: [{ [name?.id ?? ""]: "Присед", [group?.id ?? ""]: "Ноги" }],
     });
+  });
+
+  it("показывает ошибку ячейки плана прямо под ячейкой", async () => {
+    resetDiary([], []);
+    const { user } = renderApp("/diary/progress");
+
+    await user.click(await screen.findByRole("button", { name: "Создать шаблон" }));
+    const dialog = await screen.findByRole("dialog", { name: "Новый шаблон" });
+    await user.type(within(dialog).getByLabelText("Название"), "Зал");
+    await user.type(within(dialog).getByLabelText("Поле 1: подпись"), "Упражнения");
+    await user.selectOptions(within(dialog).getByLabelText("Поле 1: вид"), "Список");
+    await user.type(within(dialog).getByLabelText("Колонка 1: подпись"), "Повторы");
+    await user.selectOptions(within(dialog).getByLabelText("Колонка 1: вид"), "Число");
+    const cell = within(dialog).getByLabelText(/^Повторы, /);
+    await user.type(cell, "много");
+
+    expect(cell).toHaveAttribute("aria-invalid", "true");
+    expect(cell).toHaveAccessibleDescription("Нужно число");
+    expect(within(dialog).getByRole("button", { name: "Сохранить" })).toBeDisabled();
   });
 
   it("не даёт сохранить шаблон с повторами и объясняет, почему не удаляется", async () => {

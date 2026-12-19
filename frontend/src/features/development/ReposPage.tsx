@@ -26,7 +26,8 @@ export function ReposPage() {
           onClick={() => setEditing(null)}
         >
           <Plus className="size-4" />
-          <span className="hidden sm:inline">Добавить репозиторий</span>
+          {/* Рядом с вкладками подпись помещается только на широком экране */}
+          <span className="hidden lg:inline">Добавить репозиторий</span>
         </Button>
       }
     >
@@ -74,6 +75,7 @@ export function ReposPage() {
                     </IconButton>
                   }
                   title="Удалить репозиторий?"
+                  subject={project.name}
                   description="Запись и связи с проектами Битрикс24 удалятся из приложения. Папка с кодом на диске не меняется."
                   confirmLabel="Удалить"
                   onConfirm={() => remove.mutate(project.id)}

@@ -116,47 +116,85 @@ export function sameInputs(a: FieldInputs, b: FieldInputs): boolean {
   return normalize(a) === normalize(b);
 }
 
+/**
+ * Границы чисел записи; совпадают с NUMBER_LIMITS в services/diary/template_policy.py.
+ * Дневник хранит счётные величины — подходы, повторы, вес, шаги, — отрицательных среди них нет
+ */
+const MIN_NUMBER = 0;
+const MAX_NUMBER = 1_000_000;
+/** Более узкий предел для единиц, у которых он понятен: рабочий вес в килограммах */
+const UNIT_MAX_NUMBER: Readonly<Record<string, number>> = { кг: 1_000 };
+
+/** Наибольшее число для поля или колонки с этой единицей */
+export function maxNumber(unit: string | null): number {
+  return UNIT_MAX_NUMBER[unit?.trim().toLocaleLowerCase("ru") ?? ""] ?? MAX_NUMBER;
+}
+
+/** Ключ ошибки ячейки списка: поле, номер строки в форме и колонка */
+export function cellKey(fieldId: string, row: number, columnId: string): string {
+  return `${fieldId}/${row}/${columnId}`;
+}
+
 interface ParsedValues {
   readonly values: FieldValues;
-  /** Подписи полей и колонок, где набрано не число или выбран неизвестный вариант */
+  /** Подписи полей и колонок, где набрано не число, число вне границ или неизвестный вариант */
   readonly invalid: string[];
+  /** Текст ошибки по ключу поля (id) или ячейки (cellKey) — для подсветки в форме */
+  readonly errors: Readonly<Record<string, string>>;
 }
 
-interface ParsedScalar {
-  readonly value?: ScalarValue;
-  readonly invalid: boolean;
+type ParsedScalar =
+  | { readonly value?: ScalarValue; readonly error?: undefined }
+  | {
+      readonly value?: undefined;
+      readonly error: string;
+    };
+
+interface Scalar {
+  readonly kind: string;
+  readonly unit: string | null;
+  readonly options: ReadonlyArray<string> | null;
 }
 
-function parseScalar(
-  column: { readonly kind: string; readonly options: ReadonlyArray<string> | null },
-  input: string,
-): ParsedScalar {
+function parseScalar(column: Scalar, input: string): ParsedScalar {
   const trimmed = input.trim();
   if (!trimmed) {
-    return { invalid: false };
+    return {};
   }
   if (column.kind === "text") {
-    return { value: trimmed, invalid: false };
+    return { value: trimmed };
   }
   if (column.kind === "choice") {
     // Вариант могли убрать из шаблона после записи: такой сервер не примет
     return column.options?.includes(trimmed)
-      ? { value: trimmed, invalid: false }
-      : { invalid: true };
+      ? { value: trimmed }
+      : { error: "Выбери вариант из списка" };
   }
   const number = parseNumber(trimmed);
-  return number === null ? { invalid: true } : { value: number, invalid: false };
+  const max = maxNumber(column.unit);
+  if (number === null) {
+    return { error: "Нужно число" };
+  }
+  return number < MIN_NUMBER || number > max
+    ? { error: `Число от ${formatNumber(MIN_NUMBER)} до ${formatNumber(max)}` }
+    : { value: number };
 }
 
 /** Строки списка в значения: пустые строки и строки с одной группой пропускаются, числа проверяются */
-function parseRows(field: TemplateField, rows: ReadonlyArray<RowInput>, invalid: string[]) {
+function parseRows(
+  field: TemplateField,
+  rows: ReadonlyArray<RowInput>,
+  invalid: string[],
+  errors: Record<string, string>,
+) {
   const parsed: ListRow[] = [];
-  for (const row of rows) {
+  rows.forEach((row, index) => {
     const values: Record<string, ScalarValue> = {};
     for (const column of field.columns ?? []) {
-      const { value, invalid: wrong } = parseScalar(column, row[column.id] ?? "");
-      if (wrong) {
+      const { value, error } = parseScalar(column, row[column.id] ?? "");
+      if (error !== undefined) {
         invalid.push(`${field.label}: ${column.label}`);
+        errors[cellKey(field.id, index, column.id)] = error;
       } else if (value !== undefined) {
         values[column.id] = value;
       }
@@ -165,7 +203,7 @@ function parseRows(field: TemplateField, rows: ReadonlyArray<RowInput>, invalid:
     if (Object.keys(values).some((id) => id !== field.groupBy)) {
       parsed.push(values);
     }
-  }
+  });
   return parsed;
 }
 
@@ -176,23 +214,25 @@ export function valuesFromInputs(
 ): ParsedValues {
   const values: Record<string, FieldValue> = {};
   const invalid: string[] = [];
+  const errors: Record<string, string> = {};
   for (const field of fields) {
     const input = inputs[field.id] ?? "";
     if (field.kind === "list") {
-      const rows = parseRows(field, typeof input === "string" ? [] : input, invalid);
+      const rows = parseRows(field, typeof input === "string" ? [] : input, invalid, errors);
       if (rows.length) {
         values[field.id] = rows;
       }
       continue;
     }
-    const { value, invalid: wrong } = parseScalar(field, typeof input === "string" ? input : "");
-    if (wrong) {
+    const { value, error } = parseScalar(field, typeof input === "string" ? input : "");
+    if (error !== undefined) {
       invalid.push(field.label);
+      errors[field.id] = error;
     } else if (value !== undefined) {
       values[field.id] = value;
     }
   }
-  return { values, invalid };
+  return { values, invalid, errors };
 }
 
 /** Поля шаблона, у которых в записи есть значение, в порядке шаблона */

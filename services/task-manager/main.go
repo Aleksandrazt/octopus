@@ -11,6 +11,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"octopus/common-go/app"
+	"octopus/common-go/monitoring"
 )
 
 // serviceName задаёт имя сервиса в логах и проверке состояния
@@ -21,17 +22,18 @@ const claimIdleMargin = time.Second
 
 // main запускает сервис управления задачами
 func main() {
+	journal := app.StartJournal(serviceName)
 	app.Launch(serviceName, func(ctx context.Context) error {
 		cfg, err := loadConfig()
 		if err != nil {
 			return fmt.Errorf("загрузка конфигурации: %w", err)
 		}
-		return run(ctx, cfg)
+		return run(ctx, cfg, journal)
 	})
 }
 
 // run управляет ресурсами диспетчера до завершения всех потребителей
-func run(parent context.Context, cfg config) error {
+func run(parent context.Context, cfg config, journal *monitoring.Journal) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	client := redis.NewClient(&redis.Options{
@@ -54,7 +56,7 @@ func run(parent context.Context, cfg config) error {
 			dispatch(ctx, repo, httpWorker{httpClient, url, cfg.workerToken, cfg.workerTimeout})
 		})
 	}
-	err = app.RunOnPort(ctx, serviceName, cfg.port)
+	err = app.RunMonitored(ctx, journal, cfg.port)
 	cancel()
 	group.Wait()
 	return err

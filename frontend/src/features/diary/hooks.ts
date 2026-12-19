@@ -8,6 +8,7 @@ import { errorText } from "@/lib/errors";
 
 import {
   diaryApi,
+  type Entry,
   type EntryDraft,
   type NewPhoto,
   type PhotoChanges,
@@ -135,7 +136,7 @@ function useScheduleFollowUp() {
   return async (date: string, templateId: string | null) => {
     const templates = queryClient.getQueryData<Template[]>(diaryKeys.templates()) ?? [];
     const template = templates.find(({ id }) => id === templateId);
-    const followUp = templates.find(({ id }) => id === template?.followUpTemplateId);
+    const followUp = followUpOf(templates, templateId);
     const day = nextDay(date);
     if (!template || !followUp || !day) {
       return;
@@ -203,11 +204,65 @@ export function useUpdateEntry(id: string) {
   });
 }
 
+/** Тип записи, который шаблон напоминает заполнить на следующий день */
+function followUpOf(
+  templates: ReadonlyArray<Template>,
+  templateId: string | null,
+): Template | undefined {
+  const template = templates.find(({ id }) => id === templateId);
+  return templates.find(({ id }) => id === template?.followUpTemplateId);
+}
+
+/**
+ * Снять напоминание следующего дня, которое поставила удалённая запись. Если в её дне
+ * осталась другая запись с тем же напоминанием, оно ещё нужно и остаётся в плане
+ */
+function useWithdrawFollowUp() {
+  const queryClient = useQueryClient();
+  return async (entry: Entry) => {
+    const templates = queryClient.getQueryData<Template[]>(diaryKeys.templates()) ?? [];
+    const followUp = followUpOf(templates, entry.templateId);
+    const day = nextDay(entry.date);
+    if (!followUp || !day) {
+      return;
+    }
+    try {
+      const rest = await diaryApi.day(entry.date);
+      const stillNeeded = rest.some(
+        (other) =>
+          other.id !== entry.id && followUpOf(templates, other.templateId)?.id === followUp.id,
+      );
+      if (stillNeeded) {
+        return;
+      }
+      const withdrawn = await planInbox.withdraw({ day, source: "diary", sourceRef: followUp.id });
+      if (withdrawn) {
+        toast.info(`Напоминание «${followUp.name}» убрано из плана на ${formatShortDay(day)}`);
+      }
+      await queryClient.invalidateQueries({ queryKey: planKeys.day(day) });
+    } catch (error) {
+      // Запись уже удалена: сбой планировщика не должен выглядеть как ошибка удаления
+      toast.error(
+        `Запись удалена, но напоминание осталось в плане: ${errorText(error, "планировщик недоступен")}`,
+      );
+    }
+  };
+}
+
+/** Удалить запись вместе с напоминанием, которое она поставила в план следующего дня */
 export function useDeleteEntry() {
-  return useSectionMutation((id: string) => diaryApi.remove(id), {
-    invalidate: DIARY_CHANGED,
-    success: "Запись удалена",
-  });
+  const withdrawFollowUp = useWithdrawFollowUp();
+  return useSectionMutation(
+    async (entry: Entry) => {
+      await diaryApi.remove(entry.id);
+      // Удаление записи не ждёт планировщик: сбой показывается отдельно
+      void withdrawFollowUp(entry);
+    },
+    {
+      invalidate: DIARY_CHANGED,
+      success: "Запись удалена",
+    },
+  );
 }
 
 interface NewEntry {

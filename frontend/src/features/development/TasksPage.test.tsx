@@ -323,10 +323,28 @@ describe("задачи Битрикс24", () => {
     expect(await screen.findByText("Битрикс24 отклонил запрос задач")).toBeInTheDocument();
   });
 
-  it("сообщает, что задача не найдена", async () => {
+  it("на планшете отдаёт открытой задаче всю ширину, а список показывает с lg", async () => {
+    renderApp("/development/tasks/101");
+
+    await screen.findByRole("link", { name: /К списку/u });
+    const list = screen.getByRole("list", { name: "Задачи" }).closest(".flex-col.border-line");
+    // Рядом с меню приложения на 768 px список и карточка вместе не помещаются
+    expect(list).toHaveClass("hidden", "lg:flex");
+    expect(screen.getByRole("link", { name: /К списку/u })).toHaveClass("lg:hidden");
+  });
+
+  it("сообщает, что задача не найдена, и не повторяет запрос", async () => {
+    let calls = 0;
+    server.events.on("request:start", ({ request }) => {
+      if (new URL(request.url).pathname.endsWith("/bitrix/tasks/999")) calls += 1;
+    });
     renderApp("/development/tasks/999");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Задача Битрикс24 не найдена");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Задача не найдена");
+    expect(alert).toHaveTextContent("Задача Битрикс24 не найдена");
+    expect(calls).toBe(1);
+    server.events.removeAllListeners("request:start");
   });
 
   it("предупреждает об обрезанной выборке и обновляет задачи по кнопке", async () => {

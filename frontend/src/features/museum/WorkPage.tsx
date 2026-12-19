@@ -41,9 +41,14 @@ function WorkView({ work }: { readonly work: Work }) {
   const byline = workByline(work);
 
   return (
-    <article aria-label={work.title} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+    // Длинное слово без пробелов в названии, заметках или месте переносится, а не
+    // растягивает страницу вбок: overflow-wrap наследуется всеми строками работы
+    <article
+      aria-label={work.title}
+      className="grid grid-cols-1 gap-6 [overflow-wrap:anywhere] lg:grid-cols-[minmax(0,1fr)_360px]"
+    >
       <Gallery work={work} />
-      <div className="flex flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <header className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <PageTitle variant="gallery" className="leading-tight">
@@ -62,6 +67,7 @@ function WorkView({ work }: { readonly work: Work }) {
               </IconButton>
             }
             title="Удалить работу?"
+            subject={work.title}
             description="Работа и её изображения пропадут из музея и из всех залов."
             confirmLabel="Удалить"
             onConfirm={() =>

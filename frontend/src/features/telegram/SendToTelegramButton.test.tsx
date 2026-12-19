@@ -1,6 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { resetPlanner } from "@/mocks/planner";
 import { setTelegramConfigured, telegramSent } from "@/mocks/telegram";
@@ -9,6 +9,10 @@ import { renderApp } from "@/test/renderApp";
 const DAY = "2026-12-16";
 
 describe("отправка в Telegram", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("отправляет открытый день в бота с часовым поясом браузера", async () => {
     resetPlanner([]);
     renderApp(`/planner/${DAY}`);
@@ -25,6 +29,9 @@ describe("отправка в Telegram", () => {
   });
 
   it("не показывает кнопку, пока бот не настроен", async () => {
+    // Год в заголовке зависит от текущей даты: подменяем только её, таймеры остаются настоящими
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(`${DAY}T12:00:00Z`));
     setTelegramConfigured(false);
     resetPlanner([]);
     renderApp(`/planner/${DAY}`);

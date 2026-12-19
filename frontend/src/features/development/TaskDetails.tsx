@@ -4,6 +4,7 @@ import { ArrowLeft, CloudOff, MessageSquare } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
+import { HttpError } from "@/api/http";
 import { cn } from "@/lib/cn";
 import { InlineNotice, PageTitle, StatePanel } from "@/components/ui";
 
@@ -14,6 +15,15 @@ import { DeadlineBadge } from "./DeadlineBadge";
 import { useTask, useTaskComments } from "./hooks";
 import { PRIORITY_LABELS, STATUS_LABELS } from "./options";
 import { QueuePicker } from "./TaskQueue";
+
+const TASK_NOT_FOUND_STATUS = 404;
+
+/** Заголовок ошибки карточки: чужую или удалённую задачу открывать повторно бесполезно */
+function taskErrorTitle(error: unknown): string {
+  return error instanceof HttpError && error.status === TASK_NOT_FOUND_STATUS
+    ? "Задача не найдена"
+    : "Задача не загрузилась";
+}
 
 interface TaskDetailsProps {
   readonly taskId: number;
@@ -41,7 +51,7 @@ export function TaskDetails({ taskId, queue, projects, search }: TaskDetailsProp
   if (task.isPending) return <p className="p-6 text-sm text-muted">Загрузка задачи…</p>;
   if (task.isError) {
     return (
-      <StatePanel icon={CloudOff} tone="error" title="Задача не загрузилась">
+      <StatePanel icon={CloudOff} tone="error" title={taskErrorTitle(task.error)}>
         {task.error.message}
       </StatePanel>
     );
@@ -51,10 +61,10 @@ export function TaskDetails({ taskId, queue, projects, search }: TaskDetailsProp
   const items = comments.data ?? [];
 
   return (
-    <article className="mx-auto flex max-w-3xl flex-col gap-5 p-4 md:p-6">
+    <article className="@container mx-auto flex max-w-3xl flex-col gap-5 p-4 md:p-6">
       <Link
         to={{ pathname: "/development/tasks", search }}
-        className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink md:hidden"
+        className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink lg:hidden"
       >
         <ArrowLeft className="size-4" /> К списку
       </Link>
@@ -64,7 +74,7 @@ export function TaskDetails({ taskId, queue, projects, search }: TaskDetailsProp
           {data.title}
         </PageTitle>
         <QueuePicker taskId={data.id} queue={queue} />
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr_auto_1fr]">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm @lg:grid-cols-[auto_1fr_auto_1fr]">
           <Meta label="Статус">
             {data.status === null ? "—" : (STATUS_LABELS[data.status] ?? data.status)}
           </Meta>

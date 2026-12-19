@@ -14,7 +14,7 @@
             "title": "Разработка: проекты, задачи Битрикс24, Git и сценарии",
             "services": ["development", "workflow", "execution-worker", "task-manager"],
             "data": ["development", "workflow"],
-            "requires": ["credentials"]
+            "requires": []
         },
         "diary": {
             "title": "Дневник с фото, видео и прогрессом",
@@ -38,7 +38,7 @@
             "title": "План дня и календарь",
             "services": ["planner"],
             "data": ["planner"],
-            "requires": ["credentials"]
+            "requires": []
         },
         "wishlist": {
             "title": "Список покупок",
@@ -74,7 +74,7 @@
             "title": "Бот Telegram и просмотр файлов трекера по ссылке",
             "services": ["telegram", "telegram-watch"],
             "data": [],
-            "requires": ["credentials"]
+            "requires": []
         }
     }
 }

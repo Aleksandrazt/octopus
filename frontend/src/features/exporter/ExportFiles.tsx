@@ -121,7 +121,8 @@ function FileRow({ file, busy, onImport, onDelete }: FileRowProps) {
             </IconButton>
           }
           title="Удалить файл?"
-          description={`${file.name} удалится с диска без возможности восстановления.`}
+          subject={file.name}
+          description="Удалится с диска без возможности восстановления."
           confirmLabel="Удалить"
           onConfirm={onDelete}
         />

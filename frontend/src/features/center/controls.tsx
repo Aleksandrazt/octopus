@@ -33,6 +33,8 @@ interface EditableTextProps {
   /** Своя кнопка с карандашом; без неё правку открывают двойной клик или ref.edit() */
   readonly editButton?: boolean;
   readonly ref?: Ref<EditableTextHandle>;
+  /** Сообщает, открыто ли поле правки, например чтобы спрятать панель действий строки */
+  readonly onEditingChange?: (editing: boolean) => void;
 }
 
 /**
@@ -47,9 +49,14 @@ export function EditableText({
   children,
   editButton = true,
   ref,
+  onEditingChange,
 }: EditableTextProps) {
-  const [draft, setDraft] = useState<string | null>(null);
-  useImperativeHandle(ref, () => ({ edit: () => setDraft(value) }), [value]);
+  const [draft, setDraftState] = useState<string | null>(null);
+  const setDraft = (next: string | null) => {
+    setDraftState(next);
+    onEditingChange?.(next !== null);
+  };
+  useImperativeHandle(ref, () => ({ edit: () => setDraft(value) }));
 
   function finish() {
     const next = draft?.trim();

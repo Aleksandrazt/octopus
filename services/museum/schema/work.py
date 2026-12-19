@@ -2,7 +2,7 @@
 Контракты API работ личного музея и их изображений
 """
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Final, cast
 from uuid import UUID
 
@@ -32,6 +32,18 @@ from services.museum.models.work import (
 
 MAX_TAGS: Final = 20
 SEARCH_LENGTH: Final = 200
+FUTURE_SEEN_ON: Final = "Дата встречи с работой не может быть в будущем"
+# Запас на часовые пояса: у пользователя восточнее UTC «сегодня» наступает раньше, чем у сервера
+SEEN_ON_TIMEZONE_MARGIN: Final = timedelta(days=1)
+
+
+def not_in_future(value: date) -> date:
+    """
+    Проверить, что работу увидели не позже сегодняшнего дня
+    """
+    if value > datetime.now(UTC).date() + SEEN_ON_TIMEZONE_MARGIN:
+        raise ValueError(FUTURE_SEEN_ON)
+    return value
 
 
 Title = Annotated[
@@ -53,6 +65,7 @@ Search = Annotated[
 ]
 Century = Annotated[int, Field(ge=MIN_CENTURY, le=MAX_CENTURY)]
 Tags = Annotated[list[Tag], Field(max_length=MAX_TAGS), AfterValidator(unique_tags)]
+SeenOn = Annotated[date, AfterValidator(not_in_future)]
 
 
 class CreateWork(BaseModel):
@@ -65,7 +78,7 @@ class CreateWork(BaseModel):
     kind: WorkKind = WorkKind.PAINTING
     era: Era | None = None
     seen_at: Place | None = None
-    seen_on: date | None = None
+    seen_on: SeenOn | None = None
     notes: Notes = ""
     tags: Tags = []
 
@@ -83,7 +96,7 @@ class UpdateWork(BaseModel):
     author: Author | None | MISSING = MISSING
     era: Era | None | MISSING = MISSING
     seen_at: Place | None | MISSING = MISSING
-    seen_on: date | None | MISSING = MISSING
+    seen_on: SeenOn | None | MISSING = MISSING
 
 
 class StoredWork(CreateWork):

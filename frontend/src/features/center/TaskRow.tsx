@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Check, ChevronsUp, GripVertical, Pencil, Trash2 } from "lucide-react";
-import { useRef, type DragEvent } from "react";
+import { useRef, useState, type DragEvent } from "react";
 
-import { IconButton } from "@/components/ui";
+import { Confirm, IconButton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { pastedImages, type Area, type Task, type TaskChanges } from "./api";
@@ -42,6 +42,8 @@ export function TaskRow({
   onDropTask,
 }: TaskRowProps) {
   const editor = useRef<EditableTextHandle>(null);
+  // Пока открыто поле правки, панель не перекрывает его
+  const [editing, setEditing] = useState(false);
   const attach = useAddTaskImages();
   const addImages = (files: File[]) => attach.mutate({ id: task.id_, files });
 
@@ -95,69 +97,121 @@ export function TaskRow({
           onSave={(text) => onChange({ text })}
           editButton={false}
           ref={editor}
+          onEditingChange={setEditing}
           className={cn("min-w-0 pt-px break-words", task.done && "text-muted line-through")}
         >
           <InlineCode text={task.text} />
         </EditableText>
         <TaskImages images={task.images} text={task.text} />
       </div>
-      <span
-        className={cn(
-          // Панель лежит поверх строки и не меняет её высоту: при наведении ничего не прыгает
-          "pointer-events-none absolute top-0.5 right-1 z-10 flex items-center gap-0.5 rounded-md border border-line bg-panel p-0.5 opacity-0 shadow-lg",
-          "group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100",
-          "group-hover/row:pointer-events-auto group-hover/row:opacity-100",
-          "group-has-[input]/row:hidden",
-        )}
-      >
-        <IconButton label="Изменить текст" size="sm" onClick={() => editor.current?.edit()}>
-          <Pencil className="size-3.5" />
-        </IconButton>
-        <IconButton
-          label="Наверх"
-          size="sm"
-          disabled={upTo === null}
-          onClick={() => onChange({ position: 0 })}
-        >
-          <ChevronsUp className="size-3.5" />
-        </IconButton>
-        <IconButton
-          label="Выше"
-          size="sm"
-          disabled={upTo === null}
-          onClick={() => upTo !== null && onChange({ position: upTo })}
-        >
-          <ArrowUp className="size-3.5" />
-        </IconButton>
-        <IconButton
-          label="Ниже"
-          size="sm"
-          disabled={downTo === null}
-          onClick={() => downTo !== null && onChange({ position: downTo })}
-        >
-          <ArrowDown className="size-3.5" />
-        </IconButton>
-        <PickImages
-          label={`Скриншот к записи: ${task.text}`}
-          disabled={attach.isPending}
-          onFiles={addImages}
+      {editing ? null : (
+        <RowActions
+          task={task}
+          areas={areas}
+          upTo={upTo}
+          downTo={downTo}
+          attaching={attach.isPending}
+          onEdit={() => editor.current?.edit()}
+          onChange={onChange}
+          onRemove={onRemove}
+          onImages={addImages}
         />
-        <select
-          aria-label="Перенести в сервис"
-          value={task.area}
-          onChange={(event) => onChange({ area: event.target.value })}
-          className={SMALL_SELECT}
-        >
-          {areas.map((area) => (
-            <option key={area.area} value={area.area}>
-              {area.title}
-            </option>
-          ))}
-        </select>
-        <IconButton label={`Удалить: ${task.text}`} size="sm" onClick={onRemove}>
-          <Trash2 className="size-3.5" />
-        </IconButton>
-      </span>
+      )}
     </li>
+  );
+}
+
+interface RowActionsProps extends Pick<
+  TaskRowProps,
+  "task" | "areas" | "upTo" | "downTo" | "onChange" | "onRemove"
+> {
+  readonly attaching: boolean;
+  readonly onEdit: () => void;
+  readonly onImages: (files: File[]) => void;
+}
+
+/**
+ * Панель действий записи: появляется при наведении и фокусе. Видимость задают только
+ * наведение и фокус: скрытое поле выбора файла внутри панели на неё не влияет
+ */
+function RowActions({
+  task,
+  areas,
+  upTo,
+  downTo,
+  attaching,
+  onEdit,
+  onChange,
+  onRemove,
+  onImages,
+}: RowActionsProps) {
+  return (
+    <span
+      role="toolbar"
+      aria-label={`Действия: ${task.text}`}
+      className={cn(
+        // Панель лежит поверх строки и не меняет её высоту: при наведении ничего не прыгает
+        "pointer-events-none absolute top-0.5 right-1 z-10 flex items-center gap-0.5 rounded-md border border-line bg-panel p-0.5 opacity-0 shadow-lg",
+        "group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100",
+        "group-hover/row:pointer-events-auto group-hover/row:opacity-100",
+      )}
+    >
+      <IconButton label="Изменить текст" size="sm" onClick={onEdit}>
+        <Pencil className="size-3.5" />
+      </IconButton>
+      <IconButton
+        label="Наверх"
+        size="sm"
+        disabled={upTo === null}
+        onClick={() => onChange({ position: 0 })}
+      >
+        <ChevronsUp className="size-3.5" />
+      </IconButton>
+      <IconButton
+        label="Выше"
+        size="sm"
+        disabled={upTo === null}
+        onClick={() => upTo !== null && onChange({ position: upTo })}
+      >
+        <ArrowUp className="size-3.5" />
+      </IconButton>
+      <IconButton
+        label="Ниже"
+        size="sm"
+        disabled={downTo === null}
+        onClick={() => downTo !== null && onChange({ position: downTo })}
+      >
+        <ArrowDown className="size-3.5" />
+      </IconButton>
+      <PickImages
+        label={`Скриншот к записи: ${task.text}`}
+        disabled={attaching}
+        onFiles={onImages}
+      />
+      <select
+        aria-label="Перенести в сервис"
+        value={task.area}
+        onChange={(event) => onChange({ area: event.target.value })}
+        className={SMALL_SELECT}
+      >
+        {areas.map((area) => (
+          <option key={area.area} value={area.area}>
+            {area.title}
+          </option>
+        ))}
+      </select>
+      <Confirm
+        trigger={
+          <IconButton label={`Удалить: ${task.text}`} size="sm">
+            <Trash2 className="size-3.5" />
+          </IconButton>
+        }
+        title="Удалить запись?"
+        subject={task.text}
+        description="Пропадёт вместе со скриншотами. Вернуть можно из уведомления сразу после удаления."
+        confirmLabel="Удалить"
+        onConfirm={onRemove}
+      />
+    </span>
   );
 }

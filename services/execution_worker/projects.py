@@ -18,7 +18,10 @@ from services.execution_worker.config import CodeRoot, WorkerConfig
 from services.execution_worker.git_cli import GitOperationError
 
 WINDOWS_DRIVE: Final = re.compile(r"^[A-Za-z]:/")
-OUTSIDE_ROOT: Final = "Папка проекта находится вне папок с кодом, подключённых к Worker"
+OUTSIDE_ROOT: Final = (
+    "Папка находится вне папок с кодом, подключённых к стенду: выбери её через «Обзор…» "
+    "или добавь папку в CODE_ROOT_1…CODE_ROOT_3 корневого .env"
+)
 
 
 class ProjectResolver(Protocol):

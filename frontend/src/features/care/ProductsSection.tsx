@@ -98,7 +98,8 @@ function ProductRow({
           </IconButton>
         }
         title="Удалить средство?"
-        description={`«${product.title}» пропадёт из списка средств. Расписание ухода не изменится.`}
+        subject={product.title}
+        description="Пропадёт из списка средств. Расписание ухода не изменится."
         confirmLabel="Удалить"
         onConfirm={() => remove.mutate(product.id)}
       />

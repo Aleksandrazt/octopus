@@ -82,3 +82,6 @@ export function linkHost(url: string): string {
     return url;
   }
 }
+
+/** Текст ошибки цены под полем формы */
+export const PRICE_ERROR = "Цена — число, например 12 990 или 1499,90";

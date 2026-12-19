@@ -72,6 +72,7 @@ SORT_FIELDS: Final = {
     TaskSortField.CHANGED: "CHANGED_DATE",
 }
 TASK_NOT_FOUND: Final = "ERROR_TASK_NOT_FOUND"
+TASK_NOT_FOUND_MESSAGE: Final = "Задача Битрикс24 не найдена"
 WEBHOOK_SCHEME: Final = "https"
 WEBHOOK_ROOT: Final = "rest"
 # Путь вебхука: /rest/<ID пользователя>/<токен>
@@ -224,7 +225,7 @@ class BitrixClient:
             {"TASKID": task_id, "ORDER": {"POST_DATE": "asc"}},
         )
         if data.get("error") == TASK_NOT_FOUND:
-            raise IntegrationNotFound("Задача Битрикс24 не найдена")
+            raise IntegrationNotFound(TASK_NOT_FOUND_MESSAGE)
         _ensure_success(response, data)
         try:
             return [BitrixComment.model_validate(item) for item in data["result"]]
@@ -239,8 +240,10 @@ class BitrixClient:
             await self.webhook(), TASK_GET_METHOD, {"taskId": task_id, "select": FIELDS}
         )
         if data.get("error") == TASK_NOT_FOUND:
-            raise IntegrationNotFound("Задача Битрикс24 не найдена")
+            raise IntegrationNotFound(TASK_NOT_FOUND_MESSAGE)
         _ensure_success(response, data)
+        if _missing_task(data.get("result")):
+            raise IntegrationNotFound(TASK_NOT_FOUND_MESSAGE)
         try:
             return BitrixTask.model_validate(data["result"]["task"])
         except (KeyError, TypeError, ValidationError):
@@ -292,6 +295,13 @@ class BitrixClient:
         if not isinstance(data, dict):
             raise IntegrationRejected(INVALID_RESPONSE)
         return response, data
+
+
+def _missing_task(result: Any) -> bool:
+    """
+    Распознаёт успешный ответ без карточки: так Битрикс24 отвечает на чужую или удалённую задачу
+    """
+    return not result or (isinstance(result, dict) and not result.get("task"))
 
 
 def _files_by_id(files: Any) -> dict[str, Mapping[str, Any]]:

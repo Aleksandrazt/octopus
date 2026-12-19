@@ -89,7 +89,8 @@ export function SyncCard({
               <Upload className="size-4" /> Push
             </Button>
           }
-          title={`Отправить ${branch ?? ""}?`}
+          title="Отправить ветку?"
+          subject={branch ?? undefined}
           description={
             status.upstream
               ? `Коммитов к отправке: ${status.ahead}. Перезапись удалённой ветки не выполняется.`

@@ -104,6 +104,7 @@ function ButtonsDemo() {
         <Confirm
           trigger={<Button variant="danger">Удалить</Button>}
           title="Удалить запись?"
+          subject="Пример записи"
           description="Так выглядит подтверждение необратимого действия"
           confirmLabel="Удалить"
           onConfirm={() => undefined}

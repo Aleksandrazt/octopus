@@ -56,28 +56,26 @@
 }
 
 /*
- * Текст поста в редакторе — как документ по ГОСТ Р 7.0.97: чёрный текст на белом листе,
- * шрифт с засечками 14 пт,
- * полуторный интервал, отступ первой строки 1,25 см и выравнивание по ширине с переносами.
+ * Текст поста в редакторе — в тёмной теме приложения, тем же шрифтом, что остальные поля:
+ * белый лист посреди тёмного интерфейса слепил. От документа остались полуторный интервал,
+ * отступ первой строки и выравнивание по ширине с переносами.
  * Оформление только для чтения в редакторе: в публикацию уходит разметка без стилей
  */
 @layer components {
   .prose-post {
-    /* Светлый лист внутри тёмного интерфейса: длинный текст не рябит в глазах */
-    --paper: #ffffff;
-    --paper-ink: #1a1a1a;
-    --paper-muted: #5f5f5f;
-    --paper-faint: #a3a3a3;
-    --paper-line: #d4d4d4;
-    color-scheme: light;
+    --paper: var(--color-canvas);
+    --paper-ink: var(--color-ink);
+    --paper-muted: var(--color-muted);
+    --paper-faint: var(--color-faint);
+    --paper-line: var(--color-line);
     border-bottom-left-radius: var(--radius-xl);
     border-bottom-right-radius: var(--radius-xl);
     background: var(--paper);
     color: var(--paper-ink);
     caret-color: var(--paper-ink);
-    font-family: "Times New Roman", "Liberation Serif", "PT Serif", Times, serif;
-    font-size: 14pt;
-    line-height: 1.5;
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.6;
     text-align: justify;
     hyphens: auto;
     overflow-wrap: break-word;
@@ -95,10 +93,10 @@
     hyphens: manual;
   }
   .prose-post h2 {
-    font-size: 16pt;
+    font-size: 1.25rem;
   }
   .prose-post h3 {
-    font-size: 14pt;
+    font-size: 1.0625rem;
   }
   .prose-post > :first-child {
     margin-top: 0;
@@ -126,7 +124,7 @@
     color: var(--paper-muted);
   }
   .prose-post a {
-    color: #1a5fc4;
+    color: var(--color-info);
     text-decoration: underline;
   }
   /* Подсказка пустого редактора от расширения Placeholder */
@@ -138,6 +136,6 @@
     color: var(--paper-faint);
   }
   .prose-post ::selection {
-    background: #b4d5fe;
+    background: color-mix(in srgb, var(--color-accent) 40%, transparent);
   }
 }

@@ -1,16 +1,28 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Send } from "lucide-react";
+import { ArrowLeft, FileQuestion, Send } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useCallback, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
+import { z } from "zod";
 
-import { Button, iconButtonClassName, InlineNotice, PageHeader, SaveState } from "@/components/ui";
+import { HttpError } from "@/api/http";
+import { SECTIONS } from "@/app/sections";
+import { WritingTabs } from "@/components/layout/WritingTabs";
+import {
+  Button,
+  iconButtonClassName,
+  PageHeader,
+  SaveState,
+  SectionHeader,
+  StatePanel,
+} from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useAutosave, useLeaveWarning } from "@/lib/autosave";
 import { useStoredFlag } from "@/lib/useStoredFlag";
 import { ignoreHandled } from "@/lib/promises";
 
 import { publicationsApi, type Publication } from "./api";
+import { useDiscardBlankDraft } from "./blankDraft";
 import { publicationKeys, usePublication, useUpdatePublication } from "./hooks";
 import { IllustrationsTab } from "./IllustrationsTab";
 import { editablePlan, savablePlan, type EditablePlanPoint } from "./plan";
@@ -25,26 +37,74 @@ import { KindSelect, PublishedBar, StatusSelect } from "./PublicationControls";
 
 /** Ключ localStorage: развёрнут ли план; по умолчанию открыт, в него подглядывают по ходу */
 const PLAN_PANEL_KEY = "octopus.publications.planPanelOpen";
+const PUBLICATION_NOT_FOUND = "Публикация не найдена";
+const NOT_FOUND_STATUS = 404;
+const PUBLICATION_ID = z.uuid();
+
+/** Похож ли кусок адреса на идентификатор публикации */
+function isPublicationId(value: string): boolean {
+  return PUBLICATION_ID.safeParse(value).success;
+}
+
+/** Публикации нет: удалена или адрес набран с ошибкой */
+function isNotFound(error: Error): boolean {
+  return error instanceof HttpError && error.status === NOT_FOUND_STATUS;
+}
 
 /** Открытая публикация: редактор, картинки, цитаты, версии и план */
 export function PublicationPage() {
   const { publicationId = "" } = useParams();
+  // Адрес вида /publications/notes — не публикация: на сервер его не отправляем
+  return isPublicationId(publicationId) ? (
+    <LoadedPublication publicationId={publicationId} />
+  ) : (
+    <PublicationProblem title={PUBLICATION_NOT_FOUND} />
+  );
+}
+
+function LoadedPublication({ publicationId }: { readonly publicationId: string }) {
   const query = usePublication(publicationId);
 
   if (query.isPending) {
     return <p className="p-8 text-muted">Загрузка…</p>;
   }
   if (query.isError) {
-    return (
-      <div className="flex flex-col items-start gap-3 p-8">
-        <InlineNotice>Не удалось открыть публикацию: {query.error.message}</InlineNotice>
-        <Link to="/publications" className="text-sm text-accent hover:underline">
-          К списку публикаций
-        </Link>
-      </div>
+    return isNotFound(query.error) ? (
+      <PublicationProblem title={PUBLICATION_NOT_FOUND} />
+    ) : (
+      <PublicationProblem title="Не удалось открыть публикацию">
+        {query.error.message}
+      </PublicationProblem>
     );
   }
   return <Workspace key={publicationId} publication={query.data} />;
+}
+
+/** Ошибка открытия под обычной шапкой раздела, чтобы вкладки и путь назад оставались */
+function PublicationProblem({
+  title,
+  children,
+}: {
+  readonly title: string;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <div className="flex h-full flex-col">
+      <SectionHeader section={SECTIONS.notes} tabs={<WritingTabs />} />
+      <StatePanel
+        icon={FileQuestion}
+        tone="error"
+        title={title}
+        action={
+          <Link to="/publications" className="text-sm text-accent hover:underline">
+            К списку публикаций
+          </Link>
+        }
+      >
+        {children}
+      </StatePanel>
+    </div>
+  );
 }
 
 function Workspace({ publication }: { readonly publication: Publication }) {
@@ -57,6 +117,7 @@ function Workspace({ publication }: { readonly publication: Publication }) {
   const [initialPlan] = useState(() => editablePlan(publication.plan));
   const [plan, setPlan] = useState(initialPlan);
   const [planOpen, togglePlan] = useStoredFlag(PLAN_PANEL_KEY, true);
+  useDiscardBlankDraft(publication, { title, text, plan });
 
   const saveTitle = useCallback(
     (value: string) => update.mutateAsync({ title: value.trim() || null }),
@@ -143,7 +204,9 @@ function Workspace({ publication }: { readonly publication: Publication }) {
           ) : null}
         </div>
       </PageHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* Место под полосу прокрутки занято всегда: короткие «Версии» и длинный «Текст»
+          не сдвигают план вбок, когда полоса появляется и пропадает */}
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div
           className={cn(
             "mx-auto grid max-w-[1600px] gap-6 px-4 py-6 md:px-8",

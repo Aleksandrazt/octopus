@@ -24,7 +24,7 @@ from services.common.monitoring import install_monitoring
 from services.common.responses import not_found, ok
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
-from services.common.secrets import ChainedSecrets, CredentialsSecrets, EnvSecrets, SecretSource
+from services.common.secrets import EnvSecrets, SecretSource, credentials_or_env
 from services.common.timeouts import INTEGRATION_REQUEST_SECONDS
 from services.development.bitrix_client import BitrixClient
 from services.development.bitrix_routes import groups_router as bitrix_groups_router
@@ -57,10 +57,7 @@ def webhook_source(client: httpx.AsyncClient, config: DevelopmentConfig) -> Secr
     Источник вебхука: запись Credentials, а без неё или без связи — переменная окружения
     """
     environment = EnvSecrets({BITRIX_WEBHOOK_SECRET: WEBHOOK_VARIABLE})
-    if not config.credentials_url:
-        return environment
-    credentials = CredentialsSecrets(client, config.credentials_url, config.credentials_token)
-    return ChainedSecrets([credentials, environment])
+    return credentials_or_env(client, config.credentials_url, config.credentials_token, environment)
 
 
 @asynccontextmanager

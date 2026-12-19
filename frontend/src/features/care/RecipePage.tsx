@@ -65,7 +65,8 @@ function RecipeView({ recipe }: { readonly recipe: Recipe }) {
             </IconButton>
           }
           title="Удалить рецепт?"
-          description={`«${recipe.title}» удалится вместе с продуктами и шагами.`}
+          subject={recipe.title}
+          description="Удалится вместе с продуктами и шагами."
           confirmLabel="Удалить"
           onConfirm={() =>
             remove.mutate(recipe.id, { onSuccess: () => void navigate("/care/recipes") })

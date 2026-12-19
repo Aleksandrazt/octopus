@@ -14,6 +14,8 @@ DEFAULT_FILES_DIR: Final = "/var/lib/octopus/files"
 
 
 REDIS_PASSWORD: Final = "REDIS_PASSWORD"
+CREDENTIALS_URL: Final = "CREDENTIALS_URL"
+CREDENTIALS_TOKEN: Final = "CREDENTIALS_TOKEN"
 
 
 def redis_url() -> str:
@@ -43,6 +45,21 @@ def secret_setting(name: str, env: Mapping[str, str] = os.environ) -> str:
         return value
     path = env.get(f"{name}{FILE_SUFFIX}")
     return Path(path).read_text("utf-8").strip() if path else ""
+
+
+def credentials_token(credentials_url: str) -> str:
+    """
+    Токен сервиса для Credentials; без адреса Credentials или файла токена — пустая строка
+
+    Пустой токен выключает связь с Credentials: сервис берёт секреты из окружения
+    и стартует, даже если secrets-init ещё не выдал ему токен.
+    """
+    if not credentials_url:
+        return ""
+    try:
+        return secret_setting(CREDENTIALS_TOKEN)
+    except OSError:
+        return ""
 
 
 def service_urls[S: StrEnum](services: Iterable[S]) -> dict[S, str]:

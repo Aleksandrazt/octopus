@@ -6,6 +6,7 @@ import {
   formatDay,
   formatMonth,
   shiftDay,
+  today,
   toIsoDate,
   toIsoMonth,
   yearAgo,
@@ -18,6 +19,9 @@ import { DiaryLayout } from "./DiaryLayout";
 import { DraftEntryCard, EntryCard } from "./EntryCard";
 import { useDay } from "./hooks";
 import { OnThisDay } from "./Memories";
+
+const FUTURE_DAY =
+  "Этот день ещё не наступил. Запись можно сделать только за сегодняшний или прошедший день.";
 
 const NAV_LINK =
   "inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-sm text-muted hover:bg-raised hover:text-ink";
@@ -43,7 +47,9 @@ function Day({ date }: { readonly date: Date }) {
   // ?template= открывает черновик особой записи, например со страницы прогресса
   const [params, setParams] = useSearchParams();
   const templateId = params.get("template") ?? undefined;
-  const [drafting, setDrafting] = useState(Boolean(templateId));
+  // Записывать можно только то, что уже было: будущий день открывается только для чтения
+  const future = iso > today();
+  const [drafting, setDrafting] = useState(Boolean(templateId) && !future);
   const navigate = useNavigate();
 
   return (
@@ -76,12 +82,12 @@ function Day({ date }: { readonly date: Date }) {
           </span>
         </nav>
         <header className="flex items-center gap-3">
-          <PageTitle className="first-letter:uppercase md:text-3xl">
+          <PageTitle className="md:text-3xl">
             <DayPicker date={date} onPick={(day) => void navigate(`/diary/day/${toIsoDate(day)}`)}>
               {formatDay(date)}
             </DayPicker>
           </PageTitle>
-          {entries?.length && !drafting ? (
+          {entries?.length && !drafting && !future ? (
             <Button
               className="ml-auto shrink-0 whitespace-nowrap"
               onClick={() => setDrafting(true)}
@@ -93,7 +99,10 @@ function Day({ date }: { readonly date: Date }) {
         </header>
         {isPending ? <p className="text-muted">Загрузка…</p> : null}
         {isError ? <InlineNotice>Не удалось загрузить день: {error.message}</InlineNotice> : null}
-        {entries?.length === 0 && !drafting ? (
+        {entries?.length === 0 && future ? (
+          <EmptyState icon={NotebookPen}>{FUTURE_DAY}</EmptyState>
+        ) : null}
+        {entries?.length === 0 && !drafting && !future ? (
           <EmptyState
             icon={NotebookPen}
             action={

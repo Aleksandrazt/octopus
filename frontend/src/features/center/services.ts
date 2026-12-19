@@ -23,6 +23,49 @@ export function serviceTitle(service: string): string {
   return SERVICE_TITLES[service] ?? service;
 }
 
+/** Подряд идущие %XX: одна такая цепочка — один или несколько символов UTF-8 */
+const PERCENT_RUN = /(?:%[0-9A-Fa-f]{2})+/g;
+
+/** Длина одного %XX в символах */
+const ESCAPE_LENGTH = 3;
+/** Самый длинный символ UTF-8 — четыре байта */
+const MAX_UTF8_BYTES = 4;
+
+/** Раскодировать цепочку %XX по символам: битый байт остаётся как был, соседи — нет */
+function decodeRun(run: string): string {
+  let result = "";
+  let at = 0;
+  while (at < run.length) {
+    let decoded: string | null = null;
+    let used = ESCAPE_LENGTH;
+    for (let bytes = 1; bytes <= MAX_UTF8_BYTES && decoded === null; bytes += 1) {
+      used = bytes * ESCAPE_LENGTH;
+      if (at + used > run.length) break;
+      try {
+        decoded = decodeURIComponent(run.slice(at, at + used));
+      } catch {
+        // Не хватает байтов символа или они битые: пробуем длиннее
+      }
+    }
+    if (decoded === null) {
+      result += run.slice(at, at + ESCAPE_LENGTH);
+      at += ESCAPE_LENGTH;
+    } else {
+      result += decoded;
+      at += used;
+    }
+  }
+  return result;
+}
+
+/**
+ * Адрес запроса в журнале для чтения человеком: %D0%9C… → «М…». Байты, которые не
+ * складываются в UTF-8, остаются как есть, чтобы битый адрес не ломал строку журнала
+ */
+export function decodeLogText(text: string): string {
+  return text.replace(PERCENT_RUN, decodeRun);
+}
+
 const MEBIBYTE = 1024 * 1024;
 
 export function formatMemory(bytes: number | null): string {

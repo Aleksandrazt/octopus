@@ -30,7 +30,7 @@ export function TodayPage() {
         <IconButton label="Предыдущий день" onClick={() => setDay(toIsoDate(shiftDay(shown, -1)))}>
           <ChevronLeft className="size-4" />
         </IconButton>
-        <h2 className="text-lg font-semibold first-letter:uppercase">{formatDay(shown)}</h2>
+        <h2 className="text-lg font-semibold">{formatDay(shown)}</h2>
         <IconButton label="Следующий день" onClick={() => setDay(toIsoDate(shiftDay(shown, 1)))}>
           <ChevronRight className="size-4" />
         </IconButton>

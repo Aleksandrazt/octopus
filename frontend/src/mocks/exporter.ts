@@ -41,6 +41,8 @@ const blocks = [
   { name: "diary", installed: true, files: true },
   { name: "tracker", installed: true, files: true },
   { name: "wishlist", installed: false, files: false },
+  { name: "museum", installed: true, files: true },
+  { name: "roadmap", installed: true, files: true },
 ];
 
 function manifest() {

@@ -388,7 +388,8 @@ docker compose -f docker-compose.yaml -f compose.git.local.yaml up -d --build --
 (`sonet_group`) и «Чат и уведомления» (`im`) и сохрани его HTTPS-адрес в разделе «Учётные данные»: значение — адрес, машинный ключ
 `bitrix.webhook_url`, в «Доступ сервисам» отметь `development`. Development читает запись
 при каждом запросе по своему токену от secrets-init, поэтому замена вебхука не требует
-перезапуска. Без записи используется `BITRIX_WEBHOOK_URL` из `services/development/.env`,
+перезапуска. Без записи, при пустом `CREDENTIALS_URL` или недоступном Credentials используется
+`BITRIX_WEBHOOK_URL` из `services/development/.env`,
 а без обоих маршруты `/bitrix/*` отвечают `503` с `code: "bitrix_not_configured"`. Задачи выбираются по
 роли владельца вебхука в них. `GET /bitrix/tasks` возвращает `items`
 и `next_start`. Передай `start` для следующей страницы и `deadline_from` /
@@ -1092,7 +1093,10 @@ Planner. Повторные открытия, отметки дел и возв�
 
 Обычный пароль от Apple ID в записи не сработает: iCloud ответит ошибкой входа, и план дня
 покажет «Apple не принял пароль». Для начальной настройки без Credentials можно задать
-`APPLE_ID` и `APPLE_APP_PASSWORD` в `services/planner/.env`. Если `CREDENTIALS_URL` пуст, Planner к Credentials не обращается и берёт учётную запись только из этих переменных. Если Apple не примет пароль, день покажет ошибку календаря,
+`APPLE_ID` и `APPLE_APP_PASSWORD` в `services/planner/.env`. Credentials для Planner
+необязателен: если `CREDENTIALS_URL` пуст, Planner к Credentials не обращается, а если
+Credentials не отвечает или в нём нет записи, учётная запись берётся из этих переменных.
+Если Apple не примет пароль, день покажет ошибку календаря,
 а дела останутся доступны. Пароль приложения отзывается там же, на appleid.apple.com.
 
 ### Бот Telegram (Telegram)
@@ -1116,8 +1120,9 @@ Planner. Повторные открытия, отметки дел и возв�
    `docs/brand/telegram-bot-avatar.svg`; после правки SVG пересохрани PNG размером 512×512.
 
 Перезапуск не нужен: бот перечитывает записи при каждом опросе. Для начальной настройки
-без Credentials можно задать `TELEGRAM_BOT_TOKEN` и `TELEGRAM_ALLOWED_USERS` в
-`services/telegram/.env`. «Сегодня» бот считает в поясе `TELEGRAM_TIMEZONE`
+без Credentials можно задать `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS` и
+`TELEGRAM_WATCH_URL` в `services/telegram/.env`. Credentials для бота необязателен: при пустом
+`CREDENTIALS_URL`, недоступном Credentials или без записи в нём значение берётся из окружения. «Сегодня» бот считает в поясе `TELEGRAM_TIMEZONE`
 (по умолчанию `Europe/Moscow`).
 
 На `/start` и `/help` бот присылает справку и ставит под полем ввода меню разделов по два

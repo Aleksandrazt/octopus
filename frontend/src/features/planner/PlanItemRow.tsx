@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
 import { Button, IconButton } from "@/components/ui/Button";
-import { Dialog } from "@/components/ui/Dialog";
+import { Confirm, Dialog } from "@/components/ui/Dialog";
 import { parseIsoDate, shiftDay, toIsoDate } from "@/lib/dates";
 import { cn } from "@/lib/cn";
 
@@ -106,9 +106,18 @@ export function ItemRow({ item, previous, next }: ItemRowProps) {
         <IconButton label="Изменить" onClick={() => setEditing(true)}>
           <Pencil className="size-4" />
         </IconButton>
-        <IconButton label="Удалить" onClick={() => remove.mutate(item.id)}>
-          <Trash2 className="size-4" />
-        </IconButton>
+        <Confirm
+          trigger={
+            <IconButton label={`Удалить: ${item.title}`}>
+              <Trash2 className="size-4" />
+            </IconButton>
+          }
+          title="Удалить дело?"
+          subject={item.title}
+          description="Пропадёт из плана дня."
+          confirmLabel="Удалить"
+          onConfirm={() => remove.mutate(item.id)}
+        />
       </div>
       {editing ? <EditItemDialog item={item} onClose={() => setEditing(false)} /> : null}
     </li>

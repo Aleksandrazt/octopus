@@ -66,11 +66,26 @@ describe("значения полей шаблона", () => {
     });
     expect(parsed.values).toEqual({ w: 60.5, ex: [{ name: "Тяга" }, { name: "Жим", kg: 30 }] });
     expect(parsed.invalid).toEqual(["Упражнения: Повторы"]);
+    expect(parsed.errors).toEqual({ "ex/0/reps": "Нужно число" });
     expect(valuesFromInputs([weight, exercises], { w: "abc", ex: "" })).toEqual({
       values: {},
       invalid: ["Вес"],
+      errors: { w: "Нужно число" },
     });
-    expect(valuesFromInputs([weight], { w: [] })).toEqual({ values: {}, invalid: [] });
+    expect(valuesFromInputs([weight], { w: [] })).toEqual({ values: {}, invalid: [], errors: {} });
+  });
+
+  it("принимает числа от 0, вес в килограммах — не больше 1000", () => {
+    expect(valuesFromInputs([weight], { w: "1000" }).values).toEqual({ w: 1000 });
+    expect(valuesFromInputs([weight], { w: "0" }).values).toEqual({ w: 0 });
+    expect(valuesFromInputs([weight], { w: "99 999 999" })).toEqual({
+      values: {},
+      invalid: ["Вес"],
+      errors: { w: "Число от 0 до 1\u00a0000" },
+    });
+    const rows = valuesFromInputs([exercises], { ex: [{ name: "Присед", reps: "-3" }] });
+    expect(rows.errors).toEqual({ "ex/0/reps": "Число от 0 до 1\u00a0000\u00a0000" });
+    expect(rows.values).toEqual({ ex: [{ name: "Присед" }] });
   });
 
   it("принимает только варианты выбора", () => {
@@ -78,8 +93,13 @@ describe("значения полей шаблона", () => {
     expect(valuesFromInputs([sore], { s: " сильная " })).toEqual({
       values: { s: "сильная" },
       invalid: [],
+      errors: {},
     });
-    expect(valuesFromInputs([sore], { s: "средняя" })).toEqual({ values: {}, invalid: ["Ноги"] });
+    expect(valuesFromInputs([sore], { s: "средняя" })).toEqual({
+      values: {},
+      invalid: ["Ноги"],
+      errors: { s: "Выбери вариант из списка" },
+    });
   });
 
   it("сравнивает формы без учёта пробелов и пустых значений", () => {
@@ -176,10 +196,12 @@ describe("план и группы списка", () => {
     expect(valuesFromInputs([workout], { ex: [{ g: "Ноги" }, { g: "Пресс", reps: "" }] })).toEqual({
       values: {},
       invalid: [],
+      errors: {},
     });
     expect(valuesFromInputs([workout], { ex: [{ g: "Ноги", name: "Присед" }] })).toEqual({
       values: { ex: [{ g: "Ноги", name: "Присед" }] },
       invalid: [],
+      errors: {},
     });
   });
 });
