@@ -2,6 +2,7 @@ import { ImagePlus, Trash2 } from "lucide-react";
 
 import { IconButton } from "@/components/ui/Button";
 import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
+import { ImageLink } from "@/components/ui/ImageLink";
 import { imagesOnly } from "@/lib/files";
 
 import { imageSrc, type TrackedItem } from "./api";
@@ -33,11 +34,13 @@ export function ImagesField({ item, pendingLabel, onAdd }: ImagesFieldProps) {
           <ul className="grid grid-cols-4 gap-2">
             {item.images.map((image) => (
               <li key={image.id} className="group relative aspect-video overflow-hidden rounded-md">
-                <img
-                  src={imageSrc(image)}
-                  alt={image.caption ?? item.title}
-                  className="size-full object-cover"
-                />
+                <ImageLink href={imageSrc(image)} className="size-full">
+                  <img
+                    src={imageSrc(image)}
+                    alt={image.caption ?? item.title}
+                    className="size-full object-cover"
+                  />
+                </ImageLink>
                 <IconButton
                   label="Удалить кадр"
                   className="absolute top-1 right-1 bg-black/60 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"

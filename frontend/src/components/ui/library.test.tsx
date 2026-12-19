@@ -14,6 +14,7 @@ import {
   Chip,
   EmptyState,
   HeaderTabs,
+  ImageLink,
   PageTitle,
   SearchInput,
   SectionHeader,
@@ -261,5 +262,21 @@ describe("PageTitle и SidebarSection", () => {
     const block = screen.getByRole("region", { name: "Работа дня" });
     expect(within(block).getByRole("button", { name: "Другая" })).toBeVisible();
     expect(within(block).getByText("Картина")).toBeVisible();
+  });
+});
+
+describe("ImageLink", () => {
+  it("открывает оригинал картинки в новой вкладке и подписан её alt", () => {
+    render(
+      <ImageLink href="/api/images/1/content">
+        <img src="/api/images/1/content" alt="Кадр" />
+      </ImageLink>,
+    );
+
+    const link = screen.getByRole("link", { name: "Кадр" });
+    expect(link).toHaveAttribute("href", "/api/images/1/content");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noreferrer");
+    expect(link).toHaveAttribute("title", "Открыть во весь размер");
   });
 });

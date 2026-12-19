@@ -27,7 +27,7 @@ from services.common.constant.enums import Service
 from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
-from services.common.db.errors import integrity_error_response
+from services.common.db.errors import handle_unavailable_database, integrity_error_response
 from services.common.dependencies import state_dependency
 from services.common.errors import bad_request_response
 from services.common.file_responses import image_response
@@ -359,6 +359,7 @@ ERROR_HANDLERS: Final[dict[type[Exception], ExceptionHandler]] = {
 app = FastAPI(lifespan=lifespan)
 for error, handler in ERROR_HANDLERS.items():
     app.add_exception_handler(error, handler)
+handle_unavailable_database(app)
 install_monitoring(app, Service.MUSEUM)
 app.include_router(health_router(Service.MUSEUM))
 app.include_router(achievements_router())

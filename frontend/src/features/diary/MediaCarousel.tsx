@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 
 import { IconButton } from "@/components/ui/Button";
+import { ImageLink } from "@/components/ui/ImageLink";
 import { cn } from "@/lib/cn";
 
 import type { Photo } from "./api";
@@ -52,11 +53,13 @@ export function MediaCarousel({ media }: { readonly media: ReadonlyArray<Photo> 
             // key сбрасывает проигрыватель и признак «не воспроизводится» при смене слайда
             <VideoPlayer key={slide.id} photo={slide} className="max-h-[60vh]" />
           ) : (
-            <img
-              src={slide.src}
-              alt={slide.caption ?? "Фото"}
-              className="mx-auto max-h-[60vh] w-full object-contain"
-            />
+            <ImageLink href={slide.src}>
+              <img
+                src={slide.src}
+                alt={slide.caption ?? "Фото"}
+                className="mx-auto max-h-[60vh] w-full object-contain"
+              />
+            </ImageLink>
           )}
           {many ? (
             <>

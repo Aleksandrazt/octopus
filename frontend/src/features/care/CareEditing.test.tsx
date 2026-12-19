@@ -104,6 +104,27 @@ describe("здоровье и уход: правка и удаление", () =>
     expect(await screen.findByText("шагов нет")).toBeVisible();
   });
 
+  it("подсказывает в шагах ухода средства из библиотеки", async () => {
+    const { user } = renderApp("/care/skin");
+
+    await user.click(await screen.findByRole("button", { name: "Изменить уход: Вс, вечер" }));
+    const dialog = await screen.findByRole("dialog", { name: "Уход: Вс, вечер" });
+    await user.click(within(dialog).getByRole("button", { name: "Добавить шаг" }));
+    const step = within(dialog).getByRole("combobox", { name: "Шаг 4" });
+    const suggestions = document.getElementById(step.getAttribute("list") ?? "");
+    await waitFor(() =>
+      expect(
+        [...(suggestions?.querySelectorAll("option") ?? [])].map(({ value }) => value),
+      ).toEqual(["Bioderma", "Nivea SPF 30"]),
+    );
+
+    await user.type(step, "Nivea SPF 30");
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const sunday = careWeek().find((slot) => slot.weekday === 7 && slot.period === "evening");
+    expect(sunday?.steps.at(-1)?.title).toBe("Nivea SPF 30");
+  });
+
   it("меняет курс лекарства, проверяет даты и удаляет его", async () => {
     const { user } = renderApp("/care/medicines");
 

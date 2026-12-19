@@ -359,6 +359,18 @@ describe("публикации из трекера", () => {
 });
 
 describe("публикации: вкладки и ошибки", () => {
+  it("открывает картинку отдельно во весь размер", async () => {
+    const zone = mockIllustration("Зона", 0);
+    resetPublications([{ ...draft, illustrations: [zone] }]);
+    const { user } = renderApp(`/publications/${draft.id_}`);
+    await user.click(await screen.findByRole("tab", { name: /Картинки/ }));
+
+    const link = screen.getByRole("link", { name: "Зона" });
+    expect(link).toHaveAttribute("href", expect.stringContaining(`/illustrations/${zone.id_}`));
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("title", "Открыть во весь размер");
+  });
+
   it("правит подписи, порядок и удаляет картинки", async () => {
     resetPublications([
       { ...draft, illustrations: [mockIllustration("Зона", 0), mockIllustration(null, 1)] },

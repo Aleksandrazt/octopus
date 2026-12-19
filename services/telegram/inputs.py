@@ -29,6 +29,7 @@ from services.telegram.contracts import (
     Messenger,
     Museum,
     Notes,
+    PlanAdded,
     Publications,
     Reply,
     Saved,
@@ -86,6 +87,16 @@ MEDIA_PROMPTS: Final[Mapping[Destination, str]] = {
 PHOTO_GONE: Final = "Фото уже не найти: пришли его ещё раз"
 POST_GONE: Final = "Публикации больше нет"
 OPEN_POST: Final = "Открыть публикацию"
+# Совпадает с PLAN_POINT_LIMIT в services/publications/schema/publication.py (сверяет тест)
+PLAN_NOTE_LIMIT: Final = 1000
+PLAN_NOTE_TOO_LONG: Final = f"Заметка длиннее {PLAN_NOTE_LIMIT} знаков: сократи её и пришли ещё раз"
+PLAN_FULL: Final = "В плане публикации больше нет места: убери лишние пункты в приложении"
+PLAN_REFUSAL_REPLIES: Final[Mapping[PlanAdded, str]] = {
+    PlanAdded.GONE: POST_GONE,
+    PlanAdded.FULL: PLAN_FULL,
+}
+# Цели, которые добавляют что-то к публикации: картинку, цитату или заметку
+POST_TARGETS: Final = (Target.ILLUSTRATION, Target.POST_QUOTE, Target.POST_NOTE)
 ILLUSTRATION_NO_VIDEO: Final = (
     "Картинка — это фото, видео сюда не добавить. Пришли фото или нажми «✖️ Отмена»"
 )
@@ -113,6 +124,11 @@ class InputFlow:
         self._today = today
         self._sections = sections
         self._albums = Albums()
+        # Текст к публикации: цитата или заметка-пункт плана
+        self._post_text_adders = {
+            Target.POST_QUOTE: self._add_post_quote,
+            Target.POST_NOTE: self._add_post_note,
+        }
 
     def current(self, chat_id: int) -> Pending | None:
         """
@@ -133,7 +149,7 @@ class InputFlow:
         target, args = callback.arg(0), callback.args[1:]
         if target in (Target.QUOTE, Target.COMMENT, Target.FRAME):
             return await self._ask_item(chat_id, Target(target), unpack_id(callback.arg(1)))
-        if target in (Target.ILLUSTRATION, Target.POST_QUOTE):
+        if target in POST_TARGETS:
             return await self._ask_post(chat_id, Target(target), unpack_id(callback.arg(1)))
         if target == Target.NOTE:
             self._notes()
@@ -184,7 +200,7 @@ class InputFlow:
 
     async def _ask_post(self, chat_id: int, target: Target, publication_id: str) -> Reply:
         """
-        Ждать картинку или цитату для публикации
+        Ждать картинку, цитату или заметку для публикации
         """
         publication = await self._publications().publication(publication_id)
         if publication is None:
@@ -199,6 +215,9 @@ class InputFlow:
             Target.POST_QUOTE: (
                 f"Цитата к {title}: пришли текст. Источник можно дописать последней строкой"
                 " после тире: «— Толстой»."
+            ),
+            Target.POST_NOTE: (
+                f"Заметка к {title}: пришли текст, он станет пунктом плана публикации."
             ),
         }
         return prompt_reply(prompts[target])
@@ -229,8 +248,8 @@ class InputFlow:
             return await self._add_quote(pending.args[0], text)
         if target == Target.COMMENT:
             return await self._add_comment(pending.args[0], text)
-        if target == Target.POST_QUOTE:
-            return await self._add_post_quote(pending.args[0], text)
+        if (add := self._post_text_adders.get(target)) is not None:
+            return await add(pending.args[0], text)
         key, handler = self.handler(target)
         place = pending.args[0] if pending.args else None
         return saved_reply(key, handler, await handler.save(text, place))
@@ -495,6 +514,23 @@ class InputFlow:
             return Reply(POST_GONE)
         title = bold(publication_title(publication))
         return self._post_done(publication_id, f"💬 Цитата добавлена к {title}")
+
+    async def _add_post_note(self, publication_id: str, text: str) -> Reply:
+        """
+        Дописать заметку пунктом в план публикации
+        """
+        note = text.strip()
+        if len(note) > PLAN_NOTE_LIMIT:
+            return Reply(PLAN_NOTE_TOO_LONG)
+        publications = self._publications()
+        publication = await publications.publication(publication_id)
+        if publication is None:
+            return Reply(POST_GONE)
+        added = await publications.add_plan_point(publication_id, note)
+        if added is not PlanAdded.ADDED:
+            return Reply(PLAN_REFUSAL_REPLIES[added])
+        title = bold(publication_title(publication))
+        return self._post_done(publication_id, f"📝 Заметка добавлена в план {title}")
 
     async def _diary_media(
         self, token: str, chat_id: int, files: list[MediaInput], caption: str | None

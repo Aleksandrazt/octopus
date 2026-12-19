@@ -60,6 +60,14 @@ class PlanPoint(BaseModel):
 Plan = Annotated[list[PlanPoint], Field(max_length=PLAN_POINTS_LIMIT)]
 
 
+class AddedPlanPoint(BaseModel):
+    """
+    Номер дописанного пункта плана, с нуля
+    """
+
+    position: int
+
+
 class CreatePublication(BaseModel):
     """
     Создание заготовки; source_key делает создание из другого сервиса идемпотентным

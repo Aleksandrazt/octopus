@@ -20,7 +20,7 @@ from services.common.achievements.routes import achievements_router, provide_boa
 from services.common.constant.enums import Service
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
-from services.common.db.errors import integrity_error_response
+from services.common.db.errors import handle_unavailable_database, integrity_error_response
 from services.common.dependencies import state_dependency
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
@@ -318,6 +318,7 @@ async def delete_template(template_id: UUID, service: PlannerDependency) -> Oper
 
 app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(IntegrityError, integrity_error_response)
+handle_unavailable_database(app)
 install_monitoring(app, Service.PLANNER)
 app.include_router(health_router(Service.PLANNER))
 app.include_router(achievements_router())

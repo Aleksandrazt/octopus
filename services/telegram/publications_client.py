@@ -1,10 +1,13 @@
 """
-Клиент публикаций: публикации в работе, заготовка поста из быстрой записи, картинки
-и цитаты к публикации
+Клиент публикаций: публикации в работе, заготовка поста из быстрой записи, картинки,
+цитаты и пункты плана к публикации
 """
 
+from collections.abc import Mapping
+from http import HTTPStatus
 from typing import Final
 
+from services.telegram.contracts import PlanAdded
 from services.telegram.files import upload_name
 from services.telegram.models import PUBLICATION, PUBLICATIONS, Publication
 from services.telegram.section_client import SectionClient
@@ -13,6 +16,11 @@ PUBLICATIONS_PATH: Final = "/publications"
 # Публикации, с которыми ещё работают: заготовки и тексты в работе
 OPEN_STATUSES: Final = ("draft", "in_progress")
 UPLOAD_SECONDS: Final = 60
+# Ответы Publications на новый пункт плана, кроме успеха: публикации нет или план полон
+PLAN_REFUSALS: Final[Mapping[int, PlanAdded]] = {
+    HTTPStatus.NOT_FOUND: PlanAdded.GONE,
+    HTTPStatus.CONFLICT: PlanAdded.FULL,
+}
 
 
 class HttpPublications(SectionClient):
@@ -56,6 +64,18 @@ class HttpPublications(SectionClient):
         return await self._exists_after(
             "POST", f"{PUBLICATIONS_PATH}/{publication_id}/quotes", json=payload
         )
+
+    async def add_plan_point(self, publication_id: str, text: str) -> PlanAdded:
+        """
+        Дописать пункт в конец плана публикации
+        """
+        response = await self._send(
+            "POST",
+            f"{PUBLICATIONS_PATH}/{publication_id}/plan",
+            expected=tuple(PLAN_REFUSALS),
+            json={"text": text},
+        )
+        return PLAN_REFUSALS.get(response.status_code, PlanAdded.ADDED)
 
     async def create(self, title: str, text: str) -> str:
         """

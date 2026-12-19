@@ -1,7 +1,7 @@
 import { ImagePlus, Trash2, X } from "lucide-react";
 import { useRef } from "react";
 
-import { Confirm, IconButton } from "@/components/ui";
+import { Confirm, IconButton, ImageLink } from "@/components/ui";
 
 import { imageFiles, taskImageSrc } from "./api";
 import { useRemoveTaskImage } from "./hooks";
@@ -70,19 +70,14 @@ export function TaskImages({
     <ul aria-label={`Скриншоты: ${text}`} className="mt-1.5 flex flex-wrap gap-1.5">
       {images.map((id, index) => (
         <li key={id} className="group/shot relative">
-          <a
-            href={taskImageSrc(id)}
-            target="_blank"
-            rel="noreferrer"
-            title="Открыть во весь размер"
-          >
+          <ImageLink href={taskImageSrc(id)}>
             <img
               src={taskImageSrc(id)}
               alt={`Скриншот ${index + 1}`}
               loading="lazy"
               className="h-16 max-w-28 rounded border border-line object-cover hover:border-accent"
             />
-          </a>
+          </ImageLink>
           <span className="absolute -top-1.5 -right-1.5 rounded-full bg-panel opacity-0 group-hover/shot:opacity-100 focus-within:opacity-100">
             <Confirm
               trigger={

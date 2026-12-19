@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Pencil, Plus, Star, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Button, Card, Dialog, IconButton, Input } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -7,8 +7,8 @@ import { WEEKDAYS } from "@/lib/weekdays";
 
 import { CARE_PERIODS, type CarePeriod, type CareSlot } from "./api";
 import { CareLayout, LoadState } from "./CareLayout";
-import { useReplaceSteps, useSchedule } from "./hooks";
-import { PERIOD_LABELS, weekdayShort } from "./options";
+import { useProducts, useReplaceSteps, useSchedule } from "./hooks";
+import { PERIOD_LABELS, productTitles, weekdayShort } from "./options";
 import { ProductsSection } from "./ProductsSection";
 import { StepChain } from "./StepChain";
 
@@ -126,6 +126,8 @@ interface DraftStep {
 
 function SlotEditor({ slot, onClose }: { readonly slot: CareSlot; readonly onClose: () => void }) {
   const replace = useReplaceSteps();
+  const { data: products = [] } = useProducts();
+  const productsId = useId();
   const [steps, setSteps] = useState<DraftStep[]>(() =>
     slot.steps.map(({ id, title, accent }) => ({ key: id, title, accent })),
   );
@@ -164,7 +166,7 @@ function SlotEditor({ slot, onClose }: { readonly slot: CareSlot; readonly onClo
       open
       onOpenChange={(open) => !open && onClose()}
       title={`Уход: ${slotTitle(slot)}`}
-      description="Шаги по порядку. Звёздочка выделяет особое средство дня, например ретинол."
+      description="Шаги по порядку: средство можно выбрать из библиотеки или ввести вручную. Звёздочка выделяет особое средство дня, например ретинол."
     >
       <div className="flex flex-col gap-3">
         <ol className="flex flex-col gap-2">
@@ -176,6 +178,7 @@ function SlotEditor({ slot, onClose }: { readonly slot: CareSlot; readonly onClo
                 value={step.title}
                 maxLength={200}
                 placeholder="Bioderma"
+                list={productsId}
                 onChange={(event) => change(index, { title: event.target.value })}
                 className={cn("flex-1", step.accent && "font-semibold")}
               />
@@ -208,6 +211,12 @@ function SlotEditor({ slot, onClose }: { readonly slot: CareSlot; readonly onClo
             </li>
           ))}
         </ol>
+        {/* Средства из библиотеки ухода: выбираются из подсказок или вводятся вручную */}
+        <datalist id={productsId}>
+          {productTitles(products).map((title) => (
+            <option key={title} value={title} />
+          ))}
+        </datalist>
         <Button className="self-start" onClick={add}>
           <Plus className="size-4" />
           Добавить шаг

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
+from services.common.db.errors import handle_unavailable_database
 from services.common.errors import http_error
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
@@ -216,6 +217,7 @@ async def state(task_id: UUID, service: Dependency) -> TaskState:
     return await service.state(task_id)
 
 
+handle_unavailable_database(app)
 install_monitoring(app, "workflow")
 app.include_router(
     health_router(

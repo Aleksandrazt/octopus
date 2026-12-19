@@ -3,6 +3,7 @@ package monitoring
 import (
 	"fmt"
 	"math"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -51,10 +52,11 @@ func (j *Journal) Service() string {
 	return j.service
 }
 
-// statusLevel определяет важность запроса по коду ответа
+// statusLevel определяет важность запроса по коду ответа; 503 — временная
+// недоступность (например, база перезапускается), а не сбой сервиса
 func statusLevel(status int) Level {
 	switch {
-	case status >= errorStatus:
+	case status >= errorStatus && status != http.StatusServiceUnavailable:
 		return LevelError
 	case status >= warningStatus:
 		return LevelWarning

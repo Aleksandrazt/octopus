@@ -5,7 +5,7 @@
 import json
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from services.common.errors import IntegrationError
+from services.common.secrets import SecretSourceUnavailable
 from services.telegram.access import CredentialsBotSettings, allows, parse_user_ids
 from services.telegram.bot import BotService
 from services.telegram.callbacks import (
@@ -41,7 +42,7 @@ from services.telegram.media import UPLOAD_LIMIT
 from services.telegram.notes_client import HttpNotes
 from services.telegram.notes_views import hashtags, note_heading
 from services.telegram.planner_client import HttpPlanner
-from services.telegram.poller import BotPoller
+from services.telegram.poller import RETRY_SECONDS, STARTUP_GRACE, BotPoller
 from services.telegram.sections import Sections
 from services.telegram.service import ShareService
 from services.telegram.telegram_client import TelegramBotApi
@@ -55,6 +56,7 @@ OWNER = 1001
 STRANGER = 2002
 TOKEN = "123:secret-token"
 ZONE = ZoneInfo("Europe/Moscow")
+NOW = datetime(2026, 12, 19, 9, 45, tzinfo=UTC)
 TODAY = date(2026, 12, 17)
 SETTINGS = BotSettings(TOKEN, frozenset({OWNER}))
 
@@ -1106,31 +1108,167 @@ def test_journal_keeps_latest_entries_newest_first():
     assert [entry.text for entry in journal.latest(5)] == ["2", "1"]
 
 
-async def test_poller_journals_connection_and_each_new_failure_once():
+@dataclass
+class FlakyUpdates(FakeUpdates):
     """
-    Подключение и восстановление пишутся в журнал, повтор того же сбоя — нет
+    Telegram, который первые несколько опросов недоступен
     """
 
-    @dataclass
-    class Flaky(FakeUpdates):
-        failures: int = 2
+    failures: int = 0
 
-        async def updates(self, token, offset):
-            if self.failures:
-                self.failures -= 1
-                raise TelegramUnavailable("Telegram недоступен")
-            return await super().updates(token, offset)
+    async def updates(self, token, offset):
+        if self.failures:
+            self.failures -= 1
+            raise TelegramUnavailable("Telegram недоступен")
+        return await super().updates(token, offset)
 
+
+def journal_texts(journal: BotJournal) -> list[str]:
+    """
+    Тексты журнала бота по порядку записи
+    """
+    return [entry.text for entry in reversed(journal.latest(10))]
+
+
+async def test_poller_journals_lasting_failure_once_and_recovery():
+    """
+    Устойчивый сбой пишется в журнал один раз, повторы — нет, потом восстановление
+    """
+    moments = [NOW]
     journal = BotJournal()
     service, _ = bot()
-    poller = BotPoller(FixedSettings(SETTINGS), Flaky([]), service, journal=journal)
-    for _ in range(3):
+    poller = BotPoller(
+        FixedSettings(SETTINGS),
+        FlakyUpdates([], failures=4),
+        service,
+        journal=journal,
+        now=lambda: moments[-1],
+    )
+    # Окно запуска прошло, опрос раз в полминуты: сбой длится дольше окна недоступности
+    for attempt in range(5):
+        moments.append(NOW + STARTUP_GRACE + timedelta(seconds=30 * attempt))
         await poller.poll_safely()
-    assert [entry.text for entry in reversed(journal.latest(10))] == [
+    assert journal_texts(journal) == [
         "Бот подключён как @octopus_bot",
         "Telegram недоступен",
         "Связь с Telegram восстановлена",
     ]
+
+
+async def test_poller_does_not_journal_short_outage():
+    """
+    Короткая недоступность Telegram проходит сама и в журнал ошибок не попадает
+    """
+    journal = BotJournal()
+    service, _ = bot()
+    poller = BotPoller(
+        FixedSettings(SETTINGS), FlakyUpdates([], failures=2), service, journal=journal
+    )
+    for _ in range(2):
+        await poller.poll_safely()
+    assert poller.state.error == "Telegram недоступен"
+    await poller.poll_safely()
+    assert poller.state.error is None
+    assert journal_texts(journal) == ["Бот подключён как @octopus_bot"]
+
+
+@dataclass
+class StartingCredentials:
+    """
+    Credentials, который отвечает только после нескольких попыток
+    """
+
+    attempts: int
+
+    async def load(self):
+        if self.attempts:
+            self.attempts -= 1
+            raise SecretSourceUnavailable("Credentials недоступен")
+        return SETTINGS
+
+
+async def test_poller_waits_for_credentials_on_cold_start():
+    """
+    При холодном старте Credentials ждёт Postgres: минута без связи — не ошибка журнала
+    """
+    moments = [NOW]
+    journal = BotJournal()
+    service, _ = bot()
+    poller = BotPoller(
+        StartingCredentials(attempts=13),
+        FakeUpdates([]),
+        service,
+        journal=journal,
+        now=lambda: moments[-1],
+    )
+    for second in range(0, 65, 5):
+        moments.append(NOW + timedelta(seconds=second))
+        assert await poller.poll_safely() == RETRY_SECONDS
+    assert poller.state.error == "Credentials недоступен"
+    await poller.poll_safely()
+    assert [entry.kind for entry in journal.latest(10)] == [EventKind.CONNECTED]
+
+
+async def test_poller_reports_credentials_missing_after_startup_grace():
+    """
+    Если Credentials так и не поднялся за окно запуска, сбой попадает в журнал
+    """
+    moments = [NOW]
+    journal = BotJournal()
+    service, _ = bot()
+    poller = BotPoller(
+        StartingCredentials(attempts=100),
+        FakeUpdates([]),
+        service,
+        journal=journal,
+        now=lambda: moments[-1],
+    )
+    for moment in (timedelta(seconds=1), STARTUP_GRACE - timedelta(seconds=1)):
+        moments.append(NOW + moment)
+        await poller.poll_safely()
+    assert journal_texts(journal) == []
+    # Окно запуска прошло, а сбой длится уже две минуты: это не подъём стенда
+    moments.append(NOW + STARTUP_GRACE + timedelta(seconds=1))
+    await poller.poll_safely()
+    assert journal_texts(journal) == ["Credentials недоступен"]
+
+
+@dataclass
+class RestartingCredentials:
+    """
+    Credentials, который перестаёт отвечать на заданное число опросов, пока ждёт Postgres
+    """
+
+    outage: int
+    calls: int = 0
+
+    async def load(self):
+        self.calls += 1
+        if 1 < self.calls <= 1 + self.outage:
+            raise SecretSourceUnavailable("Credentials временно не отвечает")
+        return SETTINGS
+
+
+async def test_poller_does_not_journal_postgres_restart_after_connection():
+    """
+    Postgres перезапускается полминуты, Credentials не отвечает — у работающего бота это
+    временный сбой, а не ошибка журнала
+    """
+    moments = [NOW]
+    journal = BotJournal()
+    service, _ = bot()
+    poller = BotPoller(
+        RestartingCredentials(outage=6),
+        FakeUpdates([]),
+        service,
+        journal=journal,
+        now=lambda: moments[-1],
+    )
+    for attempt in range(8):
+        moments.append(NOW + STARTUP_GRACE + timedelta(seconds=RETRY_SECONDS * attempt))
+        await poller.poll_safely()
+    assert poller.state.error is None
+    assert [entry.kind for entry in journal.latest(10)] == [EventKind.CONNECTED]
 
 
 async def test_share_is_journaled_with_failures():

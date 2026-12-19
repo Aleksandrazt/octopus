@@ -32,7 +32,7 @@ from services.common.constant.enums import Service
 from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
-from services.common.db.errors import integrity_error_response
+from services.common.db.errors import handle_unavailable_database, integrity_error_response
 from services.common.dependencies import state_dependency
 from services.common.errors import bad_request_response, http_error
 from services.common.file_responses import image_response
@@ -365,6 +365,7 @@ app.add_exception_handler(InvalidTitlePatternError, unprocessable_response)
 app.add_exception_handler(InvalidFollowUpError, unprocessable_response)
 app.add_exception_handler(FutureEntryError, unprocessable_response)
 app.add_exception_handler(TemplateNotFoundError, template_not_found_response)
+handle_unavailable_database(app)
 install_monitoring(app, Service.DIARY)
 app.include_router(health_router(Service.DIARY))
 app.include_router(achievements_router())

@@ -1,6 +1,6 @@
 """
 Публикации в боте: список заготовок и публикаций в работе, карточка публикации с кнопками
-«➕ Картинка» и «➕ Цитата»
+«➕ Картинка», «➕ Цитата» и «➕ Заметка»
 """
 
 from collections.abc import Mapping, Sequence
@@ -56,7 +56,7 @@ def publications_reply(items: Sequence[Mapping[str, Any]], can_create: bool) -> 
     if not items:
         empty = "Заготовок и публикаций в работе нет."
         return Reply(f"{bold(SECTION_TITLE)}\n\n{empty}", rows)
-    hint = "Открой публикацию, чтобы добавить к ней картинку или цитату."
+    hint = "Открой публикацию, чтобы добавить к ней картинку, цитату или заметку."
     return Reply(f"{bold(SECTION_TITLE)}\n\n{hint}", rows)
 
 
@@ -70,15 +70,17 @@ def quote_line(quote: Mapping[str, Any]) -> str:
 
 def publication_reply(publication: Mapping[str, Any]) -> Reply:
     """
-    Карточка публикации: стадия, число картинок и цитат, начало текста и последние цитаты
+    Карточка публикации: стадия, число картинок, цитат и пунктов плана, начало текста и
+    последние цитаты
     """
     status = publication.get("status", "")
     illustrations = publication.get("illustrations") or []
     quotes = publication.get("quotes") or []
+    plan = publication.get("plan") or []
     lines = [
         bold(f"✍️ {publication_title(publication)}"),
         html(STATUS_LABELS.get(status, status)),
-        f"🖼 картинок: {len(illustrations)} · 💬 цитат: {len(quotes)}",
+        f"🖼 картинок: {len(illustrations)} · 💬 цитат: {len(quotes)} · 📝 в плане: {len(plan)}",
     ]
     text = html_to_text(publication.get("text") or "")
     if text:
@@ -91,6 +93,7 @@ def publication_reply(publication: Mapping[str, Any]) -> Reply:
             ask_button("➕ Картинка", Target.ILLUSTRATION.value, packed),
             ask_button("➕ Цитата", Target.POST_QUOTE.value, packed),
         ],
+        [ask_button("➕ Заметка", Target.POST_NOTE.value, packed)],
         [Button(SECTION_TITLE, Callback(Action.POSTS).pack())],
     ]
     return Reply("\n".join(lines), buttons)

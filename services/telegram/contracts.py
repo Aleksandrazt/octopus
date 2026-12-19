@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import date, time
+from enum import StrEnum
 from typing import IO, Any, Final, Protocol
 
 from services.common.errors import (
@@ -552,9 +553,19 @@ class Roadmap(Protocol):
         ...
 
 
+class PlanAdded(StrEnum):
+    """
+    Чем кончилось добавление пункта в план публикации
+    """
+
+    ADDED = "added"
+    GONE = "gone"
+    FULL = "full"
+
+
 class Publications(Protocol):
     """
-    Публикации глазами бота: заготовки, картинки и цитаты
+    Публикации глазами бота: заготовки, картинки, цитаты и пункты плана
     """
 
     async def recent(self, limit: int) -> list[Publication]:
@@ -574,6 +585,12 @@ class Publications(Protocol):
     async def add_quote(self, publication_id: str, text: str, source: str | None) -> bool:
         """
         Добавить цитату в конец списка публикации; False, если публикации нет
+        """
+        ...
+
+    async def add_plan_point(self, publication_id: str, text: str) -> PlanAdded:
+        """
+        Дописать пункт в конец плана публикации
         """
         ...
 

@@ -1,6 +1,6 @@
 import { WEEKDAYS } from "@/lib/weekdays";
 
-import type { CarePeriod, MedicineKind } from "./api";
+import type { CarePeriod, MedicineKind, Product } from "./api";
 
 export const PERIOD_LABELS: Readonly<Record<CarePeriod, string>> = {
   morning: "Утро",
@@ -39,4 +39,16 @@ export function plural(count: number, [one, few, many]: readonly [string, string
     return one;
   }
   return units >= 2 && units <= 4 ? few : many;
+}
+
+/**
+ * Названия средств для подсказок в шагах: сначала те, что сейчас в ходу, без повторов.
+ * Шаг остаётся свободным текстом, поэтому средство не обязано быть в библиотеке
+ */
+export function productTitles(products: ReadonlyArray<Product>): string[] {
+  const ordered = [
+    ...products.filter(({ inUse }) => inUse),
+    ...products.filter(({ inUse }) => !inUse),
+  ];
+  return [...new Set(ordered.map(({ title }) => title))];
 }

@@ -12,7 +12,13 @@ import pytest
 
 from services.telegram.callbacks import Action, Callback, pack_id
 from services.telegram.capture import Capture, Destination, route
-from services.telegram.contracts import Incoming, Place, Reply, SectionUnavailableError
+from services.telegram.contracts import (
+    Incoming,
+    Place,
+    PlanAdded,
+    Reply,
+    SectionUnavailableError,
+)
 from services.telegram.destinations import RoadmapDestination, destinations
 from services.telegram.diary_client import HttpDiary
 from services.telegram.roadmap_client import HttpRoadmap
@@ -121,10 +127,11 @@ class FakeRoadmap:
 @dataclass
 class FakePublications:
     """
-    Публикации в памяти: заготовки постов с картинками и цитатами
+    Публикации в памяти: заготовки постов с картинками, цитатами и планом
     """
 
     drafts: dict = field(default_factory=dict)
+    plan_limit: int = 200
 
     async def create(self, title, text):
         publication_id = str(uuid4())
@@ -135,6 +142,7 @@ class FakePublications:
             "status": "draft",
             "illustrations": [],
             "quotes": [],
+            "plan": [],
         }
         return publication_id
 
@@ -152,6 +160,14 @@ class FakePublications:
             return False
         publication["quotes"].append({"text": text, "source": source})
         return True
+
+    async def add_plan_point(self, publication_id, text):
+        if (publication := self.drafts.get(publication_id)) is None:
+            return PlanAdded.GONE
+        if len(publication["plan"]) >= self.plan_limit:
+            return PlanAdded.FULL
+        publication["plan"].append({"text": text, "done": False})
+        return PlanAdded.ADDED
 
     async def publication(self, publication_id):
         return self.drafts.get(publication_id)

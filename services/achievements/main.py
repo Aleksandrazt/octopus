@@ -26,6 +26,7 @@ from services.achievements.source_client import HttpAchievementSource
 from services.common.constant.enums import Service
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
+from services.common.db.errors import handle_unavailable_database
 from services.common.db.unit_of_work import UnitOfWork
 from services.common.dependencies import state_dependency
 from services.common.diary.client import DIARY_HTTP_TIMEOUT, HttpDiary
@@ -118,6 +119,7 @@ async def sync(service: ServiceDependency) -> SyncResult:
 
 
 app = FastAPI(lifespan=lifespan)
+handle_unavailable_database(app)
 install_monitoring(app, Service.ACHIEVEMENTS)
 app.include_router(health_router(Service.ACHIEVEMENTS))
 app.include_router(router)

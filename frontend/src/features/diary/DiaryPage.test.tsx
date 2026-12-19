@@ -1025,6 +1025,46 @@ describe("типы записей", () => {
     });
   });
 
+  it("подсказывает упражнения из плана и прошлых тренировок", async () => {
+    const planned = structuredClone(SPORT);
+    const [exercisesField] = planned.fields;
+    if (exercisesField) {
+      exercisesField.preset = [{ name: "Присед", group: "Ноги", sets: 4, reps: 8 }];
+    }
+    resetDiary(
+      [
+        mockEntry({
+          entry_date: "2026-12-01",
+          template_id: SPORT.id_,
+          values: { exercises: [{ name: "Выпады", group: "Ноги", reps: 10 }] },
+        }),
+        mockEntry({
+          entry_date: "2026-12-03",
+          template_id: SPORT.id_,
+          values: {
+            exercises: [
+              { name: "присед ", group: "Ноги", reps: 6 },
+              { name: "Скручивания", group: "Пресс", reps: 12 },
+            ],
+          },
+        }),
+      ],
+      [planned, SORENESS],
+    );
+    resetPlanner([]);
+    renderApp(`/diary/day/2026-12-07?template=${SPORT.id_}`);
+
+    const name = await screen.findByRole("combobox", { name: "Упражнение, Ноги, строка 1" });
+    const suggestions = document.getElementById(name.getAttribute("list") ?? "");
+    await waitFor(() =>
+      expect(
+        [...(suggestions?.querySelectorAll("option") ?? [])].map(({ value }) => value),
+      ).toEqual(["Присед", "Скручивания", "Выпады"]),
+    );
+    // Числа подсказок не получают: подсказываются только названия
+    expect(screen.getByLabelText("Повторы, Ноги, строка 1")).not.toHaveAttribute("list");
+  });
+
   it("отмечает крепатуру кнопками по группам мышц", async () => {
     resetDiary([], templates);
     const { user } = renderApp(`/diary/day/2026-12-08?template=${SORENESS.id_}`);

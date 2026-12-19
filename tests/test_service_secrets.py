@@ -87,10 +87,10 @@ async def test_record_missing_or_not_configured():
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("status", [401, 403, 500])
+@pytest.mark.parametrize("status", [401, 403, 409])
 async def test_record_refused_or_failed(status):
     """
-    Отказ в доступе и ошибка Credentials — сбой интеграции
+    Отказ в доступе и ошибка запроса к Credentials — сбой интеграции
     """
     client, secrets = credentials(lambda request: httpx.Response(status))
     async with client:
@@ -149,6 +149,25 @@ async def test_chain_falls_back_when_credentials_is_slow(monkeypatch):
         assert await chain.get("bitrix.webhook_url") == "https://example.test/rest/1/token/"
         monkeypatch.delenv("BITRIX_WEBHOOK_URL")
         with pytest.raises(SecretSourceTimeout):
+            await chain.get("bitrix.webhook_url")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status", [500, 502, 503])
+async def test_credentials_server_error_is_unavailability(monkeypatch, status):
+    """
+    Credentials отвечает 5xx, пока ждёт Postgres: это недоступность, и цепочка берёт
+    значение из окружения, а без него сообщает недоступность
+    """
+    monkeypatch.setenv("BITRIX_WEBHOOK_URL", "https://example.test/rest/1/token/")
+    client, secrets = credentials(lambda request: httpx.Response(status))
+    chain = ChainedSecrets([secrets, EnvSecrets({"bitrix.webhook_url": "BITRIX_WEBHOOK_URL"})])
+    async with client:
+        with pytest.raises(SecretSourceUnavailable):
+            await secrets.record("key")
+        assert await chain.get("bitrix.webhook_url") == "https://example.test/rest/1/token/"
+        monkeypatch.delenv("BITRIX_WEBHOOK_URL")
+        with pytest.raises(SecretSourceUnavailable):
             await chain.get("bitrix.webhook_url")
 
 
