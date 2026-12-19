@@ -81,6 +81,7 @@ function SecretCard({ secret }: { readonly secret: Secret }) {
             </IconButton>
           }
           title="Удалить запись?"
+          subject={secret.name}
           description={deleteWarning(secret)}
           confirmLabel="Удалить"
           onConfirm={() => void handleDelete()}
@@ -181,8 +182,8 @@ function SecretLink({ url }: { readonly url: string }) {
 /** Предупреждение об удалении; у ссылки нет значения, которое пропадёт вместе с ней */
 function deleteWarning(secret: Secret): string {
   return kindHasValue(secret.kind)
-    ? `«${secret.name}» и её значение будут удалены без возможности восстановления.`
-    : `Ссылка «${secret.name}» будет удалена без возможности восстановления.`;
+    ? "Запись и её значение будут удалены без возможности восстановления."
+    : "Ссылка будет удалена без возможности восстановления.";
 }
 
 /** Строка секрета: значение запрашивается у сервера только по нажатию «Показать» или «Копировать» */

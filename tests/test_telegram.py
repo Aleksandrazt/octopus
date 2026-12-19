@@ -23,6 +23,7 @@ from services.telegram.callbacks import (
     pack_id,
     unpack_id,
 )
+from services.telegram.config import TelegramConfig
 from services.telegram.contracts import (
     BotNotConfiguredError,
     BotSettings,
@@ -340,17 +341,14 @@ def test_user_ids_accept_only_positive_numbers():
     assert parse_user_ids("") == frozenset()
 
 
-async def test_settings_from_credentials_or_environment():
+async def test_settings_from_secret_values():
     """
-    Записи Credentials важнее окружения; без пользователей бот не настроен
+    Токен и пользователи берутся из источника значений; без пользователей бот не настроен
     """
     keys = ("telegram.bot_token", "telegram.allowed_users")
-    stored = CredentialsBotSettings(
-        FakeSecrets({keys[0]: f" {TOKEN} ", keys[1]: "1001"}), *keys, env={}
-    )
+    stored = CredentialsBotSettings(FakeSecrets({keys[0]: f" {TOKEN} ", keys[1]: "1001"}), *keys)
     assert await stored.load() == SETTINGS
-    env = {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_ALLOWED_USERS": "1001"}
-    assert await CredentialsBotSettings(FakeSecrets({}), *keys, env=env).load() == SETTINGS
+    assert await CredentialsBotSettings(FakeSecrets({}), *keys).load() is None
     no_users = CredentialsBotSettings(FakeSecrets({keys[0]: TOKEN, keys[1]: "nobody"}), *keys)
     assert await no_users.load() is None
     assert "secret-token" not in repr(SETTINGS)
@@ -362,11 +360,77 @@ async def test_watch_url_from_credentials_only_when_it_is_http():
     """
     keys = ("telegram.bot_token", "telegram.allowed_users", "telegram.watch_url")
     values = {keys[0]: TOKEN, keys[1]: "1001", keys[2]: " http://192.168.1.10:8090/ "}
-    loaded = await CredentialsBotSettings(FakeSecrets(values), *keys, env={}).load()
+    loaded = await CredentialsBotSettings(FakeSecrets(values), *keys).load()
     assert loaded is not None and loaded.watch_url == "http://192.168.1.10:8090"
     values[keys[2]] = "javascript:alert(1)"
-    loaded = await CredentialsBotSettings(FakeSecrets(values), *keys, env={}).load()
+    loaded = await CredentialsBotSettings(FakeSecrets(values), *keys).load()
     assert loaded is not None and loaded.watch_url == ""
+
+
+def bot_environment(monkeypatch, credentials_url: str) -> TelegramConfig:
+    """
+    Настройки бота с адресом Credentials и токеном, пользователями и адресом просмотра в окружении
+    """
+    monkeypatch.setenv("CREDENTIALS_URL", credentials_url)
+    monkeypatch.setenv("CREDENTIALS_TOKEN", "telegram-token")
+    for name in ("TELEGRAM_TOKEN_KEY", "TELEGRAM_USERS_KEY", "TELEGRAM_WATCH_URL_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv("TELEGRAM_ALLOWED_USERS", "1001")
+    monkeypatch.setenv("TELEGRAM_WATCH_URL", "http://192.168.1.10:8090/")
+    return TelegramConfig.from_env({})
+
+
+ENV_SETTINGS = BotSettings(TOKEN, frozenset({1001}), "http://192.168.1.10:8090")
+
+
+async def test_settings_from_environment_without_credentials_url(monkeypatch):
+    """
+    Пустой CREDENTIALS_URL выключает Credentials: настройки бота берутся из окружения
+    """
+    from services.telegram.main import bot_settings
+
+    def credentials(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("Credentials не должен вызываться")
+
+    config = bot_environment(monkeypatch, "")
+    assert config.credentials_token == ""
+    async with httpx.AsyncClient(transport=httpx.MockTransport(credentials)) as http:
+        assert await bot_settings(http, config).load() == ENV_SETTINGS
+
+
+async def test_settings_from_environment_when_credentials_is_down(monkeypatch):
+    """
+    Недоступный Credentials не выключает бота: настройки берутся из окружения
+    """
+    from services.telegram.main import bot_settings
+
+    def credentials(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    config = bot_environment(monkeypatch, "http://credentials:8000")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(credentials)) as http:
+        assert await bot_settings(http, config).load() == ENV_SETTINGS
+
+
+async def test_settings_prefer_credentials_records(monkeypatch):
+    """
+    Записи Credentials важнее окружения, а ключ без записи берётся из окружения
+    """
+    from services.telegram.main import bot_settings
+
+    stored = {"telegram.bot_token": "stored-token", "telegram.allowed_users": "42"}
+
+    def credentials(request: httpx.Request) -> httpx.Response:
+        value = stored.get(request.url.path.rsplit("/", 1)[-1])
+        if value is None:
+            return httpx.Response(404)
+        return httpx.Response(200, json={"value": value, "fields": {}})
+
+    config = bot_environment(monkeypatch, "http://credentials:8000")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(credentials)) as http:
+        loaded = await bot_settings(http, config).load()
+    assert loaded == BotSettings("stored-token", frozenset({42}), "http://192.168.1.10:8090")
 
 
 def test_only_owner_in_private_chat_is_allowed():

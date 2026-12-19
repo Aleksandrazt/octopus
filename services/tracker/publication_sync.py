@@ -8,7 +8,11 @@ from uuid import UUID
 
 from services.common.db.transactions import Transactions
 from services.common.db.unit_of_work import UnitOfWork
-from services.common.publications.contracts import IllustrationRejectedError, QuoteRejectedError
+from services.common.publications.contracts import (
+    IllustrationRejectedError,
+    PublicationsUnavailableError,
+    QuoteRejectedError,
+)
 from services.common.publications.links import gone_publications
 from services.tracker.contracts import FileContents, ItemData, Items, PublicationDrafts
 from services.tracker.diary_sync import finished_item
@@ -87,10 +91,18 @@ class PostDrafter[Session]:
     async def forget_deleted(self) -> int:
         """
         Убрать у позиций ссылки на удалённые заготовки и вернуть их число
+
+        Сверка фоновая и идёт при каждом открытии трекера: пока Publications недоступен
+        (например, ещё запускается вместе со стендом), ссылки остаются до следующей сверки,
+        а недоступность не считается ошибкой запроса.
         """
         async with self._items() as items:
             linked = await items.publications()
-        gone = await gone_publications(self._publications, linked)
+        try:
+            gone = await gone_publications(self._publications, linked)
+        except PublicationsUnavailableError as error:
+            logger.warning("Сверка заготовок отложена: %s", error)
+            return 0
         if not gone:
             return 0
         async with self._items() as items:

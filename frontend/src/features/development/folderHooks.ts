@@ -4,6 +4,7 @@ import { useSectionMutation } from "@/api/mutations";
 
 import { foldersApi } from "./foldersApi";
 import { developmentKeys } from "./hooks";
+import { WorkerTaskError } from "./workerTasks";
 
 const folderKeys = {
   all: [...developmentKeys.all, "folders"] as const,
@@ -19,6 +20,22 @@ export function useCodeFolders(path: string | null, enabled: boolean) {
     staleTime: 30_000,
     refetchOnWindowFocus: false,
   });
+}
+
+/** Дольше проверку папки не ждём: без Worker сохраняем, как раньше, без проверки */
+const FOLDER_CHECK_TIMEOUT_MS = 15_000;
+
+/**
+ * Проверяет папку проекта перед сохранением и возвращает причину отказа Worker:
+ * папки нет или она вне подключённых папок с кодом. Сбой связи проверку пропускает
+ */
+export async function folderProblem(path: string): Promise<string | null> {
+  try {
+    await foldersApi.info(path, AbortSignal.timeout(FOLDER_CHECK_TIMEOUT_MS));
+    return null;
+  } catch (error) {
+    return error instanceof WorkerTaskError ? error.message : null;
+  }
 }
 
 /**

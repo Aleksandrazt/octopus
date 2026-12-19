@@ -268,11 +268,7 @@ async def sync_publication_links(drafter: PostDrafterDependency) -> ForgottenPub
     """
     Убрать ссылки на удалённые заготовки: после этого заготовку можно создать снова
     """
-    try:
-        cleared = await require_drafter(drafter).forget_deleted()
-    except PublicationsUnavailableError:
-        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, PUBLICATIONS_UNAVAILABLE) from None
-    return ForgottenPublications(cleared=cleared)
+    return ForgottenPublications(cleared=await require_drafter(drafter).forget_deleted())
 
 
 @overview.post("/diary-links/sync")
@@ -280,10 +276,7 @@ async def sync_diary_links(writer: DiaryWriterDependency) -> ForgottenDiaryEntri
     """
     Убрать ссылки на записи, удалённые в дневнике: после этого снова можно добавить запись
     """
-    try:
-        return ForgottenDiaryEntries(cleared=await require_writer(writer).forget_deleted())
-    except DiaryUnavailableError:
-        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, DIARY_UNAVAILABLE) from None
+    return ForgottenDiaryEntries(cleared=await require_writer(writer).forget_deleted())
 
 
 @overview.post("/import/livelib")

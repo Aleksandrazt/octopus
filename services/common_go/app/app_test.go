@@ -10,8 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+
+	"octopus/common-go/monitoring"
 )
 
 // loopback ограничивает тестовые серверы локальным интерфейсом, чтобы не запрашивать доступ брандмауэра
@@ -83,6 +86,41 @@ func TestRunOnPortRegistersRoutes(t *testing.T) {
 	if body != "extra" {
 		t.Fatalf("body: got %q, want extra", body)
 	}
+}
+
+// TestRunMonitoredServesJournal проверяет маршруты наблюдения у сервиса с журналом
+func TestRunMonitoredServesJournal(t *testing.T) {
+	t.Setenv(HostVariable, loopback)
+	port := freePort(t)
+	journal := monitoring.NewJournal("test")
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() { result <- RunMonitored(ctx, journal, port) }()
+	defer func() {
+		cancel()
+		if err := <-result; err != nil {
+			t.Errorf("shutdown failed: %v", err)
+		}
+	}()
+
+	body := getWithRetry(t, "http://"+net.JoinHostPort(loopback, port)+monitoring.Path)
+	if !strings.Contains(body, `"service":"test"`) {
+		t.Fatalf("snapshot: got %q", body)
+	}
+	if body := getWithRetry(t, "http://"+net.JoinHostPort(loopback, port)+monitoring.LogPath); body != "[]\n" {
+		t.Fatalf("log: got %q", body)
+	}
+}
+
+// freePort возвращает свободный порт на локальном интерфейсе
+func freePort(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", net.JoinHostPort(loopback, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	return strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 }
 
 // getWithRetry повторяет запрос, пока сервер не начнёт принимать соединения

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { mockRoadmap } from "@/mocks/roadmap";
 import { renderApp } from "@/test/renderApp";
+import { server } from "@/test/server";
 
 import type { Task } from "./api";
 import { applyChange } from "./tasks";
@@ -89,9 +90,10 @@ describe("командный центр", () => {
     await user.paste({
       files: [new File(["png"], "shot.png", { type: "image/png" })],
     } as unknown as DataTransfer);
-    expect(screen.getByRole("list", { name: "Скриншоты новой записи" })).toHaveTextContent(
-      "Скриншот 1",
-    );
+    const pending = screen.getByRole("list", { name: "Скриншоты новой записи" });
+    expect(pending).toHaveTextContent("Скриншот 1");
+    // Скриншоты лежат под строкой ввода и не делят с полем одну строку
+    expect(field.parentElement).not.toContainElement(pending);
     await user.type(field, "Кнопка уехала{Enter}");
     const bug = () => mockRoadmap().tasks.find((task) => task.text === "Кнопка уехала");
     await waitFor(() => expect(bug()?.images).toHaveLength(1));
@@ -106,7 +108,9 @@ describe("командный центр", () => {
     await waitFor(() => expect(bug()?.images).toHaveLength(2));
 
     await user.click(await within(row).findByRole("button", { name: "Удалить скриншот 1" }));
-    await user.click(within(row).getByRole("button", { name: /Точно удалить скриншот/ }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Удалить скриншот?" });
+    expect(confirm).toHaveTextContent("«Кнопка уехала»");
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     await waitFor(() => expect(bug()?.images).toHaveLength(1));
   });
 
@@ -118,11 +122,22 @@ describe("командный центр", () => {
     expect(screen.queryByRole("button", { name: /Покупки/ })).not.toBeInTheDocument();
   });
 
-  it("удаляет запись сразу и возвращает её из уведомления", async () => {
+  it("удаляет запись после подтверждения и возвращает её из уведомления", async () => {
     const { user } = renderApp("/center/plans");
     await user.click(await screen.findByRole("button", { name: /Заметки/ }));
+    const remove = () =>
+      user.click(
+        screen.getByRole("button", { name: "Удалить: Перенос между папками перетаскиванием" }),
+      );
+    await remove();
+    const cancel = await screen.findByRole("alertdialog", { name: "Удалить запись?" });
+    expect(cancel).toHaveTextContent("«Перенос между папками перетаскиванием»");
+    await user.click(within(cancel).getByRole("button", { name: "Отмена" }));
+    expect(tasksOf("notes")).toContain("Перенос между папками перетаскиванием");
+
+    await remove();
     await user.click(
-      screen.getByRole("button", { name: "Удалить: Перенос между папками перетаскиванием" }),
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Удалить" }),
     );
     await waitFor(() =>
       expect(tasksOf("notes")).not.toContain("Перенос между папками перетаскиванием"),
@@ -135,13 +150,33 @@ describe("командный центр", () => {
     const { user } = renderApp("/center/logs");
     expect(await screen.findByText("Очередь задач")).toBeVisible();
     const services = screen.getByRole("list", { name: "Сервисы" });
-    expect(within(services).getByText("Сервис не отдаёт данные наблюдения")).toBeVisible();
+    expect(within(services).getByText("Сервис недоступен")).toBeVisible();
     expect(await screen.findByText("GET /roadmap → 200 · 12 мс")).toBeVisible();
+    // Адрес раскодирован для чтения, битая цепочка %E0%A4 осталась как есть
+    expect(screen.getByText("GET /notes?search=Мех%E0%A4 → 200 · 9 мс")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Только ошибки" }));
     await waitFor(() => expect(screen.queryByText("GET /roadmap → 200 · 12 мс")).toBeNull());
     expect(screen.getByText("GET /notes/broken → 502 · 31 мс")).toBeVisible();
     expect(screen.getByText("95% ответов быстрее")).toBeVisible();
+  });
+
+  it("очередь задач отдаёт данные наблюдения, у недоступного сервиса журнал не запрашивается", async () => {
+    const requested: string[] = [];
+    server.events.on("request:start", ({ request }) => {
+      if (request.url.includes("/log")) requested.push(new URL(request.url).pathname);
+    });
+    const { user } = renderApp("/center/logs");
+    const services = await screen.findByRole("list", { name: "Сервисы" });
+    const queue = await within(services).findByRole("button", { name: /Очередь задач/ });
+    expect(queue).toHaveTextContent("96 МБ");
+
+    await user.click(within(services).getByRole("button", { name: /Исполнитель задач/ }));
+    expect(await screen.findByText("Нет данных наблюдения")).toBeVisible();
+    expect(screen.queryByLabelText("Поиск по журналу")).toBeNull();
+    expect(screen.queryByText(/Журнал не загрузился/)).toBeNull();
+    expect(requested.filter((path) => path.includes("execution-worker"))).toEqual([]);
+    server.events.removeAllListeners();
   });
 
   it("одним нажатием записывает ошибку из журнала в баги сервиса из пути", async () => {

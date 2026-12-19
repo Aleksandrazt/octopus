@@ -9,10 +9,13 @@ import { labelWithUnit, type FieldInputs } from "./templates";
 export function TemplateInputs({
   template,
   inputs,
+  errors,
   onInput,
 }: {
   readonly template: Template;
   readonly inputs: FieldInputs;
+  /** Текст ошибки по id поля или ключу ячейки списка (cellKey) */
+  readonly errors: Readonly<Record<string, string>>;
   readonly onInput: (id: string, value: FieldInputs[string]) => void;
 }) {
   return (
@@ -26,6 +29,7 @@ export function TemplateInputs({
               key={field.id}
               field={field}
               rows={typeof input === "string" || !input ? [] : input}
+              errors={errors}
               onRows={(rows) => onInput(field.id, rows)}
             />
           );
@@ -45,6 +49,7 @@ export function TemplateInputs({
           <Field
             key={field.id}
             label={labelWithUnit(field)}
+            error={errors[field.id]}
             // Текст длиннее числа: название песни не должно обрезаться
             className={field.kind === "text" ? "col-span-full" : undefined}
           >

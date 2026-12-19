@@ -3,7 +3,7 @@
 """
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import Final, Protocol
@@ -44,6 +44,18 @@ class SecretSource(Protocol):
     async def get(self, key: str) -> str | None:
         """
         Возвращает значение или None, если секрет не настроен
+        """
+        ...
+
+
+class SecretRecords(SecretSource, Protocol):
+    """
+    Источник секрета, который отдаёт и запись целиком: значение, логин и открытые поля
+    """
+
+    async def record(self, key: str) -> "ServiceRecord | None":
+        """
+        Возвращает запись или None, если секрет не настроен
         """
         ...
 
@@ -113,16 +125,36 @@ class ServiceRecord:
 class EnvSecrets:
     """
     Читает секреты начальной настройки из переменных окружения
+
+    variables сопоставляет машинному ключу переменную со значением, usernames — переменную
+    с логином записи, например APPLE_ID для пароля приложения iCloud.
     """
 
     variables: Mapping[str, str]
+    usernames: Mapping[str, str] = field(default_factory=dict)
 
     async def get(self, key: str) -> str | None:
         """
         Вернуть значение переменной, сопоставленной ключу
         """
-        variable = self.variables.get(key)
-        return (os.environ.get(variable) or None) if variable else None
+        record = await self.record(key)
+        return record.value if record is not None else None
+
+    async def record(self, key: str) -> ServiceRecord | None:
+        """
+        Запись из переменных окружения; без значения записи нет
+        """
+        value = _env_value(self.variables.get(key))
+        if value is None:
+            return None
+        return ServiceRecord(value=value, username=_env_value(self.usernames.get(key)))
+
+
+def _env_value(variable: str | None) -> str | None:
+    """
+    Значение переменной окружения; пустая или не заданная переменная даёт None
+    """
+    return (os.environ.get(variable) or None) if variable else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,21 +166,48 @@ class ChainedSecrets:
     нет нигде, сообщается недоступность, а не отсутствие настройки.
     """
 
-    sources: Sequence[SecretSource]
+    sources: Sequence[SecretRecords]
 
     async def get(self, key: str) -> str | None:
         """
         Вернуть значение из первого источника, где секрет настроен
         """
+        return await self._first(lambda source: source.get(key))
+
+    async def record(self, key: str) -> ServiceRecord | None:
+        """
+        Вернуть запись из первого источника, где секрет настроен
+        """
+        return await self._first(lambda source: source.record(key))
+
+    async def _first[T](self, fetch: Callable[[SecretRecords], Awaitable[T | None]]) -> T | None:
+        """
+        Первый найденный результат; недоступность сообщается, только если его нет нигде
+        """
         unavailable: SecretSourceUnavailable | SecretSourceTimeout | None = None
         for source in self.sources:
             try:
-                value = await source.get(key)
+                found = await fetch(source)
             except SOURCE_FAILURES as error:
                 unavailable = unavailable or error
                 continue
-            if value is not None:
-                return value
+            if found is not None:
+                return found
         if unavailable is not None:
             raise unavailable
         return None
+
+
+def credentials_or_env(
+    client: httpx.AsyncClient, base_url: str, token: str, environment: EnvSecrets
+) -> SecretRecords:
+    """
+    Секреты из Credentials с запасными значениями окружения
+
+    Credentials удобен, но не обязателен: без адреса или токена сервис читает только
+    переменные окружения, а если Credentials не отвечает или записи в нём нет — берёт
+    значение из окружения. Так сервис стартует и работает без Credentials на стенде.
+    """
+    if not (base_url and token):
+        return environment
+    return ChainedSecrets([CredentialsSecrets(client, base_url, token), environment])

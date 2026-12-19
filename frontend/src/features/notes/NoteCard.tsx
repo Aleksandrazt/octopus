@@ -1,18 +1,11 @@
-import {
-  Archive,
-  ArchiveRestore,
-  CalendarCheck,
-  GripVertical,
-  Megaphone,
-  Pin,
-  Trash2,
-} from "lucide-react";
+import { Archive, ArchiveRestore, CalendarCheck, GripVertical, Megaphone, Pin } from "lucide-react";
 
-import { Badge, ConfirmButton, IconButton } from "@/components/ui";
+import { Badge, IconButton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import type { Note } from "./api";
-import { useChangeNote, useDeleteNote, useFolders, useMoveNote } from "./hooks";
+import { DeleteNoteButton } from "./DeleteNoteButton";
+import { useChangeNote, useFolders, useMoveNote } from "./hooks";
 import {
   GOAL_STATUS_LABELS,
   HORIZON_LABELS,
@@ -34,7 +27,6 @@ interface NoteCardProps {
 export function NoteCard({ note, onOpen, onTag }: NoteCardProps) {
   const change = useChangeNote(note.id);
   const move = useMoveNote();
-  const remove = useDeleteNote();
   const folders = useFolders().data ?? [];
   const heading = noteHeading(note);
   const snippet = noteSnippet(note);
@@ -100,14 +92,11 @@ export function NoteCard({ note, onOpen, onTag }: NoteCardProps) {
             </button>
           ))}
         </div>
+        {/* Действия видны всегда, а не только при наведении: у каждой кнопки есть подсказка */}
         <div
-          className={cn(
-            // На телефоне кнопки идут строкой под текстом, на компьютере — поверх карточки
-            // при наведении: текст не сужается и ничего не прыгает
-            "mt-2 flex flex-wrap items-center gap-0.5",
-            "md:pointer-events-none md:absolute md:top-2 md:right-2 md:mt-0 md:rounded-md md:border md:border-line md:bg-panel md:p-0.5 md:opacity-0 md:shadow-lg",
-            "md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100 md:group-hover:pointer-events-auto md:group-hover:opacity-100",
-          )}
+          role="group"
+          aria-label={`Действия: ${heading}`}
+          className="mt-2 flex flex-wrap items-center gap-0.5"
         >
           <select
             aria-label={`Папка: ${heading}`}
@@ -154,14 +143,7 @@ export function NoteCard({ note, onOpen, onTag }: NoteCardProps) {
               <Archive className="size-3.5" />
             )}
           </IconButton>
-          <ConfirmButton
-            label={`Удалить: ${heading}`}
-            confirmLabel={`Точно удалить «${heading}»? Нажми ещё раз`}
-            disabled={remove.isPending}
-            onConfirm={() => remove.mutate(note.id)}
-          >
-            <Trash2 className="size-3.5" />
-          </ConfirmButton>
+          <DeleteNoteButton note={note} />
         </div>
       </div>
     </li>

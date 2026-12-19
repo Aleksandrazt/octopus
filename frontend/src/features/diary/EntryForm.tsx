@@ -35,7 +35,7 @@ interface EntryFormProps {
 export function EntryForm({
   label,
   day,
-  state: { fields, change },
+  state: { fields, change, checked },
   templates,
   onTemplate = (templateId) => change({ templateId }),
   requirement,
@@ -49,6 +49,7 @@ export function EntryForm({
 }: EntryFormProps) {
   const template = templates.find(({ id }) => id === fields.templateId);
   const mode = titleMode(template);
+  const errors = template && checked ? valuesFromInputs(template.fields, fields.inputs).errors : {};
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     onSave();
@@ -108,6 +109,7 @@ export function EntryForm({
             <TemplateInputs
               template={template}
               inputs={fields.inputs}
+              errors={errors}
               onInput={(id, value) => change({ inputs: { ...fields.inputs, [id]: value } })}
             />
           ) : null}

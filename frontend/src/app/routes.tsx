@@ -1,8 +1,10 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import { HomePage } from "@/pages/HomePage";
+import { NotFoundPage } from "@/pages/NotFoundPage";
 
 import { AppShell } from "./AppShell";
+import { RouteFallback } from "./RouteFallback";
 // Встраивания между разделами регистрируются вместе с маршрутами: их видят и приложение, и тесты
 import "./extensions";
 
@@ -10,6 +12,8 @@ import "./extensions";
 export const routes: RouteObject[] = [
   {
     element: <AppShell />,
+    // Пока при первом открытии грузится чанк раздела, видна заглушка, а не пустой экран
+    hydrateFallbackElement: <RouteFallback />,
     children: [
       { index: true, element: <HomePage /> },
       // Витрина библиотеки компонентов: в меню её нет, открывается по адресу /kit
@@ -179,8 +183,10 @@ export const routes: RouteObject[] = [
       { path: "roadmap", element: <Navigate replace to="/center/plans" /> },
       { path: "telegram", element: <Navigate replace to="/center/logs?service=telegram" /> },
       { path: "exporter", element: <Navigate replace to="/center/transfer" /> },
-      // Неизвестный раздел, в том числе убранный «Сценарии», возвращает в меню
-      { path: "*", element: <Navigate to="/" replace /> },
+      // Убранный раздел «Сценарии» возвращает в меню
+      { path: "workflow/*", element: <Navigate to="/" replace /> },
+      // Неизвестный адрес: страница «не найдено» со ссылкой на главную
+      { path: "*", element: <NotFoundPage /> },
     ],
   },
 ];

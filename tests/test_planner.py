@@ -21,7 +21,7 @@ from services.planner.calendar import caldav
 from services.planner.calendar.account import Account, AppleAccounts
 from services.planner.calendar.caldav import ERROR_AUTH, CalDavCalendar
 from services.planner.calendar.ics import day_events
-from services.planner.config import fallback_account
+from services.planner.config import PlannerConfig
 from services.planner.contracts import (
     CalendarDay,
     CalendarEvent,
@@ -254,40 +254,111 @@ ACCOUNT = Account("me@icloud.test", "abcd-efgh-ijkl-mnop")
 APPLE = {"appleid": ServiceRecord(value=" abcd-efgh-ijkl-mnop ", username="me@icloud.test")}
 
 
-def accounts(records: dict[str, ServiceRecord], fallback: Account | None = None):
+def accounts(records: dict[str, ServiceRecord]):
     """
-    Учётные записи Apple из записей Credentials и запасной учётной записи из настроек
+    Учётные записи Apple из записей Credentials
     """
-    return AppleAccounts(Records(records), "appleid", fallback)
-
-
-def test_fallback_account_needs_both_variables(monkeypatch):
-    """
-    Запасная учётная запись iCloud берётся из окружения, только когда заданы обе переменные
-    """
-    monkeypatch.setenv("APPLE_ID", " env@icloud.test ")
-    monkeypatch.setenv("APPLE_APP_PASSWORD", "pass")
-    assert fallback_account() == Account("env@icloud.test", "pass")
-    monkeypatch.setenv("APPLE_APP_PASSWORD", " ")
-    assert fallback_account() is None
+    return AppleAccounts(Records(records), "appleid")
 
 
 @pytest.mark.anyio
-async def test_apple_account_from_login_record_or_environment():
+async def test_apple_account_from_login_record():
     """
-    Взять Apple ID из логина записи, без записи — запасную из настроек, без логина — подсказать
+    Взять Apple ID из логина записи; без записи календаря нет, без логина — подсказать
     """
     account = await accounts(APPLE).account()
     assert account == Account("me@icloud.test", "abcd-efgh-ijkl-mnop")
-    fallback = Account("env@icloud.test", "pass")
-    assert (await accounts({}, fallback).account()) == fallback
-    assert (await accounts(APPLE, fallback).account()) == account
     assert await accounts({}).account() is None
     without_login = {"appleid": ServiceRecord(value="pass")}
     with pytest.raises(CalendarUnavailableError, match="нет логина"):
         await accounts(without_login).account()
     with pytest.raises(CalendarUnavailableError, match="Хранилище"):
-        await AppleAccounts(Records({}, error=True), "appleid", None).account()
+        await AppleAccounts(Records({}, error=True), "appleid").account()
+
+
+def apple_environment(monkeypatch, credentials_url: str) -> PlannerConfig:
+    """
+    Настройки Planner с адресом Credentials и учётной записью iCloud в окружении
+    """
+    monkeypatch.setenv("CREDENTIALS_URL", credentials_url)
+    monkeypatch.setenv("CREDENTIALS_TOKEN", "planner-token")
+    monkeypatch.delenv("APPLE_CREDENTIALS_KEY", raising=False)
+    monkeypatch.setenv("APPLE_ID", " env@icloud.test ")
+    monkeypatch.setenv("APPLE_APP_PASSWORD", "pass")
+    return PlannerConfig.from_env()
+
+
+def refuse_credentials(request: httpx.Request) -> httpx.Response:
+    """
+    Credentials без адреса не должен вызываться
+    """
+    raise AssertionError("Credentials не должен вызываться")
+
+
+def credentials_down(request: httpx.Request) -> httpx.Response:
+    """
+    Credentials не запущен: соединение не устанавливается
+    """
+    raise httpx.ConnectError("connection refused", request=request)
+
+
+@pytest.mark.anyio
+async def test_apple_account_from_environment_without_credentials_url(monkeypatch):
+    """
+    Без адреса Credentials календарь берёт APPLE_ID и APPLE_APP_PASSWORD из окружения
+    """
+    from services.planner.main import apple_accounts
+
+    config = apple_environment(monkeypatch, "")
+    assert config.credentials_token == ""
+    async with httpx.AsyncClient(transport=httpx.MockTransport(refuse_credentials)) as http:
+        account = await apple_accounts(http, config).account()
+    assert account == Account("env@icloud.test", "pass")
+
+
+@pytest.mark.anyio
+async def test_apple_account_from_environment_when_credentials_is_down(monkeypatch):
+    """
+    Недоступный Credentials не ломает календарь: учётная запись берётся из окружения
+    """
+    from services.planner.main import apple_accounts
+
+    config = apple_environment(monkeypatch, "http://credentials:8000")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(credentials_down)) as http:
+        account = await apple_accounts(http, config).account()
+    assert account == Account("env@icloud.test", "pass")
+
+
+@pytest.mark.anyio
+async def test_apple_account_prefers_credentials_record(monkeypatch):
+    """
+    Запись Credentials важнее окружения; без записи там берётся окружение
+    """
+    from services.planner.main import apple_accounts
+
+    config = apple_environment(monkeypatch, "http://credentials:8000")
+    stored = {"value": "abcd-efgh-ijkl-mnop", "username": "me@icloud.test", "fields": {}}
+    answers = iter([httpx.Response(200, json=stored), httpx.Response(404)])
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: next(answers))
+    ) as http:
+        accounts = apple_accounts(http, config)
+        assert await accounts.account() == ACCOUNT
+        assert await accounts.account() == Account("env@icloud.test", "pass")
+
+
+@pytest.mark.anyio
+async def test_apple_account_reports_down_credentials_without_environment(monkeypatch):
+    """
+    Без Credentials и без переменных окружения календарь сообщает о недоступном хранилище
+    """
+    from services.planner.main import apple_accounts
+
+    config = apple_environment(monkeypatch, "http://credentials:8000")
+    monkeypatch.delenv("APPLE_APP_PASSWORD")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(credentials_down)) as http:
+        with pytest.raises(CalendarUnavailableError, match="Хранилище"):
+            await apple_accounts(http, config).account()
 
 
 def caldav_server(seen: list[tuple[str, str]], status: int = 207):
@@ -460,7 +531,12 @@ TRACKER_ITEMS = {
         {"id_": "s1", "kind": "series", "title": "Тьма", "progress": 4, "progress_total": None},
         {"id_": "g1", "kind": "game", "title": "Hades", "progress": None},
     ],
-    "planned": [{"id_": "m1", "kind": "movie", "title": "Сталкер"}],
+    "planned": [
+        {"id_": "m1", "kind": "movie", "title": "Солярис", "creator": "Андрей Тарковский"},
+        {"id_": "m2", "kind": "movie", "title": "Солярис", "creator": "Стивен Содерберг"},
+        {"id_": "m3", "kind": "movie", "title": "Сталкер", "creator": "  "},
+        {"id_": "b2", "kind": "book", "title": "Пикник", "creator": None},
+    ],
 }
 PUBLICATIONS = {
     "in_progress": [{"id_": "p1", "title": "Итоги года"}],
@@ -503,7 +579,13 @@ async def test_suggestions_from_tracker_and_publications():
     assert book.source == "tracker" and book.source_ref == "b1"
     assert groups["watching"].items[0].hint == "серия 4"
     assert groups["playing"].items[0].title == "Поиграть в «Hades»"
-    assert groups["wanted"].items[0].title == "Посмотреть «Сталкер»"
+    # Одинаковые названия в «Хочу» различаются автором; пустой автор пометку не даёт
+    assert [(item.title, item.hint) for item in groups["wanted"].items] == [
+        ("Посмотреть «Солярис»", "Андрей Тарковский"),
+        ("Посмотреть «Солярис»", "Стивен Содерберг"),
+        ("Посмотреть «Сталкер»", None),
+        ("Почитать «Пикник»", None),
+    ]
     assert groups["publications_in_progress"].items[0].title == "Доработать «Итоги года»"
     assert groups["publication_drafts"].items[0].title == "Написать пост без названия"
     assert result.failures == []
@@ -834,6 +916,7 @@ ROADMAP_ANSWER = {
         roadmap_task("r4", "telegram", "Баг бота", kind="bug"),
         roadmap_task("r5", "telegram", "Длинный " + "текст " * 60),
         roadmap_task("r6", "tracker", "Всё сделано", done=True),
+        roadmap_task("r7", "general", "Общий план после сервисов"),
     ],
 }
 
@@ -841,8 +924,8 @@ ROADMAP_ANSWER = {
 @pytest.mark.anyio
 async def test_suggestions_from_roadmap():
     """
-    Предложить верхний несделанный пункт плана каждого сервиса; баги и сделанное не
-    предлагаются, код без обратных кавычек, длинный текст укорочен до поля дела
+    Предложить все несделанные пункты планов в порядке сервисов командного центра; баги и
+    сделанное не предлагаются, код без обратных кавычек, длинный текст укорочен до поля дела
     """
     seen: list[str] = []
 
@@ -860,8 +943,10 @@ async def test_suggestions_from_roadmap():
     groups = {group.key: group for group in result.groups}
     assert seen == ["/roadmap"]
     assert list(groups) == ["roadmap_next"]
-    important, long = groups["roadmap_next"].items
-    assert (important.source_ref, long.source_ref) == ("r2", "r5")
+    items = groups["roadmap_next"].items
+    assert [item.source_ref for item in items] == ["r7", "r2", "r3", "r5"]
+    general, important, _, long = items
+    assert general.hint == "Общее"
     assert important.title == "Важное с кодом"
     assert important.hint == "Заметки" and important.source == "roadmap"
     assert len(long.title) == TITLE_LENGTH and long.title.endswith("…")

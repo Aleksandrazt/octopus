@@ -1,5 +1,5 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { errorText } from "@/lib/errors";
 import { renderApp } from "@/test/renderApp";
@@ -30,11 +30,30 @@ describe("приложение", () => {
     },
   );
 
-  it("возвращает в меню с неизвестного раздела", async () => {
-    const { router } = renderApp("/unknown");
+  it("показывает «Страница не найдена» на неизвестном адресе и ведёт на главную", async () => {
+    const { user, router } = renderApp("/no-such-page");
 
+    expect(await screen.findByRole("heading", { name: "Страница не найдена" })).toBeInTheDocument();
+    expect(screen.getByText("/no-such-page")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/no-such-page");
+
+    await user.click(screen.getByRole("link", { name: "На главную" }));
     expect(await screen.findByRole("heading", { name: "С чего начнём?" })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/");
+  });
+
+  it("при первом открытии раздела показывает заглушку без предупреждения о HydrateFallback", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    renderApp("/wishlist");
+
+    expect(screen.getByRole("status", { name: "Загрузка раздела" })).toBeInTheDocument();
+    // Чанк раздела загрузился: заглушка ушла, на её месте оболочка с боковой панелью
+    await waitFor(() =>
+      expect(screen.queryByRole("status", { name: "Загрузка раздела" })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("complementary")).toBeInTheDocument();
+    const messages = warn.mock.calls.map((args) => String(args[0]));
+    expect(messages.filter((text) => text.includes("HydrateFallback"))).toEqual([]);
+    warn.mockRestore();
   });
 
   it("открывает раздел из выдвижного меню и закрывает его", async () => {

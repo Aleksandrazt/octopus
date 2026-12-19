@@ -145,3 +145,20 @@ def test_repository_info_without_remote(code_root):
     git(code_root / "site", "remote", "remove", "origin")
     info = submit(client_for(code_root), "repository_info", {"path": r"F:\Code\site"})["result"]
     assert info == {"repository": True, "remote": None, "default_branch": "develop"}
+
+
+@pytest.mark.parametrize(
+    ("path", "error"),
+    [
+        (r"F:\Code\missing", "Папка не найдена"),
+        (r"Z:\no\such\folder", "вне папок с кодом, подключённых к стенду"),
+    ],
+)
+def test_repository_info_rejects_folder_before_project_save(code_root, path, error):
+    """
+    Форма проекта проверяет папку перед сохранением: несуществующая и чужая отклоняются
+    """
+    response = submit(client_for(code_root), "repository_info", {"path": path})
+    assert response["status"] == "failed"
+    assert error in response["error"]
+    assert "Worker" not in response["error"]

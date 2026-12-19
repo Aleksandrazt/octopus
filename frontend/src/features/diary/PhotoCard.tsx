@@ -66,6 +66,7 @@ export function PhotoCard({
               </IconButton>
             }
             title={`Удалить ${noun}?`}
+            subject={photo.caption || undefined}
             description="Файл будет удалён из дневника без возможности восстановления."
             confirmLabel="Удалить"
             onConfirm={() => remove.mutate(photo.id)}

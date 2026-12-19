@@ -1,7 +1,6 @@
 import { format } from "date-fns";
-import { ru } from "date-fns/locale/ru";
 
-import { parseIsoDate } from "@/lib/dates";
+import { formatDay, parseIsoDate } from "@/lib/dates";
 import { WEEKDAYS } from "@/lib/weekdays";
 
 import type { Frequency, PlanSource, Routine } from "./api";
@@ -69,11 +68,9 @@ export function describeSchedule(
   return descriptions[routine.frequency]();
 }
 
-/** «Среда, 16 декабря» */
+/** «Среда, 16 декабря»: общий заголовок дня из lib/dates */
 export function dayTitle(day: string): string {
-  const date = parseIsoDate(day) ?? new Date();
-  const text = format(date, "EEEE, d MMMM", { locale: ru });
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return formatDay(parseIsoDate(day) ?? new Date());
 }
 
 /** Часы и минуты события в часовом поясе браузера */

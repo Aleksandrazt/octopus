@@ -47,6 +47,17 @@ const LOGS: Record<string, ReturnType<typeof entry>[]> = {
       status: 502,
       duration_ms: 31,
     }),
+    entry(
+      "2026-12-18T10:04:30Z",
+      "info",
+      "GET /notes?search=%D0%9C%D0%B5%D1%85%E0%A4 → 200 · 9 мс",
+      {
+        method: "GET",
+        path: "/notes?search=%D0%9C%D0%B5%D1%85%E0%A4",
+        status: 200,
+        duration_ms: 9,
+      },
+    ),
     entry("2026-12-18T10:04:00Z", "info", "GET /roadmap → 200 · 12 мс", {
       method: "GET",
       path: "/roadmap",
@@ -68,7 +79,8 @@ export const monitoringHandlers = [
       { service: "gateway", snapshot: snapshot("gateway", 1), error: null },
       { service: "notes", snapshot: snapshot("notes"), error: null },
       { service: "telegram", snapshot: snapshot("telegram"), error: null },
-      { service: "task-manager", snapshot: null, error: "Сервис не отдаёт данные наблюдения" },
+      { service: "task-manager", snapshot: snapshot("task-manager"), error: null },
+      { service: "execution-worker", snapshot: null, error: "Сервис недоступен" },
     ]),
   ),
   http.get(apiUrl("/monitoring/services/:service/log"), ({ params, request }) => {

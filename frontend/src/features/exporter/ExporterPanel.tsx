@@ -1,7 +1,7 @@
 import { Archive, PackagePlus } from "lucide-react";
 import { useState } from "react";
 
-import { Button, CardSection, Field, InlineNotice, Input, Select } from "@/components/ui";
+import { Button, CardSection, Field, InlineNotice, Input, Select, Spinner } from "@/components/ui";
 
 import { isActive } from "./api";
 import {
@@ -149,7 +149,12 @@ function InstallerCard({ busy }: { readonly busy: boolean }) {
       title="Установщик"
       description="Один zip с кодом, установщиком и, по желанию, архивом данных. На другом компьютере распакуй его и запусти install.cmd: он поставит Docker Desktop, предложит выбрать блоки и перенесёт данные."
     >
-      {source.isPending ? <p className="text-sm text-faint">Смотрю, что в репозитории…</p> : null}
+      {source.isPending ? (
+        <p className="flex items-center gap-2 text-sm text-faint">
+          <Spinner />
+          Смотрю, что в репозитории…
+        </p>
+      ) : null}
       {source.isError ? <InlineNotice>{source.error.message}</InlineNotice> : null}
       {source.data && !source.data.available ? (
         <InlineNotice tone="info">{source.data.error}</InlineNotice>

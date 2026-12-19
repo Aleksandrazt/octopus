@@ -88,6 +88,7 @@ export function TemplateDialog({
           rows={rows}
           onRows={setRows}
           problems={problems}
+          presetErrors={built.presetErrors}
           editing={Boolean(template)}
         />
         <div className="grid gap-3 sm:grid-cols-2">

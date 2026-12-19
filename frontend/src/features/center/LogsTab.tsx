@@ -67,14 +67,18 @@ export function LogsTab() {
   }
 
   const states = useServiceStates();
+  const selected = states.data?.find((state) => state.service === service);
+  // Без данных наблюдения у сервиса нет и журнала: его не запрашиваем, причину показывает сводка
+  const hasJournal = !selected || selected.snapshot !== null;
   return (
     <div className="flex flex-col gap-4">
       {states.isError ? (
         <InlineNotice title="Сводка не загрузилась">{states.error.message}</InlineNotice>
       ) : null}
+      {/* На телефоне плитки идут одной прокручиваемой вбок лентой, чтобы журнал был рядом */}
       <ul
         aria-label="Сервисы"
-        className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2"
+        className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1 sm:mx-0 sm:grid sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] sm:overflow-visible sm:px-0 sm:pb-0"
       >
         {(states.data ?? []).map((state) => (
           <ServiceCard
@@ -87,42 +91,46 @@ export function LogsTab() {
       </ul>
       <section aria-label={`Журнал: ${serviceTitle(service)}`} className="flex flex-col gap-3">
         <h2 className="text-base font-semibold">{serviceTitle(service)}</h2>
-        <SnapshotDetails state={states.data?.find((state) => state.service === service)} />
+        <SnapshotDetails state={selected} />
         <Slot name="centerServiceLog" props={{ service }} />
-        <div className="flex flex-col gap-2">
-          <div role="group" aria-label="Вид записей" className="flex flex-wrap gap-1">
-            {KIND_FILTERS.map((filter) => (
-              <Chip
-                key={filter.label}
-                size="md"
-                pressed={kind === filter.key}
-                onClick={() => set("kind", filter.key)}
-              >
-                {filter.label}
-              </Chip>
-            ))}
-            <span className="mx-1 hidden w-px self-stretch bg-line sm:block" aria-hidden />
-            {LEVEL_FILTERS.map((filter) => (
-              <Chip
-                key={filter.label}
-                size="md"
-                tone={filter.key === "error" ? "danger" : "accent"}
-                pressed={level === filter.key}
-                onClick={() => set("level", filter.key)}
-              >
-                {filter.label}
-              </Chip>
-            ))}
-          </div>
-          <SearchInput
-            aria-label="Поиск по журналу"
-            placeholder="Путь, код ответа или текст, например /notes или 500"
-            value={query}
-            onValueChange={(value) => set("q", value)}
-            clearable
-          />
-        </div>
-        <Journal service={service} kind={kind} level={level} query={query} />
+        {hasJournal ? (
+          <>
+            <div className="flex flex-col gap-2">
+              <div role="group" aria-label="Вид записей" className="flex flex-wrap gap-1">
+                {KIND_FILTERS.map((filter) => (
+                  <Chip
+                    key={filter.label}
+                    size="md"
+                    pressed={kind === filter.key}
+                    onClick={() => set("kind", filter.key)}
+                  >
+                    {filter.label}
+                  </Chip>
+                ))}
+                <span className="mx-1 hidden w-px self-stretch bg-line sm:block" aria-hidden />
+                {LEVEL_FILTERS.map((filter) => (
+                  <Chip
+                    key={filter.label}
+                    size="md"
+                    tone={filter.key === "error" ? "danger" : "accent"}
+                    pressed={level === filter.key}
+                    onClick={() => set("level", filter.key)}
+                  >
+                    {filter.label}
+                  </Chip>
+                ))}
+              </div>
+              <SearchInput
+                aria-label="Поиск по журналу"
+                placeholder="Путь, код ответа или текст, например /notes или 500"
+                value={query}
+                onValueChange={(value) => set("q", value)}
+                clearable
+              />
+            </div>
+            <Journal service={service} kind={kind} level={level} query={query} />
+          </>
+        ) : null}
       </section>
     </div>
   );
@@ -139,7 +147,7 @@ function ServiceCard({
 }) {
   const snapshot = state.snapshot;
   return (
-    <li>
+    <li className="w-40 shrink-0 snap-start sm:w-auto">
       <button
         type="button"
         aria-pressed={selected}

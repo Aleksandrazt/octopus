@@ -49,7 +49,6 @@ export function MediaPage() {
     <div className="flex h-full flex-col">
       <SectionHeader
         section={SECTIONS.media}
-        hideTitleOnMobile
         tabs={
           <HeaderTabs
             label="Инструменты"

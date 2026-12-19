@@ -126,6 +126,7 @@ function TemplateProgress({
             </IconButton>
           }
           title="Удалить шаблон?"
+          subject={template.name}
           description="Удалить можно только шаблон без записей. Сами записи дневника не трогаются."
           confirmLabel="Удалить"
           onConfirm={() =>

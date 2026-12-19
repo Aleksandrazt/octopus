@@ -4,7 +4,14 @@ import { useSectionMutation } from "@/api/mutations";
 import { useCursorList } from "@/api/useCursorList";
 import { copyText, SECRET_COPY } from "@/lib/clipboard";
 
-import { credentialsApi, type NewSecret, type SecretChanges, type SecretFilter } from "./api";
+import {
+  credentialsApi,
+  type NewSecret,
+  type SecretChanges,
+  type SecretFilter,
+  type SecretGroup,
+} from "./api";
+import { compareGroups } from "./grouping";
 
 const secretKeys = {
   all: ["credentials"] as const,
@@ -32,12 +39,17 @@ export function useSecret(id: string) {
   });
 }
 
-/** Группы записей для фильтра и подсказок в форме */
+/** Группы записей для фильтра и подсказок в форме — в том же порядке, что и в ленте */
 export function useSecretGroups() {
   return useQuery({
     queryKey: secretKeys.groups(),
     queryFn: ({ signal }) => credentialsApi.groups(signal),
+    select: sortGroups,
   });
+}
+
+function sortGroups(groups: ReadonlyArray<SecretGroup>): ReadonlyArray<SecretGroup> {
+  return [...groups].sort((a, b) => compareGroups(a.name, b.name));
 }
 
 /** Создание и правка из формы: ошибку показывает сама форма */

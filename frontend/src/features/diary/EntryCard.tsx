@@ -8,7 +8,6 @@ import { Confirm } from "@/components/ui/Dialog";
 import type { Entry, Template } from "./api";
 import {
   buildDraft,
-  checkNumbers,
   type EntryFields,
   fieldsOf,
   hasContent,
@@ -57,6 +56,11 @@ export function EntryCard({ entry }: { readonly entry: Entry }) {
   );
 }
 
+/** Как назвать запись в подтверждении удаления: по названию, иначе по типу записи */
+function entryName(entry: Entry, template: Template | undefined): string {
+  return entry.title ?? template?.name ?? "Без названия";
+}
+
 /** Редактор существующей записи; сохранение возвращает запись к просмотру */
 function EntryEditor({
   entry,
@@ -87,7 +91,7 @@ function EntryEditor({
 
   const save = () => {
     const { draft, invalid } = buildDraft(fields, templates);
-    if (checkNumbers(invalid)) {
+    if (state.check(invalid)) {
       update.mutate(draft, { onSuccess: onDone });
     }
   };
@@ -119,9 +123,10 @@ function EntryEditor({
               </IconButton>
             }
             title="Удалить запись?"
-            description="Заметка и все её фото и видео будут удалены без возможности восстановления."
+            subject={entryName(entry, template)}
+            description="Запись и все её фото и видео будут удалены без возможности восстановления."
             confirmLabel="Удалить"
-            onConfirm={() => remove.mutate(entry.id)}
+            onConfirm={() => remove.mutate(entry)}
           />
         </span>
       }
@@ -210,7 +215,7 @@ function DraftEntryForm({
       toast.error(requirementText(template, missing));
       return;
     }
-    if (checkNumbers(invalid)) {
+    if (state.check(invalid)) {
       create.mutate({ draft, photos: files.map((file) => ({ file })) }, { onSuccess: onClose });
     }
   };
@@ -231,7 +236,7 @@ function DraftEntryForm({
       // Запись с обязательным вложением сохраняется только выбором файла
       canSave={(hasContent(draft) || invalid.length > 0) && !required && !create.isPending}
       uploading={create.isPending}
-      onSave={() => checkNumbers(invalid) && create.mutate({ draft }, { onSuccess: onClose })}
+      onSave={() => state.check(invalid) && create.mutate({ draft }, { onSuccess: onClose })}
       onFiles={saveWithFiles}
       end={
         <IconButton label="Отменить запись" disabled={create.isPending} onClick={onClose}>

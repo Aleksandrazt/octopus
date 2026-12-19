@@ -9,7 +9,7 @@ import { Button, Dialog, Field, Input, REQUIRED, Textarea } from "@/components/u
 import type { BitrixRef, Project, ProjectDraft } from "./api";
 import { GroupPicker } from "./BitrixGroupPicker";
 import { FolderBrowser } from "./FolderBrowser";
-import { useRepositoryInfo } from "./folderHooks";
+import { folderProblem, useRepositoryInfo } from "./folderHooks";
 import { type ProjectSave, useCreateProject, useUpdateProject } from "./hooks";
 
 /** Ограничения совпадают с CreateProject в services/development/schema/project.py */
@@ -127,6 +127,7 @@ function ProjectForm({ project, submitLabel, onCancel, onSubmit }: ProjectFormPr
     handleSubmit,
     getValues,
     setValue,
+    setError,
     formState: { errors, isSubmitting, dirtyFields },
   } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -155,6 +156,13 @@ function ProjectForm({ project, submitLabel, onCancel, onSubmit }: ProjectFormPr
   const localPathHint = pathHint(info.isPending, info.data?.repository);
 
   const submit = handleSubmit(async (values) => {
+    // Папку проверяем при создании и при смене пути: Development не видит диск компьютера
+    const problem =
+      project?.localPath === values.localPath ? null : await folderProblem(values.localPath);
+    if (problem) {
+      setError("localPath", { message: problem }, { shouldFocus: true });
+      return;
+    }
     try {
       await onSubmit({ draft: toDraft(values), groups });
     } catch {

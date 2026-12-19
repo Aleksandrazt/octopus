@@ -188,6 +188,17 @@ describe("SectionHeader", () => {
     );
   });
 
+  it("не прячет название раздела на узком экране", () => {
+    render(
+      <MemoryRouter>
+        <SectionHeader section={SECTION} />
+      </MemoryRouter>,
+    );
+    const title = within(screen.getByRole("banner")).getByText(SECTION.title);
+    expect(title).not.toHaveClass("hidden");
+    expect(title).toHaveClass("truncate");
+  });
+
   it("подсвечивает вкладку по своему правилу active", () => {
     render(
       <MemoryRouter initialEntries={["/media"]}>

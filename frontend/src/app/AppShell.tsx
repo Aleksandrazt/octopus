@@ -7,7 +7,8 @@ import { GatewayStatus } from "@/components/layout/GatewayStatus";
 import { BrandMark, IconButton, SectionIcon } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-import { SECTION_LIST, type Section, sectionHome } from "./sections";
+import { type Section, sectionHome } from "./sections";
+import { useConnectedSections } from "./useConnectedSections";
 
 /**
  * Боковая панель в духе Notion и область содержимого раздела.
@@ -61,6 +62,7 @@ function MobileTopBar() {
 /** Логотип, разделы и состояние Gateway; одно содержимое для панели и выдвижного меню */
 function SidebarContent({ onNavigate }: { readonly onNavigate?: () => void }) {
   const { pathname } = useLocation();
+  const sections = useConnectedSections();
   return (
     <div className="flex w-full flex-col px-2 py-3">
       <div className="mb-4">
@@ -68,7 +70,7 @@ function SidebarContent({ onNavigate }: { readonly onNavigate?: () => void }) {
       </div>
       <p className="px-2 pb-1 text-xs font-medium text-faint">Разделы</p>
       <nav className="flex flex-col gap-0.5">
-        {SECTION_LIST.map((section) => {
+        {sections.map((section) => {
           const active = isSectionActive(section, pathname);
           return (
             <Link

@@ -13,6 +13,7 @@ import { errorText } from "@/lib/errors";
 import { ignoreHandled } from "@/lib/promises";
 
 import { changedFields, trackerApi, type ItemDraft, type TrackedItem } from "./api";
+import { DuplicateNotice } from "./DuplicateNotice";
 import {
   useAddImages,
   useCreateItem,
@@ -40,6 +41,10 @@ export function CreateItemDialog({ shelf, open, onOpenChange }: DialogProps) {
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: emptyForm(shelf),
+  });
+  const [title, creator, url] = useWatch({
+    control: form.control,
+    name: ["title", "creator", "url"],
   });
   const submit = form.handleSubmit(async (values) => {
     const draft = toDraft(values);
@@ -70,6 +75,12 @@ export function CreateItemDialog({ shelf, open, onOpenChange }: DialogProps) {
               onAdd={(added) => setFiles((current) => [...current, ...added])}
             />
           }
+        />
+        <DuplicateNotice
+          shelf={shelf}
+          title={title}
+          creator={creator.trim() || null}
+          url={url.trim() || null}
         />
         <p className="text-xs text-faint">
           Фильм, серии или книгу можно прикрепить после добавления — в окне правки позиции.

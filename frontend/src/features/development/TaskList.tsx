@@ -73,7 +73,7 @@ export function TaskList({
   return (
     <div
       className={cn(
-        "h-full w-full shrink-0 flex-col border-line md:w-80 md:border-r xl:w-96",
+        "h-full w-full shrink-0 flex-col border-line lg:w-80 lg:border-r xl:w-96",
         className,
       )}
     >

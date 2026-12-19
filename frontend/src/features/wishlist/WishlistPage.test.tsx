@@ -9,7 +9,7 @@ import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
 
 import { currencyName, groupByCategory, groupByCurrency } from "./grouping";
-import { formatMoney, linkHost } from "./options";
+import { formatMoney, linkHost, PRICE_ERROR } from "./options";
 
 const sneakers = mockWish({
   title: "Кроссовки",
@@ -220,6 +220,9 @@ describe("раздел покупок", () => {
 
     expect(within(dialog).getByLabelText("Ссылка")).toHaveAttribute("aria-invalid", "true");
     expect(within(dialog).getByLabelText("Цена")).toHaveAttribute("aria-invalid", "true");
+    // Кроме красной рамки виден текст: что не так с ценой
+    expect(within(dialog).getByLabelText("Цена")).toHaveAccessibleDescription(PRICE_ERROR);
+    expect(within(dialog).getByText(PRICE_ERROR)).toBeVisible();
     await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });

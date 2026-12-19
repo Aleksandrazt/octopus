@@ -7,7 +7,7 @@ import logging
 from collections import defaultdict
 from collections.abc import AsyncIterable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final, override
 from uuid import UUID, uuid4
 
@@ -46,6 +46,9 @@ from services.diary.schema.template import CreateTemplate, TemplateField, Update
 from services.diary.template_policy import TemplateRules, check_entry_values, check_title_pattern
 
 LEAP_DAY: Final = MonthDay(2, 29)
+# Запас на часовые пояса: восточнее UTC следующий по UTC день у пользователя уже наступил
+ENTRY_DAY_MARGIN: Final = timedelta(days=1)
+ERROR_FUTURE_ENTRY: Final = "Запись можно сделать только за сегодняшний или прошедший день"
 UNSUPPORTED_MEDIA: Final = "Поддерживаются фото JPEG, PNG, GIF, WebP и видео MP4, MOV, WebM"
 
 
@@ -85,6 +88,27 @@ class TemplateInUseError(Exception):
         """
         super().__init__(entries)
         self.entries = entries
+
+
+class FutureEntryError(ValueError):
+    """
+    Запись на день, который ещё не наступил
+    """
+
+
+def latest_entry_day() -> date:
+    """
+    Последний день, за который можно сделать запись: сегодня по UTC с запасом на пояса
+    """
+    return datetime.now(UTC).date() + ENTRY_DAY_MARGIN
+
+
+def check_entry_date(entry_date: date, latest: date) -> None:
+    """
+    Не допустить запись за день, который ещё не наступил
+    """
+    if entry_date > latest:
+        raise FutureEntryError(ERROR_FUTURE_ENTRY)
 
 
 class DuplicatePhotoError(Exception):
@@ -239,9 +263,11 @@ class DiaryService[Session](
         templates_factory: Callable[[Session], Templates],
         files: MediaFiles,
         upload_rules: UploadRules,
+        latest_day: Callable[[], date] | None = None,
     ) -> None:
         """
-        Сохранить движок, фабрики репозиториев, хранилище файлов и правила загрузки
+        Сохранить движок, фабрики репозиториев, хранилище файлов, правила загрузки и
+        источник последнего дня, за который можно сделать запись
         """
         super().__init__(engine, entries_factory)
         self._stores = UnitOfWork(
@@ -252,12 +278,14 @@ class DiaryService[Session](
         )
         self._files = files
         self._upload_rules = upload_rules
+        self._latest_day = latest_day or latest_entry_day
 
     @override
     async def create(self, record: CreateEntry) -> UUID:
         """
-        Сохранить запись, проверив значения полей её шаблона и собрав заголовок по нему
+        Сохранить запись, проверив дату и значения полей её шаблона и собрав заголовок по нему
         """
+        check_entry_date(record.entry_date, self._latest_day())
         async with self._stores() as stores:
             rules = await entry_rules(stores.templates, record.template_id)
             check_entry_values(rules, record.values)
@@ -271,7 +299,10 @@ class DiaryService[Session](
 
         Значения полей, убранных из шаблона, остаются в записи, пока её не изменят.
         Если у типа записи есть шаблон заголовка, заголовок собирается заново при любой правке.
+        Перенести запись на день, который ещё не наступил, нельзя.
         """
+        if isinstance(record.entry_date, date):
+            check_entry_date(record.entry_date, self._latest_day())
         async with self._stores() as stores:
             entry = await stores.entries.get(record_id)
             if entry is None:

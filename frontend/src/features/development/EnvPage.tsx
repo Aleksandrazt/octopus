@@ -45,8 +45,11 @@ function EnvPanel({ projectId }: { readonly projectId: string }) {
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-5 p-4 md:p-6">
       <header className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <PageTitle variant="compact">{project?.name ?? "Репозиторий"}</PageTitle>
+        {/* Не уже 12rem: кнопки переносятся на новую строку, а не наезжают на название */}
+        <div className="min-w-48 flex-1">
+          <PageTitle variant="compact" className="truncate">
+            {project?.name ?? "Репозиторий"}
+          </PageTitle>
           <p className="truncate font-mono text-xs text-muted">{project?.localPath}</p>
         </div>
         <Button onClick={() => compare.mutate()} disabled={compare.isPending}>

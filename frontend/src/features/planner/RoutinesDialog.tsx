@@ -79,6 +79,7 @@ function RoutineRow({ routine, onEdit }: RoutineRowProps) {
           </IconButton>
         }
         title="Удалить регулярное дело?"
+        subject={routine.title}
         description="Невыполненные повторения с сегодняшнего дня исчезнут из плана, сделанные останутся."
         confirmLabel="Удалить"
         onConfirm={() => remove.mutate(routine.id)}

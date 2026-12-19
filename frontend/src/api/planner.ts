@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+import { browserTimeZone } from "@/lib/dates";
+
+import { operationStatusSchema } from "./common";
 import { gateway } from "./gateway";
 import type { HttpClient } from "./http";
 
@@ -43,6 +46,21 @@ interface PlanEntry {
   readonly sourceRef: string;
 }
 
+/** Ссылка на дело раздела в конкретном дне */
+type PlanMark = Pick<PlanEntry, "day" | "source" | "sourceRef">;
+
+/** Из дня другим разделам нужны только ссылки дел и отметка «сделано» */
+const dayMarksSchema = z.object({
+  items: z.array(
+    z.object({
+      id_: z.uuid(),
+      source: z.string(),
+      source_ref: z.string().nullable(),
+      done: z.boolean(),
+    }),
+  ),
+});
+
 /** Клиент записи дел в план дня для других разделов */
 class PlanInbox {
   constructor(private readonly client: HttpClient) {}
@@ -51,6 +69,25 @@ class PlanInbox {
     return this.client.post(PLAN_ITEMS_PATH, createdItemSchema, {
       body: { ...entry, start_time: null, end_time: null, source_ref: sourceRef },
     });
+  }
+
+  /**
+   * Убрать из дня несделанные дела раздела с этой ссылкой, например напоминание удалённой
+   * записи дневника. Сделанные остаются в истории дня; вернуть, убрано ли что-нибудь
+   */
+  async withdraw({ day, source, sourceRef }: PlanMark): Promise<boolean> {
+    const { items } = await this.client.get(`/planner/days/${day}`, dayMarksSchema, {
+      query: { tz: browserTimeZone() },
+    });
+    const stale = items.filter(
+      (item) => item.source === source && item.source_ref === sourceRef && !item.done,
+    );
+    await Promise.all(
+      stale.map(({ id_ }) =>
+        this.client.delete(`${PLAN_ITEMS_PATH}/${id_}`, operationStatusSchema),
+      ),
+    );
+    return stale.length > 0;
   }
 }
 

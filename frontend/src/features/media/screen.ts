@@ -30,6 +30,13 @@ export class CaptureCancelledError extends Error {
   }
 }
 
+/**
+ * Почему съёмка экрана недоступна: так бывает на телефоне и в браузерах без
+ * getDisplayMedia. Подпись видна на месте кнопок съёмки, а не после нажатия
+ */
+export const CAPTURE_UNSUPPORTED =
+  "Этот браузер не умеет снимать экран — так бывает на телефоне. Открой «Осьминог» на компьютере в Chrome или Edge.";
+
 export function isCaptureSupported(): boolean {
   return typeof navigator.mediaDevices?.getDisplayMedia === "function";
 }
@@ -64,9 +71,7 @@ function focusOwnTab(controller: unknown): void {
 /** Попросить доступ к экрану, окну или вкладке */
 export async function requestScreen(request: ScreenRequest): Promise<MediaStream> {
   if (!isCaptureSupported()) {
-    throw new MediaOutputError(
-      "Браузер не умеет снимать экран: открой «Осьминог» в Chrome или Edge",
-    );
+    throw new MediaOutputError(CAPTURE_UNSUPPORTED);
   }
   const controller = captureController(request.keepFocus);
   const options: DisplayMediaOptions = {

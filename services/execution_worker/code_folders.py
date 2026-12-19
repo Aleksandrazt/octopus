@@ -21,6 +21,7 @@ from services.execution_worker.task_context import TaskContext
 FOLDER_LIMIT: Final = 500
 DEFAULT_REMOTE: Final = "origin"
 DEFAULT_BRANCHES: Final = ("main", "master")
+FOLDER_NOT_FOUND: Final = "Папка не найдена на компьютере"
 CODE_ROOTS_MISSING: Final = (
     "Папки с кодом не подключены к Worker: перечисли их в CODE_ROOT_1, CODE_ROOT_2… "
     "в корневом .env и перезапусти Worker"
@@ -86,7 +87,7 @@ def code_folders(ctx: TaskContext) -> dict[str, JsonValue]:
     root = root_of(host_path, roots)
     directory = _in_worker(host_path, root)
     if not directory.is_dir():
-        raise GitOperationError("Папка не найдена")
+        raise GitOperationError(FOLDER_NOT_FOUND)
     mount = root.mount.resolve()
     separator = _separator(root.host)
     folders: list[JsonValue] = []
@@ -153,11 +154,16 @@ def _default_branch(repository: Path, remote: str | None, deadline: float) -> st
 def repository_info(ctx: TaskContext) -> dict[str, JsonValue]:
     """
     Читает адрес remote и основную ветку репозитория в папке, ещё не сохранённой в проекте
+
+    Заодно проверяет папку перед сохранением проекта: она должна существовать внутри
+    подключённых папок с кодом.
     """
     host_path = _requested(ctx)
     if host_path is None:
         raise GitOperationError("Укажи папку в path")
     directory = _in_worker(host_path, root_of(host_path, _roots(ctx)))
+    if not directory.is_dir():
+        raise GitOperationError(FOLDER_NOT_FOUND)
     if not (directory / ".git").exists():
         return {"repository": False, "remote": None, "default_branch": None}
     deadline = git_deadline()

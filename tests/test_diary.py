@@ -4,7 +4,7 @@
 
 import asyncio
 import hashlib
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -28,7 +28,15 @@ from services.diary.contracts import MonthDay
 from services.diary.main import app
 from services.diary.schema.entry import MAX_TAGS_PER_PHOTO, EntryListQuery, UpdateEntry, UpdatePhoto
 from services.diary.schema.template import CreateTemplate, TemplateField
-from services.diary.service import anniversary_days, calendar_days, media_rules
+from services.diary.service import (
+    ERROR_FUTURE_ENTRY,
+    FutureEntryError,
+    anniversary_days,
+    calendar_days,
+    check_entry_date,
+    latest_entry_day,
+    media_rules,
+)
 from services.diary.template_policy import InvalidValuesError, TemplateRules
 from tests.postgres import ROOT, migrate_service
 
@@ -255,6 +263,67 @@ def test_template_rules_check_list_rows_by_columns():
         TemplateField(label="Вес", columns=[{"label": "Кг"}])
 
 
+def test_template_rules_reject_numbers_out_of_bounds():
+    """
+    Отклонить отрицательные подходы и вес «99 999 999 кг»: числа от 0, вес в кг — до 1000
+    """
+    exercises = TemplateField(
+        id="exercises",
+        label="Упражнения",
+        kind="list",
+        columns=[
+            {"id": "name", "label": "Упражнение", "kind": "text"},
+            {"id": "sets", "label": "Подходы"},
+            {"id": "weight", "label": "Рабочий вес", "unit": "кг"},
+        ],
+    )
+    rules = TemplateRules(fields=[exercises, TemplateField(id="steps", label="Шаги")])
+    rules.check({"exercises": [{"name": "Присед", "sets": 0, "weight": 1000}], "steps": 30000})
+    for values in (
+        {"exercises": [{"name": "Присед", "sets": -3}]},
+        {"exercises": [{"name": "Присед", "weight": 99_999_999}]},
+        {"exercises": [{"name": "Присед", "weight": 1000.5}]},
+        {"steps": 1_000_001},
+        {"steps": -1},
+    ):
+        with pytest.raises(InvalidValuesError, match="вне допустимых границ"):
+            rules.check(values)
+
+
+def test_entry_date_must_not_be_in_future():
+    """
+    Принять запись за сегодня и прошлое, отклонить день после последнего допустимого
+    """
+    latest = date(2026, 12, 20)
+    check_entry_date(date(2026, 12, 20), latest)
+    check_entry_date(date(2020, 1, 1), latest)
+    with pytest.raises(FutureEntryError):
+        check_entry_date(date(2026, 12, 21), latest)
+    # Запас в день: у пользователя восточнее UTC завтрашний по UTC день уже наступил
+    assert latest_entry_day() == datetime.now(UTC).date() + timedelta(days=1)
+
+
+@pytest.mark.anyio
+async def test_diary_rejects_entry_in_future(migrated_postgres, tmp_path, monkeypatch):
+    """
+    Создание и перенос записи на день, который ещё не наступил, отклоняются с понятным текстом
+    """
+    monkeypatch.setenv("FILES_DIR", str(tmp_path))
+    monkeypatch.setattr("services.diary.service.latest_entry_day", lambda: date(2026, 12, 20))
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        future = await client.post("/diary/entries", json={"entry_date": "2026-12-21"})
+        assert future.status_code == 422
+        assert future.json()["detail"] == ERROR_FUTURE_ENTRY
+        created = await client.post("/diary/entries", json={"entry_date": "2026-12-20"})
+        entry_id = created.json()["id"]
+        moved = await client.patch(f"/diary/entries/{entry_id}", json={"entry_date": "2027-01-01"})
+        assert moved.status_code == 422
+        await client.delete(f"/diary/entries/{entry_id}")
+
+
 def test_template_choice_groups_and_preset_are_checked():
     """
     Проверить варианты выбора, группировку строк по колонке-выбору и строки плана
@@ -364,6 +433,8 @@ async def client(migrated_postgres, tmp_path, monkeypatch):
     monkeypatch.setenv("FILES_DIR", str(tmp_path))
     monkeypatch.setenv("MAX_PHOTO_BYTES", "1024")
     monkeypatch.setenv("MAX_VIDEO_BYTES", "4096")
+    # Тесты разводят данные по далёким годам, поэтому запрет будущих дат здесь снят
+    monkeypatch.setattr("services.diary.service.latest_entry_day", lambda: date.max)
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,

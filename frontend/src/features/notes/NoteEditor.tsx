@@ -1,10 +1,9 @@
-import { Archive, CalendarCheck, Pin, Trash2 } from "lucide-react";
+import { Archive, CalendarCheck, Pin } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import {
   Chip,
-  ConfirmButton,
   Dialog,
   Field,
   InlineNotice,
@@ -20,7 +19,8 @@ import { ignoreHandled } from "@/lib/promises";
 import { parseTags } from "@/lib/tags";
 
 import { NOTE_KINDS, type Note } from "./api";
-import { useChangeNote, useDeleteNote, useFolders, useNote, useSaveNote } from "./hooks";
+import { DeleteNoteButton } from "./DeleteNoteButton";
+import { useChangeNote, useFolders, useNote, useSaveNote } from "./hooks";
 import { BODY_LENGTH, KIND_VIEWS, noteHeading } from "./options";
 import { GoalFields, PostDraftButton } from "./NoteGoalFields";
 import { StepsEditor } from "./StepsEditor";
@@ -73,7 +73,6 @@ function NoteForm({ note, onClose }: NoteFormProps) {
   const [tags, setTags] = useState(note.tags.join(", "));
   const save = useSaveNote(note.id);
   const change = useChangeNote(note.id);
-  const remove = useDeleteNote();
   const folders = useFolders().data ?? [];
 
   // Автосохранение записей молчит, пока видна подпись; после ухода сбой виден уведомлением
@@ -215,14 +214,7 @@ function NoteForm({ note, onClose }: NoteFormProps) {
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
           <PostDraftButton note={note} />
           <span className="ml-auto">
-            <ConfirmButton
-              label="Удалить запись"
-              confirmLabel="Точно удалить запись и её шаги? Нажми ещё раз"
-              disabled={remove.isPending}
-              onConfirm={() => remove.mutate(note.id, { onSuccess: onClose })}
-            >
-              <Trash2 className="size-4" />
-            </ConfirmButton>
+            <DeleteNoteButton note={note} labelled onDeleted={onClose} />
           </span>
         </div>
       </div>

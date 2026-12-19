@@ -15,6 +15,7 @@ import { useCategories, useCreateWish, useUpdateWish } from "./hooks";
 import {
   CURRENCIES,
   DEFAULT_CURRENCY,
+  PRICE_ERROR,
   PRIORITY_ORDER,
   PRIORITY_VIEWS,
   STATUS_LABELS,
@@ -41,12 +42,7 @@ const formSchema = z.object({
   price: z
     .string()
     .transform((value) => value.replace(/\s/g, ""))
-    .pipe(
-      z
-        .string()
-        .regex(PRICE_PATTERN, "Число с двумя знаками после запятой, например 1499,90")
-        .or(z.literal("")),
-    ),
+    .pipe(z.string().regex(PRICE_PATTERN, PRICE_ERROR).or(z.literal(""))),
   currency: z.string(),
   category: z.string().trim().max(CATEGORY_MAX, "Слишком длинная категория"),
   priority: z.enum(WISH_PRIORITIES),

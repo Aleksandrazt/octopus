@@ -25,6 +25,7 @@ from services.common.secrets import (
     SecretSourceTimeout,
     SecretSourceUnavailable,
     ServiceRecord,
+    credentials_or_env,
 )
 
 BASE_URL = "http://credentials.test"
@@ -205,3 +206,68 @@ async def test_service_statuses_override_common_table():
     assert specific.status_code == HTTPStatus.CONFLICT
     assert json.loads(specific.body) == {"detail": "настрой", "code": "not_configured"}
     assert common.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+
+
+APPLE_KEY = "appleid"
+APPLE_ENV = EnvSecrets({APPLE_KEY: "APPLE_APP_PASSWORD"}, usernames={APPLE_KEY: "APPLE_ID"})
+
+
+@pytest.fixture
+def apple_env(monkeypatch):
+    """
+    Запасная учётная запись iCloud в переменных окружения
+    """
+    monkeypatch.setenv("APPLE_APP_PASSWORD", "env-password")
+    monkeypatch.setenv("APPLE_ID", "env@icloud.test")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("base_url", "token"), [("", TOKEN), (BASE_URL, ""), ("", "")])
+async def test_without_credentials_values_come_from_env(apple_env, base_url, token):
+    """
+    Без адреса или токена Credentials сервис берёт запись из окружения и Credentials не зовёт
+    """
+
+    def forbidden(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("Credentials не должен вызываться")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(forbidden)) as client:
+        source = credentials_or_env(client, base_url, token, APPLE_ENV)
+        assert await source.record(APPLE_KEY) == ServiceRecord("env-password", "env@icloud.test")
+        assert await source.get(APPLE_KEY) == "env-password"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("handler", [unreachable, slow, lambda request: httpx.Response(404)])
+async def test_credentials_down_or_empty_falls_back_to_env(apple_env, handler):
+    """
+    Лежащий, медленный или пустой Credentials не мешает взять запись из окружения
+    """
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        source = credentials_or_env(client, BASE_URL, TOKEN, APPLE_ENV)
+        assert await source.record(APPLE_KEY) == ServiceRecord("env-password", "env@icloud.test")
+
+
+@pytest.mark.anyio
+async def test_credentials_record_wins_over_env(apple_env):
+    """
+    Запись Credentials важнее окружения: окружение — только запасной вариант
+    """
+    body = {"value": "vault-password", "username": "vault@icloud.test"}
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=body))
+    ) as client:
+        source = credentials_or_env(client, BASE_URL, TOKEN, APPLE_ENV)
+        record = await source.record(APPLE_KEY)
+    assert record == ServiceRecord("vault-password", "vault@icloud.test")
+
+
+@pytest.mark.anyio
+async def test_env_record_without_value_is_missing(monkeypatch):
+    """
+    Логин без значения не даёт записи: настроить секрет — значит задать значение
+    """
+    monkeypatch.delenv("APPLE_APP_PASSWORD", raising=False)
+    monkeypatch.setenv("APPLE_ID", "env@icloud.test")
+    assert await APPLE_ENV.record(APPLE_KEY) is None
+    assert await APPLE_ENV.get("other") is None

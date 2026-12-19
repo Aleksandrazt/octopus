@@ -7,8 +7,11 @@ interface SecretSection {
   readonly secrets: ReadonlyArray<Secret>;
 }
 
-/** Группы по алфавиту, «Без группы» — последней */
-function compareGroups(a: string, b: string): number {
+/**
+ * Порядок групп во всём разделе — в ленте записей, фильтре и подсказках формы:
+ * по алфавиту по-русски, «Без группы» — последней
+ */
+export function compareGroups(a: string, b: string): number {
   if (a === NO_GROUP || b === NO_GROUP) {
     return Number(a === NO_GROUP) - Number(b === NO_GROUP);
   }

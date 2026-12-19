@@ -86,7 +86,7 @@ describe("раздел учётных данных", () => {
 
     const value = await within(dialog).findByRole("textbox", { name: "Пароль" });
     expect(value.tagName).toBe("TEXTAREA");
-    expect(value).not.toHaveAccessibleDescription();
+    expect(value).toHaveAccessibleDescription("Обязательное поле");
     expect(within(dialog).getByRole("textbox", { name: "Название" })).toHaveAttribute(
       "aria-invalid",
       "true",

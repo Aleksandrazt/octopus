@@ -49,13 +49,17 @@ export function Dialog({
         <RadixDialog.Content
           className={`${CONTENT} ${wide ? "w-[min(1200px,96vw)]" : "w-[min(560px,92vw)]"}`}
           onInteractOutside={closeOnOutsideClick ? undefined : keepOpen}
+          // Без описания окну не на что ссылаться: пустая ссылка путает экранного диктора
+          {...(description ? {} : { "aria-describedby": undefined })}
         >
           <div className="mb-5 flex items-start justify-between gap-4">
             <div>
               <RadixDialog.Title className="text-lg font-semibold">{title}</RadixDialog.Title>
-              <RadixDialog.Description className="mt-1 text-sm text-muted">
-                {description}
-              </RadixDialog.Description>
+              {description ? (
+                <RadixDialog.Description className="mt-1 text-sm text-muted">
+                  {description}
+                </RadixDialog.Description>
+              ) : null}
             </div>
             <div className="flex shrink-0 items-center gap-3">
               {status}
@@ -75,14 +79,28 @@ export function Dialog({
 
 interface ConfirmProps {
   readonly trigger: ReactNode;
+  /** Вопрос окна, например «Удалить запись?»; он же доступное имя окна */
   readonly title: string;
-  readonly description: string;
+  /** Название записи, над которой действие: показывается в кавычках первой строкой */
+  readonly subject?: string;
+  /** Что произойдёт, например «Удалится без возможности восстановления.» */
+  readonly description?: string;
   readonly confirmLabel: string;
   readonly onConfirm: () => void;
 }
 
-/** Подтверждение необратимого действия */
-export function Confirm({ trigger, title, description, confirmLabel, onConfirm }: ConfirmProps) {
+/**
+ * Подтверждение необратимого действия — единый паттерн удаления: окно с вопросом,
+ * названием записи и последствиями. Окно названо по title, описание связано с ним
+ */
+export function Confirm({
+  trigger,
+  title,
+  subject,
+  description,
+  confirmLabel,
+  onConfirm,
+}: ConfirmProps) {
   return (
     <AlertDialog.Root>
       <AlertDialog.Trigger asChild>{trigger}</AlertDialog.Trigger>
@@ -91,6 +109,11 @@ export function Confirm({ trigger, title, description, confirmLabel, onConfirm }
         <AlertDialog.Content className={`${CONTENT} w-[min(420px,92vw)]`}>
           <AlertDialog.Title className="text-lg font-semibold">{title}</AlertDialog.Title>
           <AlertDialog.Description className="mt-2 text-sm text-muted">
+            {subject ? (
+              <>
+                <span className="block font-medium break-words text-ink">«{subject}»</span>{" "}
+              </>
+            ) : null}
             {description}
           </AlertDialog.Description>
           <div className="mt-6 flex justify-end gap-2">

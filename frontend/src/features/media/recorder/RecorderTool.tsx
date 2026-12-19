@@ -13,13 +13,14 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { Button } from "@/components/ui/Button";
+import { InlineNotice } from "@/components/ui/Notice";
 import { Select } from "@/components/ui/Field";
 import { cn } from "@/lib/cn";
 
 import { Segmented, Switch } from "../controls";
 import { handOff } from "../handoff";
 import { RegionSelector } from "../RegionSelector";
-import { isCaptureSupported, type CaptureSurface } from "../screen";
+import { CAPTURE_UNSUPPORTED, isCaptureSupported, type CaptureSurface } from "../screen";
 import { listMicrophones, type Microphone } from "./pipeline";
 import { RecordingResult } from "./RecordingResult";
 import {
@@ -124,6 +125,10 @@ export function RecorderTool() {
         onCancel={recorder.cancel}
       />
     );
+  }
+
+  if (!isCaptureSupported()) {
+    return <CaptureUnsupported />;
   }
 
   const busy = state.kind !== "idle";
@@ -238,7 +243,7 @@ export function RecorderTool() {
         <div className="flex flex-col items-center gap-3 pt-2">
           <button
             type="button"
-            disabled={busy || !isCaptureSupported()}
+            disabled={busy}
             onClick={() => void recorder.start(settings)}
             className={cn(
               "group inline-flex items-center gap-3 rounded-full bg-red-600 px-7 py-3 text-base font-semibold text-white shadow-xl shadow-red-600/30 transition",
@@ -249,16 +254,10 @@ export function RecorderTool() {
             <Circle className="size-4 fill-white" />
             {state.kind === "preparing" ? "Выбери источник в окне браузера…" : "Начать запись"}
           </button>
-          {!isCaptureSupported() ? (
-            <p role="alert" className="text-sm text-amber-300">
-              Этот браузер не умеет записывать экран: открой «Осьминог» в Chrome или Edge.
-            </p>
-          ) : (
-            <p className="text-center text-xs text-faint">
-              Вкладку можно свернуть — запись продолжится. Остановить можно и кнопкой «Закрыть
-              доступ» на панели браузера.
-            </p>
-          )}
+          <p className="text-center text-xs text-faint">
+            Вкладку можно свернуть — запись продолжится. Остановить можно и кнопкой «Закрыть доступ»
+            на панели браузера.
+          </p>
         </div>
       </div>
 
@@ -282,6 +281,19 @@ export function RecorderTool() {
           onCancel={recorder.cancelRegion}
         />
       ) : null}
+    </div>
+  );
+}
+
+/** Вместо настроек записи — понятная причина, почему записать экран здесь нельзя */
+function CaptureUnsupported() {
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto max-w-3xl px-4 py-8 md:px-8">
+        <InlineNotice tone="info" title="Запись экрана недоступна">
+          {CAPTURE_UNSUPPORTED} Фоторедактор и скриншоты из файлов работают и здесь.
+        </InlineNotice>
+      </div>
     </div>
   );
 }

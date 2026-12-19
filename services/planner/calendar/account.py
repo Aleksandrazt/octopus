@@ -1,5 +1,5 @@
 """
-Учётная запись iCloud для календаря: запись «Логин и пароль» из Credentials
+Учётная запись iCloud для календаря: запись «Логин и пароль» из Credentials или окружения
 """
 
 from typing import Final, Protocol
@@ -14,7 +14,7 @@ ERROR_CREDENTIALS: Final = "Хранилище учётных данных не�
 
 class ServiceRecords(Protocol):
     """
-    Источник записей Credentials по машинному ключу
+    Источник записей по машинному ключу: Credentials, окружение или их цепочка
     """
 
     async def record(self, key: str) -> ServiceRecord | None:
@@ -26,28 +26,28 @@ class ServiceRecords(Protocol):
 
 class AppleAccounts:
     """
-    Берёт Apple ID из логина, а пароль приложения из пароля записи Credentials
+    Берёт Apple ID из логина, а пароль приложения из пароля записи
 
-    Без записи используется запасная учётная запись из настроек сервиса, если она задана.
+    Откуда запись — из Credentials или из APPLE_ID и APPLE_APP_PASSWORD, — решает источник,
+    собранный при запуске сервиса.
     """
 
-    def __init__(self, records: ServiceRecords, key: str, fallback: Account | None) -> None:
+    def __init__(self, records: ServiceRecords, key: str) -> None:
         """
-        Запомнить источник записей, машинный ключ и запасную учётную запись
+        Запомнить источник записей и машинный ключ
         """
         self._records = records
         self._key = key
-        self._fallback = fallback
 
     async def account(self) -> Account | None:
         """
-        Учётная запись из Credentials или запасная из настроек
+        Учётная запись из записи; без записи календарь не настроен
         """
         try:
             record = await self._records.record(self._key)
         except IntegrationError:
             raise CalendarUnavailableError(ERROR_CREDENTIALS) from None
-        return self._fallback if record is None else self._from_record(record)
+        return None if record is None else self._from_record(record)
 
     def _from_record(self, record: ServiceRecord) -> Account:
         """
@@ -56,6 +56,6 @@ class AppleAccounts:
         user = (record.username or "").strip()
         if not user:
             raise CalendarUnavailableError(
-                f"В записи с ключом {self._key} нет логина: укажи там Apple ID"
+                f"В записи с ключом {self._key} нет логина: укажи там Apple ID или задай APPLE_ID"
             )
         return Account(user, record.value.strip())

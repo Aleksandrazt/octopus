@@ -108,10 +108,18 @@ describe("Git репозитория", () => {
     expect(writes("switch")[0]?.input).toMatchObject({ branch: "fix/old" });
 
     const create = branches.getByRole("button", { name: "Создать ветку" });
-    await user.type(branches.getByRole("textbox", { name: "Новая ветка" }), "bad name");
+    const newBranch = branches.getByRole("textbox", { name: "Новая ветка" });
+    await user.type(newBranch, "bad..name ~^:");
     expect(create).toBeDisabled();
-    await user.clear(branches.getByRole("textbox", { name: "Новая ветка" }));
-    await user.type(branches.getByRole("textbox", { name: "Новая ветка" }), "feature/new");
+    expect(newBranch).toHaveAttribute("aria-invalid", "true");
+    expect(newBranch).toHaveAccessibleDescription(/нельзя «\.\.»/u);
+    await user.clear(newBranch);
+    expect(newBranch).not.toHaveAttribute("aria-invalid");
+    await user.type(newBranch, "feature/новая-ветка");
+    expect(newBranch).not.toHaveAccessibleDescription();
+    expect(create).toBeEnabled();
+    await user.clear(newBranch);
+    await user.type(newBranch, "feature/new");
     await user.click(create);
     expect(await screen.findByText("Ветка создана")).toBeInTheDocument();
 

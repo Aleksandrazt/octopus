@@ -12,6 +12,8 @@ const BLOCK_TITLES: Readonly<Record<string, string>> = {
   wishlist: "Покупки",
   notes: "Заметки",
   care: "Здоровье и уход",
+  museum: "Личный музей",
+  roadmap: "Командный центр",
 };
 
 export function blockTitle(name: string): string {

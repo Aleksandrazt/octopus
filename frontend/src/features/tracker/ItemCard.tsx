@@ -23,6 +23,7 @@ import { safeHref } from "@/lib/safeHref";
 
 import { imageSrc, type TrackedItem } from "./api";
 import { CompleteDialog } from "./CompleteDialog";
+import { distinction } from "./duplicates";
 import {
   useAddToDiary,
   useCreatePublicationDraft,
@@ -46,10 +47,12 @@ import {
 interface ItemCardProps {
   readonly item: TrackedItem;
   readonly shelf: TrackerShelf;
+  /** В списке есть позиция с тем же названием: карточке нужна примета, чем они отличаются */
+  readonly repeated?: boolean;
 }
 
 /** Карточка позиции: обложка из первого кадра, оценка, прогресс и быстрые действия */
-export function ItemCard({ item, shelf }: ItemCardProps) {
+export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
   const [editing, setEditing] = useState(false);
   const [completing, setCompleting] = useState(false);
   const [watching, setWatching] = useState<string | null>(null);
@@ -103,10 +106,10 @@ export function ItemCard({ item, shelf }: ItemCardProps) {
       </button>
       <div className="flex flex-1 flex-col gap-1 px-3 py-2.5">
         <p className="line-clamp-2 text-sm font-medium">{item.title}</p>
-        <p className="truncate text-xs text-muted">
+        <p className="line-clamp-2 text-xs break-words text-muted">
           {[
             shelf.kinds.length > 1 ? KIND_LABELS[item.kind] : null,
-            item.creator,
+            repeated ? distinction(item) : item.creator,
             item.platform,
             item.year,
           ]
@@ -198,7 +201,8 @@ export function ItemCard({ item, shelf }: ItemCardProps) {
               </IconButton>
             }
             title="Удалить из трекера?"
-            description={`«${item.title}», кадры и прикреплённые файлы удалятся без возможности восстановления. Запись в дневнике останется.`}
+            subject={item.title}
+            description="Запись трекера, кадры и прикреплённые файлы удалятся без возможности восстановления. Запись в дневнике останется."
             confirmLabel="Удалить"
             onConfirm={() => remove.mutate(item.id)}
           />

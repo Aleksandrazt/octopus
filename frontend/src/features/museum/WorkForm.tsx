@@ -10,6 +10,7 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field, Input, REQUIRED, Select, Textarea } from "@/components/ui/Field";
 import { FileDropZone } from "@/components/ui/FileDropZone";
+import { today } from "@/lib/dates";
 import { parseTags } from "@/lib/tags";
 
 import { WORK_KINDS, type Work, type WorkDraft } from "./api";
@@ -22,6 +23,8 @@ const AUTHOR_MAX = 200;
 const ERA_MAX = 100;
 const PLACE_MAX = 300;
 const IMAGE_TYPES = "image/jpeg,image/png,image/gif,image/webp";
+/** Тот же текст, что FUTURE_SEEN_ON в services/museum/schema/work.py */
+const FUTURE_SEEN_ON = "Дата встречи с работой не может быть в будущем";
 
 const formSchema = z.object({
   title: z.string().trim().min(1, REQUIRED).max(TITLE_MAX, "Слишком длинное название"),
@@ -29,7 +32,8 @@ const formSchema = z.object({
   kind: z.enum(WORK_KINDS),
   era: z.string().trim().max(ERA_MAX, "Слишком длинно"),
   seenAt: z.string().trim().max(PLACE_MAX, "Слишком длинно"),
-  seenOn: z.string(),
+  // Даты ГГГГ-ММ-ДД сравниваются как строки; пустое поле — дата не указана
+  seenOn: z.string().refine((value) => !value || value <= today(), FUTURE_SEEN_ON),
   tags: z.string(),
   notes: z.string(),
 });
@@ -269,8 +273,8 @@ function WorkForm({ initial, submitLabel, images, onCancel, onSubmit }: WorkForm
             </>
           )}
         </Field>
-        <Field label="Когда">
-          {(control) => <Input {...control} {...register("seenOn")} type="date" />}
+        <Field label="Когда" error={errors.seenOn?.message}>
+          {(control) => <Input {...control} {...register("seenOn")} type="date" max={today()} />}
         </Field>
       </div>
       <Field label="Теги" hint="Через запятую или пробел: пейзаж, импрессионизм">

@@ -5,7 +5,7 @@
 from dataclasses import dataclass, field
 from typing import Final, Self
 
-from services.common.config import optional_url, secret_setting
+from services.common.config import CREDENTIALS_URL, credentials_token, optional_url
 
 BITRIX_WEBHOOK_SECRET: Final = "bitrix.webhook_url"
 # Запасной источник вебхука, если в Credentials нет записи bitrix.webhook_url
@@ -29,9 +29,5 @@ class DevelopmentConfig:
         """
         Загружает URL подключений при старте приложения
         """
-        try:
-            token = secret_setting("CREDENTIALS_TOKEN")
-        except OSError:
-            # secrets-init ещё не выдал токен: работает запасной вебхук из окружения
-            token = ""
-        return cls(credentials_url=optional_url("CREDENTIALS_URL"), credentials_token=token)
+        url = optional_url(CREDENTIALS_URL)
+        return cls(credentials_url=url, credentials_token=credentials_token(url))

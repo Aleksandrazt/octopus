@@ -121,6 +121,9 @@ async def test_bitrix_validation_and_provider_errors(bitrix_gateway):
     assert "test-secret" not in denied.text
 
 
+# Успешные ответы Битрикс24 без карточки: так он отвечает на чужую или несуществующую задачу
+MISSING_TASK_RESULTS: dict[int, object] = {15: [], 16: {"task": False}}
+
 # Смещения страниц, на которых поддельный Битрикс24 отвечает превышением лимита запросов
 RATE_LIMITED_STARTS: set[int] = set()
 # Поддельный вебхук без права im
@@ -222,6 +225,8 @@ async def board_gateway(monkeypatch):
             return httpx.Response(200, json={"result": chat})
         if method == "tasks.task.get" and payload["taskId"] == 13:
             return httpx.Response(400, json={"error": "ERROR_TASK_NOT_FOUND"})
+        if method == "tasks.task.get" and payload["taskId"] in MISSING_TASK_RESULTS:
+            return httpx.Response(200, json={"result": MISSING_TASK_RESULTS[payload["taskId"]]})
         if method == "tasks.task.get" and payload["taskId"] == 14:
             task = {"id": "14", "title": "Чат", "chatId": "500"}
             return httpx.Response(200, json={"result": {"task": task}})
@@ -333,6 +338,18 @@ async def test_bitrix_comments_and_groups(board_gateway):
     assert (await client.get("/bitrix/tasks/13/comments")).status_code == 404
     groups = await client.get("/bitrix/groups")
     assert groups.json() == {"items": [{"id": 9, "name": "бэкенд"}, {"id": 7, "name": "Сайт"}]}
+
+
+@pytest.mark.parametrize("task_id", sorted(MISSING_TASK_RESULTS))
+async def test_bitrix_missing_task_answers_not_found(board_gateway, task_id):
+    """
+    Ответ без карточки задачи даёт 404 для карточки и комментариев, а не 502
+    """
+    client, _ = board_gateway
+    for path in (f"/bitrix/tasks/{task_id}", f"/bitrix/tasks/{task_id}/comments"):
+        response = await client.get(path)
+        assert response.status_code == 404, response.text
+        assert response.json()["detail"] == "Задача Битрикс24 не найдена"
 
 
 async def test_bitrix_board_hides_tasks_without_deadline(board_gateway):
@@ -454,3 +471,33 @@ async def test_empty_credentials_url_reads_webhook_from_env(monkeypatch):
         source = webhook_source(http, config)
         assert isinstance(source, EnvSecrets)
         assert str(await BitrixClient(http, source).webhook()) == WEBHOOK
+
+
+async def test_down_credentials_reads_webhook_from_env(monkeypatch):
+    """
+    Недоступный Credentials не ломает Битрикс24: вебхук берётся из окружения
+    """
+    monkeypatch.setenv("CREDENTIALS_URL", "http://credentials:8000")
+    monkeypatch.setenv("CREDENTIALS_TOKEN", "development-token")
+    monkeypatch.setenv("BITRIX_WEBHOOK_URL", WEBHOOK)
+    config = DevelopmentConfig.from_env()
+
+    def credentials(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(credentials)) as http:
+        source = webhook_source(http, config)
+        assert str(await BitrixClient(http, source).webhook()) == WEBHOOK
+
+
+async def test_missing_token_file_reads_webhook_from_env(monkeypatch, tmp_path):
+    """
+    Без файла токена Credentials сервис стартует и читает вебхук только из окружения
+    """
+    monkeypatch.setenv("CREDENTIALS_URL", "http://credentials:8000")
+    monkeypatch.setenv("CREDENTIALS_TOKEN", "")
+    monkeypatch.setenv("CREDENTIALS_TOKEN_FILE", str(tmp_path / "missing"))
+    config = DevelopmentConfig.from_env()
+    assert config.credentials_token == ""
+    async with httpx.AsyncClient() as http:
+        assert isinstance(webhook_source(http, config), EnvSecrets)

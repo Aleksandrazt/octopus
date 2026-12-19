@@ -145,7 +145,8 @@ export function StashCard({
                 </Button>
               }
               title="Удалить запись stash?"
-              description={`«${entry.subject}» удалится без возможности восстановить.`}
+              subject={entry.subject}
+              description="Удалится без возможности восстановить."
               confirmLabel="Удалить"
               onConfirm={() => change.mutate({ action: "stash_drop", entry })}
             />

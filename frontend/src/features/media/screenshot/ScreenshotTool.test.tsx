@@ -399,10 +399,15 @@ describe("новый снимок", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /Весь экран/ })).toBeDisabled());
   });
 
-  it("без поддержки захвата предлагает вставку и файлы", async () => {
+  it("без поддержки захвата прячет съёмку экрана с пояснением и оставляет вставку", async () => {
     renderApp("/media/screenshot");
-    expect(await screen.findByRole("alert")).toHaveTextContent("не умеет снимать экран");
-    expect(screen.getByRole("button", { name: /Окно/ })).toBeDisabled();
+    const notice = (await screen.findByText("Снимок экрана недоступен")).closest("[role=status]");
+    expect(notice).toHaveTextContent(/так бывает на телефоне/);
+    expect(screen.queryByRole("button", { name: /Окно/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("radiogroup", { name: "Пауза перед снимком" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Из буфера/ })).toBeInTheDocument();
   });
 
   it("вставляет снимок из буфера кнопкой", async () => {

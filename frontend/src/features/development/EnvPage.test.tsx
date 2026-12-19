@@ -246,4 +246,45 @@ describe("наборы env", () => {
     expect(await screen.findByText("нет файла .env")).toBeInTheDocument();
     expect(screen.getByText("без .env 1")).toBeInTheDocument();
   });
+  it("считает каждый файл в одном состоянии, и счётчики совпадают со списком", async () => {
+    const { user } = setup();
+    const missing = (key: string) => ({ key, example: "", comment: "" });
+    const file = (template: string, envExists: boolean, extra: Record<string, unknown> = {}) => ({
+      template,
+      env_file: template.replace(/\.example$/u, ""),
+      env_exists: envExists,
+      ok: false,
+      missing: [],
+      empty: [],
+      extra: [],
+      ...extra,
+    });
+    workerHandlers.set("project_env", () => ({
+      result: {
+        ok: false,
+        files: [
+          // Шаблон без переменных: .env ему не нужен, файл готов
+          file("care/.env.example", false, { ok: true }),
+          file("api/.env.example", false, { missing: [missing("PORT")] }),
+          file("bot/.env.example", true, { missing: [missing("TOKEN"), missing("CHAT")] }),
+          file("web/.env.example", true, { empty: ["SENTRY_DSN"] }),
+          file(".env.example", true, { ok: true }),
+        ],
+      },
+    }));
+    await user.click(await screen.findByRole("button", { name: "Сверить с шаблонами" }));
+    const report = within(await screen.findByRole("region", { name: "Сверка с шаблонами" }));
+
+    expect(await report.findByText("готово 2")).toBeInTheDocument();
+    expect(report.getByText("с пропусками 2")).toBeInTheDocument();
+    expect(report.getByText("без .env 1")).toBeInTheDocument();
+    expect(report.getAllByText(/^не хватает \d+$/u)).toHaveLength(1);
+    expect(report.getAllByText(/^пустых \d+$/u)).toHaveLength(1);
+    expect(report.getAllByText("нет файла .env")).toHaveLength(1);
+
+    await user.click(report.getByRole("button", { name: "Показать все (5)" }));
+    expect(report.getAllByText("нет файла .env")).toHaveLength(1);
+    expect(report.getByText("В шаблоне нет переменных")).toBeInTheDocument();
+    expect(report.getAllByText("Все переменные шаблона заданы")).toHaveLength(1);
+  });
 });

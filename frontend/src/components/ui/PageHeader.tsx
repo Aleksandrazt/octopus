@@ -29,25 +29,22 @@ interface SectionHeaderProps {
   readonly tabs?: ReactNode;
   /** Кнопки у правого края */
   readonly actions?: ReactNode;
-  /** Прятать название на узком экране, чтобы хватило места вкладкам */
-  readonly hideTitleOnMobile?: boolean;
 }
 
 /** Шапка раздела: значок и название из реестра разделов, вкладки и кнопки справа */
-export function SectionHeader({
-  section,
-  tabs,
-  actions,
-  hideTitleOnMobile = false,
-}: SectionHeaderProps) {
+export function SectionHeader({ section, tabs, actions }: SectionHeaderProps) {
   return (
     <PageHeader>
       <SectionIcon section={section} />
-      <span className={cn("text-sm font-medium", hideTitleOnMobile && "hidden sm:inline")}>
+      {/* Длинное название на узком экране сокращается, полное — в title */}
+      <span title={section.title} className="min-w-0 truncate text-sm font-medium">
         {section.title}
       </span>
       {tabs}
-      {actions ? <div className="ml-auto flex min-w-0 items-center gap-2">{actions}</div> : null}
+      {/* Кнопки не переносят подпись на вторую строку: место уступает название раздела */}
+      {actions ? (
+        <div className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap">{actions}</div>
+      ) : null}
     </PageHeader>
   );
 }
@@ -86,7 +83,7 @@ function tabClassName(active: boolean) {
 /** Вкладки в шапке раздела: значок и подпись, активная вкладка подсвечена */
 export function HeaderTabs({ label, tabs, labelFrom = "sm" }: HeaderTabsProps) {
   return (
-    <nav aria-label={label} className="ml-2 flex items-center gap-1">
+    <nav aria-label={label} className="ml-2 flex shrink-0 items-center gap-1">
       {tabs.map(({ to, label: title, icon: Icon, end, active }) => {
         const content = (
           <>

@@ -7,9 +7,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Final, Self
 
-from services.common.config import optional_url, secret_setting
+from services.common.config import (
+    CREDENTIALS_URL,
+    credentials_token,
+    optional_url,
+    secret_setting,
+)
+from services.common.secrets import EnvSecrets
 from services.common.timeouts import seconds
-from services.telegram.access import FALLBACK_VARIABLES
+from services.telegram.access import TOKEN_VARIABLE, USERS_VARIABLE, WATCH_URL_VARIABLE
 from services.telegram.sections import SectionKey
 
 DEFAULT_CREDENTIALS_URL: Final = "http://credentials:8000"
@@ -34,7 +40,8 @@ class TelegramConfig:
     """
     Подключение к Credentials, Bot API и разделам, которые бот показывает
 
-    Раздел без адреса в section_urls бот не показывает.
+    Раздел без адреса в section_urls бот не показывает. Пустой credentials_url выключает
+    связь с Credentials: токен, пользователи и адрес просмотра берутся из окружения.
     """
 
     credentials_url: str
@@ -46,8 +53,6 @@ class TelegramConfig:
     api_url: str
     # Адреса разделов по ключу; пустой адрес — раздел не подключён
     section_urls: Mapping[SectionKey, str]
-    # Токен, пользователи и адрес просмотра из окружения на случай, если Credentials пуст
-    bot_fallback: Mapping[str, str] = field(repr=False)
     time_zone: str
     poll_seconds: int
 
@@ -56,9 +61,10 @@ class TelegramConfig:
         """
         Загрузить настройки при старте приложения; адрес раздела берётся из его переменной
         """
+        credentials_url = os.getenv(CREDENTIALS_URL, DEFAULT_CREDENTIALS_URL).strip().rstrip("/")
         return cls(
-            credentials_url=os.getenv("CREDENTIALS_URL", DEFAULT_CREDENTIALS_URL),
-            credentials_token=secret_setting("CREDENTIALS_TOKEN"),
+            credentials_url=credentials_url,
+            credentials_token=credentials_token(credentials_url),
             token_key=os.getenv("TELEGRAM_TOKEN_KEY") or DEFAULT_TOKEN_KEY,
             users_key=os.getenv("TELEGRAM_USERS_KEY") or DEFAULT_USERS_KEY,
             watch_url_key=os.getenv("TELEGRAM_WATCH_URL_KEY") or DEFAULT_WATCH_URL_KEY,
@@ -67,9 +73,20 @@ class TelegramConfig:
             section_urls={
                 key: optional_url(variable) for key, variable in section_variables.items()
             },
-            bot_fallback={name: value for name in FALLBACK_VARIABLES if (value := os.getenv(name))},
             time_zone=time_zone_from_env(),
             poll_seconds=seconds("TELEGRAM_POLL_SECONDS", 25),
+        )
+
+    def bot_environment(self) -> EnvSecrets:
+        """
+        Токен, пользователи и адрес просмотра из окружения под машинными ключами записей
+        """
+        return EnvSecrets(
+            {
+                self.token_key: TOKEN_VARIABLE,
+                self.users_key: USERS_VARIABLE,
+                self.watch_url_key: WATCH_URL_VARIABLE,
+            }
         )
 
 

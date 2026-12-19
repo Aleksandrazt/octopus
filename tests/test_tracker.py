@@ -512,6 +512,15 @@ async def test_diary_entry_on_request(client, diary_http, tmp_path):
         assert "Режиссёр: Андрей Тарковский" in entry["text"] and "Вау" in entry["text"]
         assert [photo["caption"] for photo in entry["photos"]] == ["Зона"]
 
+        # Фоновая сверка при недоступном дневнике не падает и не теряет ссылку
+        async with httpx.AsyncClient(transport=httpx.MockTransport(refuse)) as offline:
+            app.state.diary_writer = diary_writer(engine, files, HttpDiary(offline, "http://d"))
+            postponed = await client.post("/tracker/diary-links/sync")
+        app.state.diary_writer = online
+        assert postponed.status_code == 200 and postponed.json() == {"cleared": 0}
+        linked = (await client.get(f"/tracker/items/{item_id}")).json()["diary_entry_id"]
+        assert linked == entry_ids[0]
+
         await diary_http.post("/diary/entries/bulk-delete", json=entry_ids)
         synced = await client.post("/tracker/diary-links/sync")
         assert synced.json() == {"cleared": 1}
@@ -1034,6 +1043,11 @@ async def test_publication_draft_from_item(client, publications_http, tmp_path):
             assert refused.status_code == 503
             missing = await client.post(f"/tracker/items/{uuid4()}/publication-draft")
             assert missing.status_code == 404
+            # Фоновая сверка при недоступных публикациях не падает и не теряет ссылку
+            postponed = await client.post("/tracker/publication-links/sync")
+            assert postponed.status_code == 200 and postponed.json() == {"cleared": 0}
+            linked = (await client.get(f"/tracker/items/{item_id}")).json()["publication_id"]
+            assert linked == drafts[1]
         app.state.post_drafter = None
         disabled = await client.post(f"/tracker/items/{item_id}/publication-draft")
         assert disabled.status_code == 503

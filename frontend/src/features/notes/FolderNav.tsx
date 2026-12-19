@@ -202,7 +202,8 @@ function FolderLink({ folder, active, onOpen, onDeleted }: FolderLinkProps) {
             <Pencil className="size-3" />
           </IconButton>
           <Confirm
-            title={`Удалить папку «${folder.name}»?`}
+            title="Удалить папку?"
+            subject={folder.name}
             description="Записи из неё не удалятся, а вернутся во «Входящие»."
             confirmLabel="Удалить папку"
             onConfirm={() => remove.mutate(folder.id, { onSuccess: onDeleted })}

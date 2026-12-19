@@ -1,10 +1,8 @@
 """
-Настройки бота из Credentials и правило, кому бот отвечает
+Настройки бота из Credentials или окружения и правило, кому бот отвечает
 """
 
 import re
-from collections.abc import Mapping
-from types import MappingProxyType
 from typing import Final, Protocol
 
 from services.telegram.contracts import BotSettings, Incoming
@@ -15,14 +13,11 @@ USERS_VARIABLE: Final = "TELEGRAM_ALLOWED_USERS"
 WATCH_URL_VARIABLE: Final = "TELEGRAM_WATCH_URL"
 WATCH_URL_SCHEMES: Final = ("http://", "https://")
 USER_ID_SEPARATORS: Final = re.compile(r"[\s,;]+")
-# Переменные окружения, которые подменяют пустые записи Credentials
-FALLBACK_VARIABLES: Final = (TOKEN_VARIABLE, USERS_VARIABLE, WATCH_URL_VARIABLE)
-NO_FALLBACK: Final[Mapping[str, str]] = MappingProxyType({})
 
 
 class SecretValues(Protocol):
     """
-    Источник значений Credentials по машинному ключу
+    Источник значений по машинному ключу: Credentials, окружение или их цепочка
     """
 
     async def get(self, key: str) -> str | None:
@@ -45,10 +40,11 @@ def parse_user_ids(value: str) -> frozenset[int]:
 
 class CredentialsBotSettings:
     """
-    Токен и допущенные пользователи из Credentials, иначе из значений окружения
+    Токен, допущенные пользователи и адрес просмотра из источника значений
 
-    Значения читаются при каждом обращении: замена токена или списка пользователей
-    подхватывается без перезапуска сервиса.
+    Откуда значения — из Credentials или из переменных окружения, — решает источник,
+    собранный при запуске сервиса. Значения читаются при каждом обращении: замена токена
+    или списка пользователей подхватывается без перезапуска сервиса.
     """
 
     def __init__(
@@ -57,24 +53,21 @@ class CredentialsBotSettings:
         token_key: str,
         users_key: str,
         watch_url_key: str = "",
-        env: Mapping[str, str] = NO_FALLBACK,
     ) -> None:
         """
-        Запомнить источник значений, машинные ключи записей и запасные значения окружения,
-        прочитанные при сборке приложения
+        Запомнить источник значений и машинные ключи записей
         """
         self._secrets = secrets
         self._token_key = token_key
         self._users_key = users_key
         self._watch_url_key = watch_url_key
-        self._env = env
 
     async def load(self) -> BotSettings | None:
         """
         Настройки бота; без токена или без единого допущенного пользователя бота нет
         """
-        token = await self._value(self._token_key, TOKEN_VARIABLE)
-        users = parse_user_ids(await self._value(self._users_key, USERS_VARIABLE))
+        token = await self._value(self._token_key)
+        users = parse_user_ids(await self._value(self._users_key))
         if not (token and users):
             return None
         return BotSettings(token, users, await self._watch_url())
@@ -85,15 +78,14 @@ class CredentialsBotSettings:
         """
         if not self._watch_url_key:
             return ""
-        url = (await self._value(self._watch_url_key, WATCH_URL_VARIABLE)).rstrip("/")
+        url = (await self._value(self._watch_url_key)).rstrip("/")
         return url if url.startswith(WATCH_URL_SCHEMES) else ""
 
-    async def _value(self, key: str, variable: str) -> str:
+    async def _value(self, key: str) -> str:
         """
-        Значение записи Credentials или переменной окружения
+        Значение по ключу; без значения — пустая строка
         """
-        value = await self._secrets.get(key)
-        return (value if value is not None else self._env.get(variable, "")).strip()
+        return (await self._secrets.get(key) or "").strip()
 
 
 def allows(settings: BotSettings, incoming: Incoming) -> bool:

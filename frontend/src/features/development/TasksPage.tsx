@@ -69,14 +69,14 @@ export function TasksPage() {
   return (
     <DevelopmentLayout actions={refresh}>
       <FolderList
-        className={selectedId ? "hidden xl:flex" : "hidden md:flex"}
+        className={selectedId ? "hidden xl:flex" : "hidden lg:flex"}
         board={board.data}
         projects={projects}
         folder={filters.folder}
         onSelect={(folder) => update({ folder, tags: "" })}
       />
       <TaskList
-        className={selectedId ? "hidden md:flex" : "flex"}
+        className={selectedId ? "hidden lg:flex" : "flex"}
         board={board}
         projects={projects}
         marks={marks}
@@ -85,9 +85,9 @@ export function TasksPage() {
         onChange={update}
         selectedId={selectedId}
         search={search}
-        folderSelectClassName={selectedId ? "xl:hidden" : "md:hidden"}
+        folderSelectClassName={selectedId ? "xl:hidden" : "lg:hidden"}
       />
-      <div className={cn("min-w-0 flex-1 overflow-y-auto", !selectedId && "hidden md:block")}>
+      <div className={cn("min-w-0 flex-1 overflow-y-auto", !selectedId && "hidden lg:block")}>
         {selectedId ? (
           <TaskDetails
             key={selectedId}

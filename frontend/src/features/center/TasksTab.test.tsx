@@ -62,6 +62,25 @@ describe("командный центр: правка записей", () => {
     expect(tasksOf("notes")).not.toContain("Отменённая правка");
   });
 
+  it("показывает панель действий у записи со скрытым полем файла и прячет её на время правки", async () => {
+    const { user } = await openNotes();
+    const row = screen.getByRole("listitem", { name: FIRST });
+    // Внутри панели лежит скрытое поле выбора файла: раньше из-за него панель пропадала совсем
+    const toolbar = within(row).getByRole("toolbar", { name: `Действия: ${FIRST}` });
+    expect(
+      within(toolbar).getByLabelText(`Скриншот к записи: ${FIRST}`, { selector: "input" }),
+    ).toHaveAttribute("type", "file");
+    expect(toolbar.className).not.toMatch(/has-\[input\][^ ]*:hidden/);
+    for (const name of ["Изменить текст", "Наверх", "Ниже", `Удалить: ${FIRST}`]) {
+      expect(within(toolbar).getByRole("button", { name })).toBeInTheDocument();
+    }
+
+    await user.click(within(toolbar).getByRole("button", { name: "Изменить текст" }));
+    expect(within(row).queryByRole("toolbar")).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(within(row).getByRole("toolbar")).toBeInTheDocument();
+  });
+
   it("двигает записи выше и ниже", async () => {
     const { user } = await openNotes();
     await user.click(
@@ -157,6 +176,9 @@ describe("командный центр: правка записей", () => {
     const { user } = await openNotes();
     await user.click(screen.getByRole("button", { name: "Показать сделанное" }));
     await user.click(screen.getByRole("button", { name: "Удалить: Поиск по тегам" }));
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Удалить" }),
+    );
     await waitFor(() => expect(tasksOf("notes")).not.toContain("Поиск по тегам"));
     await user.click(await screen.findByRole("button", { name: "Вернуть" }));
     await waitFor(() =>

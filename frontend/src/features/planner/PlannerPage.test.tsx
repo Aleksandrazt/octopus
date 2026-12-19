@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   mockPlanItem,
@@ -86,8 +86,15 @@ function section(name: string) {
   return screen.getByRole("region", { name });
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("план дня", () => {
   it("собирает день из событий календаря, дел по времени и дел без времени", async () => {
+    // Год в заголовке зависит от текущей даты: подменяем только её, таймеры остаются настоящими
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(`${DAY}T12:00:00Z`));
     open(CALENDAR);
 
     expect(await screen.findByRole("heading", { name: "Среда, 16 декабря" })).toBeInTheDocument();
@@ -297,6 +304,22 @@ describe("план дня", () => {
 
     expect(screen.getByLabelText("Начало")).toHaveAttribute("aria-invalid", "true");
     expect(plannerItems().some((item) => item.title === "Что-то")).toBe(false);
+  });
+
+  it("объясняет у поля «Конец», что дело заканчивается раньше начала", async () => {
+    const { user } = open();
+    await screen.findByText("Тренировка");
+
+    await user.type(screen.getByLabelText(/Что сделать/), "Вечернее");
+    await user.type(screen.getByLabelText("Начало"), "18:00");
+    await user.type(screen.getByLabelText("Конец"), "17:00");
+    await user.click(screen.getByRole("button", { name: "Добавить" }));
+
+    const end = screen.getByLabelText("Конец");
+    expect(end).toHaveAttribute("aria-invalid", "true");
+    expect(end).toHaveAccessibleDescription("Конец должен быть позже начала");
+    expect(screen.getByText("Конец должен быть позже начала")).toBeInTheDocument();
+    expect(plannerItems().some((item) => item.title === "Вечернее")).toBe(false);
   });
 
   it("подставляет подсказку в форму и связывает дело с разделом", async () => {
@@ -548,7 +571,13 @@ describe("план дня", () => {
     );
 
     const timed = screen.getByRole("region", { name: "По времени" });
-    await user.click(within(timed).getByRole("button", { name: "Удалить" }));
+    await user.click(within(timed).getByRole("button", { name: "Удалить: Тренировка" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Удалить дело?" });
+    expect(within(confirm).getByText("«Тренировка»")).toBeVisible();
+    expect(within(confirm).getByText(/Пропадёт из плана дня\./)).toBeVisible();
+    // Без подтверждения дело остаётся
+    expect(plannerItems().some((item) => item.title === "Тренировка")).toBe(true);
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     await waitFor(() =>
       expect(plannerItems().some((item) => item.title === "Тренировка")).toBe(false),
     );

@@ -1,17 +1,18 @@
-import { format } from "date-fns";
-import { ru } from "date-fns/locale/ru";
 import { ArrowUpRight } from "lucide-react";
 import { Link } from "react-router";
 
 import { useServicesHealth, type Availability } from "@/api/useServicesHealth";
-import { SECTION_LIST, type Section, sectionHome } from "@/app/sections";
+import { type Section, sectionHome } from "@/app/sections";
+import { useConnectedSections } from "@/app/useConnectedSections";
 import { Badge, BrandMark, PageTitle, SectionIcon } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { formatDay } from "@/lib/dates";
 
 /** Меню входа: выбор раздела карточками, как галерея в Notion */
 export function HomePage() {
-  const today = format(new Date(), "EEEE, d MMMM", { locale: ru });
-  const { availabilityOfAll } = useServicesHealth();
+  const today = formatDay(new Date());
+  const { availabilityOfAll, isConnected } = useServicesHealth();
+  const sections = useConnectedSections();
   return (
     <div className="h-full overflow-y-auto">
       <div className="relative h-28 overflow-hidden md:h-44 border-b border-line bg-[radial-gradient(circle_at_20%_30%,#1e3a8a_0,transparent_45%),radial-gradient(circle_at_80%_20%,#7c2d12_0,transparent_40%),radial-gradient(circle_at_60%_90%,#065f46_0,transparent_45%)]">
@@ -20,15 +21,16 @@ export function HomePage() {
       <div className="mx-auto max-w-5xl px-5 pb-16 md:px-10">
         {/* Знак заходит на обложку, как значок страницы в Notion */}
         <BrandMark size="lg" className="relative -mt-8 block drop-shadow-xl" />
-        <p className="mt-4 text-sm text-muted first-letter:uppercase">{today}</p>
+        <p className="mt-4 text-sm text-muted">{today}</p>
         <PageTitle className="mt-1 text-3xl md:text-4xl">С чего начнём?</PageTitle>
         <p className="mt-2 text-muted">Выбери раздел. Его всегда можно сменить в боковой панели.</p>
         <div className="mt-8 grid grid-cols-1 md:mt-10 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {SECTION_LIST.map((section) => (
+          {sections.map((section) => (
             <SectionCard
               key={section.id}
               section={section}
-              availability={availabilityOfAll(section.services)}
+              // Отключённая половина раздела не делает его «без связи»
+              availability={availabilityOfAll(section.services.filter(isConnected))}
             />
           ))}
         </div>

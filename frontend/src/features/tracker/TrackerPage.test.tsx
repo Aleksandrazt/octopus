@@ -16,6 +16,7 @@ import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
 
 import { changedFields, toPayload, type ItemDraft } from "./api";
+import { findDuplicates, linkHint, repeatedTitles } from "./duplicates";
 import { progressText } from "./options";
 
 const stalker = mockItem({
@@ -75,6 +76,40 @@ describe("трекер: правила клиента", () => {
     });
     const changed = changedFields(DRAFT, { ...DRAFT, status: "completed", genres: ["роман"] });
     expect(changed).toEqual({ status: "completed" });
+  });
+
+  it("находит дубли по названию у того же канала или по той же ссылке", () => {
+    const mechanics = {
+      title: "Механика",
+      creator: null,
+      url: "https://www.youtube.com/playlist?list=PLtkGmqQ5HKX6wAwp3E6hAISFs10UjB_Vy",
+    };
+    const otherChannel = { title: "Механика", creator: "Другой канал", url: null };
+    expect(repeatedTitles([mechanics, { title: " механика " }, { title: "Оптика" }])).toEqual(
+      new Set(["механика"]),
+    );
+    expect(linkHint(mechanics.url)).toBe("youtube.com · …jB_Vy");
+    expect(
+      findDuplicates([mechanics, otherChannel], {
+        title: "механика",
+        creator: "Мой канал",
+        url: null,
+      }),
+    ).toEqual([mechanics]);
+    expect(
+      findDuplicates([otherChannel], {
+        title: "Лекции",
+        creator: null,
+        url: "https://youtube.com/watch?v=abc&list=PLtkGmqQ5HKX6wAwp3E6hAISFs10UjB_Vy",
+      }),
+    ).toEqual([]);
+    expect(
+      findDuplicates([mechanics], {
+        title: "Лекции",
+        creator: null,
+        url: "https://youtube.com/watch?v=abc&list=PLtkGmqQ5HKX6wAwp3E6hAISFs10UjB_Vy",
+      }),
+    ).toEqual([mechanics]);
   });
 
   it("пишет прогресс серий и страниц", () => {
@@ -236,6 +271,61 @@ describe("трекер: страница", () => {
       progress: 8,
       progress_total: 40,
     });
+  });
+
+  it("различает одноимённые плейлисты и предупреждает о дубле при добавлении", async () => {
+    const user = userEvent.setup();
+    resetTracker([
+      mockItem({
+        kind: "playlist",
+        title: "Механика",
+        url: "https://www.youtube.com/playlist?list=PLfirst11111",
+      }),
+      mockItem({
+        kind: "playlist",
+        title: "Механика",
+        url: "https://www.youtube.com/playlist?list=PLsecond22222",
+      }),
+      mockItem({ kind: "playlist", title: "Оптика", creator: "Физтех" }),
+    ]);
+    renderApp(withAllStatuses("/tracker/playlists"));
+
+    const cards = await screen.findAllByRole("listitem", { name: "Механика" });
+    expect(cards.map((card) => within(card).getByText(/youtube\.com/).textContent)).toEqual([
+      "youtube.com · …22222",
+      "youtube.com · …11111",
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "Добавить" }));
+    const dialog = await screen.findByRole("dialog", { name: "Добавить: Плейлисты" });
+    await user.type(within(dialog).getByLabelText("Название"), "механика");
+    const notice = await within(dialog).findByRole("status");
+    expect(notice).toHaveTextContent("Похоже, это уже есть");
+    expect(within(notice).getAllByRole("listitem")).toHaveLength(2);
+
+    await user.clear(within(dialog).getByLabelText("Название"));
+    await user.type(within(dialog).getByLabelText("Название"), "Оптика");
+    await user.type(within(dialog).getByLabelText("Канал"), "Другой канал");
+    await waitFor(() => expect(within(dialog).queryByRole("status")).not.toBeInTheDocument());
+  });
+
+  it("сбрасывает поиск при смене вкладки и называет сортировку словами вкладки", async () => {
+    const user = userEvent.setup();
+    resetTracker([stalker, mockItem({ kind: "playlist", title: "Dredge", status: "planned" })]);
+    renderApp(withAllStatuses("/tracker/movies"));
+    await screen.findByRole("listitem", { name: "Сталкер" });
+    expect(screen.getByRole("option", { name: "По режиссёру" })).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "Поиск" }), "Dredge");
+    expect(await screen.findByText(/Ничего не нашлось/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Плейлисты" }));
+    expect(screen.getByRole("textbox", { name: "Поиск" })).toHaveValue("");
+    await user.click(
+      within(screen.getByRole("group", { name: "Статус" })).getByRole("button", { name: "Все" }),
+    );
+    expect(await screen.findByRole("listitem", { name: "Dredge" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "По каналу" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Топ каналов" })).toBeInTheDocument();
   });
 
   it("снова предлагает дневник, если запись там удалили", async () => {

@@ -214,9 +214,11 @@ describe("раздел заметок", () => {
       within(dialog).queryByRole("button", { name: "Заготовка поста" }),
     ).not.toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole("button", { name: "Удалить запись" }));
+    await user.click(within(dialog).getByRole("button", { name: "Удалить: Купить краски" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Удалить запись?" });
+    expect(confirm).toHaveTextContent("«Купить краски»");
     expect(storedNotes()).toHaveLength(1);
-    await user.click(within(dialog).getByRole("button", { name: /Точно удалить/ }));
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     await waitFor(() => expect(storedNotes()).toEqual([]));
     expect(await screen.findByText(/Здесь пусто/)).toBeVisible();
   });
@@ -258,8 +260,24 @@ describe("раздел заметок", () => {
     );
 
     await user.click(within(card).getByRole("button", { name: "Удалить: Купить краски" }));
-    await user.click(within(card).getByRole("button", { name: /Точно удалить/ }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Удалить запись?" });
+    expect(confirm).toHaveTextContent("«Купить краски»");
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     await waitFor(() => expect(storedNotes().some((note) => note.id_ === paints.id_)).toBe(false));
+  });
+
+  it("не удаляет запись, если в окне подтверждения нажать «Отмена»", async () => {
+    const { user } = open();
+    const card = await screen.findByRole("listitem", { name: "Купить краски" });
+    expect(within(card).getByRole("button", { name: "Удалить: Купить краски" })).toHaveAttribute(
+      "title",
+      "Удалить: Купить краски",
+    );
+    await user.click(within(card).getByRole("button", { name: "Удалить: Купить краски" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Удалить запись?" });
+    await user.click(within(confirm).getByRole("button", { name: "Отмена" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(storedNotes().some((note) => note.id_ === paints.id_)).toBe(true);
   });
 
   it("создаёт папку, а при её удалении записи возвращаются во «Входящие»", async () => {

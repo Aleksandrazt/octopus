@@ -92,6 +92,14 @@ export function useDeletePublication() {
   });
 }
 
+/** Тихое удаление пустой заготовки, из которой ушли: без уведомлений об успехе и сбое */
+export function useDiscardPublication() {
+  return useSectionMutation((id: string) => publicationsApi.remove(id), {
+    invalidate: publicationKeys.all,
+    silent: true,
+  });
+}
+
 export function usePublish(id: string) {
   return useSectionMutation((request: PublishRequest) => publicationsApi.publish(id, request), {
     invalidate: publicationKeys.all,

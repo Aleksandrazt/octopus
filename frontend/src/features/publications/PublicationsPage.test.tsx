@@ -70,12 +70,56 @@ describe("публикации: список", () => {
     expect(screen.queryByRole("listitem", { name: "Сталкер" })).not.toBeInTheDocument();
   });
 
+  it("на телефоне оставляет у кнопки новой заготовки только значок", async () => {
+    open();
+    const create = await screen.findByRole("button", { name: "Новая заготовка" });
+    expect(create).toHaveAttribute("title", "Новая заготовка");
+    expect(within(create).getByText("Новая заготовка")).toHaveClass("hidden", "sm:inline");
+  });
+
   it("создаёт заготовку и открывает её", async () => {
     const { user, router } = open();
     await user.click(await screen.findByRole("button", { name: "Новая заготовка" }));
     await waitFor(() => expect(publicationItems()).toHaveLength(4));
     await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/publications\/.+/));
     expect(await screen.findByRole("textbox", { name: "Текст публикации" })).toBeInTheDocument();
+  });
+
+  it("удаляет новую заготовку, если из неё ушли, ничего не написав", async () => {
+    const { user, router } = open();
+    await user.click(await screen.findByRole("button", { name: "Новая заготовка" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/publications\/.+/));
+    const id = router.state.location.pathname.split("/").at(-1) ?? "";
+    expect(stored(id)).toBeDefined();
+
+    await user.click(await screen.findByRole("link", { name: "К списку публикаций" }));
+    await waitFor(() => expect(stored(id)).toBeUndefined());
+    expect(publicationItems()).toHaveLength(3);
+    await waitFor(() =>
+      expect(screen.queryByRole("listitem", { name: "Без названия" })).toBeNull(),
+    );
+    expect(screen.getByRole("listitem", { name: "Сталкер" })).toBeVisible();
+  });
+
+  it("оставляет новую заготовку, если в ней что-то написали", async () => {
+    const { user, router } = open();
+    await user.click(await screen.findByRole("button", { name: "Новая заготовка" }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/publications\/.+/));
+    const id = router.state.location.pathname.split("/").at(-1) ?? "";
+    await user.type(await screen.findByRole("textbox", { name: "Название" }), "Черновик");
+
+    await user.click(screen.getByRole("link", { name: "К списку публикаций" }));
+    await waitFor(() => expect(stored(id)?.title).toBe("Черновик"));
+    expect(await screen.findByRole("listitem", { name: "Черновик" })).toBeVisible();
+  });
+
+  it("не удаляет пустую публикацию, открытую из списка, а не созданную сейчас", async () => {
+    const empty = mockPublication({ title: null, text: "" });
+    resetPublications([empty]);
+    const { user } = renderApp(`/publications/${empty.id_}`);
+    await user.click(await screen.findByRole("link", { name: "К списку публикаций" }));
+    expect(await screen.findByText("Пока без текста")).toBeVisible();
+    expect(stored(empty.id_)).toBeDefined();
   });
 
   it("удаляет публикацию после подтверждения", async () => {
@@ -458,8 +502,38 @@ describe("публикации: вкладки и ошибки", () => {
       ),
     );
     const view = renderApp(`/publications/${crypto.randomUUID()}`);
-    expect(await view.findByText(/Не удалось открыть публикацию/)).toBeInTheDocument();
+    expect(await view.findByText("Публикация не найдена")).toBeInTheDocument();
     void user;
+  });
+
+  it("на адрес не публикации отвечает «Публикация не найдена» под шапкой раздела", async () => {
+    resetPublications([draft]);
+    const requested: string[] = [];
+    const listen = ({ request }: { request: Request }) => {
+      requested.push(new URL(request.url).pathname);
+    };
+    server.events.on("request:start", listen);
+    renderApp("/publications/notes");
+    expect(await screen.findByText("Публикация не найдена")).toBeInTheDocument();
+    expect(screen.queryByText(/UUID/)).toBeNull();
+    const tabs = screen.getByRole("navigation", { name: "Заметки и публикации" });
+    expect(within(tabs).getByRole("link", { name: /Публикации/ })).toBeVisible();
+    expect(within(tabs).getByRole("link", { name: /Заметки/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: "К списку публикаций" })).toBeVisible();
+    expect(requested.filter((path) => path.endsWith("/publications/notes"))).toEqual([]);
+    server.events.removeListener("request:start", listen);
+  });
+
+  it("про другие сбои открытия пишет причину", async () => {
+    server.use(
+      http.get(apiUrl("/publications/:id"), () =>
+        HttpResponse.json({ detail: "База недоступна" }, { status: 500 }),
+      ),
+    );
+    renderApp(`/publications/${crypto.randomUUID()}`);
+    const problem = await screen.findByRole("alert");
+    expect(problem).toHaveTextContent("Не удалось открыть публикацию");
+    expect(problem).toHaveTextContent("База недоступна");
   });
 });
 

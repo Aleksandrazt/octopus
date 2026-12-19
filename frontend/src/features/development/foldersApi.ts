@@ -33,8 +33,9 @@ class FoldersApi {
     return this.tasks.run("code_folders", path ? { path } : {}, listingSchema, { signal });
   }
 
-  info(path: string): Promise<RepositoryInfo> {
-    return this.tasks.run("repository_info", { path }, infoSchema);
+  /** Сведения о репозитории; Worker отклоняет несуществующую папку и папку вне папок с кодом */
+  info(path: string, signal?: AbortSignal): Promise<RepositoryInfo> {
+    return this.tasks.run("repository_info", { path }, infoSchema, { signal });
   }
 }
 

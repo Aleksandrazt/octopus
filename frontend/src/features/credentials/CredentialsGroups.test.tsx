@@ -1,8 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mockSecret, resetSecrets } from "@/mocks/credentials";
 import { renderApp } from "@/test/renderApp";
+import { server } from "@/test/server";
 
 import type { Secret } from "./api";
 import { COLLAPSED_GROUPS_KEY } from "./collapsedGroups";
@@ -81,6 +83,39 @@ describe("группы записей", () => {
     localStorage.setItem(COLLAPSED_GROUPS_KEY, "{broken");
     openList();
     expect(await screen.findByRole("list", { name: "Битрикс24" })).toBeInTheDocument();
+  });
+
+  it("показывает группы в фильтре в том же порядке, что и в ленте", async () => {
+    resetSecrets([
+      mockSecret({ name: "Ключ", kind: "token", group: "Bitrix", value: "b" }),
+      mockSecret({ name: "Почта", kind: "password", group: "Яндекс", value: "y" }),
+      mockSecret({ name: "Сервер", kind: "password", group: "Админка", value: "a" }),
+    ]);
+    // PostgreSQL сортирует группы по-своему: латиница раньше кириллицы
+    server.use(
+      http.get("/api/credentials/groups", () =>
+        HttpResponse.json([
+          { name: "Bitrix", count: 1 },
+          { name: "Админка", count: 1 },
+          { name: "Яндекс", count: 1 },
+        ]),
+      ),
+    );
+    renderApp("/credentials");
+
+    const select = await screen.findByRole("combobox", { name: "Группа" });
+    await within(select).findByRole("option", { name: "Bitrix (1)" });
+    const options = within(select)
+      .getAllByRole("option")
+      .slice(1)
+      .map((option) => option.getAttribute("value"));
+    await screen.findByRole("list", { name: "Bitrix" });
+    const feed = screen
+      .getAllByRole("list")
+      .map((list) => list.getAttribute("aria-label"))
+      .filter((name) => options.includes(name));
+    expect(options).toEqual(["Админка", "Яндекс", "Bitrix"]);
+    expect(feed).toEqual(options);
   });
 
   it("отбирает записи одной группы", async () => {

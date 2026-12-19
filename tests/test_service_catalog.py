@@ -26,6 +26,7 @@ from services.secrets_init.specs import (
 ROOT: Final = Path(__file__).resolve().parent.parent
 COMPOSE: Final = ROOT / "docker-compose.yaml"
 FRONTEND_SERVICES: Final = ROOT / "frontend" / "src" / "api" / "services.ts"
+EXPORTER_LABELS: Final = ROOT / "frontend" / "src" / "features" / "exporter" / "labels.ts"
 BLOCK_CATALOG: Final = ROOT / "scripts" / "windows" / "blocks.json"
 GATEWAY_ENV: Final = ROOT / "services" / "gateway" / ".env.example"
 # Инфраструктура и разовые контейнеры стенда: в блоки установщика не входят
@@ -36,6 +37,8 @@ SECTION_MOUNT: Final = re.compile(r"- [a-z_]+:/var/lib/octopus/volumes/([a-z_]+)
 DATABASE_ROLE: Final = re.compile(r"DB_PASSWORD_FILE: /run/octopus/secrets/([a-z_]+)_db_password")
 FRONTEND_LIST: Final = re.compile(r"export const SERVICES = \[(.*?)\]", re.DOTALL)
 QUOTED: Final = re.compile(r'"([a-z-]+)"')
+BLOCK_TITLES: Final = re.compile(r"const BLOCK_TITLES[^{]*\{(.*?)\};", re.DOTALL)
+TITLE_KEY: Final = re.compile(r"^\s*\"?([a-z_-]+)\"?:", re.MULTILINE)
 URL_VARIABLE: Final = re.compile(r"^([A-Z_]+)_URL=", re.MULTILINE)
 COMPOSE_URL_SETTING: Final = re.compile(r"^ +([A-Z_]+_URL):", re.MULTILINE)
 SERVICE_ENV_EXAMPLE: Final = re.compile(r"- (\./services/[a-z_]+/\.env\.example)$", re.MULTILINE)
@@ -181,6 +184,16 @@ def test_block_catalog_data_matches_exporter_blocks():
     data = {name for block in block_catalog()["blocks"].values() for name in block["data"]}
 
     assert data == BLOCKS.keys()
+
+
+def test_every_exporter_block_has_russian_title():
+    """
+    У каждого блока экспортера есть русское название в разделе «Перенос данных»
+    """
+    titles = BLOCK_TITLES.search(EXPORTER_LABELS.read_text("utf-8"))
+
+    assert titles is not None
+    assert set(TITLE_KEY.findall(titles.group(1))) == BLOCKS.keys()
 
 
 def test_exporter_blocks_have_database_roles():
@@ -398,3 +411,20 @@ def test_watch_service_listens_on_localhost_without_access_log():
 
     assert '"${WATCH_BIND:-127.0.0.1}:' in watch
     assert "- --no-access-log" in watch
+
+
+def test_no_block_or_service_requires_credentials():
+    """
+    Credentials удобен, но не обязателен: блоки ставятся без него, а сервисы стартуют, не
+    дожидаясь его, и берут секреты из окружения
+    """
+    catalog = block_catalog()
+    needing = [name for name, block in catalog["blocks"].items() if block["requires"]]
+    waiting = [
+        name
+        for name, body in compose_services().items()
+        if re.search(rf"depends_on:(?:\n {{12,}}.*)*\n {{12}}{CREDENTIALS_SERVICE}:", body)
+    ]
+
+    assert needing == []
+    assert waiting == []

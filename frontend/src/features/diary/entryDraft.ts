@@ -62,12 +62,22 @@ export interface EntryFields {
   readonly inputs: FieldInputs;
 }
 
-/** Состояние полей формы записи и их изменение */
+/** Состояние полей формы записи, их изменение и проверка перед сохранением */
 export function useEntryFields(initial: EntryFields) {
   const [fields, setFields] = useState(initial);
+  // Ошибки значений подсвечиваются у полей после первой попытки сохранить
+  const [checked, setChecked] = useState(false);
   const change = (changes: Partial<EntryFields>) =>
     setFields((current) => ({ ...current, ...changes }));
-  return { fields, change, update: setFields };
+  /** Подсветить поля с ошибкой и перечислить их; true — черновик можно сохранять */
+  const check = (invalid: ReadonlyArray<string>): boolean => {
+    setChecked(true);
+    if (invalid.length) {
+      toast.error(`Проверь значения: ${invalid.join(", ")}`);
+    }
+    return !invalid.length;
+  };
+  return { fields, change, update: setFields, checked, check };
 }
 
 export type EntryFieldsState = ReturnType<typeof useEntryFields>;
@@ -84,7 +94,7 @@ export function fieldsOf(entry: Entry, templates: ReadonlyArray<Template>): Entr
 
 interface BuiltDraft {
   readonly draft: EntryDraft;
-  /** Подписи числовых полей, где набрано не число */
+  /** Подписи полей, где набрано не число, число вне границ или неизвестный вариант */
   readonly invalid: string[];
 }
 
@@ -108,14 +118,6 @@ export function buildDraft(fields: EntryFields, templates: ReadonlyArray<Templat
 
 export function hasContent({ title, text, values }: EntryDraft): boolean {
   return Boolean(title ?? text) || Object.keys(values).length > 0;
-}
-
-/** Сообщить о полях с ошибкой; true — черновик можно сохранять */
-export function checkNumbers(invalid: ReadonlyArray<string>): boolean {
-  if (invalid.length) {
-    toast.error(`Проверь значения: ${invalid.join(", ")}`);
-  }
-  return !invalid.length;
 }
 
 /** Есть ли у шаблона план, который подставляется в новую запись */

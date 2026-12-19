@@ -30,9 +30,15 @@ function hasPreparing(pages: ReadonlyArray<CursorPage<TrackedItem>> | undefined)
   );
 }
 
+/** Сколько знаков названия нужно, чтобы искать уже добавленные одноимённые позиции */
+const SIMILAR_MIN_LENGTH = 2;
+const SIMILAR_SORT: ItemSort = { field: "created_at", direction: "desc" };
+
 const trackerKeys = {
   all: ["tracker"] as const,
   list: (filter: ItemFilter, sort: ItemSort) => [...trackerKeys.all, "list", filter, sort] as const,
+  similar: (kinds: ReadonlyArray<TitleKind>, title: string) =>
+    [...trackerKeys.all, "similar", kinds, title] as const,
   top: (kinds: ReadonlyArray<TitleKind>) => [...trackerKeys.all, "top", kinds] as const,
   features: () => [...trackerKeys.all, "features"] as const,
 };
@@ -63,6 +69,17 @@ export function useItemList(filter: ItemFilter, sort: ItemSort) {
     // Пока видео перепаковывается, список перечитывается: кнопка просмотра появится сама
     { refetchEvery: (pages) => (hasPreparing(pages) ? PREPARING_REFRESH_MS : false) },
   );
+}
+
+/** Позиции вкладки во всех статусах, в названии или авторе которых есть набранный текст */
+export function useSimilarItems(kinds: ReadonlyArray<TitleKind>, title: string) {
+  const search = title.trim();
+  return useQuery({
+    queryKey: trackerKeys.similar(kinds, search),
+    queryFn: async ({ signal }) =>
+      (await trackerApi.list({ kinds, search }, SIMILAR_SORT, undefined, signal)).items,
+    enabled: search.length >= SIMILAR_MIN_LENGTH,
+  });
 }
 
 export function useTopCreators(kinds: ReadonlyArray<TitleKind>, enabled: boolean) {

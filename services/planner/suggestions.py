@@ -91,6 +91,20 @@ def progress_hint(item: Mapping[str, Any], unit: str | None) -> str | None:
     return f"{unit} {progress}" + (f" из {total}" if total else "")
 
 
+HINT_SEPARATOR: Final = " · "
+
+
+def tracker_hint(item: Mapping[str, Any], unit: str | None) -> str | None:
+    """
+    Пометка позиции трекера: автор и где остановилась, например «Фрэнк Герберт · стр. 120»
+
+    Автор различает позиции с одинаковым названием, например два фильма «Солярис».
+    """
+    creator = (item.get("creator") or "").strip()
+    parts = [part for part in (creator, progress_hint(item, unit)) if part]
+    return HINT_SEPARATOR.join(parts) or None
+
+
 def tracker_suggestion(item: Mapping[str, Any]) -> tuple[KindWording, Suggestion]:
     """
     Дело из позиции трекера, например «Почитать «Дюна»», и формулировка её вида
@@ -100,7 +114,7 @@ def tracker_suggestion(item: Mapping[str, Any]) -> tuple[KindWording, Suggestion
         title=f"{wording.verb} «{item['title']}»",
         source=PlanSource.TRACKER,
         source_ref=item["id_"],
-        hint=progress_hint(item, wording.unit),
+        hint=tracker_hint(item, wording.unit),
     )
     return wording, suggestion
 
@@ -194,7 +208,7 @@ class HttpPublications(SuggestionClient):
         return SuggestionGroup(stage.key, stage.title, items)
 
 
-# Подсказки из командного центра: верхний несделанный пункт плана каждого сервиса
+# Подсказки из командного центра: все несделанные пункты планов по сервисам
 ROADMAP_NEXT: Final = ("roadmap_next", "Следующее по планам")
 PLAN_KIND: Final = "plan"
 ELLIPSIS: Final = "…"
@@ -212,30 +226,29 @@ def plan_title(text: str) -> str:
 
 def roadmap_suggestions(answer: Mapping[str, Any]) -> list[Suggestion]:
     """
-    Верхний несделанный пункт плана каждого сервиса в порядке сервисов; подсказка — сервис
+    Все несделанные пункты планов в порядке сервисов командного центра; подсказка — сервис
 
-    Записи ответа идут по сервисам и внутри — по важности, поэтому первый несделанный
-    пункт сервиса и есть самый важный.
+    Внутри сервиса пункты идут по важности, как в ответе. Пункты сервиса, которого нет в
+    списке разделов, идут в конце.
     """
     titles = {area["area"]: area["title"] for area in answer["areas"]}
-    chosen: dict[str, Mapping[str, Any]] = {}
-    for task in answer["tasks"]:
-        if task["kind"] == PLAN_KIND and not task["done"]:
-            chosen.setdefault(task["area"], task)
+    order = {area: index for index, area in enumerate(titles)}
+    plans = [task for task in answer["tasks"] if task["kind"] == PLAN_KIND and not task["done"]]
+    plans.sort(key=lambda task: order.get(task["area"], len(order)))
     return [
         Suggestion(
             title=plan_title(task["text"]),
             source=PlanSource.ROADMAP,
             source_ref=task["id_"],
-            hint=titles.get(area),
+            hint=titles.get(task["area"]),
         )
-        for area, task in chosen.items()
+        for task in plans
     ]
 
 
 class HttpRoadmap(SuggestionClient):
     """
-    Предлагает следующие пункты планов командного центра
+    Предлагает несделанные пункты планов командного центра
     """
 
     name: ClassVar[str] = "roadmap"
@@ -243,12 +256,12 @@ class HttpRoadmap(SuggestionClient):
 
     async def suggestions(self) -> list[SuggestionGroup]:
         """
-        Группа «Следующее по планам»: по пункту с верха плана каждого сервиса
+        Группа «Следующее по планам»: все несделанные пункты планов по сервисам
         """
         answer = await self._answer("/roadmap")
         with self._understood():
             items = roadmap_suggestions(answer)
-        return [SuggestionGroup(*ROADMAP_NEXT, items[:PAGE_LIMIT])]
+        return [SuggestionGroup(*ROADMAP_NEXT, items)]
 
 
 # Группы подсказок из заметок: отмеченные записи и шаги любых записей, не только целей

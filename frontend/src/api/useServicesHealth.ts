@@ -32,8 +32,17 @@ export function useServicesHealth() {
     return states.every((state) => state === "online") ? "online" : "offline";
   };
 
+  /**
+   * Подключён ли сервис к Gateway. Gateway перечисляет только сервисы с адресом, поэтому
+   * сервиса нет в ответе — он отключён на стенде. Пока ответа нет или Gateway недоступен,
+   * считаем сервис подключённым: «нет связи» ещё не значит «отключён»
+   */
+  const isConnected = (service: string): boolean =>
+    !query.isSuccess || Object.hasOwn(query.data, service);
+
   return {
     gateway: availabilityOf(GATEWAY_SERVICE),
+    isConnected,
     availabilityOf,
     availabilityOfAll,
     services: query.data ?? {},

@@ -23,7 +23,7 @@ from services.common.errors import (
 )
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
-from services.common.secrets import CredentialsSecrets
+from services.common.secrets import credentials_or_env
 from services.telegram.access import CredentialsBotSettings
 from services.telegram.bot import BotService, today_in
 from services.telegram.care_client import HttpCare
@@ -91,6 +91,16 @@ def connect_sections(http: httpx.AsyncClient, urls: Mapping[SectionKey, str]) ->
     return Sections(**clients)
 
 
+def bot_settings(client: httpx.AsyncClient, config: TelegramConfig) -> CredentialsBotSettings:
+    """
+    Настройки бота: записи Credentials, а без них или без связи — переменные окружения
+    """
+    secrets = credentials_or_env(
+        client, config.credentials_url, config.credentials_token, config.bot_environment()
+    )
+    return CredentialsBotSettings(secrets, config.token_key, config.users_key, config.watch_url_key)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
@@ -107,13 +117,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         sections_http = await stack.enter_async_context(
             httpx.AsyncClient(timeout=SECTIONS_HTTP_TIMEOUT)
         )
-        settings = CredentialsBotSettings(
-            CredentialsSecrets(credentials_http, config.credentials_url, config.credentials_token),
-            config.token_key,
-            config.users_key,
-            config.watch_url_key,
-            env=config.bot_fallback,
-        )
+        settings = bot_settings(credentials_http, config)
         api = TelegramBotApi(telegram_http, config.api_url, config.poll_seconds)
         sections = connect_sections(sections_http, config.section_urls)
         journal = BotJournal()

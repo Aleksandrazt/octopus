@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { EXPORTER_PASSPHRASE, exporterRequests } from "@/mocks/exporter";
@@ -28,10 +28,30 @@ describe("раздел «Перенос данных»", () => {
     const jobs = await screen.findByRole("region", { name: "Задания" });
     expect(await within(jobs).findByText("Готово")).toBeVisible();
     expect(within(jobs).getByRole("table", { name: "Опись архива" })).toBeVisible();
-    expect(exporterRequests).toEqual([{ kind: "export", blocks: ["credentials", "diary"] }]);
+    expect(exporterRequests).toEqual([
+      { kind: "export", blocks: ["credentials", "diary", "museum", "roadmap"] },
+    ]);
     const files = screen.getByRole("list", { name: "Файлы" });
     expect(await within(files).findByText("octopus-export-20261217-120001.cexp")).toBeVisible();
     expect(within(card).getByLabelText("Пароль архива")).toHaveValue("");
+  });
+
+  it("называет блоки по-русски и крутит индикатор, пока смотрит репозиторий", async () => {
+    server.use(
+      http.get(apiUrl("/exporter/installer"), async () => {
+        await delay("infinite");
+        return HttpResponse.json({});
+      }),
+    );
+    renderApp("/center/transfer");
+
+    const card = await screen.findByRole("region", { name: "Новый архив" });
+    expect(await within(card).findByLabelText("Личный музей")).toBeInTheDocument();
+    expect(within(card).getByLabelText("Командный центр")).toBeInTheDocument();
+    expect(within(card).queryByLabelText("museum")).toBeNull();
+    const installer = screen.getByRole("region", { name: "Установщик" });
+    expect(within(installer).getByRole("status", { name: "Загрузка" })).toBeInTheDocument();
+    expect(installer).toHaveTextContent("Смотрю, что в репозитории…");
   });
 
   it("открывает архив паролем, считает, что добавится, и импортирует после подтверждения", async () => {
