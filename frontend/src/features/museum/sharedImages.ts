@@ -9,6 +9,12 @@ export async function recentMuseumImages(signal?: AbortSignal): Promise<SharedIm
   return page.items.flatMap((work) => {
     const picture = sharedPicture(work);
     // Изображение без своей подписи подписывается работой: «название, автор»
-    return picture.images.map((image) => ({ ...image, caption: image.caption || picture.caption }));
+    const labels = work.tags.map((tag) => `#${tag}`);
+    return picture.images.map((image) => ({
+      ...image,
+      caption: image.caption || picture.caption,
+      group: work.title,
+      labels,
+    }));
   });
 }

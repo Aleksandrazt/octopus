@@ -19,10 +19,11 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy import text as sql_text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, MappedColumn, mapped_column, relationship
 
 from services.common.db.types import pg_enum
+from services.common.schemas.tags import TAG_LENGTH
 from services.publications.enums import (
     LegacyAIProvider,
     PublicationKind,
@@ -63,6 +64,7 @@ class Publication(Base):
     __table_args__ = (
         Index("ix_publications_status", "status"),
         Index("ix_publications_kind", "kind"),
+        Index("ix_publications_tags", "tags", postgresql_using="gin"),
         UniqueConstraint("source_key", name="uq_publications_source_key"),
         {"schema": SCHEMA},
     )
@@ -85,7 +87,11 @@ class Publication(Base):
     post_url: Mapped[str | None] = mapped_column(String(2048))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     diary_entry_id: Mapped[UUID | None] = mapped_column(Uuid)
+    # Источник заготовки: «tracker:<id позиции>» или «notes:<id записи>»
     source_key: Mapped[str | None] = mapped_column(String(100))
+    tags: Mapped[list[str]] = mapped_column(
+        ARRAY(String(TAG_LENGTH)), server_default=sql_text("'{}'")
+    )
     created_at: Mapped[datetime] = created_at_column()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

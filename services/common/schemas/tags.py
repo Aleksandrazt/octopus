@@ -4,7 +4,7 @@
 
 from typing import Annotated, Final
 
-from pydantic import AfterValidator, StringConstraints
+from pydantic import AfterValidator, BaseModel, StringConstraints
 
 TAG_LENGTH: Final = 50
 
@@ -31,3 +31,12 @@ Tag = Annotated[
     StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=TAG_LENGTH),
     AfterValidator(clean_tag),
 ]
+
+
+class TagUsage(BaseModel):
+    """
+    Тег и число записей с ним
+    """
+
+    name: str
+    count: int

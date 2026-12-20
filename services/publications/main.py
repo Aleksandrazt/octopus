@@ -54,6 +54,7 @@ from services.common.responses import error_response, not_found, ok
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord
+from services.common.schemas.tags import TagUsage
 from services.common.uploads import upload_chunks, upload_error_response
 from services.publications.achievements import ACHIEVEMENTS
 from services.publications.config import PublicationsConfig
@@ -174,6 +175,14 @@ async def features(service: PublishDependency) -> PublicationFeatures:
     Сообщить, подключён ли дневник
     """
     return PublicationFeatures(diary=service.diary_connected)
+
+
+@router.get("/tags")
+async def tags(service: PublicationDependency) -> list[TagUsage]:
+    """
+    Перечислить теги публикаций: частые первыми, для подсказок и отбора
+    """
+    return [TagUsage(name=name, count=count) for name, count in await service.tags()]
 
 
 @router.post("/existing")

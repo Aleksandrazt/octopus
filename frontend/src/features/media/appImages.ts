@@ -20,6 +20,41 @@ export function editableImages(images: ReadonlyArray<SharedImage>): SharedImage[
   return images.filter((image) => types.includes(image.contentType));
 }
 
+/** Отбор картинок раздела: метка и строка поиска по подписи и записи */
+export interface SharedImageFilter {
+  readonly label?: string;
+  readonly search?: string;
+}
+
+/** Метки картинок раздела: частые первыми, при равенстве по алфавиту */
+export function imageLabels(images: ReadonlyArray<SharedImage>): string[] {
+  const counts = new Map<string, number>();
+  images.forEach(({ labels = [] }) =>
+    new Set(labels).forEach((label) => counts.set(label, (counts.get(label) ?? 0) + 1)),
+  );
+  return [...counts]
+    .sort(([left, leftCount], [right, rightCount]) =>
+      rightCount === leftCount ? left.localeCompare(right, "ru") : rightCount - leftCount,
+    )
+    .map(([label]) => label);
+}
+
+/** Картинки с выбранной меткой, в подписи или записи которых есть строка поиска */
+export function filterImages(
+  images: ReadonlyArray<SharedImage>,
+  { label, search }: SharedImageFilter,
+): SharedImage[] {
+  const needle = search?.trim().toLocaleLowerCase("ru") ?? "";
+  return images.filter(
+    (image) =>
+      (!label || (image.labels ?? []).includes(label)) &&
+      (!needle ||
+        [image.caption, image.group ?? ""].some((text) =>
+          text.toLocaleLowerCase("ru").includes(needle),
+        )),
+  );
+}
+
 /**
  * Имя файла для картинки из приложения: начало подписи без запрещённых знаков, а без
  * подписи — ключ источника. Расширение по типу всегда в конце: точка в самой подписи

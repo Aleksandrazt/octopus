@@ -536,6 +536,10 @@ export const trackerHandlers = [
     const ids = (await request.json()) as string[];
     return HttpResponse.json({ deleted: ids.filter((id) => store.delete(id)).length });
   }),
+  http.get(url("/items/:id"), ({ params }) => {
+    const item = store.get(String(params.id));
+    return item ? HttpResponse.json(item) : notFound();
+  }),
   http.patch(url("/items/:id"), async ({ params, request }) => {
     const item = store.get(String(params.id));
     if (!item) {

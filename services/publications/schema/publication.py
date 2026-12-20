@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import (
     MISSING,
+    AfterValidator,
     AnyHttpUrl,
     AwareDatetime,
     BaseModel,
@@ -20,13 +21,20 @@ from pydantic import (
 
 from services.common.schemas.schema import BaseObject, FilteredQuery, SortedPagination
 from services.common.schemas.sorting import SortField
-from services.publications.enums import PublicationKind, PublicationStatus, VersionSource
+from services.common.schemas.tags import Tag, unique_tags
+from services.publications.enums import (
+    PublicationKind,
+    PublicationStatus,
+    SourceKind,
+    VersionSource,
+)
 
 # Предел размера HTML поста: с запасом для длинного текста с разметкой
 TEXT_LIMIT: Final = 200_000
 QUOTE_LIMIT: Final = 5000
 PLAN_POINTS_LIMIT: Final = 200
 PLAN_POINT_LIMIT: Final = 1000
+MAX_TAGS: Final = 20
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 PublicationText = Annotated[str, StringConstraints(max_length=TEXT_LIMIT)]
@@ -41,6 +49,7 @@ PostUrl = Annotated[AnyHttpUrl, Field(max_length=2048), PlainSerializer(str, ret
 PlanText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=PLAN_POINT_LIMIT)
 ]
+Tags = Annotated[list[Tag], Field(max_length=MAX_TAGS), AfterValidator(unique_tags)]
 # Стадии, которые выбираются вручную; «выложено» ставится только публикацией
 EditableStatus = Literal[PublicationStatus.DRAFT, PublicationStatus.IN_PROGRESS]
 
@@ -77,6 +86,7 @@ class CreatePublication(BaseModel):
     text: PublicationText = ""
     plan: Plan = []
     kind: PublicationKind = PublicationKind.POST
+    tags: Tags = []
     source_key: SourceKey | None = None
 
 
@@ -91,6 +101,7 @@ class UpdatePublication(BaseModel):
     plan: Plan | MISSING = MISSING
     status: EditableStatus | MISSING = MISSING
     kind: PublicationKind | MISSING = MISSING
+    tags: Tags | MISSING = MISSING
     post_url: PostUrl | None | MISSING = MISSING
 
 
@@ -152,11 +163,13 @@ class UpdateQuote(BaseModel):
 
 class PublicationFilter(BaseModel):
     """
-    Отбор публикаций по стадии и виду
+    Отбор публикаций по стадии, виду, источнику и тегу
     """
 
     status: list[PublicationStatus] | None = None
     kind: PublicationKind | None = None
+    source: SourceKind | None = None
+    tag: Tag | None = None
 
 
 class PublicationSortField(SortField):
@@ -229,6 +242,7 @@ class ReadPublication(BaseObject):
     published_at: datetime | None
     diary_entry_id: UUID | None
     source_key: str | None
+    tags: list[str]
     illustrations: list[ReadIllustration]
     quotes: list[ReadQuote]
     created_at: datetime

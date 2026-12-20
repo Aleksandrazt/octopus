@@ -24,6 +24,16 @@ class PublicationKind(StrEnum):
     FICTION = "fiction"
 
 
+class SourceKind(StrEnum):
+    """
+    Откуда взялась публикация: позиция трекера, запись заметок или своя заготовка
+    """
+
+    TRACKER = "tracker"
+    NOTES = "notes"
+    NONE = "none"
+
+
 class ReviewKind(StrEnum):
     """
     Вид сохранённой AI-проверки: вычитка с правкой текста или читательская рецензия

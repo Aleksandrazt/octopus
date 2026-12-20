@@ -14,6 +14,9 @@ export async function recentDiaryImages(signal?: AbortSignal): Promise<SharedIma
         contentType: photo.contentType,
         caption: photo.caption ?? entry.title ?? "",
         sourceKey: `diary:${photo.id}`,
+        // Запись без заголовка узнаётся по дню: поиск «2025-05» находит фото мая
+        group: entry.title || entry.date,
+        labels: photo.tags.map((tag) => `#${tag}`),
       })),
   );
 }

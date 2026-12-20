@@ -27,6 +27,7 @@ import { publicationKeys, usePublication, useUpdatePublication } from "./hooks";
 import { IllustrationsTab } from "./IllustrationsTab";
 import { editablePlan, savablePlan, type EditablePlanPoint } from "./plan";
 import { PlanPanel } from "./PlanPanel";
+import { PublicationMeta } from "./PublicationMeta";
 import { STATUS_LABELS, STATUS_TONES } from "./options";
 import { PublishDialog } from "./PublishDialog";
 import { QuotesTab } from "./QuotesTab";
@@ -222,6 +223,7 @@ function Workspace({ publication }: { readonly publication: Publication }) {
               maxLength={200}
               className="w-full bg-transparent text-2xl font-semibold outline-none placeholder:text-faint"
             />
+            <PublicationMeta publication={publication} />
             {publication.status === "published" ? <PublishedBar publication={publication} /> : null}
             <Tabs.Root defaultValue="text" className="flex flex-col gap-3">
               <Tabs.List

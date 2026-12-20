@@ -5,13 +5,21 @@ import { toast } from "sonner";
 
 import { type ImageSource, useImageSources } from "@/app/imageSources";
 import type { SharedImage } from "@/app/slotRegistry";
+import { Chip } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { InlineNotice } from "@/components/ui/Notice";
+import { SearchInput } from "@/components/ui/SearchInput";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/errors";
 
-import { editableImages, sharedImageFiles, sharedImageName } from "./appImages";
+import {
+  editableImages,
+  filterImages,
+  imageLabels,
+  sharedImageFiles,
+  sharedImageName,
+} from "./appImages";
 import { Segmented } from "./controls";
 
 interface AppImagesButtonProps {
@@ -111,7 +119,14 @@ function AppImagesDialog({ sources, multiple, onClose, onFiles }: AppImagesDialo
         />
       ) : null}
       {source ? (
-        <SourceImages source={source} chosen={chosen} disabled={loading} onPick={pick} />
+        // Отбор принадлежит разделу: при смене вкладки метка и поиск сбрасываются
+        <SourceImages
+          key={source.key}
+          source={source}
+          chosen={chosen}
+          disabled={loading}
+          onPick={pick}
+        />
       ) : null}
       {multiple ? (
         <div className="mt-4 flex justify-end gap-2">
@@ -136,8 +151,13 @@ interface SourceImagesProps {
   readonly onPick: (image: SharedImage) => void;
 }
 
-/** Сетка картинок одного раздела; выбранные отмечены галочкой */
+/**
+ * Картинки одного раздела с отбором по метке и поиском по подписи и записи; выбранные
+ * отмечены галочкой
+ */
 function SourceImages({ source, chosen, disabled, onPick }: SourceImagesProps) {
+  const [label, setLabel] = useState<string>();
+  const [search, setSearch] = useState("");
   const images = useQuery({
     queryKey: ["media", "app-images", source.key],
     queryFn: async ({ signal }) => editableImages(await source.load(signal)),
@@ -151,21 +171,74 @@ function SourceImages({ source, chosen, disabled, onPick }: SourceImagesProps) {
   if (!images.data.length) {
     return <p className="text-sm text-muted">В разделе «{source.label}» пока нет картинок.</p>;
   }
+  const labels = imageLabels(images.data);
+  const shown = filterImages(images.data, { label, search });
+  return (
+    <div className="flex flex-col gap-3">
+      <SearchInput
+        value={search}
+        onValueChange={setSearch}
+        clearable
+        placeholder="Поиск по подписи и названию записи"
+        aria-label="Поиск картинок"
+      />
+      {labels.length ? (
+        <div role="group" aria-label="Отбор картинок" className="flex flex-wrap gap-1">
+          <Chip pressed={!label} onClick={() => setLabel(undefined)}>
+            Все
+          </Chip>
+          {labels.map((name) => (
+            <Chip
+              key={name}
+              pressed={label === name}
+              onClick={() => setLabel(label === name ? undefined : name)}
+            >
+              {name}
+            </Chip>
+          ))}
+        </div>
+      ) : null}
+      {shown.length ? (
+        <ImageGrid
+          sourceLabel={source.label}
+          images={shown}
+          chosen={chosen}
+          disabled={disabled}
+          onPick={onPick}
+        />
+      ) : (
+        <p className="text-sm text-muted">По этому отбору картинок нет.</p>
+      )}
+    </div>
+  );
+}
+
+interface ImageGridProps {
+  readonly sourceLabel: string;
+  readonly images: ReadonlyArray<SharedImage>;
+  readonly chosen: ReadonlyArray<SharedImage>;
+  readonly disabled: boolean;
+  readonly onPick: (image: SharedImage) => void;
+}
+
+function ImageGrid({ sourceLabel, images, chosen, disabled, onPick }: ImageGridProps) {
   return (
     // Прокручивается только сетка: вкладки и «Добавить» остаются на экране при любом числе фото
     <ul
-      aria-label={`Картинки: ${source.label}`}
-      className="grid max-h-[55vh] grid-cols-3 gap-2 overflow-y-auto p-0.5 sm:grid-cols-4 lg:grid-cols-6"
+      aria-label={`Картинки: ${sourceLabel}`}
+      className="grid max-h-[50vh] grid-cols-3 gap-2 overflow-y-auto p-0.5 sm:grid-cols-4 lg:grid-cols-6"
     >
-      {images.data.map((image) => {
+      {images.map((image) => {
         const selected = isChosen(chosen, image);
         const label = image.caption || "Картинка без подписи";
+        // В подсказке ещё и запись: по ней видно, из какой публикации или позиции картинка
+        const hint = image.group && image.group !== label ? `${label} · ${image.group}` : label;
         return (
           <li key={image.sourceKey} className="relative">
             <button
               type="button"
               aria-label={label}
-              title={label}
+              title={hint}
               aria-pressed={selected}
               disabled={disabled}
               onClick={() => onPick(image)}

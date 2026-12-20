@@ -1,6 +1,6 @@
 import { Plus, Trophy, Upload } from "lucide-react";
-import { useRef, useState } from "react";
-import { NavLink, useParams, useSearchParams } from "react-router";
+import { useCallback, useRef, useState } from "react";
+import { NavLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import {
   Button,
@@ -29,6 +29,7 @@ import {
 } from "./hooks";
 import { ItemCard } from "./ItemCard";
 import { CreateItemDialog } from "./ItemForm";
+import { LinkedItem } from "./LinkedItem";
 import {
   DEFAULT_SHELF,
   DEFAULT_SORT,
@@ -41,6 +42,7 @@ import {
   SHELVES,
   SORT_OPTIONS,
   STATUS_FILTERS,
+  type ShelfId,
   type SortKey,
   type StatusFilter,
   type TrackerShelf,
@@ -57,6 +59,8 @@ function useListParams() {
   const status: StatusFilter = isStatusFilter(statusParam) ? statusParam : DEFAULT_STATUS_FILTER;
   const sort: SortKey = isSortKey(sortParam) ? sortParam : DEFAULT_SORT;
   const creator = params.get("creator") ?? "";
+  // Позиция, на которую сослались из другого раздела: открывается в окне правки
+  const linkedItem = params.get("item");
 
   const update = (changes: Record<string, string>) =>
     setParams(
@@ -70,14 +74,14 @@ function useListParams() {
       { replace: true },
     );
 
-  return { status, sort, creator, update };
+  return { status, sort, creator, linkedItem, update };
 }
 
 /** Трекер фильмов, сериалов, игр и книг: вкладки, отбор по статусу, топ авторов */
 export function TrackerPage() {
   const { shelfId } = useParams();
   const shelf = SHELVES[isShelfId(shelfId) ? shelfId : DEFAULT_SHELF];
-  const { status, sort, creator, update } = useListParams();
+  const { status, sort, creator, linkedItem, update } = useListParams();
   const [search, setSearch] = useState("");
   // Поиск принадлежит вкладке, как и статус в адресе: при смене вкладки сбрасываются оба
   const [searchShelf, setSearchShelf] = useState(shelf.id);
@@ -86,6 +90,13 @@ export function TrackerPage() {
     setSearch("");
   }
   const [creating, setCreating] = useState(false);
+  const navigate = useNavigate();
+  const { search: query } = useLocation();
+  // Позиция по ссылке лежит на другой полке: переходим на неё, сохраняя параметры адреса
+  const openShelf = useCallback(
+    (id: ShelfId) => void navigate(`/tracker/${id}${query}`, { replace: true }),
+    [navigate, query],
+  );
   const [showTop, setShowTop] = useState(false);
   const debouncedSearch = useDebouncedValue(search.trim(), SEARCH_DELAY_MS);
   useSyncDiaryLinks(useDiaryConnected());
@@ -200,6 +211,14 @@ export function TrackerPage() {
         </div>
       </div>
       {creating ? <CreateItemDialog shelf={shelf} open onOpenChange={setCreating} /> : null}
+      {linkedItem ? (
+        <LinkedItem
+          id={linkedItem}
+          shelfId={shelf.id}
+          onShelf={openShelf}
+          onClose={() => update({ item: "" })}
+        />
+      ) : null}
     </div>
   );
 }

@@ -261,12 +261,3 @@ class FoundPhoto(ReadPhoto):
 
     entry_id: UUID
     entry_date: date
-
-
-class TagUsage(BaseModel):
-    """
-    Тег и число фотографий с ним
-    """
-
-    name: str
-    count: int

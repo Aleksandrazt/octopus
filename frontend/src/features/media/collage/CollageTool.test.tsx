@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SERVICES } from "@/api/services";
 import { mockEntry, mockPhoto, resetDiary } from "@/mocks/diary";
 import { mockImage, mockWork, resetMuseum } from "@/mocks/museum";
+import { mockIllustration, mockPublication, resetPublications } from "@/mocks/publications";
 import { imageFile, installCanvasStub, stubImageDecoding, type CanvasStub } from "@/test/media";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
@@ -226,6 +227,41 @@ describe("коллаж", () => {
     expect(
       photos.getByRole("button", { name: "Убрать из подборки: Звёздная ночь.png" }),
     ).toBeInTheDocument();
+  });
+
+  it("отбирает картинки публикаций по источнику, тегу и поиску", async () => {
+    resetPublications([
+      mockPublication({
+        title: "Солярис",
+        source_key: `tracker:${crypto.randomUUID()}`,
+        tags: ["кино"],
+        illustrations: [mockIllustration("Кадр")],
+      }),
+      mockPublication({ title: "Своя", illustrations: [mockIllustration("Набросок")] }),
+    ]);
+    const { user } = renderApp("/media/collage");
+
+    await user.click(await screen.findByRole("button", { name: "Из приложения" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Картинки из приложения" }));
+    await user.click(dialog.getByRole("radio", { name: "Публикации" }));
+    const grid = () => within(dialog.getByRole("list", { name: "Картинки: Публикации" }));
+    await dialog.findByRole("list", { name: "Картинки: Публикации" });
+    expect(grid().getAllByRole("listitem")).toHaveLength(2);
+    expect(grid().getByRole("button", { name: "Кадр" })).toHaveAttribute("title", "Кадр · Солярис");
+
+    const filters = within(dialog.getByRole("group", { name: "Отбор картинок" }));
+    await user.click(filters.getByRole("button", { name: "Из трекера" }));
+    expect(grid().getAllByRole("listitem")).toHaveLength(1);
+    expect(grid().getByRole("button", { name: "Кадр" })).toBeVisible();
+    await user.click(filters.getByRole("button", { name: "#кино" }));
+    expect(grid().getByRole("button", { name: "Кадр" })).toBeVisible();
+
+    await user.click(filters.getByRole("button", { name: "Все" }));
+    await user.type(dialog.getByRole("textbox", { name: "Поиск картинок" }), "набро");
+    expect(grid().getAllByRole("listitem")).toHaveLength(1);
+    expect(grid().getByRole("button", { name: "Набросок" })).toBeVisible();
+    await user.type(dialog.getByRole("textbox", { name: "Поиск картинок" }), "к-нет");
+    expect(dialog.getByText("По этому отбору картинок нет.")).toBeVisible();
   });
 
   it("не предлагает картинки приложения, если разделы с ними отключены", async () => {

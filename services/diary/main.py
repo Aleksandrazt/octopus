@@ -43,6 +43,7 @@ from services.common.responses import error_response, not_found, ok
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord
+from services.common.schemas.tags import TagUsage
 from services.common.uploads import upload_chunks, upload_error_response
 from services.diary.achievements import ACHIEVEMENTS
 from services.diary.config import DiaryConfig
@@ -64,7 +65,6 @@ from services.diary.schema.entry import (
     ReadPhoto,
     TaggedPhotosQuery,
     Tags,
-    TagUsage,
     UpdateEntry,
     UpdatePhoto,
     photo_content_url,

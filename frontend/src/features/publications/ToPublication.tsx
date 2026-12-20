@@ -77,8 +77,8 @@ function ChoosePublication({
   readonly work: SharedPicture;
   readonly onClose: () => void;
 }) {
-  const posts = usePublicationList(OPEN_STATUSES, "post");
-  const fiction = usePublicationList(OPEN_STATUSES, "fiction");
+  const posts = usePublicationList({ statuses: OPEN_STATUSES, kind: "post" });
+  const fiction = usePublicationList({ statuses: OPEN_STATUSES, kind: "fiction" });
   const copy = useCopyWork(work);
   const navigate = useNavigate();
   const publications = [...posts.publications, ...fiction.publications];
