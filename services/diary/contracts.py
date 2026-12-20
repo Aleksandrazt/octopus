@@ -42,6 +42,7 @@ class PhotoData(Protocol):
     position: int
     tags: Sequence[str]
     sha256: str | None
+    day_cover: bool
     created_at: datetime
 
 
@@ -164,6 +165,18 @@ class Photos(Protocol):
     async def next_position(self, entry_id: UUID) -> int:
         """
         Возвращает место для новой фотографии записи
+        """
+        ...
+
+    async def set_day_cover(self, day: date, record_id: UUID) -> None:
+        """
+        Отмечает фотографию обложкой дня и снимает отметку с остальных фото этого дня
+        """
+        ...
+
+    async def clear_day_cover(self, entry_id: UUID) -> None:
+        """
+        Снимает отметку обложки дня с фотографий записи
         """
         ...
 

@@ -137,6 +137,8 @@ class ReadPhoto(BaseObject):
     caption: str | None
     position: int
     tags: list[str]
+    # Фото выбрано обложкой дня в календаре
+    day_cover: bool
     created_at: datetime
 
     @computed_field
@@ -217,7 +219,7 @@ class CalendarQuery(BaseModel):
 
 class CalendarDay(BaseModel):
     """
-    День календаря с записями: их число, число фото и видео и обложка из первого фото
+    День календаря с записями: их число, число фото и видео и обложка дня
     """
 
     entry_date: date

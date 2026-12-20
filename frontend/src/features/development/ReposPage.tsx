@@ -1,19 +1,18 @@
-import { FolderGit2, GitBranch, Pencil, Plus, Trash2 } from "lucide-react";
+import { FolderGit2, GitBranch, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 
 import { Button, IconButton } from "@/components/ui/Button";
-import { Confirm } from "@/components/ui/Dialog";
 import { InlineNotice, StatePanel } from "@/components/ui/Notice";
 
 import type { Project } from "./api";
+import { DeleteProjectButton } from "./DeleteProjectButton";
 import { DevelopmentLayout } from "./DevelopmentLayout";
-import { useDeleteProject, useProjects } from "./hooks";
+import { useProjects } from "./hooks";
 import { ProjectDialog } from "./ProjectDialog";
 
 /** Репозитории с кодом и их связи с проектами Битрикс24 */
 export function ReposPage() {
   const projects = useProjects();
-  const remove = useDeleteProject();
   // undefined — окно закрыто, null — новый репозиторий
   const [editing, setEditing] = useState<Project | null | undefined>(undefined);
 
@@ -68,18 +67,7 @@ export function ReposPage() {
                 <IconButton label={`Изменить ${project.name}`} onClick={() => setEditing(project)}>
                   <Pencil className="size-4" />
                 </IconButton>
-                <Confirm
-                  trigger={
-                    <IconButton label={`Удалить ${project.name}`}>
-                      <Trash2 className="size-4" />
-                    </IconButton>
-                  }
-                  title="Удалить репозиторий?"
-                  subject={project.name}
-                  description="Запись и связи с проектами Битрикс24 удалятся из приложения. Папка с кодом на диске не меняется."
-                  confirmLabel="Удалить"
-                  onConfirm={() => remove.mutate(project.id)}
-                />
+                <DeleteProjectButton project={project} />
               </div>
               <p className="flex items-center gap-1.5 text-xs text-muted">
                 <GitBranch className="size-3.5" /> {project.defaultBranch}

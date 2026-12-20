@@ -139,4 +139,6 @@ class DiaryPhoto(Base):
     # SHA-256 файла: одинаковый файл не сохраняется в один день дважды. У старых фото
     # хеш досчитывается после запуска сервиса, до этого он пуст
     sha256: Mapped[str | None] = mapped_column(String(64))
+    # Обложка дня, выбранная вручную; без отметки обложкой дня становится первое фото дня
+    day_cover: Mapped[bool] = mapped_column(Boolean, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

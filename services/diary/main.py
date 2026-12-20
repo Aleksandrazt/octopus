@@ -76,6 +76,7 @@ from services.diary.service import (
     EntryNotFoundError,
     FutureEntryError,
     InvalidFollowUpError,
+    NotAPictureError,
     TaggedPhoto,
     TemplateInUseError,
     TemplateNotFoundError,
@@ -346,6 +347,16 @@ async def update_photo(
     return ok()
 
 
+@photos.put("/{photo_id}/day-cover")
+async def make_day_cover(photo_id: UUID, service: DiaryDependency) -> OperationStatus:
+    """
+    Сделать фото обложкой дня в календаре вместо первого фото дня
+    """
+    if not await service.make_day_cover(photo_id):
+        raise not_found(PHOTO_NOT_FOUND)
+    return ok()
+
+
 @photos.delete("/{photo_id}")
 async def delete_photo(photo_id: UUID, service: DiaryDependency) -> OperationStatus:
     """
@@ -364,6 +375,7 @@ app.add_exception_handler(InvalidValuesError, unprocessable_response)
 app.add_exception_handler(InvalidTitlePatternError, unprocessable_response)
 app.add_exception_handler(InvalidFollowUpError, unprocessable_response)
 app.add_exception_handler(FutureEntryError, unprocessable_response)
+app.add_exception_handler(NotAPictureError, unprocessable_response)
 app.add_exception_handler(TemplateNotFoundError, template_not_found_response)
 handle_unavailable_database(app)
 install_monitoring(app, Service.DIARY)

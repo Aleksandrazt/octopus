@@ -14,6 +14,7 @@ import {
 } from "@/lib/dates";
 import { Button, EmptyState, InlineNotice, PageTitle } from "@/components/ui";
 
+import { DayCoverPicker } from "./DayCoverPicker";
 import { DayPicker } from "./DatePickers";
 import { DiaryLayout } from "./DiaryLayout";
 import { DraftEntryCard, EntryCard } from "./EntryCard";
@@ -87,21 +88,21 @@ function Day({ date }: { readonly date: Date }) {
             </Link>
           </span>
         </nav>
-        <header className="flex items-center gap-3">
+        <header className="flex flex-wrap items-center gap-3">
           <PageTitle className="md:text-3xl">
             <DayPicker date={date} onPick={(day) => void navigate(`/diary/day/${toIsoDate(day)}`)}>
               {formatDay(date)}
             </DayPicker>
           </PageTitle>
-          {entries?.length && !drafting && !future ? (
-            <Button
-              className="ml-auto shrink-0 whitespace-nowrap"
-              onClick={() => setDrafting(true)}
-            >
-              <Plus className="size-4" />
-              Ещё запись
-            </Button>
-          ) : null}
+          <span className="ml-auto flex shrink-0 gap-2">
+            {entries ? <DayCoverPicker entries={entries} templates={templates} /> : null}
+            {entries?.length && !drafting && !future ? (
+              <Button className="shrink-0 whitespace-nowrap" onClick={() => setDrafting(true)}>
+                <Plus className="size-4" />
+                Ещё запись
+              </Button>
+            ) : null}
+          </span>
         </header>
         {isPending ? <p className="text-muted">Загрузка…</p> : null}
         {isError ? <InlineNotice>Не удалось загрузить день: {error.message}</InlineNotice> : null}

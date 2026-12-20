@@ -13,6 +13,7 @@ import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
 import { errorText } from "@/lib/errors";
 import { imagesOnly } from "@/lib/files";
 
+import { AppImagesButton } from "../AppImagesButton";
 import { OpenFileButton, Segmented } from "../controls";
 import { useHistory, type CoalesceMode } from "../history";
 import { decodeImage, IMAGE_TYPES, pictureSize, type Picture } from "../images";
@@ -162,7 +163,10 @@ function StartScreen({ onFiles }: { readonly onFiles: (files: File[]) => void })
           </p>
         </div>
         <div className="flex flex-col items-center gap-2">
-          <OpenFileButton onFiles={onFiles} label="Выбрать фото" variant="primary" multiple />
+          <div className="flex flex-wrap justify-center gap-2">
+            <OpenFileButton onFiles={onFiles} label="Выбрать фото" variant="primary" multiple />
+            <AppImagesButton onFiles={onFiles} multiple />
+          </div>
           <DropHint />
         </div>
       </div>
@@ -276,6 +280,7 @@ function Editor({
           <Redo2 className="size-4" />
         </IconButton>
         <OpenFileButton onFiles={onFiles} label="Добавить фото" multiple />
+        <AppImagesButton onFiles={onFiles} multiple />
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <FormatPicker value={format} onChange={onFormat} />
           <Button onClick={() => void copy()} title="Ctrl+C">

@@ -161,6 +161,31 @@ class PhotoRepository(
         """
         return await self.update_placed(record_id, record)
 
+    async def set_day_cover(self, day: date, record_id: UUID) -> None:
+        """
+        Отметить фото обложкой дня, сняв отметку с остальных фото записей этой даты
+        """
+        day_photos = (
+            select(self.table.id_)
+            .join(DiaryEntry, DiaryEntry.id_ == self.table.entry_id)
+            .where(DiaryEntry.entry_date == day)
+        )
+        await self._session.execute(
+            update(self.table)
+            .where(self.table.id_.in_(day_photos))
+            .values(day_cover=self.table.id_ == record_id)
+        )
+
+    async def clear_day_cover(self, entry_id: UUID) -> None:
+        """
+        Снять отметку обложки дня с фото записи
+        """
+        await self._session.execute(
+            update(self.table)
+            .where(self.table.entry_id == entry_id, self.table.day_cover)
+            .values(day_cover=False)
+        )
+
     async def ids_for_entries(self, entry_ids: Sequence[UUID]) -> list[UUID]:
         """
         Вернуть UUID фотографий указанных записей

@@ -1,8 +1,13 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { SERVICES } from "@/api/services";
+import { mockEntry, mockPhoto, resetDiary } from "@/mocks/diary";
+import { mockImage, mockWork, resetMuseum } from "@/mocks/museum";
 import { imageFile, installCanvasStub, stubImageDecoding, type CanvasStub } from "@/test/media";
 import { renderApp } from "@/test/renderApp";
+import { server } from "@/test/server";
 
 let canvas: CanvasStub;
 let downloads: string[];
@@ -181,6 +186,63 @@ describe("коллаж", () => {
     vi.stubGlobal("ClipboardItem", undefined);
     await user.click(screen.getByRole("button", { name: "Копировать" }));
     expect(await screen.findByText(/не умеет копировать картинки/)).toBeInTheDocument();
+  });
+
+  it("добавляет картинки, уже загруженные в дневник и музей", async () => {
+    resetDiary([
+      mockEntry({
+        entry_date: "2026-12-10",
+        title: "Прогулка",
+        photos: [
+          mockPhoto({ content_type: "image/png", caption: "Парк" }),
+          mockPhoto({ content_type: "image/png", caption: "Пруд" }),
+          // Видео и SVG инструмент не откроет: в выборе их нет
+          mockPhoto({ content_type: "video/mp4", caption: "Ролик" }),
+          mockPhoto({ caption: "Схема" }),
+        ],
+      }),
+    ]);
+    resetMuseum([mockWork({ title: "Звёздная ночь", images: [mockImage()] })]);
+    const { user } = renderApp("/media/collage");
+
+    await user.click(await screen.findByRole("button", { name: "Из приложения" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Картинки из приложения" }));
+    const diary = within(await dialog.findByRole("list", { name: "Картинки: Дневник" }));
+    expect(diary.getAllByRole("listitem")).toHaveLength(2);
+    expect(dialog.getByRole("button", { name: "Добавить" })).toBeDisabled();
+    await user.click(diary.getByRole("button", { name: "Парк" }));
+
+    await user.click(dialog.getByRole("radio", { name: "Музей" }));
+    const museum = within(await dialog.findByRole("list", { name: "Картинки: Музей" }));
+    await user.click(museum.getByRole("button", { name: "Звёздная ночь" }));
+    await user.click(dialog.getByRole("button", { name: "Добавить (2)" }));
+
+    await screen.findByRole("radiogroup", { name: "Сетка" });
+    await user.click(screen.getByRole("radio", { name: "Фото" }));
+    const photos = within(screen.getByRole("list", { name: "Подборка фото" }));
+    expect(
+      photos.getByRole("button", { name: "Убрать из подборки: Парк.png" }),
+    ).toBeInTheDocument();
+    expect(
+      photos.getByRole("button", { name: "Убрать из подборки: Звёздная ночь.png" }),
+    ).toBeInTheDocument();
+  });
+
+  it("не предлагает картинки приложения, если разделы с ними отключены", async () => {
+    server.use(
+      http.get("/api/check_all_services", () =>
+        HttpResponse.json({
+          gateway: { status: "ok" },
+          ...Object.fromEntries(SERVICES.map((name) => [name, { status: "disabled" }])),
+        }),
+      ),
+    );
+    renderApp("/media/collage");
+
+    expect(await screen.findByLabelText("Выбрать фото")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Из приложения" })).not.toBeInTheDocument(),
+    );
   });
 
   it("сообщает о файле, который не открылся", async () => {
