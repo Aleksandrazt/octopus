@@ -21,7 +21,7 @@ export interface TrackerShelf {
 }
 
 export const SHELF_IDS = ["books", "movies", "shows", "games", "playlists"] as const;
-type ShelfId = (typeof SHELF_IDS)[number];
+export type ShelfId = (typeof SHELF_IDS)[number];
 
 /** Реестр вкладок трекера: новая вкладка — новая запись */
 export const SHELVES: Readonly<Record<ShelfId, TrackerShelf>> = {
@@ -193,6 +193,11 @@ export function sortLabel(key: SortKey, shelf: TrackerShelf): string {
 
 /** Шкала оценки совпадает с Rating в services/tracker/schema/item.py */
 export const MAX_RATING = 10;
+
+/** Полка, на которой лежит позиция этого вида */
+export function shelfOf(kind: TitleKind): TrackerShelf {
+  return SHELVES[SHELF_IDS.find((id) => SHELVES[id].kinds.includes(kind)) ?? DEFAULT_SHELF];
+}
 
 export function isShelfId(value: string | undefined): value is ShelfId {
   return SHELF_IDS.some((id) => id === value);

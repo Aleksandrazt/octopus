@@ -179,15 +179,6 @@ class NotePage(BaseModel):
     next_cursor: str | None
 
 
-class TagUsage(BaseModel):
-    """
-    Тег и число записей с ним
-    """
-
-    name: str
-    count: int
-
-
 class CreateStep(BaseModel):
     """
     Контракт добавления шага в конец записи

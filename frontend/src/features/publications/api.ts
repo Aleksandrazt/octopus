@@ -14,6 +14,10 @@ export type PublicationKind = (typeof PUBLICATION_KINDS)[number];
 /** Статусы, которые меняются обычной правкой; «выложено» ставится отдельным действием */
 export type EditableStatus = Exclude<PublicationStatus, "published">;
 
+/** Откуда взялась публикация; совпадает с SourceKind в services/publications/enums.py */
+export const SOURCE_KINDS = ["tracker", "notes", "none"] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
+
 const VERSION_SOURCES = ["author", "proofreading"] as const;
 export type VersionSource = (typeof VERSION_SOURCES)[number];
 
@@ -74,6 +78,8 @@ const publicationSchema = z
     published_at: timestampSchema.nullable(),
     diary_entry_id: z.uuid().nullable(),
     source_key: z.string().nullable(),
+    // Сервис до тегов их не отдаёт
+    tags: z.array(z.string()).default([]),
     illustrations: z.array(illustrationSchema),
     quotes: z.array(quoteSchema),
     created_at: timestampSchema,
@@ -126,6 +132,9 @@ const versionListSchema = z
 
 const featuresSchema = z.object({ diary: z.boolean() });
 
+const tagsSchema = z.array(z.object({ name: z.string(), count: z.number().int() }));
+export type TagUsage = z.output<typeof tagsSchema>[number];
+
 const publishResultSchema = z
   .object({ diary_entry_id: z.uuid().nullable(), diary_error: z.string().nullable() })
   .transform(({ diary_entry_id, diary_error }) => ({
@@ -149,7 +158,16 @@ export interface PublicationChanges {
   readonly plan?: ReadonlyArray<PlanPoint>;
   readonly status?: EditableStatus;
   readonly kind?: PublicationKind;
+  readonly tags?: ReadonlyArray<string>;
   readonly postUrl?: string | null;
+}
+
+/** Отбор списка: стадии и вид обязательны, источник и тег — по желанию */
+export interface PublicationFilter {
+  readonly statuses: ReadonlyArray<PublicationStatus>;
+  readonly kind: PublicationKind;
+  readonly source?: SourceKind;
+  readonly tag?: string;
 }
 
 export interface PublishRequest {
@@ -175,16 +193,13 @@ class PublicationsApi extends CrudClient<Publication, NewPublication, Publicatio
     super(client, BASE_PATH, publicationSchema);
   }
 
-  list(
-    statuses: ReadonlyArray<PublicationStatus>,
-    kind: PublicationKind,
-    cursor?: string,
-    signal?: AbortSignal,
-  ) {
+  list({ statuses, kind, source, tag }: PublicationFilter, cursor?: string, signal?: AbortSignal) {
     return this.page(
       {
         status: statuses,
         kind,
+        source,
+        tag,
         sort_by: "updated_at",
         direction: "desc",
         limit: PAGE_SIZE,
@@ -200,6 +215,10 @@ class PublicationsApi extends CrudClient<Publication, NewPublication, Publicatio
 
   features(signal?: AbortSignal): Promise<{ diary: boolean }> {
     return this.client.get(`${BASE_PATH}/features`, featuresSchema, { signal });
+  }
+
+  tags(signal?: AbortSignal): Promise<TagUsage[]> {
+    return this.client.get(`${BASE_PATH}/tags`, tagsSchema, { signal });
   }
 
   publish(id: string, { postUrl, publishedOn }: PublishRequest): Promise<PublishResult> {

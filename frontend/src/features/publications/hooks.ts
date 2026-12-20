@@ -8,29 +8,34 @@ import {
   publicationsApi,
   type Illustration,
   type PublicationChanges,
+  type PublicationFilter,
   type PublicationKind,
-  type PublicationStatus,
   type PublishRequest,
   type QuoteDraft,
 } from "./api";
 
 export const publicationKeys = {
   all: ["publications"] as const,
-  list: (statuses: ReadonlyArray<PublicationStatus>, kind: PublicationKind) =>
-    [...publicationKeys.all, "list", kind, statuses] as const,
+  list: (filter: PublicationFilter) => [...publicationKeys.all, "list", filter] as const,
   detail: (id: string) => [...publicationKeys.all, "detail", id] as const,
   versions: (id: string) => [...publicationKeys.all, "versions", id] as const,
   features: () => [...publicationKeys.all, "features"] as const,
+  tags: () => [...publicationKeys.all, "tags"] as const,
 };
 
-export function usePublicationList(
-  statuses: ReadonlyArray<PublicationStatus>,
-  kind: PublicationKind,
-) {
-  const list = useCursorList(publicationKeys.list(statuses, kind), (cursor, signal) =>
-    publicationsApi.list(statuses, kind, cursor, signal),
+export function usePublicationList(filter: PublicationFilter) {
+  const list = useCursorList(publicationKeys.list(filter), (cursor, signal) =>
+    publicationsApi.list(filter, cursor, signal),
   );
   return { ...list, publications: list.items };
+}
+
+/** Теги публикаций, частые первыми: для отбора в списке и подсказок при вводе */
+export function usePublicationTags() {
+  return useQuery({
+    queryKey: publicationKeys.tags(),
+    queryFn: ({ signal }) => publicationsApi.tags(signal),
+  });
 }
 
 export function usePublication(id: string) {
@@ -70,7 +75,10 @@ export function useCreatePublication() {
 /** Поля, после правки которых открытая публикация перечитывается целиком */
 function changesDetail(changes: PublicationChanges): boolean {
   return (
-    changes.status !== undefined || changes.kind !== undefined || changes.postUrl !== undefined
+    changes.status !== undefined ||
+    changes.kind !== undefined ||
+    changes.postUrl !== undefined ||
+    changes.tags !== undefined
   );
 }
 
@@ -81,7 +89,9 @@ function changesDetail(changes: PublicationChanges): boolean {
 export function useUpdatePublication(id: string) {
   return useSectionMutation((changes: PublicationChanges) => publicationsApi.update(id, changes), {
     invalidate: (changes) =>
-      changesDetail(changes) ? several(publicationKeys.detail(id), listsKey()) : listsKey(),
+      changesDetail(changes)
+        ? several(publicationKeys.detail(id), listsKey(), publicationKeys.tags())
+        : listsKey(),
   });
 }
 

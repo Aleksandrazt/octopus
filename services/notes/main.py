@@ -30,6 +30,7 @@ from services.common.responses import not_found, ok
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
 from services.common.schemas.schema import CreatedRecord
+from services.common.schemas.tags import TagUsage
 from services.notes.achievements import ACHIEVEMENTS
 from services.notes.config import NotesConfig
 from services.notes.contracts import Folders, Notes, Steps
@@ -48,7 +49,6 @@ from services.notes.schema.note import (
     NotePage,
     NotesFeatures,
     ReadNote,
-    TagUsage,
     UpdateNote,
     UpdateStep,
 )

@@ -37,6 +37,7 @@ interface MockPublication {
   published_at: string | null;
   diary_entry_id: string | null;
   source_key: string | null;
+  tags: string[];
   illustrations: MockIllustration[];
   quotes: MockQuote[];
   created_at: string;
@@ -69,6 +70,7 @@ export function mockPublication(fields: Partial<MockPublication> = {}): MockPubl
     published_at: null,
     diary_entry_id: null,
     source_key: null,
+    tags: [],
     illustrations: [],
     quotes: [],
     created_at: at,
@@ -107,6 +109,7 @@ function demoPublications(): MockPublication[] {
         { text: "Почему осенью смотрится иначе", done: false },
       ],
       source_key: "tracker:demo",
+      tags: ["кино", "рецензия"],
       quotes: [
         {
           id_: crypto.randomUUID(),
@@ -121,6 +124,7 @@ function demoPublications(): MockPublication[] {
       title: "Итоги года",
       text: "<p>Черновик списка лучшего.</p>",
       status: "in_progress",
+      tags: ["итоги"],
     }),
     mockPublication({
       title: "Тихий Дон",
@@ -246,19 +250,43 @@ function findQuote(id: string) {
   return publicationItems().find((item) => item.quotes.some((quote) => quote.id_ === id));
 }
 
+/** Отбор по источнику, как SOURCE_CONDITIONS в services/publications/db/repository.py */
+const SOURCE_MATCHES: Readonly<Record<string, (sourceKey: string | null) => boolean>> = {
+  tracker: (sourceKey) => Boolean(sourceKey?.startsWith("tracker:")),
+  notes: (sourceKey) => Boolean(sourceKey?.startsWith("notes:")),
+  none: (sourceKey) => sourceKey === null,
+};
+
+/** Теги с числом публикаций: частые первыми, при равенстве по алфавиту */
+function tagUsage(): { name: string; count: number }[] {
+  const counts = new Map<string, number>();
+  publicationItems().forEach(({ tags }) =>
+    tags.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)),
+  );
+  return [...counts]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
 const byPosition = <T extends { position: number }>(items: T[]) =>
   [...items].sort((a, b) => a.position - b.position);
 
 /** Поддельный Publications API; форматы ответов совпадают с services/publications/main.py */
 export const publicationsHandlers = [
   http.get(url("/features"), () => HttpResponse.json({ diary: diaryConnected })),
+  http.get(url("/tags"), () => HttpResponse.json(tagUsage())),
   http.get(url(""), ({ request }) => {
     const search = new URL(request.url).searchParams;
     const statuses = search.getAll("status");
     const kind = search.get("kind");
+    const source = search.get("source");
+    const tag = search.get("tag");
+    const sourceMatches = source ? SOURCE_MATCHES[source] : undefined;
     const items = publicationItems()
       .filter((item) => !statuses.length || statuses.includes(item.status))
       .filter((item) => !kind || item.kind === kind)
+      .filter((item) => !sourceMatches || sourceMatches(item.source_key))
+      .filter((item) => !tag || item.tags.includes(tag))
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     return HttpResponse.json({ items, next_cursor: null });
   }),
@@ -276,6 +304,7 @@ export const publicationsHandlers = [
       plan: (body.plan ?? []).map((point) => ({ text: point.text, done: point.done ?? false })),
       kind: body.kind ?? "post",
       source_key: body.source_key ?? null,
+      tags: body.tags ?? [],
     });
     store.set(publication.id_, publication);
     return created(publication.id_);

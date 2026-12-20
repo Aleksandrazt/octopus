@@ -16,7 +16,7 @@
 | Сервис Compose | `publications`, порт 8000 внутри сети |
 | Сети | `apps`, `database` |
 | Тома | `publication_files` (картинки), `secrets-publications` |
-| Данные | Схема `publications`: `publications`, `illustrations`, `quotes`, `text_versions`, `reviews` (устарела) |
+| Данные | Схема `publications`: `publications` (с тегами), `illustrations`, `quotes`, `text_versions`, `reviews` (устарела) |
 | Вызывают | Gateway, Tracker, Notes, Planner, Telegram; Web UI музея |
 | Вызывает | Diary (необязательно) |
 
@@ -24,9 +24,10 @@
 
 | Метод и путь | Результат |
 | --- | --- |
-| `POST /publications` | Заготовка: `title`, `text` (HTML редактора), `plan` (пункты `{text, done}`), `kind`, `source_key`; с тем же `source_key` возвращает уже созданную |
-| `GET /publications` | Список с картинками и цитатами; фильтры `status` (можно повторять), `kind`; сортировка `created_at` или `updated_at` |
-| `GET`, `PATCH /publications/{id}` | Чтение и изменение `title`, `text`, `plan`, `kind`, `status` (`draft`, `in_progress`), `post_url`; `plan` заменяется целиком |
+| `POST /publications` | Заготовка: `title`, `text` (HTML редактора), `plan` (пункты `{text, done}`), `kind`, `tags`, `source_key`; с тем же `source_key` возвращает уже созданную |
+| `GET /publications` | Список с картинками и цитатами; фильтры `status` (можно повторять), `kind`, `source` (`tracker`, `notes`, `none`), `tag`; сортировка `created_at` или `updated_at` |
+| `GET`, `PATCH /publications/{id}` | Чтение и изменение `title`, `text`, `plan`, `kind`, `tags`, `status` (`draft`, `in_progress`), `post_url`; `plan` и `tags` заменяются целиком |
+| `GET /publications/tags` | Теги с числом публикаций `{name, count}`, частые первыми |
 | `POST /publications/bulk-delete` | Удаление вместе с картинками, цитатами и версиями |
 | `POST /publications/existing` | Какие из переданных UUID ещё есть (для сверки у Tracker и Notes) |
 | `POST /publications/{id}/publish` | «Выложено»: необязательные `post_url` и `published_on`; ответ `{diary_entry_id, diary_error}` |
@@ -43,6 +44,12 @@
 ## Правила
 
 - Стадии `status`: `draft`, `in_progress`, `published`; вид `kind`: `post` или `fiction`.
+- Теги как у заметок: нижний регистр, без решётки в начале и повторов, до 20 тегов по 50 символов.
+  Правка одних тегов не меняет `updated_at`, поэтому не поднимает публикацию в списке.
+  Отбор `source` смотрит на начало `source_key`: `none` — все, что не из трекера и не из
+  заметок. Web UI по
+  `source_key` ведёт к источнику: `/tracker?item=<id>` открывает позицию, `/notes?note=<id>` —
+  запись.
 - Создание с `source_key` идемпотентно, гонка двух запросов разбирается по нарушению
   уникальности. Источники: `tracker:<id позиции>`, `notes:<id записи>`; у картинок —
   `museum:<id изображения>` и ключи кадров трекера.

@@ -175,6 +175,13 @@ class PublicationService[Session](
         async with self._stores() as stores:
             return await stores.publications.existing(publication_ids)
 
+    async def tags(self) -> list[tuple[str, int]]:
+        """
+        Вернуть теги публикаций с числом публикаций, частые первыми
+        """
+        async with self._stores() as stores:
+            return await stores.publications.tags()
+
     async def add_illustration(
         self,
         publication_id: UUID,

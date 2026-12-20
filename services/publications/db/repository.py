@@ -3,16 +3,17 @@
 """
 
 from collections.abc import Collection, Sequence
-from typing import override
+from typing import Final, override
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import Select, select
+from sqlalchemy import ColumnElement, Select, func, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.common.db.links import ExternalLinks
 from services.common.db.ordering import PositionedMixin
 from services.common.db.repository import Repository
+from services.publications.enums import SourceKind
 from services.publications.models.publication import (
     Illustration,
     Publication,
@@ -31,6 +32,22 @@ from services.publications.schema.publication import (
     UpdatePublication,
     UpdateQuote,
 )
+
+# Публикации из другого сервиса: ключ источника начинается с имени сервиса
+LINKED_SOURCES: Final[dict[SourceKind, ColumnElement[bool]]] = {
+    kind: Publication.source_key.startswith(f"{kind}:")
+    for kind in (SourceKind.TRACKER, SourceKind.NOTES)
+}
+# Условие отбора по виду источника; «свои» — все, что не пришли из трекера или заметок,
+# так же их раскладывает Web UI
+SOURCE_CONDITIONS: Final[dict[SourceKind, ColumnElement[bool]]] = {
+    **LINKED_SOURCES,
+    SourceKind.NONE: or_(Publication.source_key.is_(None), not_(or_(*LINKED_SOURCES.values()))),
+}
+
+
+# Поля, правка которых не меняет время изменения: теги раскладывают публикацию, а не правят её
+QUIET_FIELDS: Final = frozenset({"tags"})
 
 
 class SourcedMixin:
@@ -130,16 +147,50 @@ class PublicationRepository(
         return list(await self._session.scalars(statement))
 
     @override
+    async def update(self, record_id: UUID, record: UpdatePublication) -> Publication | None:
+        """
+        Обновить переданные поля; правка одних тегов сохраняет время изменения
+
+        Иначе отметка тега поднимала бы старую публикацию в начало списка.
+        """
+        values = record.model_dump(exclude_unset=True)
+        if not values or not values.keys() <= QUIET_FIELDS:
+            return await super().update(record_id, record)
+        statement = (
+            update(self.table)
+            .where(self.table.id_ == record_id)
+            .values(**values, updated_at=self.table.updated_at)
+            .returning(self.table)
+            .execution_options(populate_existing=True)
+        )
+        return (await self._session.scalars(statement)).one_or_none()
+
+    async def tags(self) -> list[tuple[str, int]]:
+        """
+        Посчитать публикации с каждым тегом: частые теги первыми
+        """
+        tags = select(func.unnest(self.table.tags).label("tag")).subquery()
+        count = func.count().label("count")
+        statement = (
+            select(tags.c.tag, count).group_by(tags.c.tag).order_by(count.desc(), tags.c.tag)
+        )
+        return [(name, total) for name, total in await self._session.execute(statement)]
+
+    @override
     def _apply_filters(
         self, statement: Select[Publication], filters: PublicationFilter
     ) -> Select[Publication]:
         """
-        Отобрать публикации по стадиям
+        Отобрать публикации по стадиям, виду, источнику и тегу
         """
         if filters.status:
             statement = statement.where(self.table.status.in_(filters.status))
         if filters.kind is not None:
             statement = statement.where(self.table.kind == filters.kind)
+        if filters.source is not None:
+            statement = statement.where(SOURCE_CONDITIONS[filters.source])
+        if filters.tag is not None:
+            statement = statement.where(self.table.tags.contains([filters.tag]))
         return statement
 
 

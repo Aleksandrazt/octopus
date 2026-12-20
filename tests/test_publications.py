@@ -281,6 +281,57 @@ async def test_posts_and_fiction_are_listed_apart(harness):
 
 
 @pytest.mark.anyio
+async def test_publications_are_filtered_by_source_and_tag(harness):
+    """
+    Отбирать публикации по виду источника и тегу, перечислять теги с числом публикаций
+    """
+    client = harness.client
+    tag = f"тег-{uuid4().hex[:8]}"
+    tracker = (
+        await client.post(
+            "/publications", json={"source_key": f"tracker:{uuid4()}", "tags": [f"#{tag}"]}
+        )
+    ).json()["id"]
+    notes = (await client.post("/publications", json={"source_key": f"notes:{uuid4()}"})).json()[
+        "id"
+    ]
+    own = (await client.post("/publications", json={"tags": [tag.upper(), tag]})).json()["id"]
+    # Незнакомый источник раскладывается к своим, как в Web UI
+    other = (await client.post("/publications", json={"source_key": f"other:{uuid4()}"})).json()[
+        "id"
+    ]
+
+    async def listed(**params: str) -> set[str]:
+        page = await client.get("/publications", params={"limit": 100, **params})
+        assert page.status_code == 200
+        return {item["id_"] for item in page.json()["items"]} & {tracker, notes, own, other}
+
+    try:
+        assert (await client.get(f"/publications/{own}")).json()["tags"] == [tag]
+        assert await listed(source="tracker") == {tracker}
+        assert await listed(source="notes") == {notes}
+        assert await listed(source="none") == {own, other}
+        assert await listed(tag=tag) == {tracker, own}
+        assert await listed(tag=tag, source="none") == {own}
+        usage = {
+            item["name"]: item["count"] for item in (await client.get("/publications/tags")).json()
+        }
+        assert usage[tag] == 2
+        before = (await client.get(f"/publications/{tracker}")).json()["updated_at"]
+        retagged = await client.patch(f"/publications/{tracker}", json={"tags": ["другое"]})
+        assert retagged.status_code == 200
+        assert await listed(tag=tag) == {own}
+        # Теги раскладывают публикацию, а не правят её: время изменения остаётся прежним
+        after = (await client.get(f"/publications/{tracker}")).json()
+        assert after["tags"] == ["другое"] and after["updated_at"] == before
+        await client.patch(f"/publications/{tracker}", json={"tags": [], "title": "Новое"})
+        assert (await client.get(f"/publications/{tracker}")).json()["updated_at"] != before
+        assert (await client.get("/publications", params={"source": "museum"})).status_code == 422
+    finally:
+        await client.post("/publications/bulk-delete", json=[tracker, notes, own, other])
+
+
+@pytest.mark.anyio
 async def test_illustrations_and_quotes(harness, tmp_path):
     """
     Добавить картинки с подписью, не дублировать источник, принять больше альбома; править цитаты

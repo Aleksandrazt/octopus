@@ -67,6 +67,7 @@ class PublicationData(Protocol):
     published_at: datetime | None
     diary_entry_id: UUID | None
     source_key: str | None
+    tags: Sequence[str]
     illustrations: Sequence[IllustrationData]
     quotes: Sequence[QuoteData]
     created_at: datetime
@@ -137,6 +138,12 @@ class Publications(
     async def existing(self, publication_ids: Sequence[UUID]) -> list[UUID]:
         """
         Возвращает те из публикаций, которые ещё есть
+        """
+        ...
+
+    async def tags(self) -> list[tuple[str, int]]:
+        """
+        Возвращает теги публикаций и число публикаций с каждым, частые первыми
         """
         ...
 

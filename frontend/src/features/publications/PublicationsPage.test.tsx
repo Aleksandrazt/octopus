@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest";
 
 import { mockItem, resetTracker, trackerItems } from "@/mocks/tracker";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 
 import { apiUrl } from "@/mocks/url";
 import { server } from "@/test/server";
@@ -693,5 +693,103 @@ describe("публикации: посты и художественное", () 
 
     await user.selectOptions(await screen.findByRole("combobox", { name: "Вид" }), "post");
     await waitFor(() => expect(stored(id)?.kind).toBe("post"));
+  });
+});
+
+describe("публикации: источники и теги", () => {
+  const movie = mockItem({ kind: "movie", title: "Солярис", status: "completed" });
+  const fromTracker = mockPublication({
+    title: "Солярис",
+    source_key: `tracker:${movie.id_}`,
+    tags: ["кино"],
+  });
+  const fromNotes = mockPublication({
+    title: "Мысли о море",
+    source_key: `notes:${crypto.randomUUID()}`,
+    tags: ["море"],
+  });
+  const own = mockPublication({ title: "Своя заготовка", tags: ["кино"] });
+
+  function openSources(path = "/publications") {
+    resetPublications([fromTracker, fromNotes, own]);
+    resetTracker([movie]);
+    return renderApp(path);
+  }
+
+  it("раскладывает публикации по источникам", async () => {
+    openSources();
+    const tracker = await screen.findByRole("region", { name: "Из трекера" });
+    expect(within(tracker).getByRole("listitem", { name: "Солярис" })).toBeVisible();
+    expect(within(tracker).getByRole("heading")).toHaveTextContent("Из трекера · 1");
+    const notes = screen.getByRole("region", { name: "Из заметок" });
+    expect(within(notes).getByRole("listitem", { name: "Мысли о море" })).toBeVisible();
+    const ownGroup = screen.getByRole("region", { name: "Свои" });
+    expect(within(ownGroup).getByRole("listitem", { name: "Своя заготовка" })).toBeVisible();
+  });
+
+  it("отбирает по источнику и тегу и хранит отбор в адресе", async () => {
+    const { user, router } = openSources();
+    const sources = await screen.findByRole("group", { name: "Источник" });
+    await user.click(within(sources).getByRole("button", { name: "Свои" }));
+    expect(await screen.findByRole("listitem", { name: "Своя заготовка" })).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("listitem", { name: "Солярис" })).toBeNull());
+    expect(router.state.location.search).toContain("source=none");
+
+    await user.click(within(sources).getByRole("button", { name: "Все источники" }));
+    const tags = await screen.findByRole("group", { name: "Теги" });
+    await user.click(within(tags).getByRole("button", { name: "#кино" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("listitem", { name: "Мысли о море" })).toBeNull(),
+    );
+    expect(screen.getByRole("listitem", { name: "Солярис" })).toBeVisible();
+    expect(screen.getByRole("listitem", { name: "Своя заготовка" })).toBeVisible();
+    expect(router.state.location.search).toContain("tag=");
+
+    await user.click(within(sources).getByRole("button", { name: "Из заметок" }));
+    expect(await screen.findByText("По выбранному источнику и тегу публикаций нет.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Сбросить отбор" }));
+    expect(await screen.findByRole("listitem", { name: "Мысли о море" })).toBeVisible();
+    expect(router.state.location.search).not.toMatch(/source=|tag=/);
+  });
+
+  it("добавляет и убирает теги на странице публикации", async () => {
+    const { user } = openSources(`/publications/${own.id_}`);
+    // Сервер отвечает не сразу: следующий тег вводится до перезапроса публикации
+    server.use(
+      http.patch(apiUrl("/publications/:id"), async () => {
+        await delay(150);
+      }),
+    );
+    const input = await screen.findByRole("combobox", { name: "Добавить тег" });
+    // Второй тег вводится, пока первый ещё сохраняется: оба должны дойти до сервера
+    await user.type(input, "#Осень{Enter}зима,");
+    await waitFor(() => expect(stored(own.id_)?.tags).toEqual(["кино", "осень", "зима"]));
+    await user.click(await screen.findByRole("button", { name: "Убрать тег кино" }));
+    await waitFor(() => expect(stored(own.id_)?.tags).toEqual(["осень", "зима"]));
+    // У своей заготовки источника нет
+    expect(screen.queryByRole("link", { name: /Открыть в трекере|Открыть заметку/ })).toBeNull();
+  });
+
+  it("открывает позицию трекера, из которой создана публикация", async () => {
+    const { user, router } = openSources(`/publications/${fromTracker.id_}`);
+    await user.click(await screen.findByRole("link", { name: "Открыть в трекере" }));
+    // Ссылка не знает полку: трекер сам переходит на полку фильма
+    await waitFor(() => expect(router.state.location.pathname).toBe("/tracker/movies"));
+    expect(router.state.location.search).toBe(`?item=${movie.id_}`);
+    await waitFor(() =>
+      expect(within(screen.getByRole("dialog")).getByDisplayValue("Солярис")).toBeVisible(),
+    );
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(router.state.location.search).toBe(""));
+  });
+
+  it("ведёт к заметке, из которой создана публикация", async () => {
+    const { user, router } = openSources("/publications");
+    const row = await screen.findByRole("listitem", { name: "Мысли о море" });
+    await user.click(within(row).getByRole("link", { name: "Источник" }));
+    const noteId = fromNotes.source_key?.split(":")[1];
+    await waitFor(() => expect(router.state.location.pathname).toBe("/notes"));
+    expect(router.state.location.search).toBe(`?note=${noteId}`);
   });
 });

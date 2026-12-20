@@ -1,8 +1,9 @@
-import { FileText, Megaphone, Plus, Trash2 } from "lucide-react";
-import { useNavigate, useSearchParams } from "react-router";
+import { ExternalLink, FileText, Megaphone, Plus, Trash2 } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
 import {
   Button,
+  Chip,
   Confirm,
   EmptyState,
   IconButton,
@@ -15,9 +16,22 @@ import { keysOf } from "@/lib/choices";
 import { cn } from "@/lib/cn";
 import { ignoreHandled } from "@/lib/promises";
 
-import { illustrationSrc, PUBLICATION_KINDS, type Publication, type PublicationKind } from "./api";
+import {
+  illustrationSrc,
+  PUBLICATION_KINDS,
+  SOURCE_KINDS,
+  type Publication,
+  type PublicationFilter,
+  type PublicationKind,
+  type SourceKind,
+} from "./api";
 import { FRESH_DRAFT_STATE } from "./blankDraft";
-import { useCreatePublication, useDeletePublication, usePublicationList } from "./hooks";
+import {
+  useCreatePublication,
+  useDeletePublication,
+  usePublicationList,
+  usePublicationTags,
+} from "./hooks";
 import {
   DEFAULT_KIND,
   DEFAULT_TAB,
@@ -30,19 +44,37 @@ import {
   STATUS_TONES,
   type ListTab,
 } from "./options";
+import { groupBySource } from "./grouping";
+import { publicationSource, SOURCE_LABELS } from "./sources";
 import { htmlToPlain } from "./text";
 
 const PREVIEW_LENGTH = 220;
+/** Сколько тегов показывать в отборе: частые первыми, остальные находятся по ссылкам в карточках */
+const TAG_FILTER_LIMIT = 30;
 
-/** Список заготовок, постов в работе и выложенных; вкладка хранится в адресе */
+function isSourceKind(value: string | null): value is SourceKind {
+  return value !== null && (SOURCE_KINDS as ReadonlyArray<string>).includes(value);
+}
+
+/**
+ * Список заготовок, постов в работе и выложенных; вкладка, источник и тег хранятся в
+ * адресе. Без отбора по источнику публикации разложены по группам источников
+ */
 export function PublicationsPage() {
   const [params, setParams] = useSearchParams();
   const tabParam = params.get("tab");
   const tab: ListTab = isListTab(tabParam) ? tabParam : DEFAULT_TAB;
   const kindParam = params.get("kind");
   const kind: PublicationKind = isPublicationKind(kindParam) ? kindParam : DEFAULT_KIND;
-  const choose = (changes: Record<string, string>) =>
-    setParams({ tab, kind, ...changes }, { replace: true });
+  const sourceParam = params.get("source");
+  const source = isSourceKind(sourceParam) ? sourceParam : undefined;
+  const tag = params.get("tag") || undefined;
+  const choose = (changes: Record<string, string | undefined>) => {
+    const next = Object.entries({ tab, kind, source, tag, ...changes }).filter(
+      (entry): entry is [string, string] => Boolean(entry[1]),
+    );
+    setParams(next, { replace: true });
+  };
   const navigate = useNavigate();
   const create = useCreatePublication();
 
@@ -104,20 +136,84 @@ export function PublicationsPage() {
               </button>
             ))}
           </nav>
-          <PublicationList tab={tab} kind={kind} onCreate={() => ignoreHandled(createDraft())} />
+          <SourceFilter source={source} onChoose={(next) => choose({ source: next })} />
+          <TagFilter tag={tag} onChoose={(next) => choose({ tag: next })} />
+          <PublicationList
+            tab={tab}
+            filter={{ statuses: LIST_TABS[tab].statuses, kind, source, tag }}
+            onTag={(next) => choose({ tag: next })}
+            onResetFilter={() => choose({ source: undefined, tag: undefined })}
+            onCreate={() => ignoreHandled(createDraft())}
+          />
         </div>
       </div>
     </div>
   );
 }
 
+/** Отбор по источнику: из трекера, из заметок или свои заготовки */
+function SourceFilter({
+  source,
+  onChoose,
+}: {
+  readonly source: SourceKind | undefined;
+  readonly onChoose: (source: SourceKind | undefined) => void;
+}) {
+  return (
+    <div role="group" aria-label="Источник" className="flex flex-wrap gap-1">
+      <Chip size="md" pressed={!source} onClick={() => onChoose(undefined)}>
+        Все источники
+      </Chip>
+      {SOURCE_KINDS.map((key) => (
+        <Chip key={key} size="md" pressed={source === key} onClick={() => onChoose(key)}>
+          {SOURCE_LABELS[key]}
+        </Chip>
+      ))}
+    </div>
+  );
+}
+
+/** Отбор по тегу; без тегов у публикаций строки нет */
+function TagFilter({
+  tag,
+  onChoose,
+}: {
+  readonly tag: string | undefined;
+  readonly onChoose: (tag: string | undefined) => void;
+}) {
+  const { data: known = [] } = usePublicationTags();
+  const shown = known.slice(0, TAG_FILTER_LIMIT).map(({ name }) => name);
+  // Выбранный тег виден, даже если он редкий или его уже сняли со всех публикаций
+  const names = tag && !shown.includes(tag) ? [tag, ...shown] : shown;
+  if (!names.length) {
+    return null;
+  }
+  return (
+    <div role="group" aria-label="Теги" className="flex flex-wrap gap-1">
+      {names.map((name) => (
+        <Chip
+          key={name}
+          pressed={tag === name}
+          onClick={() => onChoose(tag === name ? undefined : name)}
+        >
+          #{name}
+        </Chip>
+      ))}
+    </div>
+  );
+}
+
 function PublicationList({
   tab,
-  kind,
+  filter,
+  onTag,
+  onResetFilter,
   onCreate,
 }: {
   readonly tab: ListTab;
-  readonly kind: PublicationKind;
+  readonly filter: PublicationFilter;
+  readonly onTag: (tag: string) => void;
+  readonly onResetFilter: () => void;
   readonly onCreate: () => void;
 }) {
   const {
@@ -128,13 +224,21 @@ function PublicationList({
     hasNextPage,
     fetchNextPage,
     isFetchingNextPage,
-  } = usePublicationList(LIST_TABS[tab].statuses, kind);
+  } = usePublicationList(filter);
+  const filtered = Boolean(filter.source || filter.tag);
 
   if (isPending) {
     return <p className="text-muted">Загрузка…</p>;
   }
   if (isError) {
     return <InlineNotice>Не удалось загрузить публикации: {error.message}</InlineNotice>;
+  }
+  if (!publications.length && filtered) {
+    return (
+      <EmptyState icon={Megaphone} action={<Button onClick={onResetFilter}>Сбросить отбор</Button>}>
+        По выбранному источнику и тегу публикаций нет.
+      </EmptyState>
+    );
   }
   if (!publications.length) {
     return (
@@ -149,19 +253,38 @@ function PublicationList({
           ) : null
         }
       >
-        {kind === "fiction"
+        {filter.kind === "fiction"
           ? "Здесь пусто. Начни новый текст: рассказ, зарисовку или главу."
           : "Здесь пусто. Начни заготовку вручную или создай её из трекера, когда отметишь просмотренное."}
       </EmptyState>
     );
   }
+  // Отобранные по источнику уже из одной группы: заголовок над ними не нужен
+  const groups = filter.source
+    ? [{ kind: filter.source, publications }]
+    : groupBySource(publications);
   return (
     <>
-      <ul className="flex flex-col gap-2">
-        {publications.map((publication) => (
-          <PublicationRow key={publication.id} publication={publication} />
-        ))}
-      </ul>
+      {groups.map((group) => (
+        <section
+          key={group.kind}
+          aria-label={SOURCE_LABELS[group.kind]}
+          className="flex flex-col gap-2"
+        >
+          {filter.source ? null : (
+            <h2 className="text-sm font-medium text-muted">
+              {/* Пока загружено не всё, число — нижняя граница */}
+              {SOURCE_LABELS[group.kind]} · {group.publications.length}
+              {hasNextPage ? "+" : ""}
+            </h2>
+          )}
+          <ul className="flex flex-col gap-2">
+            {group.publications.map((publication) => (
+              <PublicationRow key={publication.id} publication={publication} onTag={onTag} />
+            ))}
+          </ul>
+        </section>
+      ))}
       {hasNextPage ? (
         <Button
           className="self-center"
@@ -175,8 +298,15 @@ function PublicationList({
   );
 }
 
-function PublicationRow({ publication }: { readonly publication: Publication }) {
+function PublicationRow({
+  publication,
+  onTag,
+}: {
+  readonly publication: Publication;
+  readonly onTag: (tag: string) => void;
+}) {
   const remove = useDeletePublication();
+  const source = publicationSource(publication.sourceKey);
   const navigate = useNavigate();
   const title = publication.title || "Без названия";
   const plain = htmlToPlain(publication.text);
@@ -224,6 +354,33 @@ function PublicationRow({ publication }: { readonly publication: Publication }) 
           </span>
         </span>
       </button>
+      <div className="flex shrink-0 flex-col items-end gap-1 self-start">
+        {source.href ? (
+          <Link
+            to={source.href}
+            title={`Источник: ${SOURCE_LABELS[source.kind].toLowerCase()}`}
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-accent hover:bg-raised"
+          >
+            <ExternalLink className="size-3" />
+            Источник
+          </Link>
+        ) : null}
+        {publication.tags.length ? (
+          <ul aria-label={`Теги: ${title}`} className="flex max-w-48 flex-wrap justify-end gap-1">
+            {publication.tags.map((name) => (
+              <li key={name}>
+                <button
+                  type="button"
+                  onClick={() => onTag(name)}
+                  className="rounded-full bg-section-notes/15 px-2 py-0.5 text-[11px] text-ink hover:bg-section-notes/30"
+                >
+                  #{name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
       <Confirm
         trigger={
           <IconButton label={`Удалить: ${title}`} className="self-start">
