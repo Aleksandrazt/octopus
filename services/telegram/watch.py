@@ -5,16 +5,19 @@
 сервис отвечает 404 и больше ничего не умеет: остальные разделы по сети недоступны.
 """
 
-from collections.abc import AsyncGenerator
+import hashlib
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
+from functools import cache
 from html import escape
 from http import HTTPStatus
+from pathlib import Path
 from typing import Final
 from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from services.common.health import health_router
@@ -33,6 +36,21 @@ PASSED_HEADERS: Final = (
     "last-modified",
     "etag",
 )
+STATIC_DIR: Final = Path(__file__).with_name("watch_static")
+# Скрипты плеера с глубоким буфером по имени в адресе. mp4box.js 0.5.3 (BSD-3, лицензия
+# рядом) режет MP4 на фрагменты для MediaSource; порядок важен: плеер опирается на MP4Box
+PLAYER_SCRIPTS: Final = {
+    "mp4box.all.min.js": STATIC_DIR / "mp4box.all.min.js",
+    "watch-player.js": STATIC_DIR / "watch-player.js",
+}
+SCRIPT_TYPE: Final = "text/javascript"
+# Адрес скрипта несёт хэш содержимого, поэтому телефон держит его в кэше хоть год:
+# новая версия плеера придёт под новым адресом
+SCRIPT_HEADERS: Final = {
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
+}
+VERSION_CHARS: Final = 12
 PRIVATE_HEADERS: Final = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
@@ -61,21 +79,45 @@ def attribute_safe(value: object) -> str:
     return escape(str(value), quote=True)
 
 
-def watch_page(file_url: str, grant: WatchGrant, zone: ZoneInfo) -> str:
+@cache
+def script_versions() -> Mapping[str, str]:
+    """
+    Короткий хэш содержимого каждого скрипта плеера для адреса вида ?v=…
+    """
+    return {
+        name: hashlib.sha256(path.read_bytes()).hexdigest()[:VERSION_CHARS]
+        for name, path in PLAYER_SCRIPTS.items()
+    }
+
+
+def player_html(file_url: str, script_urls: Sequence[str]) -> str:
+    """
+    Видео с плеером, который сам загружает фильм далеко вперёд
+
+    Адрес файла лежит в data-src: скрипт решает, играть ли его потоком с буфером или
+    отдать встроенному плееру браузера. Адреса уже экранированы для атрибута.
+    """
+    scripts = "".join(f'<script src="{url}"></script>' for url in script_urls)
+    return (
+        f'<video id="player" data-src="{file_url}" controls autoplay playsinline'
+        ' preload="metadata" style="width:100%;max-height:80vh;background:#000"></video>'
+        '<p id="buffer-status" style="font-size:.8rem;color:#888;margin:.25rem 0 0"></p>'
+        f"{scripts}"
+    )
+
+
+def watch_page(
+    file_url: str, grant: WatchGrant, zone: ZoneInfo, script_urls: Sequence[str] = ()
+) -> str:
     """
     Страница с плеером для видео или ссылкой на скачивание для остальных файлов
 
     Ссылка на файл полная, с адресом компьютера: её копируют в VLC на телефоне.
-    file_url уже экранирован для атрибута, название экранируется здесь.
+    file_url и script_urls уже экранированы для атрибута, название экранируется здесь.
     """
     title = attribute_safe(grant.title)
     until = grant.expires_at.astimezone(zone).strftime("%d.%m %H:%M")
-    player = (
-        f'<video src="{file_url}" controls autoplay playsinline preload="metadata"'
-        ' style="width:100%;max-height:80vh;background:#000"></video>'
-        if grant.video
-        else ""
-    )
+    player = player_html(file_url, script_urls) if grant.video else ""
     return f"""<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -122,6 +164,17 @@ def create_watch_app(
 
     router = APIRouter()
 
+    # Объявлен раньше страницы и файла, иначе /watch/assets/file принялся бы за ссылку
+    @router.get("/watch/assets/{name}", name="watch_script")
+    async def script(name: str) -> FileResponse:
+        """
+        Скрипт плеера страницы просмотра; доступен без ссылки, секретов в нём нет
+        """
+        path = PLAYER_SCRIPTS.get(name)
+        if path is None:
+            raise HTTPException(HTTPStatus.NOT_FOUND)
+        return FileResponse(path, media_type=SCRIPT_TYPE, headers=SCRIPT_HEADERS)
+
     @router.get("/watch/{token}", response_class=HTMLResponse)
     async def page(token: str, request: Request) -> HTMLResponse:
         """
@@ -135,7 +188,13 @@ def create_watch_app(
                 TRACKER_OFF_PAGE, HTTPStatus.SERVICE_UNAVAILABLE, headers=PRIVATE_HEADERS
             )
         file_url = attribute_safe(request.url_for("watch_file", token=token))
-        return HTMLResponse(watch_page(file_url, grant, zone), headers=PRIVATE_HEADERS)
+        script_urls = [
+            attribute_safe(
+                request.url_for("watch_script", name=name).include_query_params(v=version)
+            )
+            for name, version in script_versions().items()
+        ]
+        return HTMLResponse(watch_page(file_url, grant, zone, script_urls), headers=PRIVATE_HEADERS)
 
     @router.api_route("/watch/{token}/file", methods=["GET", "HEAD"], name="watch_file")
     async def file(token: str, request: Request) -> Response:

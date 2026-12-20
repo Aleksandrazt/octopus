@@ -65,7 +65,7 @@ describe("публикации: список", () => {
     expect(screen.getByText("Превет! Пересмотрела осенью.")).toBeInTheDocument();
     expect(screen.queryByRole("listitem", { name: "Тихий Дон" })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Выложено" }));
+    await user.click(screen.getByRole("radio", { name: "Выложено" }));
     expect(await screen.findByRole("listitem", { name: "Тихий Дон" })).toBeInTheDocument();
     expect(screen.queryByRole("listitem", { name: "Сталкер" })).not.toBeInTheDocument();
   });
@@ -729,14 +729,14 @@ describe("публикации: источники и теги", () => {
 
   it("отбирает по источнику и тегу и хранит отбор в адресе", async () => {
     const { user, router } = openSources();
-    const sources = await screen.findByRole("group", { name: "Источник" });
-    await user.click(within(sources).getByRole("button", { name: "Свои" }));
+    const sources = await screen.findByRole("radiogroup", { name: "Источник" });
+    await user.click(within(sources).getByRole("radio", { name: "Свои" }));
     expect(await screen.findByRole("listitem", { name: "Своя заготовка" })).toBeVisible();
     await waitFor(() => expect(screen.queryByRole("listitem", { name: "Солярис" })).toBeNull());
     expect(router.state.location.search).toContain("source=none");
 
-    await user.click(within(sources).getByRole("button", { name: "Все источники" }));
-    const tags = await screen.findByRole("group", { name: "Теги" });
+    await user.click(within(sources).getByRole("radio", { name: "Все" }));
+    const tags = await screen.findByRole("list", { name: "Теги" });
     await user.click(within(tags).getByRole("button", { name: "#кино" }));
     await waitFor(() =>
       expect(screen.queryByRole("listitem", { name: "Мысли о море" })).toBeNull(),
@@ -745,8 +745,10 @@ describe("публикации: источники и теги", () => {
     expect(screen.getByRole("listitem", { name: "Своя заготовка" })).toBeVisible();
     expect(router.state.location.search).toContain("tag=");
 
-    await user.click(within(sources).getByRole("button", { name: "Из заметок" }));
-    expect(await screen.findByText("По выбранному источнику и тегу публикаций нет.")).toBeVisible();
+    await user.click(within(sources).getByRole("radio", { name: "Из заметок" }));
+    expect(
+      await screen.findByText("По выбранному источнику с тегом #кино публикаций нет."),
+    ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Сбросить отбор" }));
     expect(await screen.findByRole("listitem", { name: "Мысли о море" })).toBeVisible();
     expect(router.state.location.search).not.toMatch(/source=|tag=/);

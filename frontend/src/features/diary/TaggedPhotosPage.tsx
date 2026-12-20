@@ -1,15 +1,19 @@
-import { Tags } from "lucide-react";
+import { CalendarDays, Tags } from "lucide-react";
 import { Link, useParams } from "react-router";
 
-import { EmptyState, InlineNotice, PageTitle } from "@/components/ui";
+import { EmptyState, ImageLink, InlineNotice, PageTitle, TagRow } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { formatShortDay } from "@/lib/dates";
 
 import { DiaryLayout } from "./DiaryLayout";
 import { usePhotosWithTag, useTags } from "./hooks";
 import { MediaPreview } from "./MediaPreview";
+import { photoSlides } from "./photoSlides";
 
-/** Облако тегов и фото выбранной темы со ссылкой на день каждого фото */
+/**
+ * Облако тегов и фото выбранной темы. Фото открывается в просмотрщике, а уже оттуда
+ * кнопка ведёт в его день
+ */
 export function TaggedPhotosPage() {
   const { tag } = useParams();
   return (
@@ -39,23 +43,24 @@ function TagCloud({ selected }: { readonly selected: string | undefined }) {
     );
   }
   return (
-    <ul aria-label="Теги" className="flex flex-wrap gap-2">
-      {tags.map(({ name, count }) => (
-        <li key={name}>
-          <Link
-            to={`/diary/photos/${encodeURIComponent(name)}`}
-            aria-current={name === selected ? "page" : undefined}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-sm text-muted hover:border-section-diary/60 hover:text-ink",
-              name === selected && "border-section-diary bg-section-diary-deep/15 text-ink",
-            )}
-          >
-            #{name}
-            <span className="text-xs text-faint">{count}</span>
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <TagRow
+      label="Теги"
+      tags={tags}
+      selected={selected}
+      renderTag={({ name, count }, current) => (
+        <Link
+          to={`/diary/photos/${encodeURIComponent(name)}`}
+          aria-current={current ? "page" : undefined}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-sm text-muted hover:border-section-diary/60 hover:text-ink",
+            current && "border-section-diary bg-section-diary-deep/15 text-ink",
+          )}
+        >
+          #{name}
+          <span className="text-xs text-faint">{count}</span>
+        </Link>
+      )}
+    />
   );
 }
 
@@ -70,17 +75,21 @@ function TaggedPhotos({ tag }: { readonly tag: string }) {
   if (!photos.length) {
     return <p className="text-muted">С тегом #{tag} фото нет.</p>;
   }
+  const slides = photoSlides(photos, (photo) => <DayLink photo={photo} />);
   return (
     <ul
       aria-label={`Фото с тегом ${tag}`}
       className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
     >
-      {photos.map((photo) => (
+      {photos.map((photo, index) => (
         <li key={photo.id}>
-          <Link
-            to={`/diary/day/${photo.entryDate}`}
+          <ImageLink
+            href={photo.src}
+            slides={slides}
+            index={index}
+            title="Открыть"
             aria-label={`${formatShortDay(photo.entryDate)}: ${photo.caption ?? (photo.kind === "video" ? "видео" : "фото")}`}
-            className="group block overflow-hidden rounded-xl border border-line bg-panel hover:border-section-diary/60"
+            className="group overflow-hidden rounded-xl border border-line bg-panel hover:border-section-diary/60"
           >
             <MediaPreview
               media={photo}
@@ -93,9 +102,22 @@ function TaggedPhotos({ tag }: { readonly tag: string }) {
                 <span className="line-clamp-1 text-ink">{photo.caption}</span>
               ) : null}
             </span>
-          </Link>
+          </ImageLink>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Переход из просмотрщика к дню, в который снято фото */
+function DayLink({ photo }: { readonly photo: { readonly entryDate: string } }) {
+  return (
+    <Link
+      to={`/diary/day/${photo.entryDate}`}
+      className="inline-flex items-center gap-1.5 rounded-md bg-white/10 px-3 py-1.5 text-white hover:bg-white/20"
+    >
+      <CalendarDays className="size-4" />
+      Перейти к дню · {formatShortDay(photo.entryDate)}
+    </Link>
   );
 }

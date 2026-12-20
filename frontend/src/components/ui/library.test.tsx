@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FolderGit2, Inbox, ListTodo, Settings } from "lucide-react";
 import { useState } from "react";
@@ -16,10 +16,13 @@ import {
   EmptyState,
   HeaderTabs,
   ImageLink,
+  Lightbox,
   PageTitle,
   SearchInput,
   SectionHeader,
+  Segmented,
   SidebarSection,
+  TagRow,
   type SectionLook,
 } from ".";
 
@@ -292,17 +295,243 @@ describe("PageTitle и SidebarSection", () => {
 });
 
 describe("ImageLink", () => {
-  it("открывает оригинал картинки в новой вкладке и подписан её alt", () => {
-    render(
-      <ImageLink href="/api/images/1/content">
-        <img src="/api/images/1/content" alt="Кадр" />
+  const slides = ["Первый", "Второй", "Третий"].map((alt, index) => ({
+    id: String(index),
+    src: `/api/images/${index}/content`,
+    alt,
+    caption: `Подпись: ${alt}`,
+  }));
+
+  function renderGallery(index: number) {
+    return render(
+      <ImageLink href={slides[index]?.src ?? ""} slides={slides} index={index}>
+        <img src={slides[index]?.src} alt="Кадр" />
       </ImageLink>,
     );
+  }
+
+  it("остаётся ссылкой на оригинал: Ctrl+клик откроет его в новой вкладке", () => {
+    renderGallery(0);
 
     const link = screen.getByRole("link", { name: "Кадр" });
-    expect(link).toHaveAttribute("href", "/api/images/1/content");
+    expect(link).toHaveAttribute("href", "/api/images/0/content");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noreferrer");
     expect(link).toHaveAttribute("title", "Открыть во весь размер");
+  });
+
+  it("открывает просмотрщик поверх страницы и листает картинки по кругу", async () => {
+    const user = userEvent.setup();
+    renderGallery(2);
+
+    await user.click(screen.getByRole("link", { name: "Кадр" }));
+    const viewer = screen.getByRole("dialog", { name: "3 / 3" });
+    expect(within(viewer).getByRole("img", { name: "Третий" })).toBeInTheDocument();
+    expect(within(viewer).getByText("Подпись: Третий")).toBeInTheDocument();
+    expect(
+      within(viewer).getByRole("link", { name: "Открыть оригинал в новой вкладке" }),
+    ).toHaveAttribute("href", "/api/images/2/content");
+
+    await user.click(within(viewer).getByRole("button", { name: "Следующая картинка" }));
+    expect(within(viewer).getByRole("img", { name: "Первый" })).toBeInTheDocument();
+    await user.keyboard("{ArrowLeft}");
+    expect(within(viewer).getByRole("img", { name: "Третий" })).toBeInTheDocument();
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("dialog", { name: "2 / 3" })).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("показывает одну картинку без стрелок, если галерея не передана", async () => {
+    const user = userEvent.setup();
+    render(
+      <ImageLink href="/api/images/9/content">
+        <img src="/api/images/9/content" alt="Кадр" />
+      </ImageLink>,
+    );
+
+    await user.click(screen.getByRole("link", { name: "Кадр" }));
+    const viewer = screen.getByRole("dialog", { name: "Картинка" });
+    expect(within(viewer).getByRole("img", { name: "Картинка" })).toHaveAttribute(
+      "src",
+      "/api/images/9/content",
+    );
+    expect(within(viewer).queryByRole("button", { name: "Следующая картинка" })).toBeNull();
+    await user.click(within(viewer).getByRole("button", { name: "Закрыть" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("TagRow", () => {
+  const tags = Array.from({ length: 15 }, (_, index) => ({
+    name: `тег${index + 1}`,
+    count: 15 - index,
+  }));
+
+  function renderRow(selected?: string) {
+    return render(
+      <TagRow
+        label="Теги"
+        tags={tags}
+        selected={selected}
+        renderTag={({ name }, current) => (
+          <button type="button" aria-pressed={current}>
+            #{name}
+          </button>
+        )}
+      />,
+    );
+  }
+
+  const shownTags = () =>
+    within(screen.getByRole("list", { name: "Теги" }))
+      .queryAllByRole("button", { pressed: false })
+      .concat(
+        within(screen.getByRole("list", { name: "Теги" })).queryAllByRole("button", {
+          pressed: true,
+        }),
+      )
+      .map((button) => button.textContent);
+
+  it("показывает частые теги одной строкой, а остальные прячет за «Ещё»", () => {
+    renderRow();
+    expect(shownTags()).toHaveLength(12);
+    expect(screen.queryByRole("button", { name: "#тег13" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Ещё 3" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("держит редкий выбранный тег на виду в свёрнутой строке", () => {
+    renderRow("тег15");
+    expect(screen.getByRole("button", { name: "#тег15" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Ещё 2" })).toBeInTheDocument();
+  });
+
+  it("раскрывает все теги с поиском и сворачивает обратно", async () => {
+    const user = userEvent.setup();
+    renderRow();
+
+    await user.click(screen.getByRole("button", { name: "Ещё 3" }));
+    expect(shownTags()).toHaveLength(15);
+    const search = screen.getByRole("textbox", { name: "Найти тег" });
+    expect(search).toHaveFocus();
+
+    await user.type(search, "тег1");
+    expect(screen.getByRole("button", { name: "#тег15" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "#тег2" })).toBeNull();
+    await user.clear(search);
+    await user.type(search, "нет такого");
+    expect(screen.getByText("Такого тега нет")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Свернуть" }));
+    expect(screen.queryByRole("textbox", { name: "Найти тег" })).toBeNull();
+    expect(shownTags()).toHaveLength(12);
+  });
+
+  it("не показывает кнопку, когда все теги помещаются", () => {
+    render(
+      <TagRow
+        label="Теги"
+        tags={tags.slice(0, 5)}
+        renderTag={({ name }) => <span>#{name}</span>}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /Ещё/ })).toBeNull();
+  });
+});
+
+describe("Segmented", () => {
+  function Controlled() {
+    const [value, setValue] = useState("b");
+    return (
+      <Segmented
+        label="Вариант"
+        value={value}
+        options={[
+          { value: "a", label: "Первый" },
+          { value: "b", label: "Второй" },
+          { value: "c", label: "Третий" },
+        ]}
+        onChange={setValue}
+      />
+    );
+  }
+
+  it("пускает Tab только на выбранный вариант, а стрелки выбирают соседний по кругу", async () => {
+    const user = userEvent.setup();
+    render(<Controlled />);
+
+    await user.tab();
+    expect(screen.getByRole("radio", { name: "Второй" })).toHaveFocus();
+
+    await user.keyboard("{ArrowRight}");
+    const third = screen.getByRole("radio", { name: "Третий" });
+    expect(third).toHaveFocus();
+    expect(third).toHaveAttribute("aria-checked", "true");
+
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("radio", { name: "Первый" })).toHaveAttribute("aria-checked", "true");
+    await user.keyboard("{ArrowLeft}");
+    expect(third).toHaveAttribute("aria-checked", "true");
+
+    await user.tab();
+    expect(document.body).toHaveFocus();
+  });
+});
+
+describe("Lightbox: видео", () => {
+  it("не листает слайды, когда протяжка начинается на проигрывателе", () => {
+    const onIndexChange = vi.fn();
+    render(
+      <Lightbox
+        slides={[
+          { id: "v", src: "/v.mp4", alt: "Видео", content: <video aria-label="Видео" /> },
+          { id: "p", src: "/p.jpg", alt: "Фото" },
+        ]}
+        index={0}
+        onIndexChange={onIndexChange}
+        onClose={() => {}}
+      />,
+    );
+    const player = screen.getByLabelText("Видео");
+    fireEvent.pointerDown(player, { clientX: 300 });
+    fireEvent.pointerUp(player, { clientX: 100 });
+    expect(onIndexChange).not.toHaveBeenCalled();
+
+    const stage = player.parentElement as HTMLElement;
+    fireEvent.pointerDown(stage, { clientX: 300 });
+    fireEvent.pointerUp(stage, { clientX: 100 });
+    expect(onIndexChange).toHaveBeenCalledWith(1);
+  });
+});
+
+describe("Lightbox: протяжка мышью", () => {
+  it("листает и не закрывает окно кликом, который мышь шлёт после протяжки", () => {
+    const onIndexChange = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <Lightbox
+        slides={[
+          { id: "a", src: "/a.jpg", alt: "Первое" },
+          { id: "b", src: "/b.jpg", alt: "Второе" },
+        ]}
+        index={0}
+        onIndexChange={onIndexChange}
+        onClose={onClose}
+      />,
+    );
+    const stage = screen.getByRole("img", { name: "Первое" }).parentElement as HTMLElement;
+
+    fireEvent.pointerDown(stage, { clientX: 300 });
+    fireEvent.pointerUp(stage, { clientX: 100 });
+    fireEvent.click(stage);
+    expect(onIndexChange).toHaveBeenCalledWith(1);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Обычный клик по фону после этого по-прежнему закрывает окно
+    fireEvent.pointerDown(stage, { clientX: 300 });
+    fireEvent.pointerUp(stage, { clientX: 302 });
+    fireEvent.click(stage);
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

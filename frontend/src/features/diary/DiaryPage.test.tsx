@@ -677,7 +677,7 @@ describe("день дневника", () => {
 });
 
 describe("фото по тегам", () => {
-  it("показывает облако тегов и фото выбранного тега со ссылкой на день", async () => {
+  it("показывает облако тегов, открывает фото тега и уже из него переходит к дню", async () => {
     const { user, router } = renderApp("/diary/photos");
 
     const cloud = await screen.findByRole("list", { name: "Теги" });
@@ -694,7 +694,12 @@ describe("фото по тегам", () => {
     );
 
     await user.click(await screen.findByRole("link", { name: "15 декабря 2024: Закат" }));
-    expect(router.state.location.pathname).toBe("/diary/day/2024-12-15");
+    // Сначала открывается само фото, день — только по кнопке
+    expect(router.state.location.pathname).toBe(`/diary/photos/${encodeURIComponent("море")}`);
+    const viewer = await screen.findByRole("dialog");
+    expect(within(viewer).getByRole("img", { name: "Закат" })).toBeInTheDocument();
+    await user.click(within(viewer).getByRole("link", { name: /Перейти к дню/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/diary/day/2024-12-15"));
   });
 
   it("подсказывает, как завести теги, и сообщает о теге без фото", async () => {
@@ -762,6 +767,15 @@ describe("типы записей", () => {
     expect(within(carousel).getByText("Сбоку")).toBeInTheDocument();
     await user.click(within(carousel).getByRole("button", { name: "Слайд 1" }));
     expect(within(carousel).getByText("Спереди")).toBeInTheDocument();
+
+    // Листание в просмотрщике двигает и карусель: после закрытия видно то же фото
+    await user.click(within(carousel).getByRole("link", { name: "Спереди" }));
+    const viewer = screen.getByRole("dialog", { name: "1 / 2" });
+    await user.keyboard("{ArrowRight}");
+    expect(within(viewer).getByRole("img", { name: "Сбоку" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(within(carousel).getByText("2 / 2")).toBeInTheDocument();
 
     const sport = screen.getByRole("article", { name: "Тренировка" });
     const table = within(sport).getByRole("table", { name: "Упражнения" });

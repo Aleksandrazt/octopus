@@ -16,7 +16,13 @@ from services.telegram.contracts import BotSettings
 from services.telegram.journal import BotJournal, EventKind
 from services.telegram.media import UPLOAD_LIMIT
 from services.telegram.sections import Sections
-from services.telegram.watch import app_from_env, attribute_safe, create_watch_app, watch_page
+from services.telegram.watch import (
+    app_from_env,
+    attribute_safe,
+    create_watch_app,
+    script_versions,
+    watch_page,
+)
 from services.telegram.watch_links import WatchGrant, WatchLinks, WatchTokens
 from tests.test_telegram import OWNER, TOKEN, FakeMessenger, FakeTracker, press, series
 
@@ -180,6 +186,51 @@ def test_watch_page_and_file_with_seeking():
     assert head.status_code == 206 and head.content == b""
     assert str(seen[0].url) == f"{TRACKER_URL}/tracker/media/{allowed.media_id}/stream"
     assert seen[0].headers["range"] == "bytes=0-3"
+
+
+def test_watch_page_uses_buffered_player_scripts():
+    """
+    Видео отдаётся плееру с буфером: адрес файла в data-src, скрипты плеера по порядку
+    """
+    allowed = grant(expires_at=datetime.now(UTC) + timedelta(hours=1))
+    token = WatchTokens(KEY).sign(allowed)
+    with watch_client([]) as client:
+        page = client.get(f"/watch/{token}").text
+
+    assert f'data-src="http://testserver/watch/{token}/file"' in page
+    versions = script_versions()
+    mp4box = page.index(
+        f'src="http://testserver/watch/assets/mp4box.all.min.js?v={versions["mp4box.all.min.js"]}"'
+    )
+    player = page.index(
+        f'src="http://testserver/watch/assets/watch-player.js?v={versions["watch-player.js"]}"'
+    )
+    assert mp4box < player
+    assert 'id="buffer-status"' in page
+
+
+def test_player_scripts_are_served_without_link():
+    """
+    Скрипты плеера отдаются как JavaScript без подписи, чужие имена — 404
+    """
+    seen: list[httpx.Request] = []
+    with watch_client(seen) as client:
+        player = client.get("/watch/assets/watch-player.js")
+        mp4box = client.get("/watch/assets/mp4box.all.min.js")
+        unknown = client.get("/watch/assets/secrets.env")
+        # Имя «file» не превращает адрес скрипта в запрос файла по ссылке
+        file_named = client.get("/watch/assets/file")
+        traversal = client.get("/watch/assets/..%2Fwatch.py")
+
+    assert player.status_code == 200 and "BufferedStream" in player.text
+    assert player.headers["content-type"].startswith("text/javascript")
+    assert player.headers["x-content-type-options"] == "nosniff"
+    assert "immutable" in player.headers["cache-control"]
+    assert mp4box.status_code == 200 and "MP4Box" in mp4box.text
+    assert unknown.status_code == 404
+    assert file_named.status_code == 404
+    assert traversal.status_code == 404
+    assert seen == []
 
 
 def test_watch_page_escapes_quotes_in_attributes():

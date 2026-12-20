@@ -56,7 +56,7 @@ export function PickImages({ label, onFiles, disabled }: PickImagesProps) {
   );
 }
 
-/** Скриншоты записи: миниатюры, по нажатию — во весь размер в новой вкладке */
+/** Скриншоты записи: миниатюры, по нажатию — просмотрщик поверх страницы с листанием */
 export function TaskImages({
   images,
   text,
@@ -66,11 +66,16 @@ export function TaskImages({
 }) {
   const remove = useRemoveTaskImage();
   if (images.length === 0) return null;
+  const slides = images.map((id, index) => ({
+    id,
+    src: taskImageSrc(id),
+    alt: `Скриншот ${index + 1}`,
+  }));
   return (
     <ul aria-label={`Скриншоты: ${text}`} className="mt-1.5 flex flex-wrap gap-1.5">
       {images.map((id, index) => (
         <li key={id} className="group/shot relative">
-          <ImageLink href={taskImageSrc(id)}>
+          <ImageLink href={taskImageSrc(id)} slides={slides} index={index}>
             <img
               src={taskImageSrc(id)}
               alt={`Скриншот ${index + 1}`}

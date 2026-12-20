@@ -21,17 +21,20 @@ export {
   type ControlProps,
 } from "./Field";
 export { DropHint, FileDropZone } from "./FileDropZone";
-export { ImageLink } from "./ImageLink";
+export { ImageLink, ZoomLink } from "./ImageLink";
+export { Lightbox, type LightboxSlide } from "./Lightbox";
 export { InlineNotice, StatePanel } from "./Notice";
 export { HeaderTabs, PageHeader, SectionHeader, type HeaderTab } from "./PageHeader";
 export { QuoteList, type QuoteDraft, type QuoteItem } from "./QuoteList";
 export { PageTitle } from "./PageTitle";
 export { SaveState } from "./SaveState";
 export { SearchInput } from "./SearchInput";
+export { Segmented } from "./Segmented";
 export { SectionIcon, type SectionLook } from "./SectionIcon";
 export { SidebarSection } from "./SidebarSection";
 export { Spinner } from "./Spinner";
 export { SuggestInput } from "./SuggestInput";
+export { TagRow, type TagCount } from "./TagRow";
 export {
   buttonClassName,
   FOCUS_RING,

@@ -12,6 +12,12 @@ import { useAddImages, useDeleteImage, useMakeCover } from "./hooks";
 export function Gallery({ work }: { readonly work: Work }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = work.images.find((image) => image.id === selectedId) ?? work.images[0];
+  const slides = work.images.map((image) => ({
+    id: image.id,
+    src: imageSrc(image.id),
+    alt: image.caption ?? work.title,
+    caption: image.caption,
+  }));
   const shown = (
     <ArtworkImage
       imageId={selected?.id ?? null}
@@ -23,8 +29,18 @@ export function Gallery({ work }: { readonly work: Work }) {
   return (
     <section aria-label="Изображения" className="flex flex-col gap-3">
       <figure className="rounded-xl border border-line bg-black/40 p-4">
-        {/* Изображение открывается отдельно во весь размер; пустая рамка — нет */}
-        {selected ? <ImageLink href={imageSrc(selected.id)}>{shown}</ImageLink> : shown}
+        {/* Изображение открывается в просмотрщике во весь размер; пустая рамка — нет */}
+        {selected ? (
+          <ImageLink
+            href={imageSrc(selected.id)}
+            slides={slides}
+            index={work.images.indexOf(selected)}
+          >
+            {shown}
+          </ImageLink>
+        ) : (
+          shown
+        )}
         {selected?.caption ? (
           <figcaption className="mt-2 text-center text-sm text-muted">
             {selected.caption}

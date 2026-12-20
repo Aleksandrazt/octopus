@@ -2,19 +2,17 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 
 import { IconButton } from "@/components/ui/Button";
-import { ImageLink } from "@/components/ui/ImageLink";
+import { ZoomLink } from "@/components/ui/ImageLink";
+import { Lightbox } from "@/components/ui/Lightbox";
 import { cn } from "@/lib/cn";
+import { wrapIndex } from "@/lib/wrapIndex";
 
 import type { Photo } from "./api";
 import { MediaPreview } from "./MediaPreview";
 import { TagLinks, VideoPlayer } from "./PhotoCard";
+import { photoSlides } from "./photoSlides";
 
 const ARROW_BUTTON = "absolute top-1/2 -translate-y-1/2 bg-black/55 text-white hover:bg-black/75";
-
-/** Сдвиг по кругу: с последнего слайда «вперёд» ведёт на первый */
-function wrap(index: number, length: number): number {
-  return (index + length) % length;
-}
 
 /**
  * Фото и видео записи по одному крупно, с подписью и тегами текущего слайда.
@@ -22,6 +20,8 @@ function wrap(index: number, length: number): number {
  */
 export function MediaCarousel({ media }: { readonly media: ReadonlyArray<Photo> }) {
   const [current, setCurrent] = useState(0);
+  // Просмотрщик листает ту же позицию, что и карусель: закрыли — карусель на том же фото
+  const [zoomed, setZoomed] = useState(false);
   // После удаления файла в редакторе индекс может оказаться за концом списка
   const index = Math.min(current, media.length - 1);
   const slide = media[index];
@@ -29,7 +29,7 @@ export function MediaCarousel({ media }: { readonly media: ReadonlyArray<Photo> 
     return null;
   }
   const many = media.length > 1;
-  const go = (step: number) => setCurrent(wrap(index + step, media.length));
+  const go = (step: number) => setCurrent(wrapIndex(index + step, media.length));
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
@@ -53,13 +53,13 @@ export function MediaCarousel({ media }: { readonly media: ReadonlyArray<Photo> 
             // key сбрасывает проигрыватель и признак «не воспроизводится» при смене слайда
             <VideoPlayer key={slide.id} photo={slide} className="max-h-[60vh]" />
           ) : (
-            <ImageLink href={slide.src}>
+            <ZoomLink href={slide.src} onOpen={() => setZoomed(true)}>
               <img
                 src={slide.src}
                 alt={slide.caption ?? "Фото"}
                 className="mx-auto max-h-[60vh] w-full object-contain"
               />
-            </ImageLink>
+            </ZoomLink>
           )}
           {many ? (
             <>
@@ -110,6 +110,12 @@ export function MediaCarousel({ media }: { readonly media: ReadonlyArray<Photo> 
           ))}
         </ul>
       ) : null}
+      <Lightbox
+        slides={photoSlides(media)}
+        index={zoomed ? index : null}
+        onIndexChange={setCurrent}
+        onClose={() => setZoomed(false)}
+      />
     </section>
   );
 }
