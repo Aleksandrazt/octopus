@@ -28,15 +28,18 @@ function keepOpen(event: Event) {
   event.preventDefault();
 }
 
-/** Раскрытый список внутри окна: поле с подсказками, выпадающее меню */
-const EXPANDED_POPUP = '[aria-expanded="true"]';
+/**
+ * Поле с раскрытым списком подсказок. Только оно: кнопка «Обзор…» и другие
+ * раскрывашки тоже помечены aria-expanded, но Esc сами не обрабатывают
+ */
+const EXPANDED_COMBOBOX = '[role="combobox"][aria-expanded="true"]';
 
 /**
- * Esc в раскрытом списке закрывает только список. Radix ловит Esc на документе
- * раньше самого поля, поэтому окно уступает ему здесь, а список закрывает поле
+ * Esc в раскрытом списке подсказок закрывает только список. Radix ловит Esc на
+ * документе раньше самого поля, поэтому окно уступает ему здесь, а список закрывает поле
  */
 function yieldEscapeToPopup(event: KeyboardEvent) {
-  if (event.target instanceof Element && event.target.closest(EXPANDED_POPUP)) {
+  if (event.target instanceof Element && event.target.matches(EXPANDED_COMBOBOX)) {
     event.preventDefault();
   }
 }

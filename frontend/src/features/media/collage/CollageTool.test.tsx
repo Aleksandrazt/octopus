@@ -37,6 +37,20 @@ async function openCollage(count = 3) {
 const drawnText = () =>
   canvas.calls2d.filter((call) => call.name === "fillText").map((call) => call.args[0]);
 
+/** Высота, на которой последний раз нарисован текст подписи */
+const captionY = (text: string) =>
+  canvas.calls2d.filter((call) => call.name === "fillText" && call.args[0] === text).at(-1)
+    ?.args[2] as number | undefined;
+
+/** Холст в пикселях макета 4:5: точка указателя совпадает с точкой коллажа */
+function surface() {
+  const element = screen.getByTestId("collage-surface");
+  vi.spyOn(element, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ x: 0, y: 0, width: 1080, height: 1350 }),
+  );
+  return element;
+}
+
 describe("коллаж", () => {
   it("открывается вкладкой раздела и раскладывает выбранные фото по сетке", async () => {
     const { user } = await openCollage(3);
@@ -87,6 +101,86 @@ describe("коллаж", () => {
     await user.click(screen.getByRole("radio", { name: "16:9" }));
     await waitFor(() => expect(canvas.calls2d.length).toBeGreaterThan(0));
     expect(drawnText()).not.toContain("Подпись");
+  });
+
+  it("двигает подпись мышью, и медленное перетаскивание отменяется одним шагом", async () => {
+    const { user } = await openCollage(2);
+    await user.click(screen.getByRole("radio", { name: "Подписи" }));
+    await user.click(screen.getByRole("button", { name: "Добавить подпись" }));
+    await waitFor(() => expect(captionY("Подпись")).toBeDefined());
+    const start = captionY("Подпись") as number;
+    const area = surface();
+
+    // Пауза посреди жеста дольше склейки правок ползунка не дробит шаг отмены
+    const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    fireEvent.pointerDown(area, { clientX: 540, clientY: start });
+    fireEvent.pointerMove(area, { clientX: 540, clientY: start - 300 });
+    now.mockReturnValue(15_000);
+    fireEvent.pointerMove(area, { clientX: 540, clientY: start - 700 });
+    fireEvent.pointerUp(area);
+    await waitFor(() => expect(captionY("Подпись")).toBeLessThan(start - 600));
+
+    await user.click(screen.getByRole("button", { name: "Отменить (Ctrl+Z)" }));
+    await waitFor(() => expect(captionY("Подпись")).toBeCloseTo(start, 0));
+    // Подпись осталась: отменилось только перетаскивание
+    expect(screen.getByLabelText("Текст подписи")).toHaveValue("Подпись");
+  });
+
+  it("выбирает ячейку на холсте и правит её фото в панели «Фото»", async () => {
+    const { user } = await openCollage(3);
+    const area = surface();
+    // Движение без нажатия ничего не меняет
+    fireEvent.pointerMove(area, { clientX: 300, clientY: 300 });
+
+    fireEvent.pointerDown(area, { clientX: 270, clientY: 340 });
+    fireEvent.pointerMove(area, { clientX: 320, clientY: 380 });
+    fireEvent.pointerCancel(area);
+    expect(await screen.findByText(/Ячейка 1: нажми на фото/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Увеличение"), { target: { value: "200" } });
+    expect(screen.getByText("200%")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Поменять с предыдущей ячейкой" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Поменять со следующей ячейкой" }));
+    expect(screen.getByText(/Ячейка 2: нажми на фото/)).toBeInTheDocument();
+    expect(screen.getByText("200%")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Освободить" }));
+    expect(screen.queryByLabelText("Увеличение")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Фото 3:/ }));
+    expect(screen.getByLabelText("Увеличение")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Убрать из подборки: Фото 1.jpg" }));
+    const photos = screen.getByRole("list", { name: "Подборка фото" });
+    expect(within(photos).getAllByRole("listitem")).toHaveLength(2);
+
+    // Щелчок мимо ячеек снимает выбор
+    fireEvent.pointerDown(area, { clientX: 2, clientY: 2 });
+    expect(await screen.findByText(/Нажми на ячейку коллажа/)).toBeInTheDocument();
+  });
+
+  it("подсказывает выбрать ячейку, когда свободных нет", async () => {
+    const { user } = await openCollage(4);
+    await user.click(screen.getByRole("radio", { name: "Фото" }));
+    await user.click(screen.getByRole("button", { name: /^Фото 1:/ }));
+    expect(await screen.findByText(/Свободных ячеек нет/)).toBeInTheDocument();
+  });
+
+  it("меняет рамку, скругление и фон, сохраняет PNG и сообщает, что копировать нельзя", async () => {
+    const { user } = await openCollage(2);
+    fireEvent.change(screen.getByLabelText("Рамка"), { target: { value: "30" } });
+    fireEvent.change(screen.getByLabelText("Скругление"), { target: { value: "20" } });
+    const colors = screen.getAllByRole("radio", { name: /^Фон: #/ });
+    await user.click(colors[2] as HTMLElement);
+    expect(colors[2]).toHaveAttribute("aria-checked", "true");
+
+    await user.click(screen.getByRole("radio", { name: "PNG" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(downloads[0]).toMatch(/\.png$/));
+
+    vi.stubGlobal("ClipboardItem", undefined);
+    await user.click(screen.getByRole("button", { name: "Копировать" }));
+    expect(await screen.findByText(/не умеет копировать картинки/)).toBeInTheDocument();
   });
 
   it("сообщает о файле, который не открылся", async () => {
