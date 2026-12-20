@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, ImagePlus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { buttonClassName, ImageLink } from "@/components/ui";
+import { buttonClassName, ImageLink, type LightboxSlide } from "@/components/ui";
 import { IconButton } from "@/components/ui/Button";
 import { CoverBadge, MakeCoverButton } from "@/components/ui/Cover";
 import { Input } from "@/components/ui/Field";
@@ -22,6 +22,12 @@ export function IllustrationsTab({ publication }: { readonly publication: Public
   const input = useRef<HTMLInputElement>(null);
   const add = useAddIllustrations(publication.id);
   const { illustrations } = publication;
+  const slides = illustrations.map((illustration, index) => ({
+    id: illustration.id,
+    src: illustrationSrc(illustration),
+    alt: illustration.caption ?? `Картинка ${index + 1}`,
+    caption: illustration.caption,
+  }));
   const addFiles = (files: ReadonlyArray<File>) => {
     const images = imagesOnly(files);
     if (images.length) {
@@ -67,6 +73,7 @@ export function IllustrationsTab({ publication }: { readonly publication: Public
                 publicationId={publication.id}
                 illustration={illustration}
                 index={index}
+                slides={slides}
                 previous={illustrations[index - 1]}
                 next={illustrations[index + 1]}
               />
@@ -86,6 +93,8 @@ interface IllustrationCardProps {
   readonly publicationId: string;
   readonly illustration: Illustration;
   readonly index: number;
+  /** Все картинки публикации для листания в просмотрщике */
+  readonly slides: ReadonlyArray<LightboxSlide>;
   readonly previous: Illustration | undefined;
   readonly next: Illustration | undefined;
 }
@@ -94,6 +103,7 @@ function IllustrationCard({
   publicationId,
   illustration,
   index,
+  slides,
   previous,
   next,
 }: IllustrationCardProps) {
@@ -116,7 +126,12 @@ function IllustrationCard({
       className="flex flex-col gap-1.5 rounded-xl border border-line bg-panel p-2"
     >
       <div className="relative">
-        <ImageLink href={illustrationSrc(illustration)} className="rounded-lg">
+        <ImageLink
+          href={illustrationSrc(illustration)}
+          slides={slides}
+          index={index}
+          className="rounded-lg"
+        >
           <img
             src={illustrationSrc(illustration)}
             alt={illustration.caption ?? name}

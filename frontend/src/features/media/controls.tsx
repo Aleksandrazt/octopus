@@ -6,6 +6,9 @@ import { cn } from "@/lib/cn";
 
 import { IMAGE_TYPES } from "./images";
 
+// Переключатель живёт в библиотеке интерфейса: им пользуются и другие разделы
+export { Segmented } from "@/components/ui/Segmented";
+
 /** Кнопка выбора файла с диска */
 export function OpenFileButton({
   onFiles,
@@ -49,47 +52,6 @@ export function Kbd({ children }: { readonly children: string }) {
     <kbd className="rounded border border-line bg-raised px-1.5 py-0.5 font-mono text-[11px] text-ink">
       {children}
     </kbd>
-  );
-}
-
-interface SegmentedProps<T extends string | number> {
-  readonly label: string;
-  readonly value: T;
-  readonly options: ReadonlyArray<{ readonly value: T; readonly label: string }>;
-  readonly onChange: (value: T) => void;
-  readonly className?: string;
-}
-
-/** Переключатель из нескольких вариантов */
-export function Segmented<T extends string | number>({
-  label,
-  value,
-  options,
-  onChange,
-  className,
-}: SegmentedProps<T>) {
-  return (
-    <div
-      role="radiogroup"
-      aria-label={label}
-      className={cn("inline-flex rounded-lg border border-line bg-canvas p-0.5", className)}
-    >
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={value === option.value}
-          onClick={() => onChange(option.value)}
-          className={cn(
-            "h-7 flex-1 rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
-            value === option.value ? "bg-raised text-ink shadow" : "text-muted hover:text-ink",
-          )}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
   );
 }
 

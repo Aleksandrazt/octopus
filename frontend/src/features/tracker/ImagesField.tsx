@@ -31,6 +31,12 @@ export function ImagesField({ item, pendingLabel, onAdd }: ImagesFieldProps) {
       onAdd(images);
     }
   };
+  const slides = (item?.images ?? []).map((image) => ({
+    id: image.id,
+    src: imageSrc(image),
+    alt: image.caption ?? item?.title ?? "Кадр",
+    caption: image.caption,
+  }));
   return (
     <FileDropZone pasteAnywhere dropLabel="Отпусти, чтобы добавить кадры" onFiles={addFiles}>
       <fieldset className="flex flex-col gap-2">
@@ -39,7 +45,12 @@ export function ImagesField({ item, pendingLabel, onAdd }: ImagesFieldProps) {
           <ul className="grid grid-cols-4 gap-2">
             {item.images.map((image, index) => (
               <li key={image.id} className="group relative aspect-video overflow-hidden rounded-md">
-                <ImageLink href={imageSrc(image)} className="size-full">
+                <ImageLink
+                  href={imageSrc(image)}
+                  slides={slides}
+                  index={index}
+                  className="size-full"
+                >
                   <img
                     src={imageSrc(image)}
                     alt={image.caption ?? item.title}

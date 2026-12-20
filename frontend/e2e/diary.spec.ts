@@ -49,7 +49,13 @@ test.describe("дневник", () => {
     await page.getByRole("link", { name: "#лыжи" }).click();
 
     await expect(page.getByRole("heading", { name: "#лыжи" })).toBeVisible();
+    // Фото открывается поверх страницы, а к дню ведёт кнопка в просмотрщике
     await page.getByRole("link", { name: /10 января 2026/ }).click();
+    const viewer = page.getByRole("dialog");
+    await expect(viewer).toBeVisible();
+    await expect(page).toHaveURL(/\/diary\/photos\//);
+    await viewer.getByRole("link", { name: /Перейти к дню · 10 января 2026/ }).click();
     await expect(page).toHaveURL(/\/diary\/day\/2026-01-10$/);
+    await expect(viewer).toHaveCount(0);
   });
 });

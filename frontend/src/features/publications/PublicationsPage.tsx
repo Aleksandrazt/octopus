@@ -9,6 +9,8 @@ import {
   IconButton,
   InlineNotice,
   SectionHeader,
+  Segmented,
+  TagRow,
 } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 import { WritingTabs } from "@/components/layout/WritingTabs";
@@ -49,8 +51,16 @@ import { publicationSource, SOURCE_LABELS } from "./sources";
 import { htmlToPlain } from "./text";
 
 const PREVIEW_LENGTH = 220;
-/** Сколько тегов показывать в отборе: частые первыми, остальные находятся по ссылкам в карточках */
-const TAG_FILTER_LIMIT = 30;
+/** Значение переключателя источника, когда отбора по источнику нет */
+const ALL_SOURCES = "all";
+const STATUS_OPTIONS = keysOf(LIST_TABS).map((key) => ({
+  value: key,
+  label: LIST_TABS[key].label,
+}));
+const SOURCE_OPTIONS: ReadonlyArray<{ value: SourceKind | typeof ALL_SOURCES; label: string }> = [
+  { value: ALL_SOURCES, label: "Все" },
+  ...SOURCE_KINDS.map((key) => ({ value: key, label: SOURCE_LABELS[key] })),
+];
 
 function isSourceKind(value: string | null): value is SourceKind {
   return value !== null && (SOURCE_KINDS as ReadonlyArray<string>).includes(value);
@@ -120,23 +130,21 @@ export function PublicationsPage() {
               </button>
             ))}
           </nav>
-          <nav aria-label="Статус" className="flex flex-wrap gap-1">
-            {keysOf(LIST_TABS).map((key) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={tab === key}
-                onClick={() => choose({ tab: key })}
-                className={cn(
-                  "inline-flex h-7 items-center rounded-full border border-line px-3 text-sm text-muted hover:text-ink",
-                  tab === key && "border-section-notes/70 bg-section-notes/15 text-ink",
-                )}
-              >
-                {LIST_TABS[key].label}
-              </button>
-            ))}
-          </nav>
-          <SourceFilter source={source} onChoose={(next) => choose({ source: next })} />
+          {/* Статус и источник — два компактных переключателя в одну строку */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Segmented
+              label="Статус"
+              value={tab}
+              options={STATUS_OPTIONS}
+              onChange={(next) => choose({ tab: next })}
+            />
+            <Segmented
+              label="Источник"
+              value={source ?? ALL_SOURCES}
+              options={SOURCE_OPTIONS}
+              onChange={(next) => choose({ source: next === ALL_SOURCES ? undefined : next })}
+            />
+          </div>
           <TagFilter tag={tag} onChoose={(next) => choose({ tag: next })} />
           <PublicationList
             tab={tab}
@@ -151,26 +159,12 @@ export function PublicationsPage() {
   );
 }
 
-/** Отбор по источнику: из трекера, из заметок или свои заготовки */
-function SourceFilter({
-  source,
-  onChoose,
-}: {
-  readonly source: SourceKind | undefined;
-  readonly onChoose: (source: SourceKind | undefined) => void;
-}) {
-  return (
-    <div role="group" aria-label="Источник" className="flex flex-wrap gap-1">
-      <Chip size="md" pressed={!source} onClick={() => onChoose(undefined)}>
-        Все источники
-      </Chip>
-      {SOURCE_KINDS.map((key) => (
-        <Chip key={key} size="md" pressed={source === key} onClick={() => onChoose(key)}>
-          {SOURCE_LABELS[key]}
-        </Chip>
-      ))}
-    </div>
-  );
+/** Текст пустого списка называет только те отборы, что выбраны */
+function emptyFilterText({ source, tag }: PublicationFilter): string {
+  if (source && tag) {
+    return `По выбранному источнику с тегом #${tag} публикаций нет.`;
+  }
+  return tag ? `С тегом #${tag} публикаций нет.` : "По выбранному источнику публикаций нет.";
 }
 
 /** Отбор по тегу; без тегов у публикаций строки нет */
@@ -182,24 +176,22 @@ function TagFilter({
   readonly onChoose: (tag: string | undefined) => void;
 }) {
   const { data: known = [] } = usePublicationTags();
-  const shown = known.slice(0, TAG_FILTER_LIMIT).map(({ name }) => name);
-  // Выбранный тег виден, даже если он редкий или его уже сняли со всех публикаций
-  const names = tag && !shown.includes(tag) ? [tag, ...shown] : shown;
-  if (!names.length) {
+  // Выбранный тег виден, даже если его уже сняли со всех публикаций
+  const tags = tag && !known.some(({ name }) => name === tag) ? [{ name: tag }, ...known] : known;
+  if (!tags.length) {
     return null;
   }
   return (
-    <div role="group" aria-label="Теги" className="flex flex-wrap gap-1">
-      {names.map((name) => (
-        <Chip
-          key={name}
-          pressed={tag === name}
-          onClick={() => onChoose(tag === name ? undefined : name)}
-        >
+    <TagRow
+      label="Теги"
+      tags={tags}
+      selected={tag}
+      renderTag={({ name }, selected) => (
+        <Chip pressed={selected} onClick={() => onChoose(selected ? undefined : name)}>
           #{name}
         </Chip>
-      ))}
-    </div>
+      )}
+    />
   );
 }
 
@@ -236,7 +228,7 @@ function PublicationList({
   if (!publications.length && filtered) {
     return (
       <EmptyState icon={Megaphone} action={<Button onClick={onResetFilter}>Сбросить отбор</Button>}>
-        По выбранному источнику и тегу публикаций нет.
+        {emptyFilterText(filter)}
       </EmptyState>
     );
   }
