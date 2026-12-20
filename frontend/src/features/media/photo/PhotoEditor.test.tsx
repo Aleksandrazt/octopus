@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mockEntry, mockPhoto, resetDiary } from "@/mocks/diary";
 import { imageFile, installCanvasStub, stubImageDecoding, type CanvasStub } from "@/test/media";
 import { renderApp } from "@/test/renderApp";
 
@@ -37,6 +38,25 @@ async function openPhoto(name = "Горы.jpg") {
 const slider = (name: string) => screen.getAllByLabelText(name)[0] as HTMLInputElement;
 
 describe("фоторедактор", () => {
+  it("открывает фото, уже загруженное в дневник", async () => {
+    resetDiary([
+      mockEntry({
+        entry_date: "2026-12-10",
+        photos: [mockPhoto({ content_type: "image/jpeg", caption: "Закат" })],
+      }),
+    ]);
+    const { user } = renderApp("/media/photo");
+
+    await user.click(await screen.findByRole("button", { name: "Из приложения" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Картинки из приложения" }));
+    await user.click(await dialog.findByRole("button", { name: "Закат" }));
+
+    expect(await screen.findByRole("radiogroup", { name: "Фильтры" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: "Картинки из приложения" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("показывает стартовый экран и сообщает о битом файле", async () => {
     const decode = stubImageDecoding();
     decode.mockRejectedValueOnce(new Error("bad"));

@@ -71,6 +71,12 @@ class EntryNotFoundError(LookupError):
     """
 
 
+class NotAPictureError(ValueError):
+    """
+    Обложкой дня выбрано видео: обложкой бывает только фото
+    """
+
+
 class TemplateNotFoundError(LookupError):
     """
     Шаблон особой записи не найден
@@ -137,7 +143,7 @@ class PhotoUpload:
 @dataclass(frozen=True, slots=True)
 class CalendarDayData:
     """
-    День с записями: их число, число фото и видео и обложка из первого фото
+    День с записями: их число, число фото и видео и обложка дня
     """
 
     entry_date: date
@@ -173,10 +179,11 @@ def calendar_days(
     entries: Sequence[EntryData], hidden_templates: Collection[UUID] = frozenset()
 ) -> list[CalendarDayData]:
     """
-    Сгруппировать записи по датам; обложка дня — первое фото дня, видео обложкой не бывает
+    Сгруппировать записи по датам; обложка дня — выбранное фото или первое фото дня
 
-    Фото записей скрытых типов, например фигура из замеров, обложкой не становятся,
-    но учитываются в числе фото дня.
+    Видео обложкой не бывает. Фото записей скрытых типов, например фигура из замеров,
+    сами обложкой не становятся, но учитываются в числе фото дня; выбранное вручную
+    фото остаётся обложкой при любом типе записи.
     """
     by_date: defaultdict[date, list[EntryData]] = defaultdict(list)
     for entry in entries:
@@ -192,13 +199,15 @@ def calendar_days(
             for photo in entry.photos
             if MediaKind.of(photo.content_type) is MediaKind.PHOTO
         ]
+        chosen = next((photo for photo in photos if photo.day_cover), None)
+        cover = chosen or next(iter(covers), None)
         days.append(
             CalendarDayData(
                 entry_date=entry_date,
                 entries=len(day_entries),
                 photos=len(photos),
                 videos=len(media) - len(photos),
-                cover_id=covers[0].id_ if covers else None,
+                cover_id=None if cover is None else cover.id_,
             )
         )
     return days
@@ -299,7 +308,8 @@ class DiaryService[Session](
 
         Значения полей, убранных из шаблона, остаются в записи, пока её не изменят.
         Если у типа записи есть шаблон заголовка, заголовок собирается заново при любой правке.
-        Перенести запись на день, который ещё не наступил, нельзя.
+        Перенести запись на день, который ещё не наступил, нельзя. При переносе на другой
+        день фото записи перестают быть обложкой: выбор относился к прежнему дню.
         """
         if isinstance(record.entry_date, date):
             check_entry_date(record.entry_date, self._latest_day())
@@ -317,6 +327,8 @@ class DiaryService[Session](
             if record.changes_values():
                 check_entry_values(rules, values)
             record = with_title(record, rules, changed.get("entry_date", entry.entry_date), values)
+            if changed.get("entry_date", entry.entry_date) != entry.entry_date:
+                await stores.photos.clear_day_cover(record_id)
             return await stores.entries.update(record_id, record) is not None
 
     @override
@@ -470,6 +482,24 @@ class DiaryService[Session](
         """
         async with self._stores() as stores:
             return await stores.photos.update(photo_id, record) is not None
+
+    async def make_day_cover(self, photo_id: UUID) -> bool:
+        """
+        Сделать фото обложкой дня его записи; повтор той же правки ничего не меняет
+
+        День блокируется, поэтому два одновременных выбора оставляют одну обложку.
+        """
+        async with self._stores() as stores:
+            photo = await stores.photos.get(photo_id)
+            if photo is None:
+                return False
+            if MediaKind.of(photo.content_type) is not MediaKind.PHOTO:
+                raise NotAPictureError("Обложкой дня может быть только фото")
+            day = await stores.entries.lock_day(photo.entry_id)
+            if day is None:
+                return False
+            await stores.photos.set_day_cover(day, photo_id)
+            return True
 
     async def delete_photo(self, photo_id: UUID) -> bool:
         """

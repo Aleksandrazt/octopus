@@ -1,5 +1,6 @@
 import { lazy } from "react";
 
+import { registerImageSource } from "./imageSources";
 import { registerSlotFill } from "./slotRegistry";
 
 /**
@@ -67,3 +68,32 @@ registerSlotFill(
   })),
   "exporter",
 );
+
+// Картинки разделов для фоторедактора и коллажа: модуль раздела грузится при первом выборе
+registerImageSource({
+  key: "diary",
+  label: "Дневник",
+  service: "diary",
+  load: async (signal) => (await import("@/features/diary/sharedImages")).recentDiaryImages(signal),
+});
+registerImageSource({
+  key: "museum",
+  label: "Музей",
+  service: "museum",
+  load: async (signal) =>
+    (await import("@/features/museum/sharedImages")).recentMuseumImages(signal),
+});
+registerImageSource({
+  key: "tracker",
+  label: "Трекер",
+  service: "tracker",
+  load: async (signal) =>
+    (await import("@/features/tracker/sharedImages")).recentTrackerImages(signal),
+});
+registerImageSource({
+  key: "publications",
+  label: "Публикации",
+  service: "publications",
+  load: async (signal) =>
+    (await import("@/features/publications/sharedImages")).recentPublicationImages(signal),
+});

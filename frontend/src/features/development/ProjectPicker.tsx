@@ -1,11 +1,12 @@
 import { FolderGit2, FolderSearch, FolderX, Plus } from "lucide-react";
 import type { ReactNode } from "react";
-import { Link, NavLink } from "react-router";
+import { Link, NavLink, useNavigate } from "react-router";
 
 import { InlineNotice, StatePanel } from "@/components/ui/Notice";
 import { buttonClassName } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
 
+import { DeleteProjectButton } from "./DeleteProjectButton";
 import { useProjects } from "./hooks";
 
 interface ProjectPickerProps {
@@ -21,6 +22,7 @@ interface ProjectPickerProps {
 export function ProjectPicker({ basePath, projectId, children, emptyHint }: ProjectPickerProps) {
   const projects = useProjects();
   const items = projects.data ?? [];
+  const navigate = useNavigate();
 
   /**
    * Панель открывается только для известного репозитория: ссылка могла остаться
@@ -70,24 +72,35 @@ export function ProjectPicker({ basePath, projectId, children, emptyHint }: Proj
           <InlineNotice className="m-1">{projects.error.message}</InlineNotice>
         ) : null}
         {items.map((project) => (
-          <NavLink
-            key={project.id}
-            to={`${basePath}/${project.id}`}
-            className={({ isActive }) =>
-              cn(
-                "flex items-start gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
-                isActive ? "bg-raised text-ink" : "text-muted hover:bg-raised/60 hover:text-ink",
-              )
-            }
-          >
-            <FolderGit2 className="mt-0.5 size-4 shrink-0 text-section-development" />
-            <span className="min-w-0">
-              <span className="block truncate">{project.name}</span>
-              <span className="block truncate font-mono text-xs text-faint">
-                {project.localPath}
+          <div key={project.id} className="group relative">
+            <NavLink
+              to={`${basePath}/${project.id}`}
+              className={({ isActive }) =>
+                cn(
+                  "flex items-start gap-2 rounded-md py-1.5 pr-8 pl-2 text-sm transition-colors",
+                  isActive ? "bg-raised text-ink" : "text-muted hover:bg-raised/60 hover:text-ink",
+                )
+              }
+            >
+              <FolderGit2 className="mt-0.5 size-4 shrink-0 text-section-development" />
+              <span className="min-w-0">
+                <span className="block truncate">{project.name}</span>
+                <span className="block truncate font-mono text-xs text-faint">
+                  {project.localPath}
+                </span>
               </span>
-            </span>
-          </NavLink>
+            </NavLink>
+            {/* На телефоне наведения нет, поэтому корзина видна всегда */}
+            <DeleteProjectButton
+              project={project}
+              size="sm"
+              className="absolute top-1.5 right-1.5 opacity-100 transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100"
+              onDeleted={() => {
+                // Со страницы удалённого репозитория возвращаемся к списку
+                if (project.id === projectId) void navigate(basePath, { replace: true });
+              }}
+            />
+          </div>
         ))}
       </nav>
       <div className={cn("min-w-0 flex-1 overflow-y-auto", !projectId && "hidden lg:block")}>

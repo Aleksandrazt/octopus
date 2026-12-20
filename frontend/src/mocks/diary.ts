@@ -14,6 +14,7 @@ export interface MockPhoto {
   caption: string | null;
   position: number;
   tags: string[];
+  day_cover: boolean;
   created_at: string;
   content_url: string;
   kind: "photo" | "video";
@@ -100,6 +101,7 @@ export function mockPhoto(fields: Partial<MockPhoto> = {}): MockPhoto {
     caption: null,
     position: 0,
     tags: [],
+    day_cover: false,
     created_at: new Date().toISOString(),
     content_url: `/diary/photos/${id}/content`,
     ...fields,
@@ -464,11 +466,13 @@ function calendar(year: number, month: number) {
     .map(([date, items]) => {
       const media = items.flatMap((entry) => entry.photos);
       const photos = media.filter((photo) => photo.kind === "photo");
-      // Как в Diary: фото скрытых из воспоминаний типов обложкой не становятся
-      const cover = items
-        .filter(memorable)
-        .flatMap((entry) => entry.photos)
-        .find((photo) => photo.kind === "photo");
+      // Как в Diary: выбранное фото, иначе первое; фото скрытых типов сами обложкой не становятся
+      const cover =
+        photos.find((photo) => photo.day_cover) ??
+        items
+          .filter(memorable)
+          .flatMap((entry) => entry.photos)
+          .find((photo) => photo.kind === "photo");
       return {
         entry_date: date,
         entries: items.length,
@@ -538,8 +542,13 @@ export const diaryHandlers = [
     if (!entry) {
       return notFound("Запись дневника не найдена");
     }
+    const before = entry.entry_date;
     Object.assign(entry, await request.json(), { updated_at: new Date().toISOString() });
     Object.assign(entry, withTitle(entry));
+    // Как в Diary: при переносе на другой день фото записи перестают быть обложкой
+    if (entry.entry_date !== before) {
+      entry.photos.forEach((photo) => (photo.day_cover = false));
+    }
     return ok();
   }),
   http.post(url("/entries/:id/photos"), async ({ params, request }) => {
@@ -601,6 +610,17 @@ export const diaryHandlers = [
     if (position !== undefined) {
       found.entry.photos = placed(found.entry.photos, found.photo, position);
     }
+    return ok();
+  }),
+  http.put(url("/photos/:id/day-cover"), ({ params }) => {
+    const found = findPhoto(String(params.id));
+    if (!found) {
+      return notFound("Фотография не найдена");
+    }
+    diaryEntries()
+      .filter((entry) => entry.entry_date === found.entry.entry_date)
+      .flatMap((entry) => entry.photos)
+      .forEach((photo) => (photo.day_cover = photo === found.photo));
     return ok();
   }),
   http.delete(url("/photos/:id"), ({ params }) => {

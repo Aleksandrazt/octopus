@@ -7,6 +7,7 @@ import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
 import { errorText } from "@/lib/errors";
 import { imagesOnly } from "@/lib/files";
 
+import { AppImagesButton } from "../AppImagesButton";
 import { OpenFileButton } from "../controls";
 import { handOff } from "../handoff";
 import { decodeImage, IMAGE_TYPES, type Picture } from "../images";
@@ -83,7 +84,10 @@ export function PhotoTool() {
           </p>
         </div>
         <div className="flex flex-col items-center gap-2">
-          <OpenFileButton onFiles={onFiles} label="Открыть фото" variant="primary" />
+          <div className="flex flex-wrap justify-center gap-2">
+            <OpenFileButton onFiles={onFiles} label="Открыть фото" variant="primary" />
+            <AppImagesButton onFiles={onFiles} />
+          </div>
           <DropHint />
         </div>
         <ul className="mt-4 grid w-full gap-3 text-left text-sm sm:grid-cols-3">

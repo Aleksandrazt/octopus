@@ -333,6 +333,14 @@ export function useMakePhotoCover() {
   });
 }
 
+/** Обложка дня в календаре: выбранное фото любой записи дня */
+export function useMakeDayCover() {
+  return useSectionMutation((id: string) => diaryApi.makeDayCover(id), {
+    invalidate: DIARY_CHANGED,
+    success: "Обложка дня выбрана",
+  });
+}
+
 export function useDeletePhoto() {
   return useSectionMutation((id: string) => diaryApi.deletePhoto(id), {
     invalidate: DIARY_CHANGED,

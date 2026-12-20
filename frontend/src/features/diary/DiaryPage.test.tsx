@@ -17,6 +17,8 @@ import { apiUrl } from "@/mocks/url";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
 
+import { diaryApi } from "./api";
+
 const TODAY = "2026-12-15";
 
 const sea = mockPhoto({ caption: "Закат", tags: ["море", "отпуск"] });
@@ -443,6 +445,54 @@ describe("день дневника", () => {
 
     expect(await screen.findByText("«trip.mp4» больше 500 МБ")).toBeInTheDocument();
     expect(uploads).toBe(0);
+  });
+
+  it("выбирает обложку дня из фото любой записи и показывает её в календаре", async () => {
+    const lake = mockPhoto({ caption: "Озеро" });
+    const clip = mockPhoto({ content_type: "video/mp4", caption: "Ролик", position: 1 });
+    const forest = mockPhoto({ caption: "Лес" });
+    resetDiary([
+      mockEntry({
+        entry_date: TODAY,
+        title: "Утро",
+        photos: [lake, clip],
+        created_at: "2026-12-15T08:00:00Z",
+      }),
+      mockEntry({
+        entry_date: TODAY,
+        title: "Вечер",
+        photos: [forest],
+        created_at: "2026-12-15T20:00:00Z",
+      }),
+    ]);
+    const { user } = renderApp(`/diary/day/${TODAY}`);
+
+    await user.click(await screen.findByRole("button", { name: "Обложка дня" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Обложка дня" }));
+    // Видео обложкой не бывает, а пока ничего не выбрано, обложка — первое фото дня
+    expect(dialog.getAllByRole("listitem")).toHaveLength(2);
+    expect(dialog.getByRole("button", { name: "Озеро — обложка дня" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await user.click(dialog.getByRole("button", { name: "Сделать обложкой: Лес" }));
+
+    expect(await screen.findByText("Обложка дня выбрана")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Обложка дня" })).not.toBeInTheDocument(),
+    );
+    const covers = diaryEntries().flatMap((entry) => entry.photos.filter((p) => p.day_cover));
+    expect(covers.map((photo) => photo.caption)).toEqual(["Лес"]);
+    const calendar = await diaryApi.calendar(2026, 12);
+    expect(calendar.find((day) => day.date === TODAY)?.coverSrc).toContain(forest.id_);
+  });
+
+  it("не предлагает выбирать обложку дня, если фото в дне одно", async () => {
+    resetDiary([mockEntry({ entry_date: TODAY, title: "Поход", photos: [mockPhoto()] })]);
+    renderApp(`/diary/day/${TODAY}`);
+
+    expect(await screen.findByRole("article", { name: "Поход" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Обложка дня" })).not.toBeInTheDocument();
   });
 
   it("делает выбранное фото обложкой записи, а видео обложкой не предлагает", async () => {

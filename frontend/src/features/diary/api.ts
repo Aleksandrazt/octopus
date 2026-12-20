@@ -16,14 +16,17 @@ const photoSchema = z
     caption: z.string().nullable(),
     position: z.number().int(),
     tags: z.array(z.string()),
+    /** Фото выбрано обложкой дня в календаре */
+    day_cover: z.boolean().default(false),
     created_at: z.iso.datetime({ offset: true }),
     content_url: z.string(),
     kind: z.enum(["photo", "video"]),
   })
-  .transform(({ id_, content_type, content_url, created_at, ...rest }) => ({
+  .transform(({ id_, content_type, content_url, created_at, day_cover, ...rest }) => ({
     ...rest,
     id: id_,
     contentType: content_type,
+    dayCover: day_cover,
     src: photoSrc(content_url),
     createdAt: new Date(created_at),
   }));
@@ -275,6 +278,12 @@ class DiaryApi extends CrudClient<Entry, DatedEntryDraft> {
     return [...page.items];
   }
 
+  /** Последние записи, новые первыми: из их фото выбирают картинки другие разделы */
+  async recent(signal?: AbortSignal): Promise<Entry[]> {
+    const page = await this.page({ direction: "desc", limit: MAX_PAGE_SIZE }, signal);
+    return [...page.items];
+  }
+
   /** Все записи по шаблону от старых к новым: личный дневник читается целиком постранично */
   async templateEntries(templateId: string, signal?: AbortSignal): Promise<Entry[]> {
     const entries: Entry[] = [];
@@ -331,6 +340,11 @@ class DiaryApi extends CrudClient<Entry, DatedEntryDraft> {
 
   updatePhoto(id: string, changes: PhotoChanges): Promise<void> {
     return this.client.patch(`/diary/photos/${id}`, operationStatusSchema, { body: changes });
+  }
+
+  /** Сделать фото обложкой его дня в календаре вместо первого фото дня */
+  makeDayCover(id: string): Promise<void> {
+    return this.client.put(`/diary/photos/${id}/day-cover`, operationStatusSchema);
   }
 
   deletePhoto(id: string): Promise<void> {

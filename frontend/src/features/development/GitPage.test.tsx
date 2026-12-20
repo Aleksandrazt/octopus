@@ -43,6 +43,23 @@ describe("Git репозитория", () => {
     expect(workerCalls).toHaveLength(0);
   });
 
+  it("удаляет открытый репозиторий прямо из списка и возвращает к выбору", async () => {
+    const other = mockProject({ name: "web", local_path: "F:\\Code\\web" });
+    resetDevelopment({ projects: [project, other] });
+    const { user, router } = renderApp(`/development/git/${project.id_}`);
+
+    const list = within(await screen.findByRole("navigation", { name: "Репозитории" }));
+    await user.click(await list.findByRole("button", { name: "Удалить api" }));
+    const confirm = within(await screen.findByRole("alertdialog"));
+    expect(confirm.getByText("«api»")).toBeInTheDocument();
+    await user.click(confirm.getByRole("button", { name: "Удалить" }));
+
+    expect(await screen.findByText("Репозиторий удалён из приложения")).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/development/git"));
+    expect(list.queryByRole("link", { name: /api/u })).not.toBeInTheDocument();
+    expect(list.getByRole("link", { name: /web/u })).toBeInTheDocument();
+  });
+
   it("показывает ветку, upstream и расхождение, отправляет ветку после подтверждения", async () => {
     const { repo, user } = setup();
     const sync = await region("Синхронизация");

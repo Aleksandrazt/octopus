@@ -172,8 +172,8 @@ def test_calendar_days_group_entries_and_pick_cover():
     """
     Сгруппировать записи по дням, посчитать фото и видео и взять обложкой первое фото
     """
-    photo = SimpleNamespace(id_=uuid4(), content_type="image/png")
-    video = SimpleNamespace(id_=uuid4(), content_type="video/mp4")
+    photo = SimpleNamespace(id_=uuid4(), content_type="image/png", day_cover=False)
+    video = SimpleNamespace(id_=uuid4(), content_type="video/mp4", day_cover=False)
     day = date(2026, 3, 8)
     entries = [
         SimpleNamespace(entry_date=day, template_id=None, photos=[]),
@@ -196,8 +196,8 @@ def test_calendar_cover_skips_hidden_templates():
     Не брать обложкой фото записи скрытого типа, но считать его среди фото дня
     """
     body, plain = uuid4(), uuid4()
-    figure = SimpleNamespace(id_=uuid4(), content_type="image/png")
-    walk = SimpleNamespace(id_=uuid4(), content_type="image/jpeg")
+    figure = SimpleNamespace(id_=uuid4(), content_type="image/png", day_cover=False)
+    walk = SimpleNamespace(id_=uuid4(), content_type="image/jpeg", day_cover=False)
     day = date(2026, 3, 8)
     only_body = [SimpleNamespace(entry_date=day, template_id=body, photos=[figure])]
     [hidden_day] = calendar_days(only_body, {body})
@@ -205,6 +205,22 @@ def test_calendar_cover_skips_hidden_templates():
     both = [*only_body, SimpleNamespace(entry_date=day, template_id=plain, photos=[walk])]
     [mixed_day] = calendar_days(both, {body})
     assert (mixed_day.photos, mixed_day.cover_id) == (2, walk.id_)
+
+
+def test_calendar_cover_prefers_chosen_photo():
+    """
+    Взять обложкой дня выбранное фото из любой записи дня, даже скрытого типа
+    """
+    hidden = uuid4()
+    first = SimpleNamespace(id_=uuid4(), content_type="image/png", day_cover=False)
+    chosen = SimpleNamespace(id_=uuid4(), content_type="image/png", day_cover=True)
+    day = date(2026, 3, 8)
+    entries = [
+        SimpleNamespace(entry_date=day, template_id=None, photos=[first]),
+        SimpleNamespace(entry_date=day, template_id=hidden, photos=[chosen]),
+    ]
+    [cover_day] = calendar_days(entries, {hidden})
+    assert cover_day.cover_id == chosen.id_
 
 
 def test_photo_tags_are_normalized():
@@ -714,6 +730,80 @@ async def test_diary_calendar_month(client):
         ]
         invalid = await client.get("/diary/calendar", params={"year": 2041, "month": 13})
         assert invalid.status_code == 422
+    finally:
+        await client.post("/diary/entries/bulk-delete", json=ids)
+
+
+@pytest.mark.anyio
+async def test_diary_day_cover_is_chosen_across_entries(client):
+    """
+    Сделать обложкой дня фото второй записи; прежний выбор снимается, видео не подходит
+    """
+    ids = await create_entries(client, "2041-04-05", "2041-04-05", "2041-04-06")
+    try:
+        first = await client.post(f"/diary/entries/{ids[0]}/photos", files={"file": ("a", PNG)})
+        second = await client.post(f"/diary/entries/{ids[1]}/photos", files={"file": ("b", JPEG)})
+        other_day = await client.post(f"/diary/entries/{ids[2]}/photos", files={"file": ("c", PNG)})
+        video = await client.post(f"/diary/entries/{ids[1]}/photos", files={"file": ("v", MP4)})
+        first_id, second_id = first.json()["id"], second.json()["id"]
+
+        async def covers() -> dict[str, str | None]:
+            month = await client.get("/diary/calendar", params={"year": 2041, "month": 4})
+            return {day["entry_date"]: day["cover_url"] for day in month.json()}
+
+        assert (await covers())["2041-04-05"] == f"/diary/photos/{first_id}/content"
+        for _ in range(2):
+            chosen = await client.put(f"/diary/photos/{second_id}/day-cover")
+            assert chosen.status_code == 200
+        assert (await covers())["2041-04-05"] == f"/diary/photos/{second_id}/content"
+        entry = (await client.get(f"/diary/entries/{ids[1]}")).json()
+        assert [photo["day_cover"] for photo in entry["photos"]] == [True, False]
+
+        assert (await client.put(f"/diary/photos/{first_id}/day-cover")).status_code == 200
+        day_covers = await covers()
+        assert day_covers["2041-04-05"] == f"/diary/photos/{first_id}/content"
+        # Выбор в одном дне не трогает обложку соседнего
+        assert day_covers["2041-04-06"] == f"/diary/photos/{other_day.json()['id']}/content"
+
+        refused = await client.put(f"/diary/photos/{video.json()['id']}/day-cover")
+        assert refused.status_code == 422
+        missing = await client.put(f"/diary/photos/{uuid4()}/day-cover")
+        assert missing.status_code == 404
+
+        # Удалённая обложка уступает место первому оставшемуся фото дня
+        assert (await client.delete(f"/diary/photos/{first_id}")).status_code == 200
+        assert (await covers())["2041-04-05"] == f"/diary/photos/{second_id}/content"
+    finally:
+        await client.post("/diary/entries/bulk-delete", json=ids)
+
+
+@pytest.mark.anyio
+async def test_diary_moved_entry_does_not_take_day_cover(client):
+    """
+    Перенести запись с выбранной обложкой: новый день сохраняет свою обложку, а прежний
+    снова показывает первое фото
+    """
+    ids = await create_entries(client, "2041-05-01", "2041-05-01", "2041-05-02")
+    try:
+        first = await client.post(f"/diary/entries/{ids[0]}/photos", files={"file": ("a", PNG)})
+        moved = await client.post(f"/diary/entries/{ids[1]}/photos", files={"file": ("b", JPEG)})
+        target = await client.post(f"/diary/entries/{ids[2]}/photos", files={"file": ("c", PNG)})
+        moved_id = moved.json()["id"]
+        assert (await client.put(f"/diary/photos/{moved_id}/day-cover")).status_code == 200
+        target_id = target.json()["id"]
+        assert (await client.put(f"/diary/photos/{target_id}/day-cover")).status_code == 200
+
+        patched = await client.patch(f"/diary/entries/{ids[1]}", json={"entry_date": "2041-05-02"})
+        assert patched.status_code == 200
+
+        month = await client.get("/diary/calendar", params={"year": 2041, "month": 5})
+        covers = {day["entry_date"]: day["cover_url"] for day in month.json()}
+        assert covers == {
+            "2041-05-01": f"/diary/photos/{first.json()['id']}/content",
+            "2041-05-02": f"/diary/photos/{target_id}/content",
+        }
+        entry = (await client.get(f"/diary/entries/{ids[1]}")).json()
+        assert [photo["day_cover"] for photo in entry["photos"]] == [False]
     finally:
         await client.post("/diary/entries/bulk-delete", json=ids)
 
