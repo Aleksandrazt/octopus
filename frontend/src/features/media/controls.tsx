@@ -12,11 +12,14 @@ export function OpenFileButton({
   label = "Открыть файл",
   accept = IMAGE_TYPES.join(","),
   variant = "secondary",
+  multiple = false,
 }: {
   readonly onFiles: (files: File[]) => void;
   readonly label?: string;
   readonly accept?: string;
   readonly variant?: "primary" | "secondary";
+  /** Можно выбрать сразу несколько файлов */
+  readonly multiple?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -29,6 +32,7 @@ export function OpenFileButton({
         ref={input}
         type="file"
         accept={accept}
+        multiple={multiple}
         hidden
         aria-label={label}
         onChange={(event) => {

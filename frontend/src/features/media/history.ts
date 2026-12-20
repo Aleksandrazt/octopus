@@ -6,6 +6,12 @@ export const HISTORY_LIMIT = 100;
 /** Изменения одного ползунка подряд быстрее этого склеиваются в один шаг отмены */
 export const COALESCE_MS = 700;
 
+/**
+ * Как склеивать правки с одним ключом: серия ползунка — пока правки идут чаще
+ * COALESCE_MS, жест перетаскивания — всегда, от нажатия до отпускания
+ */
+export type CoalesceMode = "series" | "gesture";
+
 export interface History<T> {
   readonly past: ReadonlyArray<T>;
   readonly present: T;
@@ -20,19 +26,21 @@ export function createHistory<T>(present: T): History<T> {
 }
 
 /**
- * Новое состояние. Правки с одинаковым ключом подряд (ход ползунка) заменяют
- * текущее состояние и не плодят шаги отмены
+ * Новое состояние. Правки с одинаковым ключом подряд (ход ползунка, перетаскивание)
+ * заменяют текущее состояние и не плодят шаги отмены
  */
 export function pushHistory<T>(
   history: History<T>,
   next: T,
   key: string | null = null,
   now = Date.now(),
+  mode: CoalesceMode = "series",
 ): History<T> {
   if (Object.is(next, history.present)) {
     return history;
   }
-  const coalesce = key !== null && key === history.lastKey && now - history.lastAt < COALESCE_MS;
+  const sameKey = key !== null && key === history.lastKey;
+  const coalesce = sameKey && (mode === "gesture" || now - history.lastAt < COALESCE_MS);
   const past = coalesce ? history.past : [...history.past, history.present].slice(-HISTORY_LIMIT);
   return { past, present: next, future: [], lastKey: key, lastAt: now };
 }
@@ -74,9 +82,9 @@ function isUpdater<T>(next: T | ((current: T) => T)): next is (current: T) => T 
 export function useHistory<T>(initial: T) {
   const [history, setHistory] = useState(() => createHistory(initial));
   const push = useCallback(
-    (next: T | ((current: T) => T), key: string | null = null) =>
+    (next: T | ((current: T) => T), key: string | null = null, mode?: CoalesceMode) =>
       setHistory((current) =>
-        pushHistory(current, isUpdater(next) ? next(current.present) : next, key),
+        pushHistory(current, isUpdater(next) ? next(current.present) : next, key, Date.now(), mode),
       ),
     [],
   );

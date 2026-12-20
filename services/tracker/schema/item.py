@@ -324,6 +324,14 @@ class TrackerFeatures(BaseModel):
     publications: bool
 
 
+class CreatorsQuery(BaseModel):
+    """
+    Параметры списка авторов для подсказок: виды позиций
+    """
+
+    kind: list[TitleKind] | None = None
+
+
 class TopCreatorsQuery(BaseModel):
     """
     Параметры топа авторов: виды позиций, порог байесовского среднего и размер топа

@@ -97,6 +97,21 @@ class ItemRepository(Repository[TrackedItem, UUID, CreateItem, UpdateItem, ItemF
             for creator, count, average in await self._session.execute(statement)
         ]
 
+    async def creators(self, kinds: Collection[TitleKind] | None) -> list[str]:
+        """
+        Собрать всех авторов: сначала те, у кого больше позиций, затем по алфавиту
+        """
+        count = func.count()
+        statement = (
+            select(self.table.creator)
+            .where(self.table.creator.is_not(None))
+            .group_by(self.table.creator)
+            .order_by(count.desc(), func.lower(self.table.creator))
+        )
+        if kinds:
+            statement = statement.where(self.table.kind.in_(kinds))
+        return list(await self._session.scalars(statement))
+
     async def set_diary_entry(self, item_id: UUID, entry_id: UUID | None) -> None:
         """
         Запомнить запись дневника, не трогая время изменения позиции

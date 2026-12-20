@@ -82,6 +82,7 @@ from services.tracker.schema.item import (
     Caption,
     CreateItem,
     CreateQuote,
+    CreatorsQuery,
     ForgottenDiaryEntries,
     ForgottenPublications,
     ImportResult,
@@ -237,6 +238,16 @@ images = APIRouter(prefix="/tracker/images", tags=[TAG])
 media = APIRouter(prefix="/tracker/media", tags=[TAG])
 quotes = APIRouter(prefix="/tracker/quotes", tags=[TAG])
 overview = APIRouter(prefix="/tracker", tags=[TAG])
+
+
+@overview.get("/creators")
+async def creators_list(
+    query: Annotated[CreatorsQuery, Query()], service: TrackerDependency
+) -> list[str]:
+    """
+    Получить всех авторов для подсказок при вводе
+    """
+    return await service.creators(query)
 
 
 @overview.get("/creators/top")

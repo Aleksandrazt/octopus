@@ -55,6 +55,21 @@ export function lockedReason(
     : undefined;
 }
 
+/**
+ * Обложка записи — первое фото, видео ею не становится: так её выбирают воспоминания
+ * и календарь. undefined — выбирать не из чего, true — это фото и есть обложка
+ */
+export function coverChoice(
+  photos: ReadonlyArray<Entry["photos"][number]>,
+  photo: Entry["photos"][number],
+): boolean | undefined {
+  const pictures = photos.filter(({ kind }) => kind === "photo");
+  if (photo.kind !== "photo" || pictures.length < 2) {
+    return undefined;
+  }
+  return pictures[0] === photo;
+}
+
 export interface EntryFields {
   readonly title: string;
   readonly text: string;

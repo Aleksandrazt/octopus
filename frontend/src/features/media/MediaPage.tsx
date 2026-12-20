@@ -2,6 +2,7 @@ import {
   Camera,
   FolderCheck,
   FolderInput,
+  LayoutGrid,
   SlidersHorizontal,
   Video,
   type LucideIcon,
@@ -14,12 +15,13 @@ import { Button, HeaderTabs, IconButton, SectionHeader } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 import { errorText } from "@/lib/errors";
 
+import { CollageTool } from "./collage/CollageTool";
 import { saveFolder, useSaveFolder } from "./output";
 import { PhotoTool } from "./photo/PhotoTool";
 import { RecorderTool } from "./recorder/RecorderTool";
 import { ScreenshotTool } from "./screenshot/ScreenshotTool";
 
-const TOOL_IDS = ["screenshot", "recorder", "photo"] as const;
+const TOOL_IDS = ["screenshot", "recorder", "photo", "collage"] as const;
 type ToolId = (typeof TOOL_IDS)[number];
 
 interface MediaTool {
@@ -33,13 +35,14 @@ const TOOLS: Readonly<Record<ToolId, MediaTool>> = {
   screenshot: { title: "Скриншот", icon: Camera, component: ScreenshotTool },
   recorder: { title: "Запись экрана", icon: Video, component: RecorderTool },
   photo: { title: "Фоторедактор", icon: SlidersHorizontal, component: PhotoTool },
+  collage: { title: "Коллаж", icon: LayoutGrid, component: CollageTool },
 };
 
 function isToolId(value: string | undefined): value is ToolId {
   return TOOL_IDS.some((id) => id === value);
 }
 
-/** Раздел «Фото и видео»: скриншоты с пометками, запись экрана и фоторедактор */
+/** Раздел «Фото и видео»: скриншоты с пометками, запись экрана, фоторедактор и коллажи */
 export function MediaPage() {
   const { tool: toolParam } = useParams();
   const tool: ToolId = isToolId(toolParam) ? toolParam : "screenshot";

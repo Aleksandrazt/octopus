@@ -12,6 +12,7 @@ import {
   CardSection,
   ChoiceSelect,
   Chip,
+  Dialog,
   EmptyState,
   HeaderTabs,
   ImageLink,
@@ -35,6 +36,31 @@ function ControlledSearch({ clearable }: { readonly clearable?: boolean }) {
     <SearchInput value={value} onValueChange={setValue} aria-label="Поиск" clearable={clearable} />
   );
 }
+
+/** Окно с раскрывашкой, как кнопка «Обзор…» в окне проекта */
+function DialogWithDisclosure() {
+  const [open, setOpen] = useState(true);
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen} title="Проект">
+      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        Обзор…
+      </button>
+    </Dialog>
+  );
+}
+
+describe("Dialog", () => {
+  it("закрывается по Esc, даже когда фокус на раскрытой кнопке", async () => {
+    const user = userEvent.setup();
+    render(<DialogWithDisclosure />);
+    await user.click(screen.getByRole("button", { name: "Обзор…" }));
+    expect(screen.getByRole("button", { name: "Обзор…" })).toHaveAttribute("aria-expanded", "true");
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Проект" })).not.toBeInTheDocument();
+  });
+});
 
 describe("SearchInput", () => {
   it("передаёт введённый текст и очищает его крестиком", async () => {

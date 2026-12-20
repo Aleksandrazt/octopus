@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 
 import { buttonClassName, ImageLink } from "@/components/ui";
 import { IconButton } from "@/components/ui/Button";
+import { CoverBadge, MakeCoverButton } from "@/components/ui/Cover";
 import { Input } from "@/components/ui/Field";
 import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
 import { imagesOnly } from "@/lib/files";
@@ -114,14 +115,17 @@ function IllustrationCard({
       aria-label={name}
       className="flex flex-col gap-1.5 rounded-xl border border-line bg-panel p-2"
     >
-      <ImageLink href={illustrationSrc(illustration)} className="rounded-lg">
-        <img
-          src={illustrationSrc(illustration)}
-          alt={illustration.caption ?? name}
-          className="aspect-video w-full rounded-lg bg-raised object-cover"
-          loading="lazy"
-        />
-      </ImageLink>
+      <div className="relative">
+        <ImageLink href={illustrationSrc(illustration)} className="rounded-lg">
+          <img
+            src={illustrationSrc(illustration)}
+            alt={illustration.caption ?? name}
+            className="aspect-video w-full rounded-lg bg-raised object-cover"
+            loading="lazy"
+          />
+        </ImageLink>
+        {index === 0 && next ? <CoverBadge /> : null}
+      </div>
       <Input
         aria-label={`Подпись: ${name}`}
         placeholder="Подпись"
@@ -130,6 +134,14 @@ function IllustrationCard({
         onBlur={saveCaption}
       />
       <div className="flex items-center justify-end">
+        {index === 0 ? null : (
+          <MakeCoverButton
+            size="md"
+            overlay={false}
+            disabled={update.isPending}
+            onClick={() => update.mutate({ id: illustration.id, position: 0 })}
+          />
+        )}
         <IconButton
           label={`Раньше: ${name}`}
           disabled={!previous || swap.isPending}

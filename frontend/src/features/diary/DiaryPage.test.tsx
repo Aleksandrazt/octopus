@@ -255,7 +255,7 @@ describe("день дневника", () => {
     expect(diaryEntries()).toHaveLength(before);
   });
 
-  it("создаёт запись из одних фото, а уход со страницы черновик не сохраняет", async () => {
+  it("создаёт запись из одних фото и оставляет её в редакторе, а уход со страницы черновик не сохраняет", async () => {
     const { user } = renderApp("/diary/day/2026-12-02");
 
     await user.click(await screen.findByRole("button", { name: "Новая запись" }));
@@ -276,7 +276,12 @@ describe("день дневника", () => {
     await waitFor(() =>
       expect(screen.queryByRole("article", { name: "Новая запись" })).not.toBeInTheDocument(),
     );
-    expect(await screen.findByRole("region", { name: "Фото и видео записи" })).toBeInTheDocument();
+    // Первое фото сохраняет запись, но не закрывает правку: можно дописать текст и добавить ещё
+    expect(
+      await screen.findByRole("button", { name: "Закончить редактирование" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Файлы фото и видео")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Фото и видео записи" })).toBeInTheDocument();
   });
 
   it("не сохраняет второй раз файл, который уже есть в этом дне", async () => {
@@ -438,6 +443,33 @@ describe("день дневника", () => {
 
     expect(await screen.findByText("«trip.mp4» больше 500 МБ")).toBeInTheDocument();
     expect(uploads).toBe(0);
+  });
+
+  it("делает выбранное фото обложкой записи, а видео обложкой не предлагает", async () => {
+    const lake = mockPhoto({ caption: "Озеро", position: 0 });
+    const clip = mockPhoto({ content_type: "video/mp4", caption: "Ролик", position: 1 });
+    const forest = mockPhoto({ caption: "Лес", position: 2 });
+    resetDiary([mockEntry({ entry_date: TODAY, title: "Поход", photos: [lake, clip, forest] })]);
+    const { user } = renderApp(`/diary/day/${TODAY}`);
+
+    await openEditor(user);
+    const media = within(await screen.findByRole("list", { name: "Фото и видео записи" }));
+    const [lakeCard, clipCard, forestCard] = media.getAllByRole("listitem") as HTMLElement[];
+    expect(within(lakeCard as HTMLElement).getByText("Обложка")).toBeInTheDocument();
+    expect(
+      within(clipCard as HTMLElement).queryByRole("button", { name: "Сделать обложкой" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      within(forestCard as HTMLElement).getByRole("button", { name: "Сделать обложкой" }),
+    );
+    await waitFor(() =>
+      expect(diaryEntries()[0]?.photos.map((photo) => photo.caption)).toEqual([
+        "Лес",
+        "Озеро",
+        "Ролик",
+      ]),
+    );
   });
 
   it("проигрывает видео, а если браузер не умеет — предлагает скачать", async () => {
@@ -1160,6 +1192,8 @@ describe("типы записей", () => {
       template_id: DANCE.id_,
       values: { music: "Paparazzi" },
     });
+    // Запись с первым файлом остаётся в редакторе: заголовок видно после выхода к просмотру
+    await user.click(await screen.findByRole("button", { name: "Закончить редактирование" }));
     const card = await screen.findByRole("article", { name: "Paparazzi" });
     expect(within(card).getByRole("heading", { name: "Paparazzi" })).toBeInTheDocument();
     // Песня уже в заголовке и не повторяется в значениях

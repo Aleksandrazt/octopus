@@ -40,6 +40,7 @@ const trackerKeys = {
   similar: (kinds: ReadonlyArray<TitleKind>, title: string) =>
     [...trackerKeys.all, "similar", kinds, title] as const,
   top: (kinds: ReadonlyArray<TitleKind>) => [...trackerKeys.all, "top", kinds] as const,
+  creators: (kinds: ReadonlyArray<TitleKind>) => [...trackerKeys.all, "creators", kinds] as const,
   features: () => [...trackerKeys.all, "features"] as const,
 };
 
@@ -79,6 +80,14 @@ export function useSimilarItems(kinds: ReadonlyArray<TitleKind>, title: string) 
     queryFn: async ({ signal }) =>
       (await trackerApi.list({ kinds, search }, SIMILAR_SORT, undefined, signal)).items,
     enabled: search.length >= SIMILAR_MIN_LENGTH,
+  });
+}
+
+/** Авторы для подсказок; без ответа сервиса поле просто остаётся без подсказок */
+export function useCreators(kinds: ReadonlyArray<TitleKind>) {
+  return useQuery({
+    queryKey: trackerKeys.creators(kinds),
+    queryFn: ({ signal }) => trackerApi.creators(kinds, signal),
   });
 }
 
@@ -201,6 +210,13 @@ export function useUpdateMedia() {
 
 export function useRemoveMedia() {
   return useSectionMutation((id: string) => trackerApi.removeMedia(id), {
+    invalidate: trackerKeys.all,
+  });
+}
+
+/** Первый кадр показывается на карточке: обложкой делает перенос в начало */
+export function useMakeImageCover() {
+  return useSectionMutation((id: string) => trackerApi.updateImage(id, { position: 0 }), {
     invalidate: trackerKeys.all,
   });
 }

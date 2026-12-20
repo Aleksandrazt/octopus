@@ -183,12 +183,12 @@ export function useCreateEntry(date: string) {
         // Сохранение записи не ждёт планировщик: сбой напоминания показывается отдельно
         void scheduleFollowUp(date, draft.templateId);
       }
-      return uploads;
+      return { id: removed ? null : id, uploads };
     },
     {
       invalidate: DIARY_CHANGED,
-      success: (_, uploads) => (uploads ? null : "Запись сохранена"),
-      onSuccess: (uploads) => {
+      success: (_, { uploads }) => (uploads ? null : "Запись сохранена"),
+      onSuccess: ({ uploads }) => {
         if (uploads) {
           reportUploads(uploads);
         }
@@ -270,6 +270,13 @@ interface NewEntry {
   readonly photos?: ReadonlyArray<NewPhoto>;
 }
 
+/** Итог создания записи: её UUID, если запись осталась, и что стало с файлами */
+export interface CreatedEntry {
+  /** null — запись из одних повторных файлов удалена сразу после создания */
+  readonly id: string | null;
+  readonly uploads: Uploads | null;
+}
+
 interface Uploads {
   readonly added: MediaKind[];
   /** Файлы, которые уже есть в этом дне: сервис не сохраняет их второй раз */
@@ -315,6 +322,13 @@ export function useAddPhotos(entryId: string) {
 
 export function useUpdatePhoto(id: string) {
   return useSectionMutation((changes: PhotoChanges) => diaryApi.updatePhoto(id, changes), {
+    invalidate: DIARY_CHANGED,
+  });
+}
+
+/** Обложка записи — первое фото: выбранное переезжает в начало */
+export function useMakePhotoCover() {
+  return useSectionMutation((id: string) => diaryApi.updatePhoto(id, { position: 0 }), {
     invalidate: DIARY_CHANGED,
   });
 }

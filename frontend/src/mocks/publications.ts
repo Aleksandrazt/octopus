@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 
+import { placed } from "./ordering";
 import { apiUrl } from "./url";
 
 type Status = "draft" | "in_progress" | "published";
@@ -302,11 +303,16 @@ export const publicationsHandlers = [
     if (!found) {
       return HttpResponse.json({ detail: "Иллюстрация не найдена" }, { status: 404 });
     }
-    const changes = (await request.json()) as Partial<MockIllustration>;
+    const { position, ...changes } = (await request.json()) as Partial<MockIllustration>;
+    const current = found.owner.illustrations.find((it) => it.id_ === params.id);
+    const updated = current ? { ...current, ...changes } : undefined;
+    const others = found.owner.illustrations.map((it) =>
+      it === current && updated ? updated : it,
+    );
     touch(found.owner, {
-      illustrations: byPosition(
-        found.owner.illustrations.map((it) => (it.id_ === params.id ? { ...it, ...changes } : it)),
-      ),
+      illustrations: updated
+        ? placed(byPosition(others), updated, position ?? updated.position)
+        : others,
     });
     return ok();
   }),

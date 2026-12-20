@@ -54,6 +54,8 @@ function Day({ date }: { readonly date: Date }) {
   // Записывать можно только то, что уже было: будущий день открывается только для чтения
   const future = iso > today();
   const [drafting, setDrafting] = useState(Boolean(templateId) && !future);
+  // Запись, созданная из черновика вместе с файлами, появляется сразу в редакторе
+  const [createdId, setCreatedId] = useState<string>();
   const navigate = useNavigate();
 
   return (
@@ -120,14 +122,21 @@ function Day({ date }: { readonly date: Date }) {
           </EmptyState>
         ) : null}
         {entries?.map((entry) => (
-          <EntryCard key={entry.id} entry={entry} />
+          <EntryCard
+            // Новый ключ пересоздаёт карточку, когда запись отмечена созданной: флаг
+            // startEditing читается при монтировании, а список дня мог обновиться раньше
+            key={entry.id === createdId ? `${entry.id}:created` : entry.id}
+            entry={entry}
+            startEditing={entry.id === createdId}
+          />
         ))}
         {drafting ? (
           <DraftEntryCard
             date={iso}
             templateId={templateId}
-            onClose={() => {
+            onClose={(created) => {
               setDrafting(false);
+              setCreatedId(created);
               // Иначе обновление страницы снова открыло бы черновик этого типа
               setParams({}, { replace: true });
             }}

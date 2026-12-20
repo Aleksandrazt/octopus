@@ -188,7 +188,6 @@ const itemSchema = z
     rating: z.number().int().nullable(),
     creator: z.string().nullable(),
     year: z.number().int().nullable(),
-    genres: z.array(z.string()),
     platform: z.string().nullable(),
     season: z.number().int().nullable(),
     progress: z.number().int().nullable(),
@@ -258,6 +257,8 @@ const topCreatorsSchema = z.array(
 
 type TopCreator = z.output<typeof topCreatorsSchema>[number];
 
+const creatorsSchema = z.array(z.string());
+
 export interface ItemFilter {
   readonly kinds: ReadonlyArray<TitleKind>;
   readonly statuses?: ReadonlyArray<TrackStatus>;
@@ -278,7 +279,6 @@ export interface ItemDraft {
   readonly rating: number | null;
   readonly creator: string | null;
   readonly year: number | null;
-  readonly genres: ReadonlyArray<string>;
   readonly platform: string | null;
   readonly season: number | null;
   readonly progress: number | null;
@@ -310,7 +310,6 @@ const DRAFT_FIELDS: Readonly<Record<keyof ItemDraft, string>> = {
   rating: "rating",
   creator: "creator",
   year: "year",
-  genres: "genres",
   platform: "platform",
   season: "season",
   progress: "progress",
@@ -457,6 +456,13 @@ class TrackerApi extends CrudClient<TrackedItem, ItemDraft> {
     return this.client.delete(`${BASE_PATH}/quotes/${id}`, operationStatusSchema);
   }
 
+  /** Переставить кадр: позиция 0 делает его обложкой карточки */
+  updateImage(id: string, changes: { position?: number; caption?: string | null }) {
+    return this.client.patch(`${BASE_PATH}/images/${id}`, operationStatusSchema, {
+      body: changes,
+    });
+  }
+
   removeImage(id: string): Promise<void> {
     return this.client.delete(`${BASE_PATH}/images/${id}`, operationStatusSchema);
   }
@@ -465,6 +471,14 @@ class TrackerApi extends CrudClient<TrackedItem, ItemDraft> {
     const form = new FormData();
     form.set("file", file);
     return this.client.post(`${BASE_PATH}/import/livelib`, importResultSchema, { body: form });
+  }
+
+  /** Все авторы выбранных видов для подсказок при вводе, частые первыми */
+  creators(kinds: ReadonlyArray<TitleKind>, signal?: AbortSignal): Promise<string[]> {
+    return this.client.get(`${BASE_PATH}/creators`, creatorsSchema, {
+      query: { kind: kinds },
+      signal,
+    });
   }
 
   topCreators(kinds: ReadonlyArray<TitleKind>, signal?: AbortSignal): Promise<TopCreator[]> {

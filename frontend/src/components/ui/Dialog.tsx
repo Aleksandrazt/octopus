@@ -29,6 +29,22 @@ function keepOpen(event: Event) {
 }
 
 /**
+ * Поле с раскрытым списком подсказок. Только оно: кнопка «Обзор…» и другие
+ * раскрывашки тоже помечены aria-expanded, но Esc сами не обрабатывают
+ */
+const EXPANDED_COMBOBOX = '[role="combobox"][aria-expanded="true"]';
+
+/**
+ * Esc в раскрытом списке подсказок закрывает только список. Radix ловит Esc на
+ * документе раньше самого поля, поэтому окно уступает ему здесь, а список закрывает поле
+ */
+function yieldEscapeToPopup(event: KeyboardEvent) {
+  if (event.target instanceof Element && event.target.matches(EXPANDED_COMBOBOX)) {
+    event.preventDefault();
+  }
+}
+
+/**
  * Модальное окно на Radix: фокус, Esc и блокировку прокрутки берёт на себя библиотека.
  * По умолчанию клик мимо окна его не закрывает, закрывают крестик, «Отмена» и Esc
  */
@@ -49,6 +65,7 @@ export function Dialog({
         <RadixDialog.Content
           className={`${CONTENT} ${wide ? "w-[min(1200px,96vw)]" : "w-[min(560px,92vw)]"}`}
           onInteractOutside={closeOnOutsideClick ? undefined : keepOpen}
+          onEscapeKeyDown={yieldEscapeToPopup}
           // Без описания окну не на что ссылаться: пустая ссылка путает экранного диктора
           {...(description ? {} : { "aria-describedby": undefined })}
         >

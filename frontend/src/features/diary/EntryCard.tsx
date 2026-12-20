@@ -8,6 +8,7 @@ import { Confirm } from "@/components/ui/Dialog";
 import type { Entry, Template } from "./api";
 import {
   buildDraft,
+  coverChoice,
   type EntryFields,
   fieldsOf,
   hasContent,
@@ -38,8 +39,15 @@ import { presetInputs, sameInputs } from "./templates";
  * Запись дня. Открывается для чтения, чтобы случайно ничего не изменить,
  * а «Изменить» переключает её в редактор
  */
-export function EntryCard({ entry }: { readonly entry: Entry }) {
-  const [editing, setEditing] = useState(false);
+export function EntryCard({
+  entry,
+  startEditing = false,
+}: {
+  readonly entry: Entry;
+  /** Открыть сразу в редакторе: запись только что создана из черновика вместе с файлами */
+  readonly startEditing?: boolean;
+}) {
+  const [editing, setEditing] = useState(startEditing);
   const { data: templates = [], isSuccess } = useTemplates();
   const template = templates.find(({ id }) => id === entry.templateId);
   return editing ? (
@@ -135,7 +143,11 @@ function EntryEditor({
         <ul aria-label="Фото и видео записи" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {entry.photos.map((photo) => (
             <li key={photo.id}>
-              <PhotoCard photo={photo} lockedReason={lockedReason(template, entry.photos, photo)} />
+              <PhotoCard
+                photo={photo}
+                lockedReason={lockedReason(template, entry.photos, photo)}
+                cover={coverChoice(entry.photos, photo)}
+              />
             </li>
           ))}
         </ul>
@@ -157,7 +169,8 @@ export function DraftEntryCard({
   readonly date: string;
   /** Шаблон, выбранный заранее, например со страницы прогресса или из планировщика */
   readonly templateId?: string;
-  readonly onClose: () => void;
+  /** Черновик закрыт; createdId — запись, созданная вместе с файлами: её правят дальше */
+  readonly onClose: (createdId?: string) => void;
 }) {
   const templates = useTemplates();
   const template = templates.data?.find(({ id }) => id === templateId);
@@ -189,7 +202,7 @@ function DraftEntryForm({
   readonly date: string;
   readonly templates: ReadonlyArray<Template>;
   readonly initial: EntryFields;
-  readonly onClose: () => void;
+  readonly onClose: (createdId?: string) => void;
 }) {
   const state = useEntryFields(initial);
   const create = useCreateEntry(date);
@@ -219,7 +232,11 @@ function DraftEntryForm({
       return;
     }
     if (state.check(invalid)) {
-      create.mutate({ draft, photos: files.map((file) => ({ file })) }, { onSuccess: onClose });
+      // После первого файла запись остаётся открытой: дописать текст и добавить ещё фото
+      create.mutate(
+        { draft, photos: files.map((file) => ({ file })) },
+        { onSuccess: ({ id }) => onClose(id ?? undefined) },
+      );
     }
   };
 
@@ -239,10 +256,12 @@ function DraftEntryForm({
       // Запись с обязательным вложением сохраняется только выбором файла
       canSave={(hasContent(draft) || invalid.length > 0) && !required && !create.isPending}
       uploading={create.isPending}
-      onSave={() => state.check(invalid) && create.mutate({ draft }, { onSuccess: onClose })}
+      onSave={() =>
+        state.check(invalid) && create.mutate({ draft }, { onSuccess: () => onClose() })
+      }
       onFiles={saveWithFiles}
       end={
-        <IconButton label="Отменить запись" disabled={create.isPending} onClick={onClose}>
+        <IconButton label="Отменить запись" disabled={create.isPending} onClick={() => onClose()}>
           <X className="size-4" />
         </IconButton>
       }

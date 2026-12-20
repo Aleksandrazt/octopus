@@ -364,6 +364,38 @@ async def test_tracker_api_crud_and_images(client, tmp_path):
 
 
 @pytest.mark.anyio
+async def test_tracker_frame_becomes_cover(client):
+    """
+    Кадр с позицией 0 становится первым, остальные нумеруются подряд без пропусков
+    """
+    created = await client.post("/tracker/items", json={"kind": "movie", "title": "Солярис"})
+    item_id = created.json()["id"]
+    url = f"/tracker/items/{item_id}"
+    try:
+        ids = []
+        for index, caption in enumerate(["Океан", "Станция", "Дом"]):
+            # Разные байты: одинаковый кадр позиция второй раз не сохраняет
+            frame = PNG + bytes([index + 1])
+            added = await client.post(
+                f"{url}/images", files={"file": ("f.png", frame)}, data={"caption": caption}
+            )
+            ids.append(added.json()["id"])
+
+        moved = await client.patch(f"/tracker/images/{ids[2]}", json={"position": 0})
+        assert moved.status_code == 200
+        images = (await client.get(url)).json()["images"]
+        assert [(image["caption"], image["position"]) for image in images] == [
+            ("Дом", 0),
+            ("Океан", 1),
+            ("Станция", 2),
+        ]
+        missing = await client.patch(f"/tracker/images/{uuid4()}", json={"position": 0})
+        assert missing.status_code == 404
+    finally:
+        await client.post("/tracker/items/bulk-delete", json=[item_id])
+
+
+@pytest.mark.anyio
 async def test_tracker_livelib_import_and_top(client):
     """
     Импортировать полку один раз, повторный импорт пропустить и посчитать топ авторов
@@ -639,6 +671,33 @@ async def test_import_large_shelf_in_batches(tmp_path):
                 delete(TrackedItem).where(TrackedItem.import_key.startswith("test-batch:"))
             )
         await engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_creators_for_suggestions(client):
+    """
+    Авторы для подсказок: только своего вида, без пустых, частые первыми и без повторов
+    """
+    ids = [
+        (await client.post("/tracker/items", json={"kind": kind, "title": title, **extra})).json()[
+            "id"
+        ]
+        for kind, title, extra in [
+            ("movie", "QA Сталкер", {"creator": "QA Тарковский"}),
+            ("movie", "QA Зеркало", {"creator": "QA Тарковский"}),
+            ("movie", "QA Амели", {"creator": "QA Жене"}),
+            ("movie", "QA Без режиссёра", {}),
+            ("book", "QA Роман", {"creator": "QA Булгаков"}),
+        ]
+    ]
+    try:
+        movies = (await client.get("/tracker/creators", params={"kind": "movie"})).json()
+        mine = [creator for creator in movies if creator.startswith("QA ")]
+        assert mine == ["QA Тарковский", "QA Жене"]
+        everyone = (await client.get("/tracker/creators")).json()
+        assert "QA Булгаков" in everyone
+    finally:
+        await client.post("/tracker/items/bulk-delete", json=ids)
 
 
 @pytest.mark.anyio

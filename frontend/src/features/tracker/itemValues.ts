@@ -24,7 +24,6 @@ export const formSchema = z.object({
   rating: z.number().int().min(1).max(MAX_RATING).nullable(),
   creator: z.string().trim().max(CREATOR_MAX, "Слишком длинно"),
   year: z.string().trim().regex(YEAR_PATTERN, "Год из четырёх цифр"),
-  genres: z.string(),
   platform: z.string().trim().max(PERSON_MAX, "Слишком длинно"),
   season: countField,
   progress: countField,
@@ -54,7 +53,6 @@ export function emptyForm(shelf: TrackerShelf): FormValues {
     rating: null,
     creator: "",
     year: "",
-    genres: "",
     platform: "",
     season: "",
     progress: "",
@@ -77,7 +75,6 @@ export function toFormValues(item: TrackedItem): FormValues {
     rating: item.rating,
     creator: text(item.creator),
     year: text(item.year),
-    genres: item.genres.join(", "),
     platform: text(item.platform),
     season: text(item.season),
     progress: text(item.progress),
@@ -105,14 +102,6 @@ export function toDraft(values: FormValues): ItemDraft {
     rating: values.rating,
     creator: orNull(values.creator),
     year: numberOrNull(values.year),
-    genres: [
-      ...new Set(
-        values.genres
-          .split(",")
-          .map((genre) => genre.trim())
-          .filter(Boolean),
-      ),
-    ],
     platform: values.kind === "game" ? orNull(values.platform) : null,
     season: episodic ? numberOrNull(values.season) : null,
     progress: counted ? numberOrNull(values.progress) : null,

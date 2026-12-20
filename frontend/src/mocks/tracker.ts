@@ -2,6 +2,7 @@ import { http, HttpResponse } from "msw";
 
 import { CREATOR_LABELS } from "@/features/tracker/options";
 
+import { placed } from "./ordering";
 import { createDraftFromTracker, existingPublications } from "./publications";
 import { apiUrl } from "./url";
 
@@ -357,6 +358,19 @@ function withStatusDates(item: MockItem, changes: Partial<MockItem>): MockItem {
 }
 
 /** Тот же байесовский топ, что в services/tracker/top_creators.py */
+/** Авторы без повторов, как отдаёт Tracker: частые первыми, затем по алфавиту */
+function creatorsByCount(items: ReadonlyArray<MockItem>): string[] {
+  const counts = new Map<string, number>();
+  for (const { creator } of items) {
+    if (creator) {
+      counts.set(creator, (counts.get(creator) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b, "ru"))
+    .map(([creator]) => creator);
+}
+
 function topCreators(items: ReadonlyArray<MockItem>) {
   const groups = new Map<string, number[]>();
   items
@@ -648,6 +662,23 @@ export const trackerHandlers = [
     return HttpResponse.json({ status: "ok" });
   }),
   http.get(url("/images/:id/content"), () => new HttpResponse(null, { status: 404 })),
+  http.patch(url("/images/:id"), async ({ params, request }) => {
+    const owner = trackerItems().find((item) =>
+      item.images.some((image) => image.id_ === params.id),
+    );
+    const image = owner?.images.find((item) => item.id_ === params.id);
+    if (!owner || !image) {
+      return HttpResponse.json({ detail: "Изображение не найдено" }, { status: 404 });
+    }
+    const body = (await request.json()) as { position?: number; caption?: string | null };
+    const updated = { ...image, ...(body.caption === undefined ? {} : { caption: body.caption }) };
+    const others = owner.images.map((item) => (item === image ? updated : item));
+    store.set(owner.id_, {
+      ...owner,
+      images: placed(others, updated, body.position ?? image.position),
+    });
+    return HttpResponse.json({ status: "ok" });
+  }),
   http.delete(url("/images/:id"), ({ params }) => {
     const owner = trackerItems().find((item) =>
       item.images.some((image) => image.id_ === params.id),
@@ -685,6 +716,12 @@ export const trackerHandlers = [
       store.set(book.id_, book);
     });
     return HttpResponse.json({ created: createdBooks, skipped: books.length - createdBooks });
+  }),
+  http.get(url("/creators"), ({ request }) => {
+    const kinds = new URL(request.url).searchParams.getAll("kind");
+    return HttpResponse.json(
+      creatorsByCount(trackerItems().filter((item) => !kinds.length || kinds.includes(item.kind))),
+    );
   }),
   http.get(url("/creators/top"), ({ request }) => {
     const kinds = new URL(request.url).searchParams.getAll("kind");

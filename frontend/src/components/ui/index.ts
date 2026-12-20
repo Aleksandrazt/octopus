@@ -7,6 +7,7 @@ export { Badge, Chip } from "./Badge";
 export { BrandMark } from "./BrandMark";
 export { Button, IconButton } from "./Button";
 export { Card, CardSection } from "./Card";
+export { CoverBadge, MakeCoverButton } from "./Cover";
 export { Confirm, Dialog } from "./Dialog";
 export { EmptyState, NoResults } from "./EmptyState";
 export {
@@ -30,6 +31,7 @@ export { SearchInput } from "./SearchInput";
 export { SectionIcon, type SectionLook } from "./SectionIcon";
 export { SidebarSection } from "./SidebarSection";
 export { Spinner } from "./Spinner";
+export { SuggestInput } from "./SuggestInput";
 export {
   buttonClassName,
   FOCUS_RING,

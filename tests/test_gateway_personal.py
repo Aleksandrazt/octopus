@@ -108,6 +108,7 @@ def upstream_response(status: int, body: bytes, headers: dict[str, str]) -> http
         ("POST", f"/tracker/items/{RECORD}/quotes", "tracker.test"),
         ("PATCH", f"/tracker/quotes/{RECORD}", "tracker.test"),
         ("DELETE", f"/tracker/quotes/{RECORD}", "tracker.test"),
+        ("GET", "/tracker/creators", "tracker.test"),
         ("GET", "/tracker/creators/top", "tracker.test"),
         ("GET", "/tracker/features", "tracker.test"),
         ("POST", "/tracker/diary-links/sync", "tracker.test"),

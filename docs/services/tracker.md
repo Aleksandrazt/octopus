@@ -40,6 +40,7 @@
 | `POST /tracker/publication-links/sync` | Убрать ссылки на удалённые заготовки |
 | `GET /tracker/features` | `{"diary": bool, "publications": bool}` |
 | `POST /tracker/import/livelib` | Импорт HTML-выгрузки полки «Прочитано», поле `file`; ответ `{created, skipped}` |
+| `GET /tracker/creators` | Все авторы для подсказок в форме: `kind` (можно повторять); частые первыми, затем по алфавиту |
 | `GET /tracker/creators/top` | Топ авторов: `kind` (можно повторять), `threshold` (0–50, по умолчанию 3), `limit` до 100 |
 
 ## Правила

@@ -230,6 +230,8 @@ export interface DatedEntryDraft extends EntryDraft {
 export interface PhotoChanges {
   readonly caption?: string | null;
   readonly tags?: ReadonlyArray<string>;
+  /** Место в записи: 0 делает фото обложкой */
+  readonly position?: number;
 }
 
 export interface NewPhoto {

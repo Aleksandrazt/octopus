@@ -56,7 +56,6 @@ const DRAFT: ItemDraft = {
   rating: null,
   creator: null,
   year: null,
-  genres: ["роман"],
   platform: null,
   season: null,
   progress: null,
@@ -74,7 +73,7 @@ describe("трекер: правила клиента", () => {
       progress_total: 12,
       recommended_by: "Аня",
     });
-    const changed = changedFields(DRAFT, { ...DRAFT, status: "completed", genres: ["роман"] });
+    const changed = changedFields(DRAFT, { ...DRAFT, status: "completed", title: "Тихий Дон" });
     expect(changed).toEqual({ status: "completed" });
   });
 
@@ -225,6 +224,81 @@ describe("трекер: страница", () => {
     expect(within(shows).getByLabelText("Сезон")).toBeInTheDocument();
     expect(within(shows).getByLabelText("Серия")).toBeInTheDocument();
     expect(within(shows).getByLabelText("Бросила")).toBeInTheDocument();
+  });
+
+  it("подсказывает режиссёра по любой части имени из уже записанных фильмов", async () => {
+    const user = userEvent.setup();
+    resetTracker([
+      stalker,
+      mockItem({ kind: "series", title: "Твин Пикс", creator: "Дэвид Линч" }),
+      mockItem({ kind: "book", title: "Роман", creator: "Иван Гончаров" }),
+    ]);
+    renderApp(withAllStatuses("/tracker/movies"));
+    await user.click(await screen.findByRole("button", { name: "Добавить" }));
+    const dialog = await screen.findByRole("dialog", { name: "Добавить: Кино" });
+    const director = within(dialog).getByLabelText("Режиссёр");
+
+    // «ков» стоит в середине фамилии; автор книги «Гончаров» режиссёром не считается
+    await user.type(director, "ков");
+    const options = within(await within(dialog).findByRole("listbox")).getAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["Андрей Тарковский"]);
+
+    await user.clear(director);
+    await user.type(director, "линч");
+    expect(await within(dialog).findByRole("listbox")).toHaveTextContent("Дэвид Линч");
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(director).toHaveValue("Дэвид Линч");
+    expect(within(dialog).queryByRole("listbox")).not.toBeInTheDocument();
+    // Enter выбрал подсказку, а не отправил форму
+    expect(screen.getByRole("dialog", { name: "Добавить: Кино" })).toBeInTheDocument();
+  });
+
+  it("закрывает по Esc только список подсказок, а окно с введённым оставляет", async () => {
+    const user = userEvent.setup();
+    resetTracker([stalker]);
+    renderApp(withAllStatuses("/tracker/movies"));
+    await user.click(await screen.findByRole("button", { name: "Добавить" }));
+    const dialog = await screen.findByRole("dialog", { name: "Добавить: Кино" });
+    await user.type(within(dialog).getByLabelText("Название"), "Зеркало");
+    const director = within(dialog).getByLabelText("Режиссёр");
+    await user.type(director, "ков");
+    expect(await within(dialog).findByRole("listbox")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(within(dialog).queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Добавить: Кино" })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Название")).toHaveValue("Зеркало");
+
+    // Без открытого списка Esc по-прежнему закрывает окно
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Добавить: Кино" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("выбирает платформу игры из списка и сохраняет старую платформу при правке", async () => {
+    const user = userEvent.setup();
+    resetTracker([mockItem({ kind: "game", title: "Hades", platform: "Switch, PC" })]);
+    renderApp(withAllStatuses("/tracker/games"));
+
+    await user.click(await screen.findByRole("button", { name: "Изменить: Hades" }));
+    const edit = await screen.findByRole("dialog", { name: "Hades" });
+    expect(within(edit).getByLabelText("Платформа")).toHaveValue("Switch, PC");
+    await user.click(within(edit).getByRole("button", { name: "Закрыть" }));
+
+    await user.click(screen.getByRole("button", { name: "Добавить" }));
+    const dialog = await screen.findByRole("dialog", { name: "Добавить: Игры" });
+    const platform = within(dialog).getByLabelText("Платформа");
+    expect(platform).toHaveValue("");
+    expect(within(platform).queryByRole("option", { name: "Switch, PC" })).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Название"), "Celeste");
+    await user.selectOptions(platform, "Nintendo Switch");
+    await user.click(within(dialog).getByRole("button", { name: "Добавить" }));
+    await waitFor(() =>
+      expect(trackerItems().find((item) => item.title === "Celeste")?.platform).toBe(
+        "Nintendo Switch",
+      ),
+    );
   });
 
   it("показывает платформу игры и не предлагает дневник импортированному", async () => {
@@ -395,7 +469,8 @@ describe("трекер: страница", () => {
     await user.type(within(dialog).getByLabelText("Автор"), "Михаил Булгаков");
     await user.selectOptions(within(dialog).getByLabelText("Статус"), "Прочитала");
     await user.click(within(dialog).getByRole("radio", { name: "Оценка 9" }));
-    await user.type(within(dialog).getByLabelText("Жанры"), "роман, мистика");
+    // Жанры не спрашиваются: их всё равно никто не заполнял
+    expect(within(dialog).queryByLabelText("Жанры")).not.toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Мысли и впечатления"), "Перечитать");
     await user.click(within(dialog).getByRole("button", { name: "Добавить" }));
 
@@ -405,7 +480,7 @@ describe("трекер: страница", () => {
         status: "completed",
         rating: 9,
         creator: "Михаил Булгаков",
-        genres: ["роман", "мистика"],
+        genres: [],
         comment: "Перечитать",
         finished_at: MOCK_TODAY,
       }),
@@ -614,6 +689,43 @@ describe("трекер: страница", () => {
     await user.type(within(dialog).getByLabelText("Мысли и впечатления"), " Ещё раз.");
     await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
     await waitFor(() => expect(stalker()?.comment).toMatch(/Ещё раз\.$/));
+  });
+
+  it("делает выбранный кадр обложкой карточки", async () => {
+    const user = userEvent.setup();
+    resetTracker([
+      mockItem({
+        kind: "movie",
+        title: "Солярис",
+        images: [mockImage("Океан"), { ...mockImage("Станция"), position: 1 }],
+      }),
+    ]);
+    renderApp(withAllStatuses("/tracker/movies"));
+    await user.click(await screen.findByRole("button", { name: "Открыть: Солярис" }));
+    const dialog = await screen.findByRole("dialog", { name: "Солярис" });
+    const frames = within(dialog).getAllByRole("listitem");
+    // У первого кадра метка, а не кнопка: он уже обложка
+    expect(within(frames[0] as HTMLElement).getByText("Обложка")).toBeInTheDocument();
+    expect(
+      within(frames[0] as HTMLElement).queryByRole("button", { name: "Сделать обложкой" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      within(frames[1] as HTMLElement).getByRole("button", { name: "Сделать обложкой" }),
+    );
+    await waitFor(() =>
+      expect(
+        trackerItems()
+          .find((item) => item.title === "Солярис")
+          ?.images.map((image) => [image.caption, image.position]),
+      ).toEqual([
+        ["Станция", 0],
+        ["Океан", 1],
+      ]),
+    );
+    await waitFor(() =>
+      expect(within(dialog).getAllByRole("img")[0]).toHaveAttribute("alt", "Станция"),
+    );
   });
 
   it("удаляет кадр, начинает и удаляет фильм", async () => {
