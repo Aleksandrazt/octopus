@@ -629,9 +629,10 @@ describe("трекер: страница", () => {
     const confirm = await screen.findByRole("alertdialog", { name: "Перечитать?" });
     await user.click(within(confirm).getByRole("button", { name: "Перечитать" }));
 
-    const versions = await within(card).findByRole("combobox", { name: "Какой раз показать" });
+    const versions = await within(card).findByRole("button", {
+      name: "Какой раз показать: Сейчас",
+    });
     expect(within(card).getByText("Читаю")).toBeInTheDocument();
-    expect(versions).toHaveDisplayValue("Сейчас");
     const stored = () => trackerItems()[0];
     expect(stored()).toMatchObject({
       status: "in_progress",
@@ -648,7 +649,17 @@ describe("трекер: страница", () => {
     ]);
 
     // Карточка переключается на прошлый раз: его итог, дата и пост, без действий нынешнего
-    await user.selectOptions(versions, "Раз 1");
+    await user.click(versions);
+    const menu = await screen.findByRole("menu");
+    // Пункт прошлого раза с приметами: дата окончания и оценка
+    expect(within(menu).getByRole("menuitemradio", { name: /^Раз 1/ })).toHaveTextContent(
+      "Раз 11 февраля 20207",
+    );
+    expect(within(menu).getByRole("menuitemradio", { name: "Сейчас" })).toBeChecked();
+    await user.click(within(menu).getByRole("menuitemradio", { name: /^Раз 1/ }));
+    expect(
+      within(card).getByRole("button", { name: "Какой раз показать: Раз 1" }),
+    ).toBeInTheDocument();
     expect(within(card).getByText("Прочитала 1 февраля 2020")).toBeInTheDocument();
     expect(within(card).getByLabelText("Есть запись в дневнике")).toBeInTheDocument();
     expect(
@@ -661,8 +672,9 @@ describe("трекер: страница", () => {
     // Окно открывается на выбранном разе: поля того раза и только для просмотра
     await user.click(within(card).getByRole("button", { name: "Открыть: Мастер и Маргарита" }));
     const dialog = await screen.findByRole("dialog", { name: "Мастер и Маргарита" });
-    const dialogVersions = within(dialog).getByRole("combobox", { name: "Какой раз показать" });
-    expect(dialogVersions).toHaveDisplayValue("Раз 1");
+    const dialogVersions = within(dialog).getByRole("button", {
+      name: "Какой раз показать: Раз 1",
+    });
     expect(within(dialog).getByText("Прошлый раз — только просмотр")).toBeInTheDocument();
     const comment = within(dialog).getByLabelText("Мысли и впечатления");
     expect(comment).toHaveValue("Местами затянуто");
@@ -676,7 +688,8 @@ describe("трекер: страница", () => {
     expect(within(dialog).queryByRole("region", { name: "Цитаты" })).not.toBeInTheDocument();
 
     // «Сейчас» возвращает обычную правку нынешнего раза
-    await user.selectOptions(dialogVersions, "Сейчас");
+    await user.click(dialogVersions);
+    await user.click(await screen.findByRole("menuitemradio", { name: "Сейчас" }));
     const current = within(dialog).getByLabelText("Мысли и впечатления");
     expect(current).toHaveValue("");
     expect(current).toBeEnabled();

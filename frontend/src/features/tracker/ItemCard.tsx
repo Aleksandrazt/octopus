@@ -125,7 +125,7 @@ export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
             passes={item.passes}
             value={passId}
             onChange={setPassId}
-            className="mb-1 self-start"
+            className="self-start"
           />
         ) : null}
         <p className="line-clamp-2 text-sm font-medium">{item.title}</p>
