@@ -174,6 +174,51 @@ const quoteSchema = z
     diaryEntryId: diary_entry_id,
   }));
 
+const passSchema = z
+  .object({
+    id_: z.uuid(),
+    status: z.enum(TRACK_STATUSES),
+    rating: z.number().int().nullable(),
+    comment: z.string().nullable(),
+    started_at: isoDateSchema.nullable(),
+    finished_at: isoDateSchema.nullable(),
+    season: z.number().int().nullable(),
+    progress: z.number().int().nullable(),
+    progress_total: z.number().int().nullable(),
+    platform: z.string().nullable(),
+    url: z.string().nullable(),
+    recommended_by: z.string().nullable(),
+    diary_entry_id: z.uuid().nullable(),
+    publication_id: z.uuid().nullable(),
+  })
+  .transform(
+    ({
+      id_,
+      started_at,
+      finished_at,
+      progress_total,
+      recommended_by,
+      diary_entry_id,
+      publication_id,
+      ...rest
+    }) => ({
+      ...rest,
+      id: id_,
+      startedAt: started_at,
+      finishedAt: finished_at,
+      progressTotal: progress_total,
+      recommendedBy: recommended_by,
+      diaryEntryId: diary_entry_id,
+      publicationId: publication_id,
+    }),
+  );
+
+/**
+ * Прошлое прохождение: все поля того раза — итог, даты, оценка, прогресс, мысли,
+ * ссылка и ссылки на запись дневника и заготовку поста
+ */
+export type TrackedPass = z.output<typeof passSchema>;
+
 export interface QuoteDraft {
   readonly text: string;
   readonly source: string | null;
@@ -203,6 +248,7 @@ const itemSchema = z
     images: z.array(imageSchema),
     media: z.array(mediaSchema),
     quotes: z.array(quoteSchema),
+    passes: z.array(passSchema),
     created_at: timestampSchema,
     updated_at: timestampSchema,
   })
@@ -454,6 +500,11 @@ class TrackerApi extends CrudClient<TrackedItem, ItemDraft> {
 
   removeQuote(id: string): Promise<void> {
     return this.client.delete(`${BASE_PATH}/quotes/${id}`, operationStatusSchema);
+  }
+
+  /** Начать завершённое заново: прошлый раз целиком, со ссылками, уходит в историю */
+  restart(id: string): Promise<string> {
+    return this.client.post(`${BASE_PATH}/items/${id}/restart`, createdRecordSchema);
   }
 
   /** Переставить кадр: позиция 0 делает его обложкой карточки */

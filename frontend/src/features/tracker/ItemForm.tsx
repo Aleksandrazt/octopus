@@ -20,12 +20,15 @@ import {
   useDiaryConnected,
   useInvalidateTracker,
   useItemQuotes,
+  useShownPass,
   useUpdateItem,
 } from "./hooks";
 import { ImagesField } from "./ImagesField";
 import { ItemFields } from "./ItemFields";
 import { emptyForm, formSchema, type FormValues, toDraft, toFormValues } from "./itemValues";
 import { MediaFiles } from "./MediaFiles";
+import { PassSelect } from "./PassSelect";
+import { PastPassFields } from "./PastPassFields";
 import { KIND_LABELS, type TrackerShelf } from "./options";
 
 interface DialogProps {
@@ -121,7 +124,13 @@ export function EditItemDialog({
   item,
   open,
   onOpenChange,
-}: DialogProps & { readonly item: TrackedItem }) {
+  initialPassId = null,
+}: DialogProps & {
+  readonly item: TrackedItem;
+  /** Прошлый раз, выбранный на карточке: окно открывается на нём */
+  readonly initialPassId?: string | null;
+}) {
+  const { pass, shown, passId, setPassId } = useShownPass(item, initialPassId);
   const update = useUpdateItem(item.id);
   const addImages = useAddImages(item.id);
   const form = useForm<FormValues>({
@@ -168,24 +177,43 @@ export function EditItemDialog({
         />
       }
     >
-      <form className="flex flex-col gap-4" onSubmit={(event) => event.preventDefault()} noValidate>
-        <ItemFields
-          shelf={shelf}
-          form={form}
-          images={
-            <ImagesField
-              item={item}
-              pendingLabel={addImages.isPending ? "Загружаю…" : undefined}
-              onAdd={(added) => addImages.mutate(added)}
-            />
-          }
+      {item.passes.length ? (
+        <PassSelect
+          passes={item.passes}
+          value={passId}
+          onChange={setPassId}
+          className="mb-4 self-start"
         />
-      </form>
-      <div className="mt-4 flex justify-end">
-        <Slot name="trackerItemActions" props={{ itemId: item.id }} />
-      </div>
-      <MediaFiles item={item} />
-      <ItemQuotes item={item} />
+      ) : null}
+      {pass ? (
+        // key: другой раз — другие значения по умолчанию у формы просмотра
+        <PastPassFields key={pass.id} shelf={shelf} shown={shown} pass={pass} />
+      ) : (
+        <>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => event.preventDefault()}
+            noValidate
+          >
+            <ItemFields
+              shelf={shelf}
+              form={form}
+              images={
+                <ImagesField
+                  item={item}
+                  pendingLabel={addImages.isPending ? "Загружаю…" : undefined}
+                  onAdd={(added) => addImages.mutate(added)}
+                />
+              }
+            />
+          </form>
+          <div className="mt-4 flex justify-end">
+            <Slot name="trackerItemActions" props={{ itemId: item.id }} />
+          </div>
+          <MediaFiles item={item} />
+          <ItemQuotes item={item} />
+        </>
+      )}
     </Dialog>
   );
 }

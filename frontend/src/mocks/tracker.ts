@@ -142,6 +142,7 @@ interface MockItem {
   images: MockImage[];
   media: MockMedia[];
   quotes: MockQuote[];
+  passes: MockPass[];
   created_at: string;
   updated_at: string;
 }
@@ -177,11 +178,35 @@ export function mockItem(fields: Partial<MockItem> & Pick<MockItem, "title" | "k
     images: [],
     media: [],
     quotes: [],
+    passes: [],
     created_at: at,
     updated_at: at,
     ...fields,
   };
 }
+
+/** Поля позиции, которые при повторе уходят в историю, как PassFields в schema/item.py */
+const PASS_FIELDS = [
+  "status",
+  "rating",
+  "comment",
+  "started_at",
+  "finished_at",
+  "season",
+  "progress",
+  "progress_total",
+  "platform",
+  "url",
+  "recommended_by",
+  "diary_entry_id",
+  "publication_id",
+] as const;
+
+/** Прошлое прохождение в формате ReadPass */
+export type MockPass = Pick<MockItem, (typeof PASS_FIELDS)[number]> & {
+  id_: string;
+  created_at: string;
+};
 
 /** Цитата позиции в формате ReadQuote */
 export interface MockQuote {
@@ -664,6 +689,40 @@ export const trackerHandlers = [
       quotes: owner.quotes.filter((quote) => quote.id_ !== params.id),
     });
     return HttpResponse.json({ status: "ok" });
+  }),
+  // Тот же повтор, что в pass_service.py: прошлый раз уходит в историю, позиция — в процесс
+  http.post(url("/items/:id/restart"), ({ params }) => {
+    const item = store.get(String(params.id));
+    if (!item) {
+      return notFound();
+    }
+    if (item.status !== "completed" && item.status !== "dropped") {
+      return HttpResponse.json(
+        { detail: "Начать заново можно только завершённое или брошенное" },
+        { status: 409 },
+      );
+    }
+    const record: MockPass = {
+      ...(Object.fromEntries(PASS_FIELDS.map((field) => [field, item[field]])) as Pick<
+        MockItem,
+        (typeof PASS_FIELDS)[number]
+      >),
+      id_: crypto.randomUUID(),
+      created_at: new Date(Date.UTC(2026, 0, 1) + item.passes.length * 60_000).toISOString(),
+    };
+    store.set(item.id_, {
+      ...item,
+      status: "in_progress",
+      started_at: MOCK_TODAY,
+      finished_at: null,
+      season: null,
+      progress: null,
+      comment: null,
+      diary_entry_id: null,
+      publication_id: null,
+      passes: [...item.passes, record],
+    });
+    return HttpResponse.json({ id: record.id_ }, { status: 201 });
   }),
   http.get(url("/images/:id/content"), () => new HttpResponse(null, { status: 404 })),
   http.patch(url("/images/:id"), async ({ params, request }) => {

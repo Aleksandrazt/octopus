@@ -3,6 +3,7 @@ import { AlertDialog, Dialog as RadixDialog } from "radix-ui";
 import type { ReactNode } from "react";
 
 import { Button, IconButton } from "./Button";
+import type { ButtonVariant } from "./styles";
 
 const OVERLAY = "fixed inset-0 z-40 bg-black/60 backdrop-blur-sm";
 const CONTENT =
@@ -103,6 +104,8 @@ interface ConfirmProps {
   /** Что произойдёт, например «Удалится без возможности восстановления.» */
   readonly description?: string;
   readonly confirmLabel: string;
+  /** Вид кнопки подтверждения: обратимым действиям не нужна красная */
+  readonly confirmVariant?: ButtonVariant;
   readonly onConfirm: () => void;
 }
 
@@ -116,6 +119,7 @@ export function Confirm({
   subject,
   description,
   confirmLabel,
+  confirmVariant = "danger",
   onConfirm,
 }: ConfirmProps) {
   return (
@@ -138,7 +142,7 @@ export function Confirm({
               <Button>Отмена</Button>
             </AlertDialog.Cancel>
             <AlertDialog.Action asChild>
-              <Button variant="danger" onClick={onConfirm}>
+              <Button variant={confirmVariant} onClick={onConfirm}>
                 {confirmLabel}
               </Button>
             </AlertDialog.Action>

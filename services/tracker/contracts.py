@@ -20,6 +20,7 @@ from services.tracker.schema.item import (
     ImageSlot,
     ImportedItem,
     ItemFilter,
+    PassSlot,
     QuoteSlot,
     UpdateImage,
     UpdateItem,
@@ -84,6 +85,29 @@ class QuoteData(Protocol):
     created_at: datetime
 
 
+class PassData(Protocol):
+    """
+    Прошлое прохождение позиции со всеми полями того раза независимо от способа хранения
+    """
+
+    id_: UUID
+    item_id: UUID
+    status: TrackStatus
+    rating: int | None
+    comment: str | None
+    started_at: date | None
+    finished_at: date | None
+    season: int | None
+    progress: int | None
+    progress_total: int | None
+    platform: str | None
+    url: str | None
+    recommended_by: str | None
+    diary_entry_id: UUID | None
+    publication_id: UUID | None
+    created_at: datetime
+
+
 class ItemData(Protocol):
     """
     Поля позиции независимо от способа хранения
@@ -111,6 +135,7 @@ class ItemData(Protocol):
     images: Sequence[ImageData]
     media: Sequence[MediaData]
     quotes: Sequence[QuoteData]
+    passes: Sequence[PassData]
     created_at: datetime
     updated_at: datetime
 
@@ -152,13 +177,13 @@ class Items(CrudStore[ItemData, CreateItem, UpdateItem, ItemFilter], Protocol):
 
     async def diary_entries(self) -> list[UUID]:
         """
-        Возвращает записи дневника, на которые ссылаются позиции
+        Возвращает записи дневника, на которые ссылаются позиции и их прошлые разы
         """
         ...
 
     async def forget_diary_entries(self, entry_ids: Collection[UUID]) -> int:
         """
-        Убирает ссылки на удалённые записи дневника и возвращает число позиций
+        Убирает ссылки на удалённые записи дневника у позиций и прошлых разов, возвращает их число
         """
         ...
 
@@ -170,13 +195,13 @@ class Items(CrudStore[ItemData, CreateItem, UpdateItem, ItemFilter], Protocol):
 
     async def publications(self) -> list[UUID]:
         """
-        Возвращает заготовки постов, на которые ссылаются позиции
+        Возвращает заготовки постов, на которые ссылаются позиции и их прошлые разы
         """
         ...
 
     async def forget_publications(self, publication_ids: Collection[UUID]) -> int:
         """
-        Убирает ссылки на удалённые заготовки и возвращает число позиций
+        Убирает ссылки на удалённые заготовки у позиций и прошлых разов, возвращает их число
         """
         ...
 
@@ -395,6 +420,28 @@ class QuoteStores:
 
     items: Items
     quotes: Quotes
+
+
+class Passes(Protocol):
+    """
+    Операции хранения прошлых прохождений позиций
+    """
+
+    async def create(self, record: PassSlot) -> PassData:
+        """
+        Сохраняет прохождение
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class PassStores:
+    """
+    Хранилища позиций и их прошлых прохождений одной транзакции
+    """
+
+    items: Items
+    passes: Passes
 
 
 class FileContents(Protocol):

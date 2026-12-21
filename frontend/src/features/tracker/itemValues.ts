@@ -3,7 +3,13 @@ import { z } from "zod";
 import { REQUIRED } from "@/components/ui/Field";
 
 import { TITLE_KINDS, TRACK_STATUSES, type ItemDraft, type TrackedItem } from "./api";
-import { EPISODIC_KINDS, MAX_RATING, PROGRESS_LABELS, type TrackerShelf } from "./options";
+import {
+  EPISODIC_KINDS,
+  isFinished,
+  MAX_RATING,
+  PROGRESS_LABELS,
+  type TrackerShelf,
+} from "./options";
 
 /** Ограничения совпадают с CreateItem в services/tracker/schema/item.py */
 const TITLE_MAX = 200;
@@ -94,7 +100,7 @@ const numberOrNull = (value: string) => (value.trim() ? Number(value) : null);
 export function toDraft(values: FormValues): ItemDraft {
   const episodic = EPISODIC_KINDS.has(values.kind);
   const counted = PROGRESS_LABELS[values.kind] !== undefined;
-  const finished = values.status === "completed" || values.status === "dropped";
+  const finished = isFinished(values.status);
   return {
     kind: values.kind,
     title: values.title.trim(),

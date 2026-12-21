@@ -5,9 +5,7 @@
 import asyncio
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
-from datetime import date, datetime
 from typing import Annotated, Final, cast
-from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, Depends, FastAPI
@@ -23,6 +21,7 @@ from services.achievements.schema.achievement import (
 )
 from services.achievements.service import AchievementService
 from services.achievements.source_client import HttpAchievementSource
+from services.common.clock import today_in
 from services.common.constant.enums import Service
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
@@ -37,13 +36,6 @@ from services.common.timeouts import ACHIEVEMENT_SOURCE_SECONDS
 
 PREFIX: Final = "/achievements"
 TAG: Final = "Achievements"
-
-
-def today_in(zone: ZoneInfo) -> Callable[[], date]:
-    """
-    Источник сегодняшней даты в часовом поясе получения ачивок
-    """
-    return lambda: datetime.now(zone).date()
 
 
 async def _build_service(config: AchievementsConfig, stack: AsyncExitStack) -> AchievementService:

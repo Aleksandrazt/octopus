@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.common.achievements.board import AchievementBoard
 from services.common.achievements.routes import achievements_router, provide_board
+from services.common.clock import today_in
 from services.common.constant.enums import Service
 from services.common.crud_routes import CrudSchemas, crud_router
 from services.common.db.config import database_url
@@ -59,12 +60,13 @@ from services.common.schemas.schema import CreatedRecord
 from services.common.uploads import read_limited, upload_chunks, upload_error_response
 from services.tracker.achievements import ACHIEVEMENTS
 from services.tracker.config import TrackerConfig
-from services.tracker.contracts import Images, Items, MediaStore, Quotes
+from services.tracker.contracts import Images, Items, MediaStore, Passes, Quotes
 from services.tracker.db.achievement_metrics import METRICS as ACHIEVEMENT_METRICS
 from services.tracker.db.repository import (
     ImageRepository,
     ItemRepository,
     MediaRepository,
+    PassRepository,
     QuoteRepository,
 )
 from services.tracker.diary_sync import DiaryWriter, ItemNotCompletedError, QuoteNotFoundError
@@ -76,6 +78,7 @@ from services.tracker.media_service import (
     MediaService,
     UnknownTrackError,
 )
+from services.tracker.pass_service import ItemNotFinishedError, PassService
 from services.tracker.publication_sync import PostDrafter
 from services.tracker.quote_service import QuoteService
 from services.tracker.schema.item import (
@@ -164,6 +167,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     items_factory = cast(Callable[[AsyncSession], Items], ItemRepository)
     quotes_factory = cast(Callable[[AsyncSession], Quotes], QuoteRepository)
     media_factory = cast(Callable[[AsyncSession], MediaStore], MediaRepository)
+    # Даты статусов, повтора и записи дневника — по местному дню, а не по UTC контейнера
+    today = today_in(config.time_zone)
     app.state.tracker_service = TrackerService(
         engine,
         items_factory,
@@ -172,6 +177,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         UploadRules.images(config.max_image_bytes),
         media_factory,
         media_files,
+        today,
     )
     preparer = MediaPreparer(engine, media_factory, media_files, tools)
     app.state.media_preparer = preparer
@@ -185,6 +191,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         preparer.wake,
     )
     app.state.quote_service = QuoteService(engine, items_factory, quotes_factory)
+    app.state.pass_service = PassService(
+        engine, items_factory, cast(Callable[[AsyncSession], Passes], PassRepository), today
+    )
     app.state.max_import_bytes = config.max_import_bytes
     app.state.diary_writer = None
     app.state.post_drafter = None
@@ -193,7 +202,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             http = await stack.enter_async_context(httpx.AsyncClient(timeout=DIARY_HTTP_TIMEOUT))
             diary = HttpDiary(http, config.diary_url)
             app.state.diary_writer = DiaryWriter(
-                engine, items_factory, quotes_factory, DiaryDelivery(diary, files), diary
+                engine,
+                items_factory,
+                quotes_factory,
+                DiaryDelivery(diary, files),
+                diary,
+                today,
             )
         if config.publications_url:
             http = await stack.enter_async_context(
@@ -227,6 +241,7 @@ def get_post_drafter(request: Request) -> PostDrafter | None:
 get_tracker_service = state_dependency("tracker_service", TrackerService)
 TrackerDependency = Annotated[TrackerService, Depends(get_tracker_service)]
 QuoteDependency = Annotated[QuoteService, Depends(state_dependency("quote_service", QuoteService))]
+PassDependency = Annotated[PassService, Depends(state_dependency("pass_service", PassService))]
 MediaDependency = Annotated[MediaService, Depends(state_dependency("media_service", MediaService))]
 DiaryWriterDependency = Annotated[DiaryWriter | None, Depends(get_diary_writer)]
 PostDrafterDependency = Annotated[PostDrafter | None, Depends(get_post_drafter)]
@@ -526,11 +541,24 @@ async def delete_quote(quote_id: UUID, service: QuoteDependency) -> OperationSta
     return ok()
 
 
+@items.post("/{item_id}/restart", status_code=HTTPStatus.CREATED)
+async def restart_item(item_id: UUID, service: PassDependency) -> CreatedRecord:
+    """
+    Начать завершённое или брошенное заново, сохранив прошлый раз в истории
+    """
+    try:
+        pass_id = await service.restart(item_id)
+    except ItemNotFoundError:
+        raise not_found(ITEM_NOT_FOUND) from None
+    return CreatedRecord(id=pass_id)
+
+
 app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
 app.add_exception_handler(UploadError, upload_error_response)
 app.add_exception_handler(NoBooksError, error_response(HTTPStatus.UNPROCESSABLE_ENTITY))
+app.add_exception_handler(ItemNotFinishedError, error_response(HTTPStatus.CONFLICT))
 handle_unavailable_database(app)
 install_monitoring(app, Service.TRACKER)
 app.include_router(health_router(Service.TRACKER))

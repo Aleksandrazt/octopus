@@ -162,6 +162,22 @@ export const NEXT_STEP_LABELS: Partial<Readonly<Record<TitleKind, string>>> = {
   playlist: "+1 ролик",
 };
 
+/** Завершённое или брошенное: у него есть дата окончания, его можно начать заново */
+export function isFinished(status: TrackStatus): boolean {
+  return status === "completed" || status === "dropped";
+}
+
+/** Глагол повтора завершённого по виду позиции */
+export const RESTART_LABELS: Readonly<Record<TitleKind, string>> = {
+  movie: "Пересмотреть",
+  series: "Пересмотреть",
+  anime: "Пересмотреть",
+  cartoon: "Пересмотреть",
+  game: "Переиграть",
+  book: "Перечитать",
+  playlist: "Пересмотреть",
+};
+
 export const STATUS_TONES: Readonly<Record<TrackStatus, string>> = {
   planned: "bg-info/15 text-info",
   in_progress: "bg-warning/15 text-warning",

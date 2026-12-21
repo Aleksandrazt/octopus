@@ -1,5 +1,5 @@
 """
-Операции с позициями трекера, их изображениями, файлами и цитатами в PostgreSQL
+Операции с позициями трекера, их изображениями, файлами, цитатами и прохождениями в PostgreSQL
 """
 
 from collections.abc import Collection, Sequence
@@ -18,12 +18,19 @@ from services.common.db.repository import Repository
 from services.common.db.search import contains_text
 from services.tracker.enums import PlaybackState, TitleKind
 from services.tracker.episodes import EpisodeNumber
-from services.tracker.models.item import TrackedImage, TrackedItem, TrackedMedia, TrackedQuote
+from services.tracker.models.item import (
+    TrackedImage,
+    TrackedItem,
+    TrackedMedia,
+    TrackedPass,
+    TrackedQuote,
+)
 from services.tracker.schema.item import (
     CreateItem,
     ImageSlot,
     ImportedItem,
     ItemFilter,
+    PassSlot,
     QuoteSlot,
     UpdateImage,
     UpdateItem,
@@ -52,6 +59,11 @@ class ItemRepository(Repository[TrackedItem, UUID, CreateItem, UpdateItem, ItemF
         )
         self._publications = ExternalLinks(
             session, TrackedItem.id_, TrackedItem.publication_id, TrackedItem.updated_at
+        )
+        # Прошлые разы хранят свои записи дневника и заготовки: сверка чистит и их
+        self._pass_diary = ExternalLinks(session, TrackedPass.id_, TrackedPass.diary_entry_id, None)
+        self._pass_publications = ExternalLinks(
+            session, TrackedPass.id_, TrackedPass.publication_id, None
         )
 
     async def lock(self, item_id: UUID) -> TrackedItem | None:
@@ -120,15 +132,17 @@ class ItemRepository(Repository[TrackedItem, UUID, CreateItem, UpdateItem, ItemF
 
     async def diary_entries(self) -> list[UUID]:
         """
-        Записи дневника, на которые ссылаются позиции
+        Записи дневника, на которые ссылаются позиции и их прошлые разы
         """
-        return await self._diary.linked()
+        return await self._diary.linked() + await self._pass_diary.linked()
 
     async def forget_diary_entries(self, entry_ids: Collection[UUID]) -> int:
         """
-        Убрать ссылки на удалённые записи дневника, не трогая время изменения позиций
+        Убрать ссылки позиций и прошлых разов на удалённые записи дневника
+
+        Время изменения позиций не меняется.
         """
-        return await self._diary.forget(entry_ids)
+        return await self._diary.forget(entry_ids) + await self._pass_diary.forget(entry_ids)
 
     async def set_publication(self, item_id: UUID, publication_id: UUID | None) -> None:
         """
@@ -138,15 +152,16 @@ class ItemRepository(Repository[TrackedItem, UUID, CreateItem, UpdateItem, ItemF
 
     async def publications(self) -> list[UUID]:
         """
-        Заготовки постов, на которые ссылаются позиции
+        Заготовки постов, на которые ссылаются позиции и их прошлые разы
         """
-        return await self._publications.linked()
+        return await self._publications.linked() + await self._pass_publications.linked()
 
     async def forget_publications(self, publication_ids: Collection[UUID]) -> int:
         """
-        Убрать ссылки на удалённые заготовки постов
+        Убрать ссылки позиций и прошлых разов на удалённые заготовки постов
         """
-        return await self._publications.forget(publication_ids)
+        forgotten = await self._publications.forget(publication_ids)
+        return forgotten + await self._pass_publications.forget(publication_ids)
 
     @override
     def _apply_filters(
@@ -362,3 +377,11 @@ class QuoteRepository(
         Убрать ссылки цитат на удалённые записи дневника
         """
         return await self._diary.forget(entry_ids)
+
+
+class PassRepository(Repository[TrackedPass, UUID, PassSlot, BaseModel, BaseModel]):
+    """
+    Репозиторий прошлых прохождений позиций
+    """
+
+    table = TrackedPass

@@ -22,11 +22,14 @@ from services.tracker.service import ItemNotFoundError
 logger = logging.getLogger(__name__)
 
 
-def item_source(item_id: UUID) -> str:
+def item_source(item_id: UUID, pass_number: int = 0) -> str:
     """
-    Источник заготовки: по нему Publications не создаёт вторую заготовку той же позиции
+    Источник заготовки: по нему Publications не создаёт вторую заготовку того же раза
+
+    Первый раз — tracker:<id>, как до появления повторов; повтор номер N получает
+    tracker:<id>:N, поэтому у каждого раза своя заготовка, а прежние не трогаются.
     """
-    return f"tracker:{item_id}"
+    return f"tracker:{item_id}:{pass_number}" if pass_number else f"tracker:{item_id}"
 
 
 def quote_source(quote_id: UUID) -> str:
@@ -79,7 +82,7 @@ class PostDrafter[Session]:
             raise ItemNotFoundError(item_id)
         source = finished_item(item)
         publication_id = await self._publications.create_draft(
-            draft_title(source), draft_plan(source), item_source(item.id_)
+            draft_title(source), draft_plan(source), item_source(item.id_, len(item.passes))
         )
         if publication_id != item.publication_id:
             await self._transfer_images(publication_id, item)
