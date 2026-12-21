@@ -11,6 +11,7 @@ import {
   CREATOR_LABELS,
   EPISODIC_KINDS,
   GAME_PLATFORMS,
+  isFinished,
   KIND_LABELS,
   PROGRESS_LABELS,
   sameCreatorKinds,
@@ -36,7 +37,7 @@ export function ItemFields({ shelf, form, images }: ItemFieldsProps) {
   const status = useWatch({ control, name: "status" });
   const platform = useWatch({ control, name: "platform" });
   const progressLabels = PROGRESS_LABELS[kind];
-  const finished = status === "completed" || status === "dropped";
+  const finished = isFinished(status);
   // У того, что ещё не начато, нет ни прогресса, ни даты начала
   const started = status !== "planned";
 

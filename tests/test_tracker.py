@@ -5,9 +5,10 @@
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime, tzinfo
 from typing import cast
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -15,6 +16,7 @@ from pydantic import ValidationError
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.common import clock
 from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.diary.client import HttpDiary
@@ -59,6 +61,13 @@ from tests.postgres import migrate_service
 TODAY = date(2026, 12, 15)
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+
+
+def local_today() -> str:
+    """
+    Сегодня по часовому поясу трекера по умолчанию: в нём сервис ставит даты статусов
+    """
+    return clock.today_in(ZoneInfo(clock.DEFAULT_TIME_ZONE))().isoformat()
 
 
 def png(seed: str) -> bytes:
@@ -310,6 +319,7 @@ async def client(migrated_postgres, tmp_path, monkeypatch):
     monkeypatch.setenv("MAX_IMAGE_BYTES", "1024")
     monkeypatch.delenv("DIARY_URL", raising=False)
     monkeypatch.delenv("PUBLICATIONS_URL", raising=False)
+    monkeypatch.delenv("TRACKER_TIMEZONE", raising=False)
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
@@ -758,7 +768,7 @@ async def test_playlist_progress(client):
         found = await client.get("/tracker/items", params={"kind": "playlist"})
         [item] = [entry for entry in found.json()["items"] if entry["id_"] == item_id]
         assert (item["progress"], item["progress_total"], item["creator"]) == (8, 40, "QA Канал")
-        assert item["started_at"] == date.today().isoformat()
+        assert item["started_at"] == local_today()
     finally:
         await client.post("/tracker/items/bulk-delete", json=[item_id])
 
@@ -1116,3 +1126,156 @@ async def test_publication_draft_from_item(client, publications_http, tmp_path):
         await client.post("/tracker/items/bulk-delete", json=[item_id])
         await publications_http.post("/publications/bulk-delete", json=drafts)
         await engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_restart_keeps_whole_past_pass(client):
+    """
+    Повтор сохраняет в истории все поля прошлого раза и возвращает позицию в процесс
+    """
+    past = {
+        "status": "completed",
+        "rating": 7,
+        "comment": "Местами затянуто",
+        "started_at": "2020-01-10",
+        "finished_at": "2020-02-01",
+        "season": None,
+        "progress": 480,
+        "progress_total": 480,
+        "platform": "Бумага",
+        "url": "https://example.com/master/",
+        "recommended_by": "Мама",
+    }
+    created = await client.post(
+        "/tracker/items", json={"kind": "book", "title": "Мастер и Маргарита", **past}
+    )
+    item_id = created.json()["id"]
+    try:
+        first = await client.post(f"/tracker/items/{item_id}/restart")
+        assert first.status_code == 201
+        item = (await client.get(f"/tracker/items/{item_id}")).json()
+        assert item["status"] == "in_progress"
+        assert item["started_at"] == local_today()
+        assert (item["finished_at"], item["comment"], item["progress"]) == (None, None, None)
+        assert (item["rating"], item["progress_total"], item["platform"]) == (7, 480, "Бумага")
+        [record] = item["passes"]
+        assert record["id_"] == first.json()["id"]
+        assert record | past == record
+        assert (record["diary_entry_id"], record["publication_id"]) == (None, None)
+
+        # Уже в процессе: повторный клик вторую запись истории не создаёт
+        again = await client.post(f"/tracker/items/{item_id}/restart")
+        assert again.status_code == 409
+        assert again.json()["detail"] == "Начать заново можно только завершённое или брошенное"
+
+        await client.patch(
+            f"/tracker/items/{item_id}",
+            json={"status": "dropped", "rating": 10, "comment": "Теперь шедевр"},
+        )
+        assert (await client.post(f"/tracker/items/{item_id}/restart")).status_code == 201
+        item = (await client.get(f"/tracker/items/{item_id}")).json()
+        assert [(p["status"], p["rating"], p["comment"]) for p in item["passes"]] == [
+            ("completed", 7, "Местами затянуто"),
+            ("dropped", 10, "Теперь шедевр"),
+        ]
+
+        missing = await client.post(f"/tracker/items/{uuid4()}/restart")
+        assert missing.status_code == 404
+    finally:
+        await client.post("/tracker/items/bulk-delete", json=[item_id])
+
+
+@pytest.mark.anyio
+async def test_restart_keeps_diary_entry_and_post(client, diary_http, publications_http, tmp_path):
+    """
+    Запись дневника и заготовка прошлого раза остаются в истории, новый раз получает свои
+    """
+    engine = DatabaseEngine(database_url())
+    files = LocalFileStorage(tmp_path)
+    app.state.diary_writer = diary_writer(engine, files, HttpDiary(diary_http, "http://diary"))
+    app.state.post_drafter = PostDrafter(
+        engine,
+        cast(Callable[[AsyncSession], Items], ItemRepository),
+        HttpPublications(publications_http, "http://publications"),
+        files,
+    )
+    created = await client.post(
+        "/tracker/items",
+        json={"kind": "movie", "title": "Солярис", "status": "completed", "rating": 8},
+    )
+    item_id = created.json()["id"]
+    entries: list[str] = []
+    drafts: list[str] = []
+    try:
+        for _ in range(2):
+            entry = await client.post(f"/tracker/items/{item_id}/diary-entry")
+            draft = await client.post(f"/tracker/items/{item_id}/publication-draft")
+            entries.append(entry.json()["id"])
+            drafts.append(draft.json()["id"])
+            assert (await client.post(f"/tracker/items/{item_id}/restart")).status_code == 201
+            item = (await client.get(f"/tracker/items/{item_id}")).json()
+            assert (item["diary_entry_id"], item["publication_id"]) == (None, None)
+            await client.patch(f"/tracker/items/{item_id}", json={"status": "completed"})
+
+        item = (await client.get(f"/tracker/items/{item_id}")).json()
+        assert [(p["diary_entry_id"], p["publication_id"]) for p in item["passes"]] == list(
+            zip(entries, drafts, strict=True)
+        )
+        assert len(set(entries)) == len(set(drafts)) == 2
+
+        # Сверка чистит ссылки прошлых разов на удалённое в дневнике и публикациях
+        await diary_http.post("/diary/entries/bulk-delete", json=[entries[0]])
+        assert (await client.post("/tracker/diary-links/sync")).json() == {"cleared": 1}
+        await publications_http.post("/publications/bulk-delete", json=[drafts[0]])
+        assert (await client.post("/tracker/publication-links/sync")).json() == {"cleared": 1}
+        item = (await client.get(f"/tracker/items/{item_id}")).json()
+        assert [(p["diary_entry_id"], p["publication_id"]) for p in item["passes"]] == [
+            (None, None),
+            (entries[1], drafts[1]),
+        ]
+    finally:
+        app.state.diary_writer = None
+        app.state.post_drafter = None
+        await client.post("/tracker/items/bulk-delete", json=[item_id])
+        await diary_http.post("/diary/entries/bulk-delete", json=entries)
+        await publications_http.post("/publications/bulk-delete", json=drafts)
+        await engine.dispose()
+
+
+# 21:39 по UTC — уже 00:39 следующего дня по Москве: контейнер и пользователь в разных сутках
+LATE_UTC = datetime(2026, 12, 21, 21, 39, tzinfo=UTC)
+
+
+class LateEvening(datetime):
+    """
+    Часы, на которых 21 декабря 21:39 по UTC
+    """
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> datetime:
+        """
+        Текущий момент LATE_UTC в запрошенном поясе
+        """
+        return LATE_UTC.astimezone(tz)
+
+
+@pytest.mark.anyio
+async def test_restart_after_local_midnight_starts_today(client, monkeypatch):
+    """
+    После полуночи по местному времени новый раз начинается сегодня, а не вчера по UTC
+    """
+    monkeypatch.setattr(clock, "datetime", LateEvening)
+    created = await client.post(
+        "/tracker/items", json={"kind": "book", "title": "Ночная книга", "status": "completed"}
+    )
+    item_id = created.json()["id"]
+    try:
+        # Без TRACKER_TIMEZONE «сегодня» считается по Москве, а не по UTC контейнера
+        assert (await client.get(f"/tracker/items/{item_id}")).json()["finished_at"] == (
+            "2026-12-22"
+        )
+        await client.post(f"/tracker/items/{item_id}/restart")
+        item = (await client.get(f"/tracker/items/{item_id}")).json()
+        assert item["started_at"] == "2026-12-22"
+    finally:
+        await client.post("/tracker/items/bulk-delete", json=[item_id])

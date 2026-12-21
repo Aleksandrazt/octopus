@@ -17,6 +17,7 @@ import {
   type QuoteDraft,
   type TitleKind,
   type TrackedMedia,
+  type TrackedPass,
 } from "./api";
 
 /** Как часто перечитывать список, пока видео готовится к просмотру */
@@ -259,6 +260,14 @@ export function useItemQuotes(itemId: string) {
   return { add, update, remove, toDiary };
 }
 
+/** Перечитать, пересмотреть или переиграть: прошлый раз сохраняется в истории позиции */
+export function useRestartItem() {
+  return useSectionMutation((id: string) => trackerApi.restart(id), {
+    invalidate: trackerKeys.all,
+    success: "Прошлый раз сохранён в истории",
+  });
+}
+
 export function useImportLivelib() {
   return useSectionMutation((file: File) => trackerApi.importLivelib(file), {
     invalidate: trackerKeys.all,
@@ -317,4 +326,21 @@ export function useSyncPublicationLinks(enabled: boolean) {
     enabled,
     retry: false,
   });
+}
+
+interface ShownPass {
+  /** Выбранный прошлый раз или undefined, если показан нынешний */
+  readonly pass: TrackedPass | undefined;
+  /** Позиция с полями выбранного раза поверх общих: название, кадры, цитаты */
+  readonly shown: TrackedItem;
+  readonly passId: string | null;
+  readonly setPassId: (passId: string | null) => void;
+}
+
+/** Какой раз позиции показан: нынешний или один из прошлых */
+export function useShownPass(item: TrackedItem, initialPassId: string | null = null): ShownPass {
+  const [passId, setPassId] = useState(initialPassId);
+  const pass = item.passes.find((record) => record.id === passId);
+  const shown: TrackedItem = pass ? { ...item, ...pass, id: item.id } : item;
+  return { pass, shown, passId: pass?.id ?? null, setPassId };
 }

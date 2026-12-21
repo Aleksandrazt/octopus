@@ -1,12 +1,14 @@
 """
-Конфигурация хранилищ кадров и фильмов, ffmpeg и связи с Diary и Publications
+Конфигурация хранилищ кадров и фильмов, ffmpeg, связи с Diary и Publications и часового пояса
 """
 
 import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Self
+from zoneinfo import ZoneInfo
 
+from services.common.clock import DEFAULT_TIME_ZONE, time_zone_from_env
 from services.common.config import optional_url
 from services.common.timeouts import seconds
 from services.tracker.ffmpeg import DEFAULT_CONVERT_SECONDS, DEFAULT_PROBE_SECONDS
@@ -33,9 +35,10 @@ def positive_bytes(name: str, default: int) -> int:
 @dataclass(frozen=True, slots=True)
 class TrackerConfig:
     """
-    Каталоги файлов, ограничения размера, ffmpeg и адреса Diary и Publications
+    Каталоги файлов, ограничения размера, ffmpeg, адреса Diary и Publications и пояс
 
-    Без адреса связь с Diary или Publications выключена.
+    Без адреса связь с Diary или Publications выключена. Часовой пояс задаёт
+    «сегодня» для дат начала и окончания: контейнер живёт в UTC.
     """
 
     files_dir: Path
@@ -50,6 +53,7 @@ class TrackerConfig:
     ffmpeg: str = "ffmpeg"
     ffprobe_seconds: int = DEFAULT_PROBE_SECONDS
     ffmpeg_seconds: int = DEFAULT_CONVERT_SECONDS
+    time_zone: ZoneInfo = ZoneInfo(DEFAULT_TIME_ZONE)
 
     @classmethod
     def from_env(cls) -> Self:
@@ -69,4 +73,5 @@ class TrackerConfig:
             os.getenv("FFMPEG") or "ffmpeg",
             seconds("FFPROBE_SECONDS", DEFAULT_PROBE_SECONDS),
             seconds("FFMPEG_SECONDS", DEFAULT_CONVERT_SECONDS),
+            time_zone_from_env("TRACKER_TIMEZONE"),
         )

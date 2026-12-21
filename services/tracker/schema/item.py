@@ -189,9 +189,49 @@ class ReadQuote(BaseObject):
     created_at: datetime
 
 
+class PassFields(BaseModel):
+    """
+    Поля позиции, которые меняются от раза к разу и сохраняются в истории при повторе
+
+    Название, автор, жанры, кадры, файлы и цитаты общие для всех разов и остаются у позиции.
+    """
+
+    status: TrackStatus
+    rating: int | None
+    comment: str | None
+    started_at: date | None
+    finished_at: date | None
+    season: int | None
+    progress: int | None
+    progress_total: int | None
+    platform: str | None
+    url: str | None
+    recommended_by: str | None
+    diary_entry_id: UUID | None
+    publication_id: UUID | None
+
+
+class ReadPass(PassFields, BaseObject):
+    """
+    Прошлое прохождение позиции со всеми полями и ссылками того раза
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    created_at: datetime
+
+
+class PassSlot(PassFields):
+    """
+    Прохождение, снятое с позиции перед повтором, для сохранения в базе
+    """
+
+    item_id: UUID
+
+
 class ReadItem(BaseObject):
     """
-    Позиция трекера с кадрами, файлами и цитатами
+    Позиция трекера с кадрами, файлами, цитатами и прошлыми прохождениями
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -217,6 +257,7 @@ class ReadItem(BaseObject):
     images: list[ReadImage]
     media: list[ReadMedia]
     quotes: list[ReadQuote]
+    passes: list[ReadPass]
     created_at: datetime
     updated_at: datetime
     import_key: str | None = Field(default=None, exclude=True)

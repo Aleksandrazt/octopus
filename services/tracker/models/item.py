@@ -1,5 +1,5 @@
 """
-Описание таблиц трекера: позиции, их кадры, файлы и цитаты
+Описание таблиц трекера: позиции, их кадры, файлы, цитаты и прошлые прохождения
 """
 
 from datetime import date, datetime
@@ -131,6 +131,12 @@ class TrackedItem(Base):
     quotes: Mapped[list["TrackedQuote"]] = relationship(
         lazy="selectin", order_by="TrackedQuote.position", passive_deletes=True
     )
+    # Прошлые прохождения от раннего к позднему: впечатления сравниваются по порядку
+    passes: Mapped[list["TrackedPass"]] = relationship(
+        lazy="selectin",
+        order_by=lambda: [TrackedPass.created_at, TrackedPass.id_],
+        passive_deletes=True,
+    )
     # Без номера — первыми (фильм, трейлер), затем по сезону и серии, затем по загрузке
     media: Mapped[list["TrackedMedia"]] = relationship(
         lazy="selectin",
@@ -250,4 +256,43 @@ class TrackedQuote(Base):
     # Запись дневника с цитатой: повторная отправка новую запись не создаёт
     diary_entry_id: Mapped[UUID | None] = mapped_column(Uuid)
     position: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TrackedPass(Base):
+    """
+    Прошлое прохождение позиции: все поля того раза, которые меняются от раза к разу
+
+    Создаётся, когда завершённое или брошенное начинают заново: перечитывают,
+    пересматривают или переигрывают. Хранит итог, даты, оценку, прогресс, платформу,
+    ссылку, мысли и ссылки на запись дневника и заготовку поста того раза.
+    """
+
+    __tablename__ = "passes"
+    __table_args__ = (
+        CheckConstraint("rating IS NULL OR rating BETWEEN 1 AND 10", name="ck_passes_rating_range"),
+        CheckConstraint("status IN ('completed', 'dropped')", name="ck_passes_finished"),
+        Index("ix_passes_item_id", "item_id"),
+        {"schema": SCHEMA},
+    )
+
+    id_: Mapped[UUID] = mapped_column(
+        "id", Uuid, primary_key=True, server_default=func.gen_random_uuid()
+    )
+    item_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey(f"{SCHEMA}.items.id", ondelete="CASCADE")
+    )
+    status: Mapped[TrackStatus] = mapped_column(pg_enum(TrackStatus, "track_status", SCHEMA))
+    rating: Mapped[int | None] = mapped_column(SmallInteger)
+    comment: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[date | None] = mapped_column(Date)
+    finished_at: Mapped[date | None] = mapped_column(Date)
+    season: Mapped[int | None] = mapped_column(Integer)
+    progress: Mapped[int | None] = mapped_column(Integer)
+    progress_total: Mapped[int | None] = mapped_column(Integer)
+    platform: Mapped[str | None] = mapped_column(String(PLATFORM_LENGTH))
+    url: Mapped[str | None] = mapped_column(Text)
+    recommended_by: Mapped[str | None] = mapped_column(String(RECOMMENDED_BY_LENGTH))
+    diary_entry_id: Mapped[UUID | None] = mapped_column(Uuid)
+    publication_id: Mapped[UUID | None] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

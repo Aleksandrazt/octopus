@@ -2,11 +2,11 @@
 Настройки сервиса ачивок
 """
 
-import os
 from dataclasses import dataclass
 from typing import Final, Self
 from zoneinfo import ZoneInfo
 
+from services.common.clock import time_zone_from_env
 from services.common.config import optional_url, positive_int, service_urls
 from services.common.constant.enums import Service
 
@@ -23,7 +23,6 @@ SOURCES: Final = (
     Service.ROADMAP,
 )
 DEFAULT_SYNC_SECONDS: Final = 300
-DEFAULT_TIMEZONE: Final = "Europe/Moscow"
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,5 +45,5 @@ class AchievementsConfig:
             service_urls(SOURCES),
             optional_url("DIARY_URL"),
             positive_int("ACHIEVEMENTS_SYNC_SECONDS", DEFAULT_SYNC_SECONDS),
-            ZoneInfo(os.getenv("ACHIEVEMENTS_TIMEZONE") or DEFAULT_TIMEZONE),
+            time_zone_from_env("ACHIEVEMENTS_TIMEZONE"),
         )

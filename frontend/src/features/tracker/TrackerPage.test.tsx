@@ -11,6 +11,7 @@ import {
   resetTracker,
   trackerItems,
 } from "@/mocks/tracker";
+import { mockPublication, resetPublications } from "@/mocks/publications";
 import { apiUrl } from "@/mocks/url";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
@@ -599,6 +600,88 @@ describe("трекер: страница", () => {
     await user.click(await within(quotes).findByRole("button", { name: "Удалить: Цитата 1" }));
     await waitFor(() => expect(stored()).toHaveLength(0));
     expect(await within(quotes).findByText(/Цитат пока нет/)).toBeInTheDocument();
+  });
+
+  it("перечитывает книгу и показывает прошлый раз целиком", async () => {
+    const user = userEvent.setup();
+    const publicationId = crypto.randomUUID();
+    resetPublications([mockPublication({ id_: publicationId })]);
+    resetTracker([
+      mockItem({
+        kind: "book",
+        title: "Мастер и Маргарита",
+        status: "completed",
+        rating: 7,
+        comment: "Местами затянуто",
+        progress: 480,
+        progress_total: 480,
+        url: "https://example.com/master",
+        recommended_by: "Мама",
+        started_at: "2020-01-10",
+        finished_at: "2020-02-01",
+        diary_entry_id: crypto.randomUUID(),
+        publication_id: publicationId,
+      }),
+    ]);
+    renderApp(withAllStatuses("/tracker/books"));
+    const card = await screen.findByRole("listitem", { name: "Мастер и Маргарита" });
+    await user.click(within(card).getByRole("button", { name: "Перечитать: Мастер и Маргарита" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Перечитать?" });
+    await user.click(within(confirm).getByRole("button", { name: "Перечитать" }));
+
+    const versions = await within(card).findByRole("combobox", { name: "Какой раз показать" });
+    expect(within(card).getByText("Читаю")).toBeInTheDocument();
+    expect(versions).toHaveDisplayValue("Сейчас");
+    const stored = () => trackerItems()[0];
+    expect(stored()).toMatchObject({
+      status: "in_progress",
+      started_at: MOCK_TODAY,
+      finished_at: null,
+      comment: null,
+      progress: null,
+      diary_entry_id: null,
+      publication_id: null,
+      rating: 7,
+    });
+    expect(stored()?.passes).toMatchObject([
+      { status: "completed", comment: "Местами затянуто", publication_id: publicationId },
+    ]);
+
+    // Карточка переключается на прошлый раз: его итог, дата и пост, без действий нынешнего
+    await user.selectOptions(versions, "Раз 1");
+    expect(within(card).getByText("Прочитала 1 февраля 2020")).toBeInTheDocument();
+    expect(within(card).getByLabelText("Есть запись в дневнике")).toBeInTheDocument();
+    expect(
+      within(card).getByRole("link", { name: "Открыть заготовку поста: Мастер и Маргарита" }),
+    ).toHaveAttribute("href", `/publications/${publicationId}`);
+    expect(
+      within(card).queryByRole("button", { name: "Прочитала: Мастер и Маргарита" }),
+    ).not.toBeInTheDocument();
+
+    // Окно открывается на выбранном разе: поля того раза и только для просмотра
+    await user.click(within(card).getByRole("button", { name: "Открыть: Мастер и Маргарита" }));
+    const dialog = await screen.findByRole("dialog", { name: "Мастер и Маргарита" });
+    const dialogVersions = within(dialog).getByRole("combobox", { name: "Какой раз показать" });
+    expect(dialogVersions).toHaveDisplayValue("Раз 1");
+    expect(within(dialog).getByText("Прошлый раз — только просмотр")).toBeInTheDocument();
+    const comment = within(dialog).getByLabelText("Мысли и впечатления");
+    expect(comment).toHaveValue("Местами затянуто");
+    expect(comment).toBeDisabled();
+    expect(within(dialog).getByLabelText("Кто посоветовал")).toHaveValue("Мама");
+    expect(within(dialog).getByRole("radio", { name: "Оценка 7" })).toBeDisabled();
+    expect(within(dialog).getByRole("link", { name: "Пост этого раза" })).toHaveAttribute(
+      "href",
+      `/publications/${publicationId}`,
+    );
+    expect(within(dialog).queryByRole("region", { name: "Цитаты" })).not.toBeInTheDocument();
+
+    // «Сейчас» возвращает обычную правку нынешнего раза
+    await user.selectOptions(dialogVersions, "Сейчас");
+    const current = within(dialog).getByLabelText("Мысли и впечатления");
+    expect(current).toHaveValue("");
+    expect(current).toBeEnabled();
+    expect(within(dialog).getByRole("region", { name: "Цитаты" })).toBeInTheDocument();
+    expect(stored()?.passes[0]?.comment).toBe("Местами затянуто");
   });
 
   it("отправляет отдельную цитату в дневник и снова предлагает её после удаления записи", async () => {
