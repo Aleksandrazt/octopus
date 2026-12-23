@@ -126,6 +126,25 @@ MISSING_TASK_RESULTS: dict[int, object] = {15: [], 16: {"task": False}}
 
 # Смещения страниц, на которых поддельный Битрикс24 отвечает превышением лимита запросов
 RATE_LIMITED_STARTS: set[int] = set()
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 100_000
+
+
+def _broken_download() -> httpx.Response:
+    """
+    Обрыв связи, в тексте которого есть адрес с токеном
+    """
+    raise httpx.ConnectError(f"{WEBHOOK}download/")
+
+
+# Ответы на скачивание по id файла; заявленный тип намеренно неверный
+CHAT_FILES = {
+    "7": lambda: httpx.Response(200, content=PNG, headers={"content-type": "text/html"}),
+    "8": lambda: httpx.Response(200, content=b"<script>", headers={"content-type": "text/html"}),
+    "9": lambda: httpx.Response(403, text="test-secret"),
+    "10": _broken_download,
+    "11": lambda: httpx.Response(302, headers={"location": f"{WEBHOOK}download/?token=7"}),
+}
+
 # Поддельный вебхук без права im
 CHAT_SCOPE_MISSING_FLAG: list[bool] = []
 
@@ -188,7 +207,7 @@ async def board_gateway(monkeypatch):
                 "author_id": 3,
                 "date": "2026-12-11T09:00:00+03:00",
                 "text": "Смотри макет",
-                "params": {"FILE_ID": [7]},
+                "params": {"FILE_ID": [7, 8, "tmp9"]},
             },
             {"id": 91, "author_id": 0, "date": "2026-12-10T12:00:00+03:00", "text": "Срок изменён"},
             {"id": 90, "author_id": 19, "date": "2026-12-10T11:00:00+03:00", "text": "Беру"},
@@ -197,16 +216,31 @@ async def board_gateway(monkeypatch):
         ],
         "users": [{"id": 3, "name": "Иван"}, {"id": 19, "name": "Саша"}],
         # Битрикс24 отдаёт файлы чата списком
-        "files": [{"id": 7, "name": "макет.png"}],
+        "files": [
+            {"id": 7, "name": "макет.png", "type": "image"},
+            {"id": 8, "name": "смета.xlsx", "type": "file"},
+            # Вложение в неизвестном формате пропускается, текст комментария остаётся
+            {"id": "tmp9", "name": "битое.png", "type": "image"},
+        ],
     }
 
     def bitrix(request):
         """
         Отдаёт задачи по две на страницу, проекты владельца, комментарии задачи 12 и чат задачи 14
         """
+        if request.method == "GET":
+            return CHAT_FILES[request.url.params["token"]]()
         payload = json.loads(request.content)
         method = request.url.path.rsplit("/", 1)[-1]
         requests.append((method, payload))
+        if method == "im.v2.File.download":
+            if CHAT_SCOPE_MISSING_FLAG:
+                return httpx.Response(401, json={"error": "insufficient_scope"})
+            token = str(payload["fileId"])
+            if token not in CHAT_FILES:
+                return httpx.Response(400, json={"error": "FILE_NOT_FOUND"})
+            url = f"{WEBHOOK}download/?token={token}"
+            return httpx.Response(200, json={"result": {"downloadUrl": url}})
         if method == "tasks.task.list":
             start = payload["start"]
             if start in RATE_LIMITED_STARTS:
@@ -332,8 +366,16 @@ async def test_bitrix_comments_and_groups(board_gateway):
             "author_name": "Иван",
             "created_at": "2026-12-10T10:00:00+03:00",
             "text": "Нужен [b]экспорт[/b]",
+            "files": [],
         },
-        {"id": 6, "author_id": 19, "author_name": "", "created_at": None, "text": "Принято"},
+        {
+            "id": 6,
+            "author_id": 19,
+            "author_name": "",
+            "created_at": None,
+            "text": "Принято",
+            "files": [],
+        },
     ]
     assert (await client.get("/bitrix/tasks/13/comments")).status_code == 404
     groups = await client.get("/bitrix/groups")
@@ -376,18 +418,68 @@ async def test_bitrix_comments_come_from_task_chat(board_gateway):
             "author_name": "Саша",
             "created_at": "2026-12-10T11:00:00+03:00",
             "text": "Беру",
+            "files": [],
         },
         {
             "id": 92,
             "author_id": 3,
             "author_name": "Иван",
             "created_at": "2026-12-11T09:00:00+03:00",
-            "text": "Смотри макет\n[Файл: макет.png]",
+            "text": "Смотри макет",
+            "files": [
+                {"id": 7, "name": "макет.png", "is_image": True},
+                {"id": 8, "name": "смета.xlsx", "is_image": False},
+            ],
         },
     ]
     chat_call = next(payload for method, payload in requests if method == "im.dialog.messages.get")
     assert chat_call == {"DIALOG_ID": "chat500", "LIMIT": 50}
     assert not any(method == "task.commentitem.getlist" for method, _ in requests)
+
+
+@pytest.mark.parametrize(
+    ("file_id", "body", "media_type", "disposition"),
+    [
+        (7, PNG, "image/png", "inline"),
+        # Облачный Битрикс24 переадресует на файловое хранилище
+        (11, PNG, "image/png", "inline"),
+        (8, b"<script>", "application/octet-stream", "attachment"),
+    ],
+)
+async def test_bitrix_file_content(board_gateway, file_id, body, media_type, disposition):
+    """
+    Картинка открывается в браузере, остальное скачивается, заявленному типу доверия нет
+    """
+    client, requests = board_gateway
+    response = await client.get(f"/bitrix/files/{file_id}/content")
+    assert response.status_code == 200, response.text
+    assert response.content == body
+    assert response.headers["content-type"] == media_type
+    assert response.headers["content-disposition"] == disposition
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert requests == [("im.v2.File.download", {"fileId": file_id})]
+
+
+@pytest.mark.parametrize(("file_id", "status"), [(404, 404), (9, 502), (10, 503), (0, 422)])
+async def test_bitrix_file_errors_hide_token(board_gateway, file_id, status):
+    """
+    Сбой скачивания даёт понятный статус и не раскрывает ссылку с токеном вебхука
+    """
+    client, _ = board_gateway
+    response = await client.get(f"/bitrix/files/{file_id}/content")
+    assert response.status_code == status
+    assert "test-secret" not in response.text
+
+
+async def test_bitrix_file_explains_missing_scope(board_gateway):
+    """
+    Без права im файл отвечает тем же кодом настройки, что и комментарии
+    """
+    client, _ = board_gateway
+    CHAT_SCOPE_MISSING_FLAG.append(True)
+    response = await client.get("/bitrix/files/7/content")
+    assert response.status_code == 503
+    assert response.json()["code"] == "bitrix_scope_missing"
 
 
 async def test_bitrix_chat_comments_explain_missing_scope(board_gateway):

@@ -1,7 +1,7 @@
 # Tracker — трекер
 
 Фильмы, сериалы, аниме, мультфильмы, игры, книги и плейлисты YouTube: статусы, оценки, прогресс,
-кадры и цитаты, история повторных прохождений, видео и книги с компьютера со встроенным проигрывателем, импорт LiveLib, топ
+кадры, цитаты и заметки, история повторных прохождений, видео и книги с компьютера со встроенным проигрывателем, импорт LiveLib, топ
 авторов, запись в дневник и заготовка поста. Раздел Web UI «Трекер», в боте — `/tracker`.
 
 ## Место в стенде
@@ -13,7 +13,7 @@
 | Сети | `apps`, `database`, `watch` (общая с `telegram-watch`) |
 | Тома | `tracker_files` (кадры, входит в копию), `tracker_media` или папка `TRACKER_MEDIA_DIR` (видео и книги, в копию и экспорт не входит), `secrets-tracker` |
 | Ресурсы | `TRACKER_MEM_LIMIT=4g`, `TRACKER_CPUS=2`, `TRACKER_PIDS_LIMIT=512` |
-| Данные | Схема `tracker`: `items`, `images`, `quotes`, `media_files` |
+| Данные | Схема `tracker`: `items`, `images`, `quotes`, `notes`, `media_files`, `passes` |
 | Вызывают | Gateway, Planner, Telegram, `telegram-watch` |
 | Вызывает | Diary, Publications (оба необязательны) |
 
@@ -23,11 +23,12 @@
 | --- | --- |
 | `POST /tracker/items` | Позиция, обязательны `kind` и `title` |
 | `GET /tracker/items` | Фильтры `kind`, `status` (можно повторять), `genre`, `creator`, `search`; сортировка `title`, `created_at`, `updated_at`, `rating`, `creator`, `finished_at` |
-| `GET`, `PATCH /tracker/items/{id}` | Позиция с кадрами, цитатами, файлами и прошлыми разами `passes`; частичное изменение |
+| `GET`, `PATCH /tracker/items/{id}` | Позиция с кадрами, цитатами, заметками, файлами и прошлыми разами `passes`; частичное изменение |
 | `POST /tracker/items/bulk-delete` | Удаление вместе с файлами; записи в дневнике остаются |
 | `POST /tracker/items/{id}/images` | Кадр: multipart `file` и `caption`, JPEG, PNG, GIF или WebP |
 | `GET /tracker/images/{id}/content`; `PATCH`, `DELETE /tracker/images/{id}` | Файл, подпись и место, удаление |
 | `POST /tracker/items/{id}/quotes`; `PATCH`, `DELETE /tracker/quotes/{id}` | Цитата `text` (до 5000) и `source` (до 300), правка, удаление |
+| `POST /tracker/items/{id}/notes`; `PATCH`, `DELETE /tracker/notes/{id}` | Заметка `text` (до 10 000), правка, удаление; в дневник и заготовку поста не уходит |
 | `POST /tracker/items/{id}/restart` | Начать завершённое или брошенное заново; прошлый раз целиком уходит в `passes` |
 | `POST /tracker/items/{id}/media?name=` | Видео или книга: тело запроса потоком (не multipart) |
 | `PATCH`, `DELETE /tracker/media/{id}` | Название, сезон и серия, основная озвучка, субтитры по умолчанию; удаление |

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { operationStatusSchema } from "@/api/common";
 import { CrudClient } from "@/api/crud";
-import { gateway } from "@/api/gateway";
+import { API_BASE_URL, gateway } from "@/api/gateway";
 import type { HttpClient } from "@/api/http";
 import { isOneOf } from "@/lib/choices";
 
@@ -64,6 +64,13 @@ const boardSchema = z.object({
 
 export type TaskBoard = z.output<typeof boardSchema>;
 
+const fileSchema = z
+  .object({ id: z.number().int(), name: z.string(), is_image: z.boolean() })
+  .transform((file) => ({ id: file.id, name: file.name, isImage: file.is_image }));
+
+/** Файл, приложенный к комментарию в Битрикс24 */
+export type CommentFile = z.output<typeof fileSchema>;
+
 const commentSchema = z
   .object({
     id: z.number().int(),
@@ -71,6 +78,7 @@ const commentSchema = z
     author_name: z.string(),
     created_at: dateTime.nullable(),
     text: z.string(),
+    files: z.array(fileSchema).default([]),
   })
   .transform((comment) => ({
     id: comment.id,
@@ -78,6 +86,7 @@ const commentSchema = z
     authorName: comment.author_name,
     createdAt: comment.created_at ? new Date(comment.created_at) : null,
     text: comment.text,
+    files: comment.files,
   }));
 
 export type TaskComment = z.output<typeof commentSchema>;
@@ -110,6 +119,11 @@ const projectSchema = z
   }));
 
 export type Project = z.output<typeof projectSchema>;
+
+/** Адрес содержимого файла: картинка открывается в браузере, остальное скачивается */
+export function commentFileSrc(fileId: number): string {
+  return `${API_BASE_URL}/bitrix/files/${fileId}/content`;
+}
 
 /** Фильтры доски задач, которые применяет Битрикс24 */
 export interface BoardFilter {

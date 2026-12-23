@@ -20,6 +20,8 @@ from services.tracker.schema.item import (
     ImageSlot,
     ImportedItem,
     ItemFilter,
+    NoteBody,
+    NoteSlot,
     PassSlot,
     QuoteSlot,
     UpdateImage,
@@ -85,6 +87,17 @@ class QuoteData(Protocol):
     created_at: datetime
 
 
+class NoteData(Protocol):
+    """
+    Заметка к позиции независимо от способа хранения
+    """
+
+    id_: UUID
+    item_id: UUID
+    text: str
+    created_at: datetime
+
+
 class PassData(Protocol):
     """
     Прошлое прохождение позиции со всеми полями того раза независимо от способа хранения
@@ -135,6 +148,7 @@ class ItemData(Protocol):
     images: Sequence[ImageData]
     media: Sequence[MediaData]
     quotes: Sequence[QuoteData]
+    notes: Sequence[NoteData]
     passes: Sequence[PassData]
     created_at: datetime
     updated_at: datetime
@@ -420,6 +434,40 @@ class QuoteStores:
 
     items: Items
     quotes: Quotes
+
+
+class Notes(Protocol):
+    """
+    Операции хранения заметок к позициям
+    """
+
+    async def create(self, record: NoteSlot) -> NoteData:
+        """
+        Сохраняет заметку
+        """
+        ...
+
+    async def update(self, record_id: UUID, record: NoteBody) -> NoteData | None:
+        """
+        Меняет текст заметки
+        """
+        ...
+
+    async def delete_many(self, record_ids: Sequence[UUID]) -> int:
+        """
+        Удаляет заметки и возвращает их число
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class NoteStores:
+    """
+    Хранилища позиций и их заметок одной транзакции
+    """
+
+    items: Items
+    notes: Notes
 
 
 class Passes(Protocol):

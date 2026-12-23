@@ -6,8 +6,10 @@ from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query
+from fastapi.responses import StreamingResponse
 
 from services.common.dependencies import state_dependency
+from services.common.file_responses import streamed_file_response
 from services.development.bitrix_service import BitrixService
 from services.development.schema.bitrix import (
     BitrixCommentList,
@@ -21,11 +23,13 @@ from services.development.schema.bitrix import (
 
 router = APIRouter(prefix="/bitrix/tasks", tags=["Bitrix24"])
 groups_router = APIRouter(prefix="/bitrix/groups", tags=["Bitrix24"])
+files_router = APIRouter(prefix="/bitrix/files", tags=["Bitrix24"])
 
 get_bitrix = state_dependency("bitrix_service", BitrixService)
 
 BitrixDependency = Annotated[BitrixService, Depends(get_bitrix)]
 TaskId = Annotated[int, Path(gt=0)]
+FileId = Annotated[int, Path(gt=0)]
 
 
 @router.get("")
@@ -68,6 +72,15 @@ async def task_comments(task_id: TaskId, bitrix: BitrixDependency) -> BitrixComm
     Возвращает комментарии выбранной задачи
     """
     return BitrixCommentList(items=await bitrix.comments(task_id))
+
+
+@files_router.get("/{file_id}/content")
+async def file_content(file_id: FileId, bitrix: BitrixDependency) -> StreamingResponse:
+    """
+    Отдаёт файл из комментария: картинку для показа, остальное для скачивания
+    """
+    content = await bitrix.file(file_id)
+    return streamed_file_response(content.head, content.rest)
 
 
 @groups_router.get("")

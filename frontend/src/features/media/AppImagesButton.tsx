@@ -107,7 +107,7 @@ function AppImagesDialog({ sources, multiple, onClose, onFiles }: AppImagesDialo
       onOpenChange={(next) => !next && onClose()}
       title="Картинки из приложения"
       description="То, что уже загружено в другие разделы. Исходные картинки не меняются."
-      wide
+      size="wide"
     >
       {sources.length > 1 ? (
         <Segmented

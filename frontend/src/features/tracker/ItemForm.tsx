@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { QuoteList } from "@/components/ui/QuoteList";
 import { SaveState } from "@/components/ui/SaveState";
+import { PanelTabs } from "@/components/ui/Tabs";
 import { useAutosave, useLeaveWarning } from "@/lib/autosave";
 import { errorText } from "@/lib/errors";
 import { ignoreHandled } from "@/lib/promises";
@@ -25,6 +26,7 @@ import {
 } from "./hooks";
 import { ImagesField } from "./ImagesField";
 import { ItemFields } from "./ItemFields";
+import { ItemNotes } from "./ItemNotes";
 import { emptyForm, formSchema, type FormValues, toDraft, toFormValues } from "./itemValues";
 import { MediaFiles } from "./MediaFiles";
 import { PassSelect } from "./PassSelect";
@@ -161,10 +163,20 @@ export function EditItemDialog({
   const autosave = useAutosave(validKey, initialKey, save);
   useLeaveWarning(autosave.dirty || autosave.failed);
 
+  // Вставка из буфера работает на любой вкладке окна, поэтому о новых кадрах говорим явно
+  const addFrames = (files: File[]) =>
+    addImages.mutate(files, {
+      onSuccess: (duplicates) => {
+        const added = files.length - duplicates;
+        if (added) toast.success(`Добавлено в «Кадры»: ${added}`);
+      },
+    });
+
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
+      size="tabs"
       title={item.title}
       description={KIND_LABELS[item.kind]}
       status={
@@ -189,45 +201,69 @@ export function EditItemDialog({
         // key: другой раз — другие значения по умолчанию у формы просмотра
         <PastPassFields key={pass.id} shelf={shelf} shown={shown} pass={pass} />
       ) : (
-        <>
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={(event) => event.preventDefault()}
-            noValidate
-          >
-            <ItemFields
-              shelf={shelf}
-              form={form}
-              images={
+        <PanelTabs
+          label="Разделы позиции"
+          tabs={[
+            {
+              id: "details",
+              label: "Сведения",
+              content: (
+                <>
+                  <form
+                    className="flex flex-col gap-4"
+                    onSubmit={(event) => event.preventDefault()}
+                    noValidate
+                  >
+                    <ItemFields shelf={shelf} form={form} />
+                  </form>
+                  <div className="mt-4 flex justify-end">
+                    <Slot name="trackerItemActions" props={{ itemId: item.id }} />
+                  </div>
+                </>
+              ),
+            },
+            {
+              id: "quotes",
+              label: tabLabel("Цитаты", item.quotes.length),
+              content: <ItemQuotes item={item} />,
+            },
+            {
+              id: "notes",
+              label: tabLabel("Заметки", item.notes.length),
+              content: <ItemNotes item={item} />,
+            },
+            {
+              id: "images",
+              label: tabLabel("Кадры", item.images.length),
+              content: (
                 <ImagesField
                   item={item}
                   pendingLabel={addImages.isPending ? "Загружаю…" : undefined}
-                  onAdd={(added) => addImages.mutate(added)}
+                  onAdd={addFrames}
                 />
-              }
-            />
-          </form>
-          <div className="mt-4 flex justify-end">
-            <Slot name="trackerItemActions" props={{ itemId: item.id }} />
-          </div>
-          <MediaFiles item={item} />
-          <ItemQuotes item={item} />
-        </>
+              ),
+            },
+            {
+              id: "files",
+              label: tabLabel("Файлы", item.media.length),
+              content: <MediaFiles item={item} />,
+            },
+          ]}
+        />
       )}
     </Dialog>
   );
 }
 
-/**
- * Цитаты позиции: сохраняются сразу, как и остальные поля. Стоят после формы,
- * потому что вложить одну форму в другую нельзя
- */
+/** Подпись вкладки с числом записей, если они есть */
+const tabLabel = (title: string, count: number) => (count ? `${title} (${count})` : title);
+
+/** Цитаты позиции: сохраняются сразу, как и остальные поля */
 function ItemQuotes({ item }: { readonly item: TrackedItem }) {
   const { add, update, remove, toDiary } = useItemQuotes(item.id);
   const diaryConnected = useDiaryConnected();
   return (
-    <section aria-label="Цитаты" className="mt-6 flex flex-col gap-2 border-t border-line pt-4">
-      <h3 className="text-xs font-medium text-muted">Цитаты</h3>
+    <section aria-label="Цитаты">
       <QuoteList
         quotes={item.quotes}
         onAdd={(draft) => add.mutateAsync(draft)}

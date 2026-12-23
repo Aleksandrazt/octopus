@@ -549,6 +549,7 @@ describe("трекер: страница", () => {
       within(dialog).getByLabelText("Добавить кадры"),
       new File(["png"], "frame.png", { type: "image/png" }),
     );
+    expect(await screen.findByText("Добавлено в «Кадры»: 1")).toBeInTheDocument();
     // Кнопки «Сохранить» нет: поля и кадры сохраняются сами, окно остаётся открытым
     expect(within(dialog).queryByRole("button", { name: "Сохранить" })).not.toBeInTheDocument();
     await waitFor(() =>
@@ -574,6 +575,11 @@ describe("трекер: страница", () => {
     open();
     await user.click(await screen.findByRole("button", { name: "Открыть: Сталкер" }));
     const dialog = await screen.findByRole("dialog", { name: "Сталкер" });
+    expect(within(dialog).getByRole("tab", { name: "Сведения" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await user.click(within(dialog).getByRole("tab", { name: "Цитаты" }));
     const quotes = within(dialog).getByRole("region", { name: "Цитаты" });
     expect(within(quotes).getByText(/Цитат пока нет/)).toBeInTheDocument();
 
@@ -600,6 +606,49 @@ describe("трекер: страница", () => {
     await user.click(await within(quotes).findByRole("button", { name: "Удалить: Цитата 1" }));
     await waitFor(() => expect(stored()).toHaveLength(0));
     expect(await within(quotes).findByText(/Цитат пока нет/)).toBeInTheDocument();
+  });
+
+  it("добавляет, правит и удаляет заметки позиции", async () => {
+    const { user } = open();
+    await user.click(await screen.findByRole("button", { name: "Открыть: Сталкер" }));
+    const dialog = await screen.findByRole("dialog", { name: "Сталкер" });
+    await user.click(within(dialog).getByRole("tab", { name: "Заметки" }));
+    const notes = within(dialog).getByRole("region", { name: "Заметки" });
+    expect(within(notes).getByText(/Заметок пока нет/)).toBeInTheDocument();
+    const stored = () => trackerItems().find((item) => item.title === "Сталкер")?.notes ?? [];
+
+    await user.type(within(notes).getByLabelText("Заметка"), "Вода повсюду");
+    await user.click(within(notes).getByRole("button", { name: "Добавить заметку" }));
+    const first = await within(notes).findByRole("listitem", { name: "Заметка 1" });
+    expect(first).toHaveTextContent("Вода повсюду");
+    expect(within(notes).getByLabelText("Заметка")).toHaveValue("");
+    expect(within(dialog).getByRole("tab", { name: "Заметки (1)" })).toBeVisible();
+
+    await user.click(within(first).getByRole("button", { name: "Изменить: Заметка 1" }));
+    const editing = within(notes).getByRole("listitem", { name: "Заметка 1" });
+    await user.type(within(editing).getByLabelText("Заметка"), " и огонь");
+    await user.click(within(editing).getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(stored()[0]?.text).toBe("Вода повсюду и огонь"));
+
+    await user.click(await within(notes).findByRole("button", { name: "Удалить: Заметка 1" }));
+    await waitFor(() => expect(stored()).toHaveLength(0));
+    expect(await within(notes).findByText(/Заметок пока нет/)).toBeInTheDocument();
+  });
+
+  it("не теряет текст заметки, если сохранить не удалось", async () => {
+    const { user } = open();
+    server.use(
+      http.post(apiUrl("/tracker/items/:id/notes"), () =>
+        HttpResponse.json({ detail: "Нет связи с базой" }, { status: 503 }),
+      ),
+    );
+    await user.click(await screen.findByRole("button", { name: "Открыть: Сталкер" }));
+    const dialog = await screen.findByRole("dialog", { name: "Сталкер" });
+    await user.click(within(dialog).getByRole("tab", { name: "Заметки" }));
+    await user.type(within(dialog).getByLabelText("Заметка"), "Важная мысль");
+    await user.click(within(dialog).getByRole("button", { name: "Добавить заметку" }));
+    expect(await screen.findByText("Нет связи с базой")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Заметка")).toHaveValue("Важная мысль");
   });
 
   it("перечитывает книгу и показывает прошлый раз целиком", async () => {
@@ -848,6 +897,49 @@ describe("трекер: страница", () => {
     await waitFor(() =>
       expect(trackerItems().some((item) => item.title === "Зеркало")).toBe(false),
     );
+  });
+
+  it("не закрывает окно, открытое сразу после ввода в поиск", async () => {
+    const { user } = open();
+    await screen.findByRole("listitem", { name: "Зеркало" });
+    const searched: string[] = [];
+    server.events.on("response:mocked", ({ request }) => {
+      const query = new URL(request.url).searchParams.get("search");
+      if (query) searched.push(query);
+    });
+    // Отбор «Сталкер» убирает карточку «Зеркало» из списка, когда окно уже открыто
+    await user.type(screen.getByRole("textbox", { name: "Поиск" }), "Сталкер");
+    await user.click(screen.getByRole("button", { name: "Открыть: Зеркало" }));
+
+    await waitFor(() => expect(searched).toContain("Сталкер"));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Открыть: Зеркало", hidden: true })).toBeNull(),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Зеркало" });
+    await user.type(within(dialog).getByLabelText("Кто посоветовал"), "Аня");
+    await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+    await waitFor(() =>
+      expect(trackerItems().find((item) => item.title === "Зеркало")?.recommended_by).toBe("Аня"),
+    );
+  });
+
+  it("не закрывает окно, если после правки позиция не подходит под отбор", async () => {
+    resetTracker([frieren]);
+    const { user } = renderApp("/tracker/shows?status=in_progress");
+    await user.click(await screen.findByRole("button", { name: "Открыть: Фрирен" }));
+    const dialog = screen.getByRole("dialog", { name: "Фрирен" });
+    await user.selectOptions(within(dialog).getByLabelText("Статус"), "Посмотрела");
+    await waitFor(
+      () =>
+        expect(screen.queryByRole("button", { name: "Открыть: Фрирен", hidden: true })).toBeNull(),
+      { timeout: 3000 },
+    );
+
+    // Окно живое: новая цитата видна в нём, хотя карточки в списке уже нет
+    await user.click(within(dialog).getByRole("tab", { name: "Цитаты" }));
+    await user.type(within(dialog).getByLabelText("Цитата"), "Пойдём");
+    await user.click(within(dialog).getByRole("button", { name: "Добавить цитату" }));
+    expect(await within(dialog).findByRole("tab", { name: "Цитаты (1)" })).toBeVisible();
   });
 
   it("ищет, сортирует и сбрасывает отбор по автору", async () => {

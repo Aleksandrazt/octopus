@@ -1,5 +1,5 @@
 """
-Операции с позициями трекера, их изображениями, файлами, цитатами и прохождениями в PostgreSQL
+Операции с позициями трекера, их кадрами, файлами, цитатами, заметками и прохождениями в PostgreSQL
 """
 
 from collections.abc import Collection, Sequence
@@ -22,6 +22,7 @@ from services.tracker.models.item import (
     TrackedImage,
     TrackedItem,
     TrackedMedia,
+    TrackedNote,
     TrackedPass,
     TrackedQuote,
 )
@@ -30,6 +31,8 @@ from services.tracker.schema.item import (
     ImageSlot,
     ImportedItem,
     ItemFilter,
+    NoteBody,
+    NoteSlot,
     PassSlot,
     QuoteSlot,
     UpdateImage,
@@ -377,6 +380,14 @@ class QuoteRepository(
         Убрать ссылки цитат на удалённые записи дневника
         """
         return await self._diary.forget(entry_ids)
+
+
+class NoteRepository(Repository[TrackedNote, UUID, NoteSlot, NoteBody, BaseModel]):
+    """
+    Репозиторий заметок к позициям
+    """
+
+    table = TrackedNote
 
 
 class PassRepository(Repository[TrackedPass, UUID, PassSlot, BaseModel, BaseModel]):

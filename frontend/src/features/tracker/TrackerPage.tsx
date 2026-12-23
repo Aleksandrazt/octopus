@@ -17,19 +17,21 @@ import { keysOf } from "@/lib/choices";
 import { cn } from "@/lib/cn";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
-import type { ItemFilter } from "./api";
+import type { ItemFilter, TrackedItem } from "./api";
 import { repeatedTitles, titleKey } from "./duplicates";
 import {
   useDiaryConnected,
   usePublicationsConnected,
   useImportLivelib,
   useItemList,
+  useRememberItem,
   useSyncDiaryLinks,
   useSyncPublicationLinks,
 } from "./hooks";
 import { ItemCard } from "./ItemCard";
 import { CreateItemDialog } from "./ItemForm";
 import { LinkedItem } from "./LinkedItem";
+import { OpenedItem, type ItemWindow, type OpenedItemState } from "./OpenedItem";
 import {
   DEFAULT_SHELF,
   DEFAULT_SORT,
@@ -83,11 +85,14 @@ export function TrackerPage() {
   const shelf = SHELVES[isShelfId(shelfId) ? shelfId : DEFAULT_SHELF];
   const { status, sort, creator, linkedItem, update } = useListParams();
   const [search, setSearch] = useState("");
-  // Поиск принадлежит вкладке, как и статус в адресе: при смене вкладки сбрасываются оба
+  const [opened, setOpened] = useState<OpenedItemState | null>(null);
+  const rememberItem = useRememberItem();
+  // Поиск и открытое окно принадлежат вкладке, как и статус в адресе: при её смене сбрасываются
   const [searchShelf, setSearchShelf] = useState(shelf.id);
   if (searchShelf !== shelf.id) {
     setSearchShelf(shelf.id);
     setSearch("");
+    setOpened(null);
   }
   const [creating, setCreating] = useState(false);
   const navigate = useNavigate();
@@ -202,6 +207,10 @@ export function TrackerPage() {
             shelf={shelf}
             filter={filter}
             sortKey={sort}
+            onOpen={(item, window) => {
+              rememberItem(item);
+              setOpened({ item, window });
+            }}
             onCreate={() => setCreating(true)}
             onReset={() => {
               setSearch("");
@@ -211,6 +220,7 @@ export function TrackerPage() {
         </div>
       </div>
       {creating ? <CreateItemDialog shelf={shelf} open onOpenChange={setCreating} /> : null}
+      {opened ? <OpenedItem {...opened} shelf={shelf} onClose={() => setOpened(null)} /> : null}
       {linkedItem ? (
         <LinkedItem
           id={linkedItem}
@@ -257,12 +267,13 @@ interface ItemGridProps {
   readonly shelf: TrackerShelf;
   readonly filter: ItemFilter;
   readonly sortKey: SortKey;
+  readonly onOpen: (item: TrackedItem, window: ItemWindow) => void;
   readonly onCreate: () => void;
   /** Сбрасывает поиск и автора: статус — это вкладка полки, а не фильтр поиска */
   readonly onReset: () => void;
 }
 
-function ItemGrid({ shelf, filter, sortKey, onCreate, onReset }: ItemGridProps) {
+function ItemGrid({ shelf, filter, sortKey, onOpen, onCreate, onReset }: ItemGridProps) {
   const { items, isPending, isError, error, hasNextPage, fetchNextPage, isFetchingNextPage } =
     useItemList(filter, SORT_OPTIONS[sortKey].sort);
   const Icon = shelf.icon;
@@ -301,6 +312,7 @@ function ItemGrid({ shelf, filter, sortKey, onCreate, onReset }: ItemGridProps) 
             item={item}
             shelf={shelf}
             repeated={repeated.has(titleKey(item.title))}
+            onOpen={(window) => onOpen(item, window)}
           />
         ))}
       </ul>

@@ -8,7 +8,13 @@ from typing import Protocol
 from uuid import UUID
 
 from services.common.crud import CrudStore
-from services.development.bitrix_models import BitrixComment, BitrixGroup, BitrixTask, TaskPage
+from services.development.bitrix_models import (
+    BitrixComment,
+    BitrixGroup,
+    BitrixTask,
+    FileContent,
+    TaskPage,
+)
 from services.development.enums import TaskQueue
 from services.development.schema.bitrix import TaskQuery
 from services.development.schema.project import (
@@ -110,6 +116,12 @@ class BitrixTasks(Protocol):
     async def comments(self, task_id: int) -> list[BitrixComment]:
         """
         Читает комментарии задачи в порядке публикации
+        """
+        ...
+
+    async def file(self, file_id: int) -> FileContent:
+        """
+        Открывает файл, приложенный к комментарию
         """
         ...
 

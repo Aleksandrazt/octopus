@@ -160,6 +160,10 @@ const MEDIA_FIELDS: Readonly<Record<keyof MediaChanges, string>> = {
   defaultSubtitle: "default_subtitle",
 };
 
+const noteSchema = z
+  .object({ id_: z.uuid(), text: z.string(), created_at: timestampSchema })
+  .transform(({ id_, created_at, ...rest }) => ({ ...rest, id: id_, createdAt: created_at }));
+
 const quoteSchema = z
   .object({
     id_: z.uuid(),
@@ -219,6 +223,8 @@ const passSchema = z
  */
 export type TrackedPass = z.output<typeof passSchema>;
 
+export type ItemNote = z.output<typeof noteSchema>;
+
 export interface QuoteDraft {
   readonly text: string;
   readonly source: string | null;
@@ -248,6 +254,7 @@ const itemSchema = z
     images: z.array(imageSchema),
     media: z.array(mediaSchema),
     quotes: z.array(quoteSchema),
+    notes: z.array(noteSchema),
     passes: z.array(passSchema),
     created_at: timestampSchema,
     updated_at: timestampSchema,
@@ -500,6 +507,22 @@ class TrackerApi extends CrudClient<TrackedItem, ItemDraft> {
 
   removeQuote(id: string): Promise<void> {
     return this.client.delete(`${BASE_PATH}/quotes/${id}`, operationStatusSchema);
+  }
+
+  addNote(itemId: string, text: string): Promise<string> {
+    return this.client.post(`${BASE_PATH}/items/${itemId}/notes`, createdRecordSchema, {
+      body: { text },
+    });
+  }
+
+  updateNote(id: string, text: string): Promise<void> {
+    return this.client.patch(`${BASE_PATH}/notes/${id}`, operationStatusSchema, {
+      body: { text },
+    });
+  }
+
+  removeNote(id: string): Promise<void> {
+    return this.client.delete(`${BASE_PATH}/notes/${id}`, operationStatusSchema);
   }
 
   /** Начать завершённое заново: прошлый раз целиком, со ссылками, уходит в историю */

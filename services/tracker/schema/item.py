@@ -39,6 +39,7 @@ MAX_TOP_LIMIT: Final = 100
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 QuoteText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
+NoteText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10000)]
 QuoteSource = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
 Creator = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Platform = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -189,6 +190,17 @@ class ReadQuote(BaseObject):
     created_at: datetime
 
 
+class ReadNote(BaseObject):
+    """
+    Заметка к позиции
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    text: str
+    created_at: datetime
+
+
 class PassFields(BaseModel):
     """
     Поля позиции, которые меняются от раза к разу и сохраняются в истории при повторе
@@ -257,6 +269,7 @@ class ReadItem(BaseObject):
     images: list[ReadImage]
     media: list[ReadMedia]
     quotes: list[ReadQuote]
+    notes: list[ReadNote]
     passes: list[ReadPass]
     created_at: datetime
     updated_at: datetime
@@ -329,6 +342,22 @@ class QuoteSlot(CreateQuote):
 
     item_id: UUID
     position: int
+
+
+class NoteBody(BaseModel):
+    """
+    Текст заметки: новый или исправленный
+    """
+
+    text: NoteText
+
+
+class NoteSlot(NoteBody):
+    """
+    Заметка с позицией для сохранения в базе
+    """
+
+    item_id: UUID
 
 
 class ImportResult(BaseModel):

@@ -90,7 +90,7 @@ export function RecipeDialog({ recipe, onClose, onSaved }: RecipeDialogProps) {
   return (
     <Dialog
       open
-      wide
+      size="wide"
       onOpenChange={(open) => !open && onClose()}
       title={recipe ? recipe.title : "Новый рецепт"}
     >

@@ -3,7 +3,8 @@
 """
 
 import logging
-from collections.abc import Mapping
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import aclosing
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Any, Final
@@ -20,7 +21,14 @@ from services.common.errors import (
     transport_errors,
 )
 from services.common.secrets import SecretSource
-from services.development.bitrix_models import BitrixComment, BitrixGroup, BitrixTask, TaskPage
+from services.development.bitrix_models import (
+    BitrixComment,
+    BitrixFile,
+    BitrixGroup,
+    BitrixTask,
+    FileContent,
+    TaskPage,
+)
 from services.development.config import BITRIX_WEBHOOK_SECRET
 from services.development.enums import TaskRole, TaskSortField
 from services.development.schema.bitrix import TaskQuery
@@ -58,6 +66,15 @@ CHAT_SCOPE_MISSING: Final = (
     "Вебхуку не хватает права «Чат и уведомления (im)»: без него не читаются комментарии "
     "задач, которые Битрикс24 хранит в чате задачи"
 )
+# Ссылки urlShow и urlDownload из сообщений работают только с сессией браузера,
+# а этот метод выдаёт ссылку для вебхука с тем же правом im
+FILE_DOWNLOAD_METHOD: Final = "im.v2.File.download"
+FILE_NOT_FOUND: Final = "FILE_NOT_FOUND"
+FILE_CHUNK_BYTES: Final = 64 * 1024
+FILE_NOT_FOUND_MESSAGE: Final = "Файл Битрикс24 не найден или недоступен"
+FILE_REJECTED: Final = "Битрикс24 не отдал файл"
+UNAVAILABLE: Final = "Битрикс24 недоступен"
+TIMED_OUT: Final = "Истекло время ожидания Битрикс24"
 USER_GROUPS_METHOD: Final = "sonet_group.user.groups"
 ROLE_FILTERS: Final = {
     TaskRole.RESPONSIBLE: "RESPONSIBLE_ID",
@@ -188,8 +205,7 @@ class BitrixClient:
             if last_id is not None:
                 arguments["LAST_ID"] = last_id
             response, data = await self._post(webhook, CHAT_MESSAGES_METHOD, arguments)
-            if data.get("error") == INSUFFICIENT_SCOPE:
-                raise IntegrationNotConfigured(CHAT_SCOPE_MISSING, SCOPE_MISSING_CODE)
+            _ensure_chat_scope(data)
             _ensure_success(response, data)
             try:
                 page = data["result"]["messages"]
@@ -214,6 +230,33 @@ class BitrixClient:
                 break
             last_id = min(ids)
         return sorted(messages.values(), key=lambda comment: comment.id)
+
+    async def file(self, file_id: int) -> FileContent:
+        """
+        Открывает файл из чата задачи и читает его первую часть, чтобы сбой был виден до ответа
+        """
+        response, data = await self._post(
+            await self.webhook(), FILE_DOWNLOAD_METHOD, {"fileId": file_id}
+        )
+        _ensure_chat_scope(data)
+        if data.get("error") == FILE_NOT_FOUND:
+            raise IntegrationNotFound(FILE_NOT_FOUND_MESSAGE)
+        _ensure_success(response, data)
+        chunks = self._download(_download_url(data))
+        return FileContent(head=await anext(chunks, b""), rest=chunks)
+
+    async def _download(self, url: httpx.URL) -> AsyncGenerator[bytes]:
+        """
+        Читает файл частями; соединение закрывается вместе с генератором
+        """
+        with transport_errors(unavailable=UNAVAILABLE, timeout=TIMED_OUT):
+            # Облачный Битрикс24 может переадресовать на файловое хранилище
+            async with self.http.stream("GET", url, follow_redirects=True) as response:
+                if not response.is_success:
+                    raise IntegrationRejected(FILE_REJECTED)
+                async with aclosing(response.aiter_bytes(FILE_CHUNK_BYTES)) as chunks:
+                    async for chunk in chunks:
+                        yield chunk
 
     async def _legacy_comments(self, task_id: int) -> list[BitrixComment]:
         """
@@ -279,9 +322,7 @@ class BitrixClient:
         Отправляет запрос и разбирает JSON без проверки прикладной ошибки
         """
         url = webhook.copy_with(path=f"{webhook.path.rstrip('/')}/{method}")
-        with transport_errors(
-            unavailable="Битрикс24 недоступен", timeout="Истекло время ожидания Битрикс24"
-        ):
+        with transport_errors(unavailable=UNAVAILABLE, timeout=TIMED_OUT):
             response = await self.http.post(url, json=arguments)
         if (
             response.status_code == HTTPStatus.TOO_MANY_REQUESTS
@@ -295,6 +336,27 @@ class BitrixClient:
         if not isinstance(data, dict):
             raise IntegrationRejected(INVALID_RESPONSE)
         return response, data
+
+
+def _ensure_chat_scope(data: BitrixResponse) -> None:
+    """
+    Объясняет отказ, когда вебхуку не выдано право на чат
+    """
+    if data.get("error") == INSUFFICIENT_SCOPE:
+        raise IntegrationNotConfigured(CHAT_SCOPE_MISSING, SCOPE_MISSING_CODE)
+
+
+def _download_url(data: BitrixResponse) -> httpx.URL:
+    """
+    Достаёт ссылку на скачивание; в ней токен вебхука, поэтому наружу она не передаётся
+    """
+    try:
+        url = httpx.URL(data["result"]["downloadUrl"])
+    except (KeyError, TypeError, httpx.InvalidURL):
+        raise IntegrationRejected(INVALID_RESPONSE) from None
+    if url.scheme != WEBHOOK_SCHEME:
+        raise IntegrationRejected(INVALID_RESPONSE)
+    return url
 
 
 def _missing_task(result: Any) -> bool:
@@ -325,6 +387,17 @@ def _safe_chat_comment(
         return None
 
 
+def _safe_file(item: Mapping[str, Any]) -> BitrixFile | None:
+    """
+    Разбирает вложение; непонятное пропускает, чтобы не потерять текст комментария
+    """
+    try:
+        return BitrixFile.model_validate(item)
+    except ValidationError:
+        logger.warning("Пропущено вложение Битрикс24 в неизвестном формате")
+        return None
+
+
 def _chat_comment(
     message: Mapping[str, Any], names: Mapping[int, str], files: Mapping[str, Mapping[str, Any]]
 ) -> BitrixComment | None:
@@ -334,22 +407,20 @@ def _chat_comment(
     author_id = int(message.get("author_id") or SYSTEM_AUTHOR_ID)
     if author_id == SYSTEM_AUTHOR_ID:
         return None
-    text = message.get("text") or ""
     params = message.get("params") or {}
     attached = [
-        files[str(file_id)].get("name") or "файл"
+        _safe_file(files[str(file_id)])
         for file_id in (params.get("FILE_ID") or [] if isinstance(params, dict) else [])
         if str(file_id) in files
     ]
-    if attached:
-        text = "\n".join([text, *(f"[Файл: {name}]" for name in attached)]).strip()
     return BitrixComment.model_validate(
         {
             "ID": message["id"],
             "AUTHOR_ID": author_id,
             "AUTHOR_NAME": names.get(author_id, ""),
             "POST_DATE": message.get("date") or "",
-            "POST_MESSAGE": text,
+            "POST_MESSAGE": message.get("text") or "",
+            "FILES": [file for file in attached if file is not None],
         }
     )
 

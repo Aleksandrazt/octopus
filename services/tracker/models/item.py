@@ -1,5 +1,5 @@
 """
-Описание таблиц трекера: позиции, их кадры, файлы, цитаты и прошлые прохождения
+Описание таблиц трекера: позиции, их кадры, файлы, цитаты, заметки и прошлые прохождения
 """
 
 from datetime import date, datetime
@@ -39,6 +39,7 @@ RECOMMENDED_BY_LENGTH: Final = 100
 IMPORT_KEY_LENGTH: Final = 100
 QUOTE_LENGTH: Final = 5000
 QUOTE_SOURCE_LENGTH: Final = 300
+NOTE_LENGTH: Final = 10000
 FILE_NAME_LENGTH: Final = 255
 MEDIA_TITLE_LENGTH: Final = 200
 CONTENT_TYPE_LENGTH: Final = 50
@@ -130,6 +131,12 @@ class TrackedItem(Base):
     )
     quotes: Mapped[list["TrackedQuote"]] = relationship(
         lazy="selectin", order_by="TrackedQuote.position", passive_deletes=True
+    )
+    # Заметки идут в порядке записи, как мысли по ходу чтения или просмотра
+    notes: Mapped[list["TrackedNote"]] = relationship(
+        lazy="selectin",
+        order_by=lambda: [TrackedNote.created_at, TrackedNote.id_],
+        passive_deletes=True,
     )
     # Прошлые прохождения от раннего к позднему: впечатления сравниваются по порядку
     passes: Mapped[list["TrackedPass"]] = relationship(
@@ -256,6 +263,28 @@ class TrackedQuote(Base):
     # Запись дневника с цитатой: повторная отправка новую запись не создаёт
     diary_entry_id: Mapped[UUID | None] = mapped_column(Uuid)
     position: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TrackedNote(Base):
+    """
+    Заметка к позиции: мысль или наблюдение по ходу чтения, просмотра или игры
+    """
+
+    __tablename__ = "notes"
+    __table_args__ = (
+        CheckConstraint("length(trim(text)) > 0", name="ck_notes_text_not_blank"),
+        Index("ix_notes_item_id", "item_id"),
+        {"schema": SCHEMA},
+    )
+
+    id_: Mapped[UUID] = mapped_column(
+        "id", Uuid, primary_key=True, server_default=func.gen_random_uuid()
+    )
+    item_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey(f"{SCHEMA}.items.id", ondelete="CASCADE")
+    )
+    text: Mapped[str] = mapped_column(String(NOTE_LENGTH))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

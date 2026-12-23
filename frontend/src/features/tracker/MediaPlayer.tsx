@@ -43,7 +43,7 @@ export function MediaPlayer({ item, startId, onClose }: MediaPlayerProps) {
   return (
     <Dialog
       open
-      wide
+      size="wide"
       closeOnOutsideClick
       onOpenChange={(open) => !open && onClose()}
       title={item.title}
