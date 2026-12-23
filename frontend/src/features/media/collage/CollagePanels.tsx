@@ -242,10 +242,9 @@ export function PhotosPanel({
             >
               <ArrowRight className="size-4" />
             </IconButton>
-            <Button variant="ghost" onClick={onClearCell} className="ml-auto">
+            <IconButton label="Освободить ячейку" onClick={onClearCell} className="ml-auto">
               <ImageMinus className="size-4" />
-              Освободить
-            </Button>
+            </IconButton>
           </div>
         </div>
       ) : null}

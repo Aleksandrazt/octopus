@@ -1,4 +1,4 @@
-import { Eye, Trash2, X } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -133,6 +133,7 @@ function EntryEditor({
   return (
     <EntryForm
       label={entry.title ?? "Запись"}
+      heading="Редактирование"
       day={entry.date}
       state={state}
       templates={templates}
@@ -146,10 +147,7 @@ function EntryEditor({
       onSave={save}
       onFiles={(files) => addPhotos.mutate(files.map((file) => ({ file })))}
       end={
-        <span className="flex gap-1">
-          <IconButton label="Закончить редактирование" onClick={onDone}>
-            <Eye className="size-4" />
-          </IconButton>
+        <>
           <Confirm
             trigger={
               <IconButton label="Удалить запись">
@@ -162,7 +160,10 @@ function EntryEditor({
             confirmLabel="Удалить"
             onConfirm={() => remove.mutate(entry)}
           />
-        </span>
+          <IconButton label="Закончить редактирование" onClick={onDone}>
+            <X className="size-4" />
+          </IconButton>
+        </>
       }
     >
       {entry.photos.length ? (
@@ -269,6 +270,7 @@ function DraftEntryForm({
   return (
     <EntryForm
       label="Новая запись"
+      heading="Новая запись"
       day={date}
       autoFocus
       state={state}

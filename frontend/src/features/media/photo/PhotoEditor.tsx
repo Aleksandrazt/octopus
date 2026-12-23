@@ -149,18 +149,17 @@ export function PhotoEditor({ picture, fileName, onClose, onAnnotate }: PhotoEdi
         <IconButton label="Повторить (Ctrl+Y)" onClick={history.redo} disabled={!history.canRedo}>
           <Redo2 className="size-4" />
         </IconButton>
-        <Button
-          variant="ghost"
+        <IconButton
+          label="До / после"
           aria-pressed={comparing}
-          title="Держи, чтобы увидеть исходник (или клавиша \)"
+          title="До / после: держи, чтобы увидеть исходник (или клавиша \)"
           onPointerDown={() => setComparing(true)}
           onPointerUp={() => setComparing(false)}
           onPointerLeave={() => setComparing(false)}
           disabled={pristine}
         >
           <Eye className="size-4" />
-          До / после
-        </Button>
+        </IconButton>
         <IconButton
           label="Сбросить всё"
           onClick={() => history.push(INITIAL_EDIT)}
@@ -173,12 +172,7 @@ export function PhotoEditor({ picture, fileName, onClose, onAnnotate }: PhotoEdi
             <PenLine className="size-4" />
           </IconButton>
           <FormatPicker value={format} onChange={setFormat} />
-          <IconButton
-            variant="secondary"
-            label="Копировать"
-            title="Копировать (Ctrl+C)"
-            onClick={() => void copy()}
-          >
+          <IconButton label="Копировать" title="Копировать (Ctrl+C)" onClick={() => void copy()}>
             <Copy className="size-4" />
           </IconButton>
           <Button variant="primary" onClick={() => void save()} title="Ctrl+S">

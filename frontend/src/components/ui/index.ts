@@ -3,6 +3,7 @@
  * классов Tailwind: тогда шапки, кнопки, метки и пустые состояния выглядят одинаково,
  * а новый раздел собирается быстрее. Живые примеры — на странице /kit
  */
+export { ActionButton } from "./ActionButton";
 export { Badge, Chip } from "./Badge";
 export { BrandMark } from "./BrandMark";
 export { Button, IconButton } from "./Button";

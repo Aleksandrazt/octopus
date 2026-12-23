@@ -219,12 +219,7 @@ export function AnnotationEditor({ picture, onClose, onOpenInPhotoEditor }: Anno
           <IconButton label="Открыть в фоторедакторе" onClick={() => void toPhotoEditor()}>
             <SlidersHorizontal className="size-4" />
           </IconButton>
-          <IconButton
-            variant="secondary"
-            label="Копировать"
-            title="Копировать (Ctrl+C)"
-            onClick={() => void copy()}
-          >
+          <IconButton label="Копировать" title="Копировать (Ctrl+C)" onClick={() => void copy()}>
             <Copy className="size-4" />
           </IconButton>
           <Button variant="primary" onClick={() => void save()} title="Ctrl+S">

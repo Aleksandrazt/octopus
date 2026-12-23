@@ -1,7 +1,7 @@
 import { RefreshCw } from "lucide-react";
 import { useParams } from "react-router";
 
-import { Button, InlineNotice, PageTitle } from "@/components/ui";
+import { IconButton, InlineNotice, PageTitle } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { DevelopmentLayout } from "./DevelopmentLayout";
@@ -43,9 +43,9 @@ function GitPanel({ projectId }: { readonly projectId: string }) {
           </PageTitle>
           <p className="truncate font-mono text-xs text-muted">{project?.localPath}</p>
         </div>
-        <Button onClick={() => void refresh()} disabled={status.isFetching}>
-          <RefreshCw className={cn("size-4", status.isFetching && "animate-spin")} /> Обновить
-        </Button>
+        <IconButton label="Обновить" onClick={() => void refresh()} disabled={status.isFetching}>
+          <RefreshCw className={cn("size-4", status.isFetching && "animate-spin")} />
+        </IconButton>
       </header>
 
       {status.isPending ? <p className="text-sm text-muted">Читаю состояние репозитория…</p> : null}

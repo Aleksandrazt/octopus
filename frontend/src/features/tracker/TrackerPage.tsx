@@ -3,16 +3,15 @@ import { useCallback, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import {
+  ActionButton,
   Button,
   Chip,
   EmptyState,
-  IconButton,
   InlineNotice,
   NoResults,
   SearchInput,
   SectionHeader,
   Select,
-  Spinner,
 } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 import { keysOf } from "@/lib/choices";
@@ -122,10 +121,12 @@ export function TrackerPage() {
         actions={
           <>
             {shelf.id === "books" ? <LivelibImport /> : null}
-            <Button variant="primary" aria-label="Добавить" onClick={() => setCreating(true)}>
-              <Plus className="size-4" />
-              <span className="hidden sm:inline">Добавить</span>
-            </Button>
+            <ActionButton
+              variant="primary"
+              icon={Plus}
+              label="Добавить"
+              onClick={() => setCreating(true)}
+            />
           </>
         }
       />
@@ -185,15 +186,12 @@ export function TrackerPage() {
                 </option>
               ))}
             </Select>
-            <IconButton
-              variant="secondary"
+            <ActionButton
+              icon={Trophy}
               label={`Топ ${shelf.creators}`}
-              aria-pressed={showTop}
-              className="aria-pressed:border-accent aria-pressed:text-accent"
+              pressed={showTop}
               onClick={() => setShowTop((value) => !value)}
-            >
-              <Trophy className="size-4" />
-            </IconButton>
+            />
           </div>
           {creator ? (
             <p className="text-sm text-muted">
@@ -246,14 +244,13 @@ function LivelibImport() {
   const importFile = useImportLivelib();
   return (
     <>
-      <IconButton
-        variant="secondary"
-        label={importFile.isPending ? "Импорт…" : "Импорт из LiveLib"}
-        disabled={importFile.isPending}
+      <ActionButton
+        icon={Upload}
+        label="Импорт из LiveLib"
+        pendingLabel="Импорт…"
+        pending={importFile.isPending}
         onClick={() => input.current?.click()}
-      >
-        {importFile.isPending ? <Spinner label="Импорт" /> : <Upload className="size-4" />}
-      </IconButton>
+      />
       <input
         ref={input}
         type="file"

@@ -8,7 +8,7 @@ import { HttpError } from "@/api/http";
 import { SECTIONS } from "@/app/sections";
 import { WritingTabs } from "@/components/layout/WritingTabs";
 import {
-  Button,
+  ActionButton,
   IconButton,
   iconButtonClassName,
   PageHeader,
@@ -260,10 +260,12 @@ function Workspace({ publication }: { readonly publication: Publication }) {
           <KindSelect publication={publication} />
           <StatusSelect publication={publication} />
           {publication.status !== "published" ? (
-            <Button variant="primary" aria-label="Выложено" onClick={() => setPublishing(true)}>
-              <Send className="size-4" />
-              <span className="hidden sm:inline">Выложено</span>
-            </Button>
+            <ActionButton
+              variant="primary"
+              icon={Send}
+              label="Выложено"
+              onClick={() => setPublishing(true)}
+            />
           ) : null}
         </div>
       </PageHeader>

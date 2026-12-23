@@ -2,7 +2,7 @@ import { Plus, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
-import { Button, SectionHeader } from "@/components/ui";
+import { ActionButton, SectionHeader } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 import { cn } from "@/lib/cn";
 
@@ -25,10 +25,12 @@ export function CredentialsPage() {
         actions={
           <>
             <TransferActions />
-            <Button variant="primary" aria-label="Новая запись" onClick={() => setCreating("")}>
-              <Plus className="size-4" />
-              <span className="hidden sm:inline">Новая запись</span>
-            </Button>
+            <ActionButton
+              variant="primary"
+              icon={Plus}
+              label="Новая запись"
+              onClick={() => setCreating("")}
+            />
           </>
         }
       />

@@ -134,16 +134,6 @@ function TemplateProgress({
     <section aria-label={template.name} className="flex min-w-0 flex-col gap-5">
       <header className="flex flex-wrap items-center gap-2">
         <PageTitle className="mr-auto">{template.name}</PageTitle>
-        <Link
-          to={`/diary/day/${today()}?template=${template.id}`}
-          aria-label="Запись за сегодня"
-          title="Запись за сегодня"
-          className={buttonClassName({ variant: "primary" })}
-        >
-          <CalendarPlus className="size-4" />
-          {/* На телефоне только значок: иначе кнопки шапки переносятся на вторую строку */}
-          <span className="hidden sm:inline">Запись за сегодня</span>
-        </Link>
         {entries?.length ? (
           <CollapseAllButton
             allOpen={!collapsed.values.size}
@@ -168,6 +158,16 @@ function TemplateProgress({
             remove.mutate(template.id, { onSuccess: () => void navigate("/diary/progress") })
           }
         />
+        <Link
+          to={`/diary/day/${today()}?template=${template.id}`}
+          aria-label="Запись за сегодня"
+          title="Запись за сегодня"
+          className={buttonClassName({ variant: "primary" })}
+        >
+          <CalendarPlus className="size-4" />
+          {/* На телефоне только значок: иначе кнопки шапки переносятся на вторую строку */}
+          <span className="hidden sm:inline">Запись за сегодня</span>
+        </Link>
       </header>
       {isPending ? <p className="text-muted">Загрузка…</p> : null}
       {isError ? <InlineNotice>Не удалось загрузить записи: {error.message}</InlineNotice> : null}

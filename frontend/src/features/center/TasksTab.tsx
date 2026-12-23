@@ -3,9 +3,9 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import {
-  Button,
   Chip,
   CollapseAllButton,
+  IconButton,
   InlineNotice,
   ProgressBar,
   SearchInput,
@@ -95,9 +95,8 @@ export function TasksTab({ roadmap, kind }: TasksTabProps) {
 function ExportButton() {
   const exportMarkdown = useExportMarkdown();
   return (
-    <Button
-      variant="ghost"
-      size="sm"
+    <IconButton
+      label="Копировать в Markdown"
       disabled={exportMarkdown.isPending}
       onClick={() =>
         exportMarkdown.mutate(undefined, {
@@ -112,9 +111,8 @@ function ExportButton() {
         })
       }
     >
-      <Copy className="size-3.5" />
-      Markdown
-    </Button>
+      <Copy className="size-4" />
+    </IconButton>
   );
 }
 

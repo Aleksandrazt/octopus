@@ -3,9 +3,10 @@ import {
   FolderCheck,
   FolderInput,
   LayoutGrid,
+  type LucideIcon,
   SlidersHorizontal,
   Video,
-  type LucideIcon,
+  X,
 } from "lucide-react";
 import type { ComponentType } from "react";
 import { useParams } from "react-router";
@@ -90,6 +91,7 @@ function SaveFolderButton() {
     <div className="flex min-w-0 items-center gap-1">
       <Button
         variant="ghost"
+        aria-label={name ?? "Папка для сохранения"}
         onClick={() => void choose()}
         title={
           name ? `Файлы сохраняются в папку «${name}». Сменить` : "Выбрать папку для сохранения"
@@ -101,7 +103,7 @@ function SaveFolderButton() {
         ) : (
           <FolderInput className="size-4 shrink-0" />
         )}
-        <span className="truncate">{name ?? "Папка для сохранения"}</span>
+        <span className="hidden truncate sm:inline">{name ?? "Папка для сохранения"}</span>
       </Button>
       {name ? (
         <IconButton
@@ -109,7 +111,7 @@ function SaveFolderButton() {
           onClick={() => void saveFolder.forget()}
           className="text-faint"
         >
-          ×
+          <X className="size-4" />
         </IconButton>
       ) : null}
     </div>

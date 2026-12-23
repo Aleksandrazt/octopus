@@ -13,7 +13,7 @@ import {
   parseIsoDate,
 } from "@/lib/dates";
 import { ENTRY_PARAM, PHOTO_PARAM } from "@/lib/diaryEntryLink";
-import { Button, EmptyState, IconButton, InlineNotice, PageTitle } from "@/components/ui";
+import { ActionButton, Button, EmptyState, InlineNotice, PageTitle } from "@/components/ui";
 
 import type { Entry } from "./api";
 import { DayCoverPicker } from "./DayCoverPicker";
@@ -119,9 +119,7 @@ function Day({ date }: { readonly date: Date }) {
           <span className="ml-auto flex shrink-0 gap-2">
             {entries ? <DayCoverPicker entries={entries} templates={templates} /> : null}
             {entries?.length && !drafting && !future ? (
-              <IconButton variant="secondary" label="Ещё запись" onClick={() => setDrafting(true)}>
-                <Plus className="size-4" />
-              </IconButton>
+              <ActionButton icon={Plus} label="Ещё запись" onClick={() => setDrafting(true)} />
             ) : null}
           </span>
         </header>

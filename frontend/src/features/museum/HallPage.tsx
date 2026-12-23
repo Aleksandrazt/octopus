@@ -13,6 +13,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import {
+  ActionButton,
   Button,
   Confirm,
   Dialog,
@@ -40,10 +41,12 @@ export function HallPage() {
     <MuseumLayout
       actions={
         hall ? (
-          <Button variant="primary" aria-label="Добавить работы" onClick={() => setAdding(true)}>
-            <Plus className="size-4" />
-            <span className="hidden sm:inline">Добавить работы</span>
-          </Button>
+          <ActionButton
+            variant="primary"
+            icon={Plus}
+            label="Добавить работы"
+            onClick={() => setAdding(true)}
+          />
         ) : null
       }
     >

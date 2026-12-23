@@ -1,7 +1,7 @@
-import { ArrowUp, Folder, FolderGit2, FolderOpen } from "lucide-react";
+import { ArrowUp, Folder, FolderGit2, FolderOpen, X } from "lucide-react";
 import { useState } from "react";
 
-import { Button, InlineNotice } from "@/components/ui";
+import { Button, IconButton, InlineNotice } from "@/components/ui";
 
 import { useCodeFolders } from "./folderHooks";
 
@@ -29,21 +29,19 @@ export function FolderBrowser({ start, onPick, onClose }: FolderBrowserProps) {
       className="flex flex-col gap-2 rounded-lg border border-line bg-canvas/60 p-2"
     >
       <div className="flex items-center gap-2">
-        <Button
-          variant="ghost"
-          className="h-7 px-2"
-          aria-label="На уровень выше"
+        <IconButton
+          label="На уровень выше"
           disabled={data?.parent == null}
           onClick={() => setPath(data?.parent || null)}
         >
           <ArrowUp className="size-4" />
-        </Button>
+        </IconButton>
         <p className="min-w-0 flex-1 truncate font-mono text-xs text-muted" title={current}>
           {current || "Папки с кодом"}
         </p>
-        <Button variant="ghost" size="sm" onClick={onClose}>
-          Скрыть обзор
-        </Button>
+        <IconButton label="Скрыть обзор" onClick={onClose}>
+          <X className="size-4" />
+        </IconButton>
       </div>
       {listing.isPending ? <p className="px-1 py-2 text-xs text-muted">Читаю папки…</p> : null}
       {listing.isError && !failedStart ? (

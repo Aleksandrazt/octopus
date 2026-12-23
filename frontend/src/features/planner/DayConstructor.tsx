@@ -1,4 +1,4 @@
-import { BookmarkPlus, Eraser, Plus, Repeat, X } from "lucide-react";
+import { BookmarkPlus, Plus, Repeat, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -159,10 +159,10 @@ export function DayConstructor({ day }: { readonly day: string }) {
             onChange={(schedule) => setRepeat({ ...repeat, ...schedule })}
           />
         ) : null}
-        <div className="flex justify-end gap-2">
-          <IconButton label="Очистить" onClick={reset} disabled={pending}>
-            <Eraser className="size-4" />
-          </IconButton>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" onClick={reset} disabled={pending}>
+            Очистить
+          </Button>
           <Button
             onClick={saveTemplate}
             disabled={createTemplate.isPending}

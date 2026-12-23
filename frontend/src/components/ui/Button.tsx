@@ -24,17 +24,18 @@ export function Button({
   );
 }
 
+/**
+ * Значок без рамки: строки, карточки и панели инструментов. Рамка и заливка бывают только
+ * у кнопок с подписью, поэтому варианта у значка нет
+ */
 interface IconButtonProps extends ComponentProps<"button"> {
   /** Подпись для подсказки и экранного диктора */
   readonly label: string;
-  /** По умолчанию тихая; с рамкой или заливкой — для действий в шапках и панелях */
-  readonly variant?: ButtonVariant;
   readonly size?: ButtonSize;
 }
 
 export function IconButton({
   label,
-  variant = "ghost",
   size = "md",
   className,
   type = "button",
@@ -45,7 +46,7 @@ export function IconButton({
       type={type}
       aria-label={label}
       title={label}
-      className={iconButtonClassName({ variant, size, className })}
+      className={iconButtonClassName({ size, className })}
       {...props}
     />
   );

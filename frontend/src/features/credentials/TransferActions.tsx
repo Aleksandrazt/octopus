@@ -1,7 +1,8 @@
 import { Download, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { Button, IconButton } from "@/components/ui/Button";
+import { ActionButton } from "@/components/ui/ActionButton";
+import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field, Input } from "@/components/ui/Field";
 
@@ -55,17 +56,19 @@ export function TransferActions() {
         className="hidden"
         onChange={(event) => handleFile(event.target.files)}
       />
-      <IconButton
-        variant="secondary"
+      <ActionButton
+        icon={Upload}
         label="Импорт из файла"
+        text="Импорт"
         disabled={busy}
         onClick={() => fileInput.current?.click()}
-      >
-        <Upload className="size-4" />
-      </IconButton>
-      <IconButton variant="secondary" label="Экспорт в файл" onClick={() => setExporting(true)}>
-        <Download className="size-4" />
-      </IconButton>
+      />
+      <ActionButton
+        icon={Download}
+        label="Экспорт в файл"
+        text="Экспорт"
+        onClick={() => setExporting(true)}
+      />
       <ExportDialog open={exporting} onOpenChange={setExporting} />
       {locked ? <UnlockDialog file={locked} onClose={() => setLocked(null)} /> : null}
     </>

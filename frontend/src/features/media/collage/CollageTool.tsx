@@ -283,12 +283,7 @@ function Editor({
         <AppImagesButton onFiles={onFiles} multiple />
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <FormatPicker value={format} onChange={onFormat} />
-          <IconButton
-            variant="secondary"
-            label="Копировать"
-            title="Копировать (Ctrl+C)"
-            onClick={() => void copy()}
-          >
+          <IconButton label="Копировать" title="Копировать (Ctrl+C)" onClick={() => void copy()}>
             <Copy className="size-4" />
           </IconButton>
           <Button variant="primary" onClick={() => void save()} title="Ctrl+S">

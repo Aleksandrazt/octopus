@@ -2,7 +2,15 @@ import { ChevronLeft, ChevronRight, Repeat } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
-import { Button, IconButton, InlineNotice, Input, PageTitle, SectionHeader } from "@/components/ui";
+import {
+  ActionButton,
+  Button,
+  IconButton,
+  InlineNotice,
+  Input,
+  PageTitle,
+  SectionHeader,
+} from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 import { Slot } from "@/app/Slot";
 import { parseIsoDate, shiftDay, toIsoDate, today } from "@/lib/dates";
@@ -34,13 +42,11 @@ export function PlannerPage() {
       <SectionHeader
         section={SECTIONS.planner}
         actions={
-          <IconButton
-            variant="secondary"
+          <ActionButton
+            icon={Repeat}
             label="Регулярные дела"
             onClick={() => setRoutinesOpen(true)}
-          >
-            <Repeat className="size-4" />
-          </IconButton>
+          />
         }
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -55,6 +61,7 @@ export function PlannerPage() {
             <IconButton label="Следующий день" onClick={() => shift(1)}>
               <ChevronRight className="size-4" />
             </IconButton>
+            {day !== today() ? <Button onClick={() => setDay(today())}>Сегодня</Button> : null}
             <Input
               type="date"
               aria-label="Дата"
@@ -62,7 +69,6 @@ export function PlannerPage() {
               value={day}
               onChange={(event) => event.target.value && setDay(event.target.value)}
             />
-            {day !== today() ? <Button onClick={() => setDay(today())}>Сегодня</Button> : null}
             <Slot name="plannerDayActions" props={{ day }} />
           </div>
           {/* Колонка minmax(0, 1fr) не даёт длинным строкам раздвинуть страницу шире экрана */}

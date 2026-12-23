@@ -2,7 +2,14 @@ import { Landmark, Plus } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { Button, EmptyState, InlineNotice, NoResults, SearchInput } from "@/components/ui";
+import {
+  ActionButton,
+  Button,
+  EmptyState,
+  InlineNotice,
+  NoResults,
+  SearchInput,
+} from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
@@ -61,10 +68,12 @@ export function CollectionPage() {
   return (
     <MuseumLayout
       actions={
-        <Button variant="primary" aria-label="Добавить работу" onClick={() => setCreating(true)}>
-          <Plus className="size-4" />
-          <span className="hidden sm:inline">Добавить работу</span>
-        </Button>
+        <ActionButton
+          variant="primary"
+          icon={Plus}
+          label="Добавить работу"
+          onClick={() => setCreating(true)}
+        />
       }
     >
       <div

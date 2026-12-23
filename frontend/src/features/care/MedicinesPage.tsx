@@ -1,7 +1,15 @@
 import { Pencil, Pill, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 
-import { Badge, Button, Card, Confirm, EmptyState, IconButton } from "@/components/ui";
+import {
+  ActionButton,
+  Badge,
+  Button,
+  Card,
+  Confirm,
+  EmptyState,
+  IconButton,
+} from "@/components/ui";
 import { formatShortDay } from "@/lib/dates";
 
 import type { Medicine } from "./api";
@@ -22,7 +30,16 @@ export function MedicinesPage() {
   );
 
   return (
-    <CareLayout actions={add}>
+    <CareLayout
+      actions={
+        <ActionButton
+          variant="primary"
+          icon={Plus}
+          label="Добавить"
+          onClick={() => setEditing("new")}
+        />
+      }
+    >
       <LoadState isPending={isPending} error={error} what="лекарства" />
       {medicines?.length === 0 ? (
         <EmptyState icon={Pill} action={add}>

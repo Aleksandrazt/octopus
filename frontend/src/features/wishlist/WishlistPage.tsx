@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router";
 
 import {
+  ActionButton,
   Button,
   Chip,
   EmptyState,
@@ -99,10 +100,12 @@ export function WishlistPage() {
       <SectionHeader
         section={SECTIONS.wishlist}
         actions={
-          <Button variant="primary" aria-label="Добавить" onClick={() => setCreating(true)}>
-            <Plus className="size-4" />
-            <span className="hidden sm:inline">Добавить</span>
-          </Button>
+          <ActionButton
+            variant="primary"
+            icon={Plus}
+            label="Добавить"
+            onClick={() => setCreating(true)}
+          />
         }
       />
       <div className="min-h-0 flex-1 overflow-y-auto">

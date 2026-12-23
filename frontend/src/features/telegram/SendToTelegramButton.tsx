@@ -1,7 +1,6 @@
 import { Send } from "lucide-react";
 
-import { IconButton } from "@/components/ui/Button";
-import { Spinner } from "@/components/ui/Spinner";
+import { ActionButton } from "@/components/ui";
 
 import { useSendToTelegram, useTelegramReady } from "./hooks";
 
@@ -19,14 +18,14 @@ export function SendToTelegramButton({ send, className }: SendToTelegramButtonPr
     return null;
   }
   return (
-    <IconButton
-      variant="secondary"
+    <ActionButton
       className={className}
+      icon={Send}
       label="Отправить в Telegram"
-      disabled={mutation.isPending}
+      text="В Telegram"
+      pendingLabel="Отправляю"
+      pending={mutation.isPending}
       onClick={() => mutation.mutate()}
-    >
-      {mutation.isPending ? <Spinner label="Отправляю" /> : <Send className="size-4" />}
-    </IconButton>
+    />
   );
 }

@@ -2,7 +2,14 @@ import { ChevronDown, ChevronUp, DoorOpen, Plus } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { Button, Dialog, EmptyState, IconButton, InlineNotice } from "@/components/ui";
+import {
+  ActionButton,
+  Button,
+  Dialog,
+  EmptyState,
+  IconButton,
+  InlineNotice,
+} from "@/components/ui";
 
 import type { HallSummary } from "./api";
 import { ArtworkImage } from "./Artwork";
@@ -19,10 +26,12 @@ export function HallsPage() {
   return (
     <MuseumLayout
       actions={
-        <Button variant="primary" aria-label="Новый зал" onClick={() => setCreating(true)}>
-          <Plus className="size-4" />
-          <span className="hidden sm:inline">Новый зал</span>
-        </Button>
+        <ActionButton
+          variant="primary"
+          icon={Plus}
+          label="Новый зал"
+          onClick={() => setCreating(true)}
+        />
       }
     >
       <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 md:px-8">
