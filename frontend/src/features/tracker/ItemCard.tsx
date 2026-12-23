@@ -154,7 +154,7 @@ export function ItemCard({ item, shelf, repeated = false, onOpen }: ItemCardProp
             ) : null}
           </p>
         ) : null}
-        <div className="mt-auto flex items-center justify-end pt-1">
+        <div className="mt-auto flex flex-wrap items-center justify-end pt-1">
           {itemHref ? (
             <a
               href={itemHref}
@@ -268,10 +268,11 @@ function CoverImage({ src, portrait }: CoverImageProps) {
   return (
     <>
       {portrait ? (
-        <span
-          aria-hidden
-          className="absolute -inset-4 bg-cover bg-center opacity-50 blur-xl"
-          style={{ backgroundImage: `url("${src}")` }}
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          className="absolute -top-4 -left-4 size-[calc(100%+2rem)] max-w-none object-cover opacity-50 blur-xl"
         />
       ) : null}
       <img

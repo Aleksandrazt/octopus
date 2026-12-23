@@ -43,6 +43,7 @@ export { PanelTabs, TabLink } from "./Tabs";
 export { TagRow, type TagCount } from "./TagRow";
 export {
   buttonClassName,
+  CHIP_STRIP_CLASS,
   FOCUS_RING,
   iconButtonClassName,
   POPOVER_CLASS,

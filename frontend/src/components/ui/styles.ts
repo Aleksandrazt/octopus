@@ -55,6 +55,9 @@ const PRESS = "transition duration-150 active:scale-[0.97]";
 export const TAB_TRACK_CLASS =
   "scroll-strip flex max-w-full shrink-0 items-center gap-0.5 rounded-lg bg-raised/40 p-0.5";
 
+/** Строка фильтров, которую листают вбок; поля дают место рамке фокуса, иначе её срезает прокрутка */
+export const CHIP_STRIP_CLASS = "scroll-strip -m-1 flex items-center gap-1.5 p-1";
+
 /** Вкладка на дорожке: выбранная приподнята, остальные приглушены */
 export function tabClassName(active: boolean, className?: string) {
   return cn(

@@ -235,6 +235,8 @@ option {
   ::before,
   ::after {
     animation-duration: 1ms !important;
+    /* Бесконечные анимации, например кружок загрузки, иначе мелькали бы каждую миллисекунду */
+    animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
   }
 }

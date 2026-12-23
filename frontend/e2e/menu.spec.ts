@@ -48,4 +48,11 @@ test.describe("меню входа", () => {
     await expect(drawer).toBeHidden();
     await expect(page).toHaveURL(/\/credentials$/);
   });
+
+  test("в узком окне открытая вкладка трекера не остаётся за краем @mobile", async ({ page }) => {
+    await page.goto("/tracker/playlists");
+
+    const shelves = page.getByRole("navigation", { name: "Разделы трекера" });
+    await expect(shelves.getByRole("link", { name: "Плейлисты" })).toBeInViewport({ ratio: 1 });
+  });
 });

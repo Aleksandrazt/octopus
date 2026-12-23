@@ -1,8 +1,9 @@
 import type { LucideIcon } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
-import { Link, NavLink, useLocation } from "react-router";
+import type { ReactNode } from "react";
+import { Link, NavLink } from "react-router";
 
 import { cn } from "@/lib/cn";
+import { useCurrentInView } from "@/lib/useCurrentInView";
 
 import { TAB_TRACK_CLASS, tabClassName } from "./styles";
 import { SectionIcon, type SectionLook } from "./SectionIcon";
@@ -84,24 +85,12 @@ interface HeaderTabsProps {
  * занимают свою строку и листаются вбок, поэтому подписи видны и на телефоне
  */
 export function HeaderTabs({ label, tabs }: HeaderTabsProps) {
-  const strip = useRef<HTMLElement>(null);
-  const { pathname } = useLocation();
-  // Открытая вкладка могла остаться за краем строки, например «Репозитории» на телефоне
-  useEffect(() => {
-    const nav = strip.current;
-    const current = nav?.querySelector<HTMLElement>("[aria-current=page]");
-    if (nav && current) {
-      nav.scrollLeft = current.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2;
-    }
-  }, [pathname]);
+  const strip = useCurrentInView<HTMLElement>();
   return (
     <nav
       ref={strip}
       aria-label={label}
-      className={cn(
-        TAB_TRACK_CLASS,
-        "relative order-last w-full @3xl:order-none @3xl:w-auto @3xl:shrink",
-      )}
+      className={cn(TAB_TRACK_CLASS, "order-last w-full @3xl:order-none @3xl:w-auto @3xl:shrink")}
     >
       {tabs.map(({ to, label: title, icon: Icon, end, active }) => {
         const content = (

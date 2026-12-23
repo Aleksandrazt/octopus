@@ -13,6 +13,7 @@ import {
   SectionHeader,
   Select,
   LoadingNote,
+  CHIP_STRIP_CLASS,
 } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 import { keysOf } from "@/lib/choices";
@@ -111,7 +112,7 @@ export function WishlistPage() {
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6 md:px-8">
-          <nav aria-label="Статус" className="scroll-strip flex gap-1.5">
+          <nav aria-label="Статус" className={CHIP_STRIP_CLASS}>
             {keysOf(STATUS_TABS).map((key) => (
               <Chip
                 size="md"
@@ -158,11 +159,7 @@ export function WishlistPage() {
               ))}
             </Select>
           </div>
-          <div
-            role="group"
-            aria-label="Приоритет"
-            className="scroll-strip flex items-center gap-1.5"
-          >
+          <div role="group" aria-label="Приоритет" className={CHIP_STRIP_CLASS}>
             {PRIORITY_ORDER.map((priority) => (
               <Chip
                 size="md"

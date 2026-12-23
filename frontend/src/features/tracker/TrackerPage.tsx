@@ -13,12 +13,14 @@ import {
   SectionHeader,
   Select,
   LoadingNote,
+  CHIP_STRIP_CLASS,
   TAB_TRACK_CLASS,
   tabClassName,
 } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 import { keysOf } from "@/lib/choices";
 import { cn } from "@/lib/cn";
+import { useCurrentInView } from "@/lib/useCurrentInView";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 import type { ItemFilter, TrackedItem } from "./api";
@@ -86,6 +88,7 @@ function useListParams() {
 /** Трекер фильмов, сериалов, игр и книг: вкладки, отбор по статусу, топ авторов */
 export function TrackerPage() {
   const { shelfId } = useParams();
+  const shelves = useCurrentInView<HTMLElement>();
   const shelf = SHELVES[isShelfId(shelfId) ? shelfId : DEFAULT_SHELF];
   const { status, sort, creator, linkedItem, update } = useListParams();
   const [search, setSearch] = useState("");
@@ -135,7 +138,11 @@ export function TrackerPage() {
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 md:px-8">
-          <nav aria-label="Разделы трекера" className={cn(TAB_TRACK_CLASS, "self-start")}>
+          <nav
+            ref={shelves}
+            aria-label="Разделы трекера"
+            className={cn(TAB_TRACK_CLASS, "self-start")}
+          >
             {SHELF_IDS.map((id) => {
               const Icon = SHELVES[id].icon;
               return (
@@ -152,7 +159,7 @@ export function TrackerPage() {
               );
             })}
           </nav>
-          <div role="group" aria-label="Статус" className="scroll-strip flex gap-1.5">
+          <div role="group" aria-label="Статус" className={CHIP_STRIP_CLASS}>
             {STATUS_FILTERS.map((key) => (
               <Chip
                 size="md"
