@@ -9,7 +9,7 @@ const PADDINGS = {
   lg: "p-6",
 } as const;
 
-const SURFACE = "rounded-xl border border-line bg-panel";
+const SURFACE = "rounded-xl border border-line bg-panel shadow-sm shadow-black/20";
 
 interface CardProps extends ComponentProps<"div"> {
   readonly padding?: keyof typeof PADDINGS;
@@ -24,7 +24,7 @@ export function Card({ padding = "md", interactive = false, className, ...props 
       className={cn(
         SURFACE,
         PADDINGS[padding],
-        interactive && "transition-colors hover:border-faint hover:bg-raised",
+        interactive && "transition hover:border-faint hover:bg-raised active:scale-[0.99]",
         className,
       )}
       {...props}
@@ -57,7 +57,7 @@ export function CardSection({
     <section aria-label={title} className={cn(SURFACE, "flex flex-col gap-3 p-4", className)}>
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h2 className="text-sm font-semibold text-ink">{title}</h2>
+          <h2 className="text-base font-semibold text-ink">{title}</h2>
           {description ? <div className="text-sm text-muted">{description}</div> : null}
         </div>
         {actions ? (

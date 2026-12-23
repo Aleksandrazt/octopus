@@ -4,12 +4,12 @@ import { isOneOf } from "@/lib/choices";
 import { cn } from "@/lib/cn";
 
 const CONTROL =
-  "w-full rounded-md border border-line bg-canvas px-3 py-1.5 text-sm text-ink placeholder:text-faint " +
-  "focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none " +
+  "w-full rounded-md border border-line bg-canvas px-3 py-1.5 text-sm text-ink transition-colors placeholder:text-faint " +
+  "hover:border-faint/60 focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none " +
   "aria-invalid:border-danger/70";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
-  return <input className={cn(CONTROL, "h-8", className)} {...props} />;
+  return <input className={cn(CONTROL, "h-9", className)} {...props} />;
 }
 
 export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
@@ -17,7 +17,7 @@ export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
 }
 
 export function Select({ className, ...props }: ComponentProps<"select">) {
-  return <select className={cn(CONTROL, "h-8", className)} {...props} />;
+  return <select className={cn(CONTROL, "h-9", className)} {...props} />;
 }
 
 interface ChoiceSelectProps<T extends string> extends Omit<

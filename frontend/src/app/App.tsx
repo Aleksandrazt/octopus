@@ -20,7 +20,15 @@ interface AppProvidersProps {
 /** Уведомления в светлой или тёмной схеме текущей темы */
 function ThemedToaster() {
   const { theme } = useTheme();
-  return <Toaster theme={theme.colorScheme} position="bottom-right" richColors />;
+  return (
+    <Toaster
+      theme={theme.colorScheme}
+      position="bottom-right"
+      richColors
+      // На телефоне уведомление встаёт над нижней панелью, а не поверх неё
+      mobileOffset={{ bottom: "calc(4.5rem + env(safe-area-inset-bottom))" }}
+    />
+  );
 }
 
 /** Провайдеры приложения; тесты подставляют сюда свой роутер, чистый кэш и дату */

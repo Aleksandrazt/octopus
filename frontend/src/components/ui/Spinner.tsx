@@ -18,3 +18,17 @@ export function Spinner({ label = "Загрузка", className }: SpinnerProps)
     />
   );
 }
+
+interface LoadingNoteProps {
+  readonly className?: string;
+}
+
+/** Строка «Загрузка…» на месте списка или записи, пока данные не пришли */
+export function LoadingNote({ className }: LoadingNoteProps) {
+  return (
+    <p className={cn("flex items-center gap-2 text-sm text-muted", className)}>
+      <LoaderCircle aria-hidden className="size-4 animate-spin text-faint" />
+      Загрузка…
+    </p>
+  );
+}

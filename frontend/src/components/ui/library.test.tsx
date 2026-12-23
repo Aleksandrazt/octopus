@@ -21,6 +21,7 @@ import {
   SearchInput,
   SectionHeader,
   Segmented,
+  SideFilters,
   SidebarSection,
   TagRow,
   type SectionLook,
@@ -254,6 +255,28 @@ describe("SectionHeader", () => {
     expect(current).toHaveClass("bg-raised");
     expect(current).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Запись" })).not.toHaveAttribute("aria-current");
+  });
+});
+
+describe("SideFilters", () => {
+  it("на узком экране прячет отбор под кнопку и раскрывает его", async () => {
+    const user = userEvent.setup();
+    render(
+      <SideFilters label="Папки и теги" sideFrom="md">
+        <p>Входящие</p>
+      </SideFilters>,
+    );
+    const toggle = screen.getByRole("button", { name: "Папки и теги" });
+    const content = screen.getByText("Входящие").parentElement;
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveClass("md:hidden");
+    // В широком окне колонка видна и без нажатия
+    expect(content).toHaveClass("hidden", "md:block");
+
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(content).not.toHaveClass("hidden");
   });
 });
 

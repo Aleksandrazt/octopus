@@ -12,6 +12,7 @@ import {
   IconButton,
   InlineNotice,
   PageTitle,
+  LoadingNote,
 } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { today } from "@/lib/dates";
@@ -56,7 +57,7 @@ export function ProgressPage() {
               <Plus className="size-4" />
             </IconButton>
           </div>
-          {isPending ? <p className="text-sm text-muted">Загрузка…</p> : null}
+          {isPending ? <LoadingNote /> : null}
           {isError ? (
             <InlineNotice>Не удалось загрузить шаблоны: {error.message}</InlineNotice>
           ) : null}
@@ -169,7 +170,7 @@ function TemplateProgress({
           <span className="hidden sm:inline">Запись за сегодня</span>
         </Link>
       </header>
-      {isPending ? <p className="text-muted">Загрузка…</p> : null}
+      {isPending ? <LoadingNote /> : null}
       {isError ? <InlineNotice>Не удалось загрузить записи: {error.message}</InlineNotice> : null}
       {entries?.length === 0 ? (
         <p className="rounded-xl border border-dashed border-line px-6 py-10 text-center text-sm text-muted">

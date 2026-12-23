@@ -7,10 +7,19 @@ import { cn } from "@/lib/cn";
 import { Button, IconButton } from "./Button";
 import type { ButtonVariant } from "./styles";
 
-const OVERLAY = "fixed inset-0 z-40 bg-black/60 backdrop-blur-sm";
+const OVERLAY =
+  "fixed inset-0 z-40 bg-black/60 backdrop-blur-sm " +
+  "data-[state=closed]:animate-overlay-out data-[state=open]:animate-overlay-in";
 const CONTENT =
-  "fixed top-1/2 left-1/2 z-50 max-h-[90vh] -translate-x-1/2 -translate-y-1/2 " +
-  "rounded-xl border border-line bg-panel shadow-2xl";
+  "fixed top-1/2 left-1/2 z-50 max-h-[90dvh] -translate-x-1/2 -translate-y-1/2 " +
+  "rounded-2xl border border-line bg-panel shadow-2xl shadow-black/60 " +
+  "data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in";
+
+/** На телефоне окно выезжает снизу во всю ширину, как лист в iOS: до кнопок достаёт палец */
+const SHEET =
+  "max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:translate-0 " +
+  "max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[env(safe-area-inset-bottom)] " +
+  "max-sm:data-[state=closed]:animate-sheet-out max-sm:data-[state=open]:animate-sheet-in";
 
 /**
  * Размеры окна: обычная форма, окно с вкладками и почти весь экран для проигрывателя
@@ -77,7 +86,7 @@ export function Dialog({
       <RadixDialog.Portal>
         <RadixDialog.Overlay className={OVERLAY} />
         <RadixDialog.Content
-          className={cn(CONTENT, "flex flex-col", SIZES[size])}
+          className={cn(CONTENT, "flex flex-col", SIZES[size], SHEET)}
           onInteractOutside={closeOnOutsideClick ? undefined : keepOpen}
           onEscapeKeyDown={yieldEscapeToPopup}
           // Без autoFocus в форме фокус получает содержимое, а не крестик: так окно
@@ -89,7 +98,7 @@ export function Dialog({
           // Без описания окну не на что ссылаться: пустая ссылка путает экранного диктора
           {...(description ? {} : { "aria-describedby": undefined })}
         >
-          <div className="flex shrink-0 items-start justify-between gap-4 px-6 pt-6 pb-4">
+          <div className="flex shrink-0 items-start justify-between gap-4 px-4 pt-5 pb-3 sm:px-6 sm:pt-6 sm:pb-4">
             <div className="min-w-0 break-words">
               <RadixDialog.Title className="text-lg font-semibold">{title}</RadixDialog.Title>
               {description ? (
@@ -101,7 +110,7 @@ export function Dialog({
             <div className="flex shrink-0 items-center gap-3">
               {status}
               <RadixDialog.Close asChild>
-                <IconButton label="Закрыть">
+                <IconButton label="Закрыть" className="rounded-full bg-raised/60">
                   <X className="size-4" />
                 </IconButton>
               </RadixDialog.Close>
@@ -112,7 +121,7 @@ export function Dialog({
             ref={body}
             tabIndex={-1}
             className={cn(
-              "min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-6 outline-none",
+              "min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-6 outline-none sm:px-6",
               // Место под полосу прокрутки занято всегда: вкладки не сдвигаются вбок
               size === "tabs" && "[scrollbar-gutter:stable]",
             )}

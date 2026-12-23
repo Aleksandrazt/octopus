@@ -228,7 +228,7 @@ export function ScreenshotTool() {
                   type="checkbox"
                   checked={watchClipboard}
                   onChange={toggleWatch}
-                  className="size-4 accent-accent"
+                  className="size-4"
                 />
                 Открывать новый снимок из буфера сам, когда возвращаюсь во вкладку
               </label>

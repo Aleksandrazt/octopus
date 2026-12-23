@@ -31,7 +31,7 @@ interface ChipProps extends Omit<ComponentProps<"button">, "aria-pressed"> {
 
 const CHIP_SIZES = {
   sm: "h-7 px-2.5 text-xs",
-  md: "h-7 gap-1.5 px-3 text-sm",
+  md: "h-8 gap-1.5 px-3.5 text-sm",
 } as const;
 
 /**
@@ -57,10 +57,12 @@ export function Chip({
       className={cn(
         PILL,
         CHIP_SIZES[size],
-        "transition-colors disabled:opacity-60",
+        "shrink-0 whitespace-nowrap transition duration-150 active:scale-[0.97] disabled:opacity-60",
         busy && "cursor-wait",
         FOCUS_RING,
-        pressed ? TONES[tone] : "border-line text-muted hover:border-faint hover:text-ink",
+        pressed
+          ? cn(TONES[tone], "font-medium")
+          : "border-transparent bg-raised/50 text-muted hover:bg-raised hover:text-ink",
         className,
       )}
       {...props}

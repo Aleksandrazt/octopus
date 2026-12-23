@@ -1,21 +1,21 @@
 @import "tailwindcss";
 
 /*
- * Токены базовой темы «Осьминог»: графитовый фон, светлый текст, яркие акценты разделов
- * в духе Notion, Day One и n8n. Другие темы переопределяют их на html через src/theme;
+ * Токены базовой темы «Осьминог»: сине-графитовые слои в духе библиотеки Steam, крупные
+ * скругления и спокойные заливки в духе iOS, яркие акценты разделов. Другие темы переопределяют их на html через src/theme;
  * список имён совпадает с THEME_TOKENS в src/theme/tokens.ts.
  * static: переменные попадают в CSS, даже если ни один класс их не использует
  */
 @theme static {
-  --color-canvas: #191919;
-  --color-sidebar: #202020;
-  --color-panel: #252525;
-  --color-raised: #2c2c2c;
-  --color-line: #333333;
-  --color-ink: #e6e6e6;
-  --color-muted: #9b9b9b;
-  --color-faint: #6b6b6b;
-  --color-accent: #2f80ed;
+  --color-canvas: #0f141b;
+  --color-sidebar: #141a23;
+  --color-panel: #1a222d;
+  --color-raised: #273342;
+  --color-line: #2b3746;
+  --color-ink: #e9eff6;
+  --color-muted: #a3b1c2;
+  --color-faint: #7b8ca3;
+  --color-accent: #2680eb;
   /* Текст и значки поверх заливки accent */
   --color-on-accent: #ffffff;
   /* Смысловые цвета состояний: значки, метки и плашки берут их, а не палитру Tailwind напрямую */
@@ -55,8 +55,57 @@
   --color-section-credentials-deep: #0284c7;
   --color-section-center: #bef264;
   --color-section-center-deep: #16a34a;
-  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+  /* Скругления крупнее стандартных: все rounded-* разделов берут их отсюда */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.375rem;
+  --font-sans:
+    -apple-system, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui,
+    sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  /* Появление окон и меню: быстрый старт и мягкая остановка, как у пружины iOS */
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-overlay-in: fade-in 200ms ease-out;
+  --animate-overlay-out: fade-out 150ms ease-in;
+  --animate-pop-in: pop-in 220ms var(--ease-spring);
+  --animate-pop-out: pop-out 130ms ease-in;
+  --animate-sheet-in: sheet-in 340ms var(--ease-spring);
+  --animate-sheet-out: sheet-out 200ms ease-in;
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  /* scale отдельно от translate: центрирование окна анимация не трогает */
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      scale: 0.95;
+    }
+  }
+  @keyframes pop-out {
+    to {
+      opacity: 0;
+      scale: 0.97;
+    }
+  }
+  @keyframes sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes sheet-out {
+    to {
+      transform: translateY(100%);
+    }
+  }
 }
 
 @layer base {
@@ -77,6 +126,116 @@
 
   ::selection {
     @apply bg-accent/40;
+  }
+
+  /* Тонкая полоса прокрутки без стрелок: системная в Windows спорит с содержимым */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--color-faint) 45%, transparent) transparent;
+  }
+
+  button,
+  select,
+  summary {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Галочка вместо системной: цвет заливки и отметки берёт из темы */
+  input[type="checkbox"]:not([role="switch"]),
+  input[type="radio"] {
+    display: inline-grid;
+    flex-shrink: 0;
+    place-content: center;
+    width: 1.125rem;
+    height: 1.125rem;
+    appearance: none;
+    cursor: pointer;
+    border: 1.5px solid var(--color-faint);
+    border-radius: 0.375rem;
+    transition:
+      background-color 150ms,
+      border-color 150ms;
+  }
+  input[type="radio"] {
+    border-radius: 9999px;
+  }
+  input[type="checkbox"]:not([role="switch"])::before,
+  input[type="radio"]::before {
+    content: "";
+    width: 0.75rem;
+    height: 0.75rem;
+    scale: 0;
+    background: var(--color-on-accent);
+    clip-path: polygon(14% 47%, 4% 58%, 39% 90%, 97% 22%, 86% 12%, 38% 68%);
+    transition: scale 180ms var(--ease-spring);
+  }
+  input[type="radio"]::before {
+    width: 0.5rem;
+    height: 0.5rem;
+    clip-path: circle();
+  }
+  input[type="checkbox"]:not([role="switch"]):is(:checked, :indeterminate),
+  input[type="radio"]:checked {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+  }
+  input[type="checkbox"]:not([role="switch"]):is(:checked, :indeterminate)::before,
+  input[type="radio"]:checked::before {
+    scale: 1;
+  }
+  input[type="checkbox"]:indeterminate::before {
+    clip-path: inset(40% 5%);
+  }
+  :is(input[type="checkbox"], input[type="radio"]):hover:not(:checked, :disabled) {
+    border-color: var(--color-accent);
+  }
+  :is(input[type="checkbox"], input[type="radio"]):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  :is(input[type="checkbox"], input[type="radio"]):disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+}
+
+/* Строка, которую листают вбок пальцем или колесом, без видимой полосы прокрутки */
+@utility scroll-strip {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* Круглая отметка дела, как в «Напоминаниях» iOS */
+@utility check-round {
+  border-radius: 9999px !important;
+}
+
+/*
+ * Список выбора со своей стрелкой. Вне слоёв: отступ под стрелку должен победить
+ * внутренние отступы px-*, которые разделы задают утилитами
+ */
+select:not([multiple]) {
+  appearance: none;
+  padding-right: 1.75rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238b9bb0' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 6.25 3-3 3 3M5 9.75l3 3 3-3'/%3E%3C/svg%3E");
+  background-position: right 0.5rem center;
+  background-repeat: no-repeat;
+  background-size: 1rem;
+  text-overflow: ellipsis;
+}
+option {
+  background: var(--color-panel);
+  color: var(--color-ink);
+}
+
+/* Человек попросил систему убрать движение: окна и карточки меняются сразу */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
   }
 }
 

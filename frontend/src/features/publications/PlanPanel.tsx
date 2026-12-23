@@ -106,7 +106,7 @@ function PlanRow({ point, onChange, onRemove }: PlanRowProps) {
         aria-label={`Упомянуто: ${name}`}
         checked={point.done}
         onChange={(event) => onChange({ ...point, done: event.target.checked })}
-        className="mt-1.5 shrink-0 accent-success"
+        className="mt-0.5 shrink-0"
       />
       <textarea
         aria-label={`Пункт плана: ${name}`}

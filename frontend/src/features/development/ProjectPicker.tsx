@@ -2,6 +2,7 @@ import { FolderGit2, FolderSearch, FolderX, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
 
+import { LoadingNote } from "@/components/ui";
 import { InlineNotice, StatePanel } from "@/components/ui/Notice";
 import { buttonClassName } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
@@ -67,7 +68,7 @@ export function ProjectPicker({ basePath, projectId, children, emptyHint }: Proj
           projectId ? "hidden lg:flex" : "flex",
         )}
       >
-        {projects.isPending ? <p className="p-2 text-sm text-muted">Загрузка…</p> : null}
+        {projects.isPending ? <LoadingNote className="p-2" /> : null}
         {projects.isError ? (
           <InlineNotice className="m-1">{projects.error.message}</InlineNotice>
         ) : null}

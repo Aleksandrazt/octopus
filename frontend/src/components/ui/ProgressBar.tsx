@@ -23,7 +23,7 @@ export function ProgressBar({ done, total, label = "Сделано" }: ProgressB
         className="h-2 overflow-hidden rounded-full bg-raised"
       >
         <div
-          className="h-full rounded-full bg-gradient-to-r from-success/60 to-success transition-[width]"
+          className="h-full rounded-full bg-linear-to-r from-success/60 to-success transition-[width] duration-500 ease-spring"
           style={{ width: `${value}%` }}
         />
       </div>

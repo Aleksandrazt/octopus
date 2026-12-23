@@ -35,7 +35,7 @@ export function CalendarPage() {
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:px-8 lg:grid-cols-[minmax(0,1fr)_320px]">
         <section aria-label="Календарь">
           <div className="mb-4 flex items-center gap-2">
-            <PageTitle className="capitalize">
+            <PageTitle className="text-xl whitespace-nowrap capitalize sm:text-2xl">
               <MonthPicker month={month} onPick={goTo}>
                 {formatMonth(month)}
               </MonthPicker>
@@ -122,9 +122,9 @@ function DayCell({ date, iso, day, outside, isToday }: DayCellProps) {
       aria-label={label}
       className={cn(
         "group relative flex aspect-square flex-col overflow-hidden rounded-lg border border-line bg-panel p-1.5 text-sm",
-        "hover:border-section-diary/60 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none",
+        "transition duration-200 ease-spring hover:z-10 hover:scale-[1.04] hover:border-section-diary/60 hover:shadow-lg hover:shadow-black/40 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none",
         outside && "opacity-40",
-        day && !day.coverSrc && "bg-section-diary-deep/10",
+        day && !day.coverSrc && "border-section-diary-deep/30 bg-section-diary-deep/10",
       )}
     >
       {day?.coverSrc ? (
@@ -132,7 +132,7 @@ function DayCell({ date, iso, day, outside, isToday }: DayCellProps) {
           src={day.coverSrc}
           alt=""
           loading="lazy"
-          className="absolute inset-0 size-full object-cover opacity-70 transition-opacity group-hover:opacity-90"
+          className="absolute inset-0 size-full object-cover opacity-85 transition-opacity group-hover:opacity-100"
         />
       ) : null}
       <span

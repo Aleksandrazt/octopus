@@ -9,6 +9,8 @@ import {
   InlineNotice,
   NoResults,
   SearchInput,
+  LoadingNote,
+  SideFilters,
 } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
@@ -83,7 +85,11 @@ export function CollectionPage() {
           hasWorks && "lg:grid-cols-[240px_minmax(0,1fr)]",
         )}
       >
-        {hasWorks ? <CollectionNav filter={filter} onChoose={choose} /> : null}
+        {hasWorks ? (
+          <SideFilters label="Авторы, эпохи и теги" sideFrom="lg">
+            <CollectionNav filter={filter} onChoose={choose} />
+          </SideFilters>
+        ) : null}
         <section aria-label="Работы" className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
             <SearchInput
@@ -122,7 +128,7 @@ function WorkGrid({ filter, filtered, onCreate, onReset }: WorkGridProps) {
   const { works, isPending, isError, error, hasNextPage, fetchNextPage, isFetchingNextPage } =
     useWorks(filter);
   if (isPending) {
-    return <p className="text-muted">Загрузка…</p>;
+    return <LoadingNote />;
   }
   if (isError) {
     return <InlineNotice>Не удалось загрузить коллекцию: {error.message}</InlineNotice>;
@@ -147,7 +153,7 @@ function WorkGrid({ filter, filtered, onCreate, onReset }: WorkGridProps) {
   }
   return (
     <>
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-4 xl:grid-cols-4">
         {works.map((work) => (
           <WorkCard key={work.id} work={work} />
         ))}

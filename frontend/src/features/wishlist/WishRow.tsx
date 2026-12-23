@@ -24,7 +24,7 @@ export function WishRow({ wish }: { readonly wish: Wish }) {
   return (
     <li
       aria-label={wish.title}
-      className="group flex items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2.5 hover:border-section-wishlist/50"
+      className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-raised/40"
     >
       <span
         title={`Приоритет: ${priority.label}`}
@@ -46,7 +46,7 @@ export function WishRow({ wish }: { readonly wish: Wish }) {
             {wish.title}
           </button>
           {wish.status === "in_progress" ? (
-            <span className="shrink-0 rounded bg-warning/15 px-1.5 text-[11px] text-warning">
+            <span className="shrink-0 rounded-full bg-warning/15 px-2 py-0.5 text-[11px] text-warning">
               {STATUS_LABELS.in_progress}
             </span>
           ) : null}

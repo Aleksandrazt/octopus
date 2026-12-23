@@ -31,7 +31,8 @@ export function SearchInput({
   return (
     <label
       className={cn(
-        "flex h-8 items-center gap-2 rounded-md border border-line bg-canvas px-2.5 focus-within:border-accent",
+        "flex h-9 cursor-text items-center gap-2 rounded-lg border border-transparent bg-raised/50 px-3 transition-colors",
+        "hover:bg-raised/70 focus-within:border-accent focus-within:bg-canvas focus-within:ring-2 focus-within:ring-accent/30",
         className,
       )}
     >
@@ -43,7 +44,12 @@ export function SearchInput({
         {...props}
       />
       {clearable && value ? (
-        <IconButton label="Очистить поиск" size="sm" onClick={() => onValueChange("")}>
+        <IconButton
+          label="Очистить поиск"
+          size="sm"
+          className="-mr-1.5"
+          onClick={() => onValueChange("")}
+        >
           <X className="size-3.5" />
         </IconButton>
       ) : null}

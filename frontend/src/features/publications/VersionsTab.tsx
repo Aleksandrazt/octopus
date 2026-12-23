@@ -2,6 +2,7 @@ import { History, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { LoadingNote } from "@/components/ui";
 import { Button } from "@/components/ui/Button";
 import { InlineNotice } from "@/components/ui/Notice";
 import { cn } from "@/lib/cn";
@@ -43,7 +44,7 @@ export function VersionsTab({ publicationId, currentText, changeText }: Versions
       <p className="text-xs text-faint">
         Версии появляются сами перед возвратом, вручную — кнопкой с дискетой сверху.
       </p>
-      {versions.isPending ? <p className="text-muted">Загрузка…</p> : null}
+      {versions.isPending ? <LoadingNote /> : null}
       {versions.isError ? (
         <InlineNotice>Не удалось загрузить версии: {versions.error.message}</InlineNotice>
       ) : null}

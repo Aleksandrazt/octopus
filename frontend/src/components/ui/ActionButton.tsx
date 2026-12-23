@@ -54,7 +54,7 @@ export function ActionButton({
       aria-pressed={pressed}
       title={name}
       disabled={disabled || pending}
-      className={cn("shrink-0 aria-pressed:border-accent aria-pressed:text-accent", className)}
+      className={cn("shrink-0 aria-pressed:border-accent aria-pressed:bg-accent/15", className)}
       onClick={onClick}
     >
       {pending ? <Spinner label={pendingLabel} /> : <Icon className="size-4" />}

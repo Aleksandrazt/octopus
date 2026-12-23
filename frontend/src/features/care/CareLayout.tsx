@@ -1,7 +1,13 @@
 import { CalendarHeart, ChefHat, Pill, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { type HeaderTab, HeaderTabs, InlineNotice, SectionHeader } from "@/components/ui";
+import {
+  type HeaderTab,
+  HeaderTabs,
+  InlineNotice,
+  SectionHeader,
+  LoadingNote,
+} from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 
 const TABS = [
@@ -44,7 +50,7 @@ export function LoadState({
   readonly what: string;
 }) {
   if (isPending) {
-    return <p className="text-muted">Загрузка…</p>;
+    return <LoadingNote />;
   }
   return error ? (
     <InlineNotice>

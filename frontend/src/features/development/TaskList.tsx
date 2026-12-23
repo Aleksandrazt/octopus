@@ -124,7 +124,6 @@ export function TaskList({
         <label className="flex w-fit cursor-pointer items-center gap-2 text-xs text-muted hover:text-ink">
           <input
             type="checkbox"
-            className="accent-accent"
             checked={filters.deadline === "set"}
             onChange={(event) => onChange({ deadline: event.target.checked ? "set" : "any" })}
           />

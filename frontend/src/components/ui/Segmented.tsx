@@ -3,7 +3,7 @@ import type { KeyboardEvent } from "react";
 import { cn } from "@/lib/cn";
 import { wrapIndex } from "@/lib/wrapIndex";
 
-import { FOCUS_RING } from "./styles";
+import { TAB_TRACK_CLASS, tabClassName } from "./styles";
 
 /** Стрелки, которые выбирают соседний вариант, как в группе радиокнопок */
 const ARROW_STEPS: Readonly<Record<string, number>> = {
@@ -53,7 +53,7 @@ export function Segmented<T extends string | number>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={cn("inline-flex rounded-lg border border-line bg-canvas p-0.5", className)}
+      className={cn(TAB_TRACK_CLASS, "inline-flex", className)}
       onKeyDown={handleKeyDown}
     >
       {options.map((option, index) => (
@@ -64,11 +64,7 @@ export function Segmented<T extends string | number>({
           aria-checked={value === option.value}
           tabIndex={index === focusable ? 0 : -1}
           onClick={() => onChange(option.value)}
-          className={cn(
-            "h-7 flex-1 rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
-            FOCUS_RING,
-            value === option.value ? "bg-raised text-ink shadow" : "text-muted hover:text-ink",
-          )}
+          className={tabClassName(value === option.value, "h-7 flex-1 text-xs font-medium")}
         >
           {option.label}
         </button>

@@ -1,4 +1,4 @@
-import { InlineNotice } from "@/components/ui";
+import { InlineNotice, LoadingNote } from "@/components/ui";
 
 import { useTopCreators } from "./hooks";
 import type { TrackerShelf } from "./options";
@@ -23,7 +23,7 @@ export function TopCreators({ shelf, onPick }: TopCreatorsProps) {
         Взвешенная оценка учитывает, сколько работ ты оценила: пока их мало, она ближе к средней по
         разделу.
       </p>
-      {isPending ? <p className="mt-3 text-sm text-muted">Загрузка…</p> : null}
+      {isPending ? <LoadingNote className="mt-3" /> : null}
       {isError ? (
         <InlineNotice className="mt-3">Не удалось загрузить топ: {error.message}</InlineNotice>
       ) : null}

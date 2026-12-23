@@ -3,6 +3,7 @@ import { Check, Images } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { LoadingNote } from "@/components/ui";
 import { type ImageSource, useImageSources } from "@/app/imageSources";
 import type { SharedImage } from "@/app/slotRegistry";
 import { Chip } from "@/components/ui/Badge";
@@ -163,7 +164,7 @@ function SourceImages({ source, chosen, disabled, onPick }: SourceImagesProps) {
     queryFn: async ({ signal }) => editableImages(await source.load(signal)),
   });
   if (images.isPending) {
-    return <p className="text-sm text-muted">Загрузка…</p>;
+    return <LoadingNote />;
   }
   if (images.isError) {
     return <InlineNotice>{errorText(images.error, "Не удалось загрузить картинки")}</InlineNotice>;

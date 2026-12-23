@@ -36,7 +36,8 @@ export { SearchInput } from "./SearchInput";
 export { Segmented } from "./Segmented";
 export { SectionIcon, type SectionLook } from "./SectionIcon";
 export { SidebarSection } from "./SidebarSection";
-export { Spinner } from "./Spinner";
+export { SideFilters } from "./SideFilters";
+export { LoadingNote, Spinner } from "./Spinner";
 export { SuggestInput } from "./SuggestInput";
 export { PanelTabs, TabLink } from "./Tabs";
 export { TagRow, type TagCount } from "./TagRow";
@@ -46,6 +47,8 @@ export {
   iconButtonClassName,
   POPOVER_CLASS,
   POPOVER_TRIGGER_CLASS,
+  TAB_TRACK_CLASS,
+  tabClassName,
   TONES,
   type ButtonSize,
   type ButtonVariant,

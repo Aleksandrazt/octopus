@@ -51,7 +51,7 @@ export function ItemRow({ item, previous, next }: ItemRowProps) {
   return (
     <li
       className={cn(
-        "group flex items-start gap-3 rounded-lg border border-line bg-panel px-3 py-2",
+        "group flex items-start gap-3 rounded-xl border border-line bg-panel px-3 py-2 shadow-sm shadow-black/20 transition",
         item.done && "opacity-60",
       )}
     >
@@ -62,7 +62,7 @@ export function ItemRow({ item, previous, next }: ItemRowProps) {
         onChange={(event) =>
           update.mutate({ id: item.id, changes: { done: event.target.checked } })
         }
-        className="mt-2 size-4 shrink-0 accent-accent"
+        className="check-round mt-2 size-5"
       />
       {/* Отступы ставят первую строку вровень со значками справа */}
       <div className="min-w-0 flex-1 py-1.5">

@@ -121,11 +121,11 @@ export function DayConstructor({ day }: { readonly day: string }) {
     <section aria-label="Конструктор дня" className="flex flex-col gap-4">
       <form
         onSubmit={submit}
-        className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4"
+        className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4 shadow-sm shadow-black/20"
         noValidate
       >
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold">Добавить в день</h2>
+          <h2 className="text-base font-semibold">Добавить в день</h2>
           {picked ? (
             <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-raised px-2 py-0.5 text-xs text-muted">
               Из раздела «{SOURCE_LABELS[picked.source]}»
@@ -149,7 +149,7 @@ export function DayConstructor({ day }: { readonly day: string }) {
             type="checkbox"
             checked={repeat.enabled}
             onChange={(event) => setRepeat({ ...repeat, enabled: event.target.checked })}
-            className="size-4 accent-accent"
+            className="size-4.5"
           />
           Повторять, пока не удалю
         </label>

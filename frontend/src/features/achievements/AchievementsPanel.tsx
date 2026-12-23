@@ -1,6 +1,14 @@
 import { Lock, Trophy } from "lucide-react";
 
-import { Card, EmptyState, InlineNotice, PageTitle, ProgressBar, Spinner } from "@/components/ui";
+import {
+  Card,
+  EmptyState,
+  InlineNotice,
+  PageTitle,
+  ProgressBar,
+  Spinner,
+  LoadingNote,
+} from "@/components/ui";
 import { formatShortDay } from "@/lib/dates";
 
 import type { Achievement } from "./api";
@@ -68,7 +76,7 @@ export function AchievementsPanel() {
           </span>
         ) : null}
       </div>
-      {isPending ? <p className="text-sm text-muted">Загрузка…</p> : null}
+      {isPending ? <LoadingNote /> : null}
       {isError ? <InlineNotice>Не удалось загрузить ачивки: {error.message}</InlineNotice> : null}
       {unreachable.length ? (
         <InlineNotice tone="info">

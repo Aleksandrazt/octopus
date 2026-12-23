@@ -105,7 +105,7 @@ function GroupList<K extends string | number>({
               aria-pressed={selected(group.key)}
               onClick={() => onPick(group.key)}
               className={cn(
-                "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-muted hover:bg-white/5 hover:text-ink",
+                "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted transition-colors hover:bg-raised/60 hover:text-ink",
                 selected(group.key) && "bg-section-museum/15 text-ink",
               )}
             >

@@ -16,6 +16,7 @@ import {
   SectionHeader,
   StatePanel,
   TabLink,
+  LoadingNote,
 } from "@/components/ui";
 import { isOneOf, keysOf } from "@/lib/choices";
 import { cn } from "@/lib/cn";
@@ -82,7 +83,7 @@ function LoadedPublication({ publicationId }: { readonly publicationId: string }
   const query = usePublication(publicationId);
 
   if (query.isPending) {
-    return <p className="p-8 text-muted">Загрузка…</p>;
+    return <LoadingNote className="p-8" />;
   }
   if (query.isError) {
     return isNotFound(query.error) ? (
@@ -333,7 +334,7 @@ function PublicationTabs({
   return (
     <nav
       aria-label="Разделы публикации"
-      className="flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden"
+      className="scroll-strip flex min-w-0 gap-1 overflow-y-hidden"
     >
       {TABS.map((tab) => (
         <TabLink

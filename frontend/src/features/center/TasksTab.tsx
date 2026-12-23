@@ -73,7 +73,10 @@ export function TasksTab({ roadmap, kind }: TasksTabProps) {
       {visible.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted">Ничего не нашлось</p>
       ) : (
-        <ul aria-label="Сервисы" className="flex flex-col gap-1">
+        <ul
+          aria-label="Сервисы"
+          className="divide-y divide-line/60 overflow-hidden rounded-xl border border-line bg-panel shadow-sm shadow-black/20"
+        >
           {visible.map((group) => (
             <AreaBranch
               key={group.area.area}
