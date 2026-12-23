@@ -6,11 +6,13 @@ import {
   Button,
   Chip,
   EmptyState,
+  IconButton,
   InlineNotice,
   NoResults,
   SearchInput,
   SectionHeader,
   Select,
+  Spinner,
 } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 import { keysOf } from "@/lib/choices";
@@ -167,7 +169,7 @@ export function TrackerPage() {
             <SearchInput
               value={search}
               onValueChange={setSearch}
-              placeholder="Поиск по названию, автору, мыслям"
+              placeholder="Поиск по названию, автору, заметкам"
               aria-label="Поиск"
               className="min-w-48 flex-1"
             />
@@ -183,10 +185,15 @@ export function TrackerPage() {
                 </option>
               ))}
             </Select>
-            <Button aria-pressed={showTop} onClick={() => setShowTop((value) => !value)}>
+            <IconButton
+              variant="secondary"
+              label={`Топ ${shelf.creators}`}
+              aria-pressed={showTop}
+              className="aria-pressed:border-accent aria-pressed:text-accent"
+              onClick={() => setShowTop((value) => !value)}
+            >
               <Trophy className="size-4" />
-              Топ {shelf.creators}
-            </Button>
+            </IconButton>
           </div>
           {creator ? (
             <p className="text-sm text-muted">
@@ -239,12 +246,14 @@ function LivelibImport() {
   const importFile = useImportLivelib();
   return (
     <>
-      <Button disabled={importFile.isPending} onClick={() => input.current?.click()}>
-        <Upload className="size-4" />
-        <span className="hidden sm:inline">
-          {importFile.isPending ? "Импорт…" : "Импорт из LiveLib"}
-        </span>
-      </Button>
+      <IconButton
+        variant="secondary"
+        label={importFile.isPending ? "Импорт…" : "Импорт из LiveLib"}
+        disabled={importFile.isPending}
+        onClick={() => input.current?.click()}
+      >
+        {importFile.isPending ? <Spinner label="Импорт" /> : <Upload className="size-4" />}
+      </IconButton>
       <input
         ref={input}
         type="file"

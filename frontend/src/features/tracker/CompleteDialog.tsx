@@ -63,7 +63,7 @@ export function CompleteDialog({ item, shelf, onClose }: CompleteDialogProps) {
       open
       onOpenChange={(open) => !open && onClose()}
       title={`${verb}: ${item.title}`}
-      description="Оценка и мысли сохранятся в карточке"
+      description="Оценка и заметки сохранятся в карточке"
     >
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
@@ -72,7 +72,7 @@ export function CompleteDialog({ item, shelf, onClose }: CompleteDialogProps) {
           </span>
           <RatingPicker value={rating} onChange={setRating} labelId={ratingLabel} />
         </div>
-        <Field label="Мысли и впечатления">
+        <Field label="Заметки">
           {(props) => (
             <Textarea
               {...props}
@@ -101,7 +101,7 @@ export function CompleteDialog({ item, shelf, onClose }: CompleteDialogProps) {
                   checked={withDraft}
                   onChange={(event) => setWithDraft(event.target.checked)}
                 />
-                Создать заготовку поста: мысли, сведения и кадры уйдут в «Публикации»
+                Создать заготовку поста: заметки, сведения и кадры уйдут в «Публикации»
               </label>
             ) : null}
           </fieldset>

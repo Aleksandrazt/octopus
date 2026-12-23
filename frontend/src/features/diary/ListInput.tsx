@@ -11,6 +11,7 @@ import {
   groupColumn,
   labelWithUnit,
   nameColumn,
+  NO_GROUP,
   rowGroups,
   type RowInput,
 } from "./templates";
@@ -22,7 +23,6 @@ const NO_ERRORS: Readonly<Record<string, string>> = {};
 const NO_NAMES: ReadonlyArray<string> = [];
 
 /** Подпись строки без группы в списке с группами */
-const NO_GROUP = "Без группы";
 
 /** Ячейка строки списка по виду колонки: число, текст или выбор из вариантов */
 function CellInput({

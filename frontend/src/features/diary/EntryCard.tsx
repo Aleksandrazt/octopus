@@ -1,11 +1,14 @@
 import { Eye, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { IconButton } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
+import { cn } from "@/lib/cn";
+import { useScrollIntoView } from "@/lib/useScrollIntoView";
 
 import type { Entry, Template } from "./api";
+import { entryAnchor } from "./dayAnchor";
 import {
   buildDraft,
   coverChoice,
@@ -42,15 +45,23 @@ import { presetInputs, sameInputs } from "./templates";
 export function EntryCard({
   entry,
   startEditing = false,
+  focused = false,
+  startPhotoId,
 }: {
   readonly entry: Entry;
   /** Открыть сразу в редакторе: запись только что создана из черновика вместе с файлами */
   readonly startEditing?: boolean;
+  /** К записи перешли по ссылке: страница прокручивается к ней, а рамка её выделяет */
+  readonly focused?: boolean;
+  /** Фото, на котором открыть карусель записи */
+  readonly startPhotoId?: string;
 }) {
+  const card = useRef<HTMLDivElement>(null);
+  useScrollIntoView(card, focused);
   const [editing, setEditing] = useState(startEditing);
   const { data: templates = [], isSuccess } = useTemplates();
   const template = templates.find(({ id }) => id === entry.templateId);
-  return editing ? (
+  const content = editing ? (
     <EntryEditor
       // Редактор пересоздаётся один раз, когда шаблоны загрузились и поля можно заполнить;
       // изменение списка шаблонов во время правки не сбрасывает набранное
@@ -60,7 +71,22 @@ export function EntryCard({
       onDone={() => setEditing(false)}
     />
   ) : (
-    <EntryView entry={entry} template={template} onEdit={() => setEditing(true)} />
+    <EntryView
+      entry={entry}
+      template={template}
+      startPhotoId={startPhotoId}
+      onEdit={() => setEditing(true)}
+    />
+  );
+  return (
+    <div
+      ref={card}
+      id={entryAnchor(entry.id)}
+      aria-current={focused || undefined}
+      className={cn("scroll-mt-14 rounded-xl", focused && "ring-2 ring-section-diary/60")}
+    >
+      {content}
+    </div>
   );
 }
 

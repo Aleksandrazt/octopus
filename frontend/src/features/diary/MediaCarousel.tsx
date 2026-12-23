@@ -18,8 +18,20 @@ const ARROW_BUTTON = "absolute top-1/2 -translate-y-1/2 bg-black/55 text-white h
  * Фото и видео записи по одному крупно, с подписью и тегами текущего слайда.
  * Стрелки на экране и на клавиатуре листают по кругу, миниатюры открывают нужный слайд
  */
-export function MediaCarousel({ media }: { readonly media: ReadonlyArray<Photo> }) {
-  const [current, setCurrent] = useState(0);
+export function MediaCarousel({
+  media,
+  startId,
+}: {
+  readonly media: ReadonlyArray<Photo>;
+  /** Фото, с которого открыть карусель, например выбранное в поиске по тегу */
+  readonly startId?: string;
+}) {
+  const [current, setCurrent] = useState(() =>
+    Math.max(
+      media.findIndex(({ id }) => id === startId),
+      0,
+    ),
+  );
   // Просмотрщик листает ту же позицию, что и карусель: закрыли — карусель на том же фото
   const [zoomed, setZoomed] = useState(false);
   // После удаления файла в редакторе индекс может оказаться за концом списка

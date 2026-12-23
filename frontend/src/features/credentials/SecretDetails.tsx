@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 
-import { Button, IconButton } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
 import { PageTitle } from "@/components/ui/PageTitle";
 import { copyText, SECRET_COPY } from "@/lib/clipboard";
@@ -70,10 +70,9 @@ function SecretCard({ secret }: { readonly secret: Secret }) {
             {[view.label, secret.group].filter(Boolean).join(" · ")}
           </p>
         </div>
-        <Button aria-label="Изменить" onClick={() => setEditing(true)}>
-          <Pencil className="size-3.5" />
-          <span className="hidden sm:inline">Изменить</span>
-        </Button>
+        <IconButton label="Изменить" onClick={() => setEditing(true)}>
+          <Pencil className="size-4" />
+        </IconButton>
         <Confirm
           trigger={
             <IconButton label="Удалить">

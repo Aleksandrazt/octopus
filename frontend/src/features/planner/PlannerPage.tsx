@@ -34,10 +34,13 @@ export function PlannerPage() {
       <SectionHeader
         section={SECTIONS.planner}
         actions={
-          <Button onClick={() => setRoutinesOpen(true)}>
+          <IconButton
+            variant="secondary"
+            label="Регулярные дела"
+            onClick={() => setRoutinesOpen(true)}
+          >
             <Repeat className="size-4" />
-            <span className="hidden sm:inline">Регулярные дела</span>
-          </Button>
+          </IconButton>
         }
       />
       <div className="min-h-0 flex-1 overflow-y-auto">

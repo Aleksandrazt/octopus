@@ -271,17 +271,16 @@ export function useItemQuotes(itemId: string) {
   return { add, update, remove, toDiary };
 }
 
-/** Добавить, изменить и удалить заметку позиции; после изменения список перечитывается */
-export function useItemNotes(itemId: string) {
+/** Изменить и удалить отдельную заметку позиции; после изменения список перечитывается */
+export function useItemNotes() {
   const invalidate = { invalidate: trackerKeys.all };
-  const add = useSectionMutation((text: string) => trackerApi.addNote(itemId, text), invalidate);
   const update = useSectionMutation(
     ({ id, text }: { readonly id: string; readonly text: string }) =>
       trackerApi.updateNote(id, text),
     invalidate,
   );
   const remove = useSectionMutation((id: string) => trackerApi.removeNote(id), invalidate);
-  return { add, update, remove };
+  return { update, remove };
 }
 
 /** Перечитать, пересмотреть или переиграть: прошлый раз сохраняется в истории позиции */

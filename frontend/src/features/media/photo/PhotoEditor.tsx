@@ -161,24 +161,26 @@ export function PhotoEditor({ picture, fileName, onClose, onAnnotate }: PhotoEdi
           <Eye className="size-4" />
           До / после
         </Button>
-        <Button variant="ghost" onClick={() => history.push(INITIAL_EDIT)} disabled={pristine}>
+        <IconButton
+          label="Сбросить всё"
+          onClick={() => history.push(INITIAL_EDIT)}
+          disabled={pristine}
+        >
           <RotateCcw className="size-4" />
-          Сбросить всё
-        </Button>
+        </IconButton>
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <Button
-            variant="ghost"
-            onClick={() => void annotate()}
-            title="Открыть в редакторе пометок"
-          >
+          <IconButton label="Открыть в редакторе пометок" onClick={() => void annotate()}>
             <PenLine className="size-4" />
-            <span className="hidden lg:inline">Пометки</span>
-          </Button>
+          </IconButton>
           <FormatPicker value={format} onChange={setFormat} />
-          <Button onClick={() => void copy()} title="Ctrl+C">
+          <IconButton
+            variant="secondary"
+            label="Копировать"
+            title="Копировать (Ctrl+C)"
+            onClick={() => void copy()}
+          >
             <Copy className="size-4" />
-            Копировать
-          </Button>
+          </IconButton>
           <Button variant="primary" onClick={() => void save()} title="Ctrl+S">
             <Download className="size-4" />
             Сохранить

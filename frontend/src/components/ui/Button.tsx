@@ -27,11 +27,14 @@ export function Button({
 interface IconButtonProps extends ComponentProps<"button"> {
   /** Подпись для подсказки и экранного диктора */
   readonly label: string;
+  /** По умолчанию тихая; с рамкой или заливкой — для действий в шапках и панелях */
+  readonly variant?: ButtonVariant;
   readonly size?: ButtonSize;
 }
 
 export function IconButton({
   label,
+  variant = "ghost",
   size = "md",
   className,
   type = "button",
@@ -42,7 +45,7 @@ export function IconButton({
       type={type}
       aria-label={label}
       title={label}
-      className={iconButtonClassName({ size, className })}
+      className={iconButtonClassName({ variant, size, className })}
       {...props}
     />
   );

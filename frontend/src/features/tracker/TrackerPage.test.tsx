@@ -163,7 +163,7 @@ describe("трекер: страница", () => {
     await user.click(within(card).getByRole("button", { name: "Посмотрела: Фрирен" }));
     const dialog = await screen.findByRole("dialog", { name: "Посмотрела: Фрирен" });
     await user.click(within(dialog).getByRole("radio", { name: "Оценка 9" }));
-    await user.type(within(dialog).getByLabelText("Мысли и впечатления"), "Плакала");
+    await user.type(within(dialog).getByRole("textbox", { name: "Заметки" }), "Плакала");
     expect(
       within(dialog).getByRole("checkbox", { name: "Добавить запись в дневник" }),
     ).toBeChecked();
@@ -461,7 +461,7 @@ describe("трекер: страница", () => {
     expect(await screen.findByRole("listitem", { name: "Сталкер" })).toBeInTheDocument();
   });
 
-  it("добавляет книгу с оценкой и мыслями", async () => {
+  it("добавляет книгу с оценкой и заметками", async () => {
     const user = userEvent.setup();
     open("/tracker/books");
     await user.click(await screen.findByRole("button", { name: "Добавить" }));
@@ -472,7 +472,7 @@ describe("трекер: страница", () => {
     await user.click(within(dialog).getByRole("radio", { name: "Оценка 9" }));
     // Жанры не спрашиваются: их всё равно никто не заполнял
     expect(within(dialog).queryByLabelText("Жанры")).not.toBeInTheDocument();
-    await user.type(within(dialog).getByLabelText("Мысли и впечатления"), "Перечитать");
+    await user.type(within(dialog).getByRole("textbox", { name: "Заметки" }), "Перечитать");
     await user.click(within(dialog).getByRole("button", { name: "Добавить" }));
 
     await waitFor(() =>
@@ -608,47 +608,64 @@ describe("трекер: страница", () => {
     expect(await within(quotes).findByText(/Цитат пока нет/)).toBeInTheDocument();
   });
 
-  it("добавляет, правит и удаляет заметки позиции", async () => {
-    const { user } = open();
-    await user.click(await screen.findByRole("button", { name: "Открыть: Сталкер" }));
-    const dialog = await screen.findByRole("dialog", { name: "Сталкер" });
+  it("хранит заметки в одном поле на своей вкладке", async () => {
+    const user = userEvent.setup();
+    const before = "Леша похож на персонажа «Бесов»";
+    resetTracker([mockItem({ kind: "book", title: "Братья Карамазовы", comment: before })]);
+    renderApp(withAllStatuses("/tracker/books"));
+    const comment = () => trackerItems()[0]?.comment;
+    await user.click(await screen.findByRole("button", { name: "Открыть: Братья Карамазовы" }));
+    const dialog = await screen.findByRole("dialog", { name: "Братья Карамазовы" });
+    expect(within(dialog).getAllByLabelText(/Мысли|Заметк/, { selector: "textarea" })).toHaveLength(
+      1,
+    );
     await user.click(within(dialog).getByRole("tab", { name: "Заметки" }));
-    const notes = within(dialog).getByRole("region", { name: "Заметки" });
-    expect(within(notes).getByText(/Заметок пока нет/)).toBeInTheDocument();
-    const stored = () => trackerItems().find((item) => item.title === "Сталкер")?.notes ?? [];
 
-    await user.type(within(notes).getByLabelText("Заметка"), "Вода повсюду");
-    await user.click(within(notes).getByRole("button", { name: "Добавить заметку" }));
-    const first = await within(notes).findByRole("listitem", { name: "Заметка 1" });
-    expect(first).toHaveTextContent("Вода повсюду");
-    expect(within(notes).getByLabelText("Заметка")).toHaveValue("");
-    expect(within(dialog).getByRole("tab", { name: "Заметки (1)" })).toBeVisible();
+    // Уже написанное на месте, новое дописывается и сохраняется само
+    const notes = within(dialog).getByRole("textbox", { name: "Заметки" });
+    expect(notes).toHaveValue(before);
+    await user.type(notes, " Вода повсюду");
+    await waitFor(() => expect(comment()).toBe(`${before} Вода повсюду`));
+    expect(within(dialog).queryByRole("region", { name: "Отдельные заметки" })).toBeNull();
+  });
 
-    await user.click(within(first).getByRole("button", { name: "Изменить: Заметка 1" }));
-    const editing = within(notes).getByRole("listitem", { name: "Заметка 1" });
-    await user.type(within(editing).getByLabelText("Заметка"), " и огонь");
-    await user.click(within(editing).getByRole("button", { name: "Сохранить" }));
+  it("показывает, правит и удаляет отдельные заметки прежней версии", async () => {
+    const user = userEvent.setup();
+    const note = {
+      id_: crypto.randomUUID(),
+      text: "Вода повсюду",
+      position: 0,
+      created_at: "2026-01-01T00:00:00Z",
+    };
+    resetTracker([mockItem({ kind: "movie", title: "Солярис", notes: [note] })]);
+    renderApp(withAllStatuses("/tracker/movies"));
+    await user.click(await screen.findByRole("button", { name: "Открыть: Солярис" }));
+    const dialog = await screen.findByRole("dialog", { name: "Солярис" });
+    await user.click(within(dialog).getByRole("tab", { name: "Заметки" }));
+    const notes = within(dialog).getByRole("region", { name: "Отдельные заметки" });
+    const stored = () => trackerItems()[0]?.notes ?? [];
+
+    await user.click(within(notes).getByRole("button", { name: "Изменить: Заметка 1" }));
+    await user.type(within(notes).getByLabelText("Заметка"), " и огонь");
+    server.use(
+      http.patch(
+        apiUrl("/tracker/notes/:id"),
+        () => HttpResponse.json({ detail: "Нет связи с базой" }, { status: 503 }),
+        { once: true },
+      ),
+    );
+    await user.click(within(notes).getByRole("button", { name: "Сохранить" }));
+    // Сбой не теряет набранное: повтор сохраняет его
+    expect(await screen.findByText("Нет связи с базой")).toBeInTheDocument();
+    expect(within(notes).getByLabelText("Заметка")).toHaveValue("Вода повсюду и огонь");
+    await user.click(within(notes).getByRole("button", { name: "Сохранить" }));
     await waitFor(() => expect(stored()[0]?.text).toBe("Вода повсюду и огонь"));
 
     await user.click(await within(notes).findByRole("button", { name: "Удалить: Заметка 1" }));
     await waitFor(() => expect(stored()).toHaveLength(0));
-    expect(await within(notes).findByText(/Заметок пока нет/)).toBeInTheDocument();
-  });
-
-  it("не теряет текст заметки, если сохранить не удалось", async () => {
-    const { user } = open();
-    server.use(
-      http.post(apiUrl("/tracker/items/:id/notes"), () =>
-        HttpResponse.json({ detail: "Нет связи с базой" }, { status: 503 }),
-      ),
+    await waitFor(() =>
+      expect(within(dialog).queryByRole("region", { name: "Отдельные заметки" })).toBeNull(),
     );
-    await user.click(await screen.findByRole("button", { name: "Открыть: Сталкер" }));
-    const dialog = await screen.findByRole("dialog", { name: "Сталкер" });
-    await user.click(within(dialog).getByRole("tab", { name: "Заметки" }));
-    await user.type(within(dialog).getByLabelText("Заметка"), "Важная мысль");
-    await user.click(within(dialog).getByRole("button", { name: "Добавить заметку" }));
-    expect(await screen.findByText("Нет связи с базой")).toBeInTheDocument();
-    expect(within(dialog).getByLabelText("Заметка")).toHaveValue("Важная мысль");
   });
 
   it("перечитывает книгу и показывает прошлый раз целиком", async () => {
@@ -725,7 +742,7 @@ describe("трекер: страница", () => {
       name: "Какой раз показать: Раз 1",
     });
     expect(within(dialog).getByText("Прошлый раз — только просмотр")).toBeInTheDocument();
-    const comment = within(dialog).getByLabelText("Мысли и впечатления");
+    const comment = within(dialog).getByRole("textbox", { name: "Заметки" });
     expect(comment).toHaveValue("Местами затянуто");
     expect(comment).toBeDisabled();
     expect(within(dialog).getByLabelText("Кто посоветовал")).toHaveValue("Мама");
@@ -739,7 +756,8 @@ describe("трекер: страница", () => {
     // «Сейчас» возвращает обычную правку нынешнего раза
     await user.click(dialogVersions);
     await user.click(await screen.findByRole("menuitemradio", { name: "Сейчас" }));
-    const current = within(dialog).getByLabelText("Мысли и впечатления");
+    await user.click(within(dialog).getByRole("tab", { name: "Заметки" }));
+    const current = within(dialog).getByRole("textbox", { name: "Заметки" });
     expect(current).toHaveValue("");
     expect(current).toBeEnabled();
     expect(within(dialog).getByRole("region", { name: "Цитаты" })).toBeInTheDocument();
@@ -831,7 +849,8 @@ describe("трекер: страница", () => {
     await waitFor(() => expect(stalker()?.year).toBe(1980));
 
     // Закрыть раньше паузы во вводе: правка не теряется
-    await user.type(within(dialog).getByLabelText("Мысли и впечатления"), " Ещё раз.");
+    await user.click(within(dialog).getByRole("tab", { name: "Заметки" }));
+    await user.type(within(dialog).getByRole("textbox", { name: "Заметки" }), " Ещё раз.");
     await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
     await waitFor(() => expect(stalker()?.comment).toMatch(/Ещё раз\.$/));
   });

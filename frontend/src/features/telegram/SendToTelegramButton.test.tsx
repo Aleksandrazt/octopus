@@ -1,10 +1,12 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { resetPlanner } from "@/mocks/planner";
 import { setTelegramConfigured, telegramSent } from "@/mocks/telegram";
 import { renderApp } from "@/test/renderApp";
+import { server } from "@/test/server";
 
 const DAY = "2026-12-16";
 
@@ -26,6 +28,28 @@ describe("отправка в Telegram", () => {
         body: { day: DAY, tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
       },
     ]);
+  });
+
+  it("показывает, что отправка идёт", async () => {
+    resetPlanner([]);
+    let finish = () => {};
+    const sending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    server.use(
+      http.post("*/telegram/share/day", async () => {
+        await sending;
+      }),
+    );
+    renderApp(`/planner/${DAY}`);
+
+    const button = await screen.findByRole("button", { name: "Отправить в Telegram" });
+    await userEvent.click(button);
+
+    expect(await within(button).findByRole("status", { name: "Отправляю" })).toBeInTheDocument();
+    expect(button).toBeDisabled();
+    finish();
+    await waitFor(() => expect(within(button).queryByRole("status")).not.toBeInTheDocument());
   });
 
   it("не показывает кнопку, пока бот не настроен", async () => {

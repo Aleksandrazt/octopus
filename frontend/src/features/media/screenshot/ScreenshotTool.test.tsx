@@ -298,7 +298,7 @@ describe("редактор скриншота", () => {
 
   it("открывает результат в фоторедакторе", async () => {
     const { router } = await openEditor();
-    fireEvent.click(screen.getByRole("button", { name: /Фоторедактор/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Открыть в фоторедакторе" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/media/photo"));
   });
 

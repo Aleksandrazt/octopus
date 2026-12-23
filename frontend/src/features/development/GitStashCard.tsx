@@ -1,7 +1,7 @@
 import { Archive, Trash2 } from "lucide-react";
 import { useState } from "react";
 
-import { Button, CardSection, Confirm, InlineNotice, Input } from "@/components/ui";
+import { Button, CardSection, Confirm, IconButton, InlineNotice, Input } from "@/components/ui";
 
 import { CleanupFailures } from "./GitCleanupFailures";
 import {
@@ -140,9 +140,9 @@ export function StashCard({
             </Button>
             <Confirm
               trigger={
-                <Button size="sm" variant="ghost" disabled={busy}>
-                  Удалить
-                </Button>
+                <IconButton size="sm" label="Удалить" disabled={busy}>
+                  <Trash2 className="size-3.5" />
+                </IconButton>
               }
               title="Удалить запись stash?"
               subject={entry.subject}

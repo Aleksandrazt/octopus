@@ -213,14 +213,14 @@ describe("фоторедактор", () => {
     await user.click(screen.getByRole("button", { name: "Копировать" }));
     expect(await screen.findByText(/запретил доступ/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Пометки" }));
+    await user.click(screen.getByRole("button", { name: "Открыть в редакторе пометок" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/media/screenshot"));
   });
 
   it("сообщает об ошибке пометок и закрывает фото", async () => {
     const { user } = await openPhoto();
     canvas.disableWebGl();
-    await user.click(screen.getByRole("button", { name: "Пометки" }));
+    await user.click(screen.getByRole("button", { name: "Открыть в редакторе пометок" }));
     expect(await screen.findByText(/WebGL/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Закрыть фото" }));
     expect(

@@ -214,7 +214,7 @@ function NoteForm({ note, onClose }: NoteFormProps) {
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
           <PostDraftButton note={note} />
           <span className="ml-auto">
-            <DeleteNoteButton note={note} labelled onDeleted={onClose} />
+            <DeleteNoteButton note={note} size="md" onDeleted={onClose} />
           </span>
         </div>
       </div>

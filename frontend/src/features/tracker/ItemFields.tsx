@@ -1,12 +1,13 @@
 import type { ComponentProps, ReactNode } from "react";
 import { Controller, useWatch, type UseFormRegister, type UseFormReturn } from "react-hook-form";
 
-import { Field, Input, Select, Textarea } from "@/components/ui/Field";
+import { Field, Input, Select } from "@/components/ui/Field";
 import { SuggestInput } from "@/components/ui/SuggestInput";
 
 import { TRACK_STATUSES, type TitleKind } from "./api";
 import { useCreators } from "./hooks";
 import type { FormValues } from "./itemValues";
+import { NotesField } from "./NotesField";
 import {
   CREATOR_LABELS,
   EPISODIC_KINDS,
@@ -24,10 +25,12 @@ interface ItemFieldsProps {
   readonly form: UseFormReturn<FormValues>;
   /** Поле кадров при создании; при правке кадры живут на своей вкладке */
   readonly images?: ReactNode;
+  /** При правке заметки живут на своей вкладке */
+  readonly withNotes?: boolean;
 }
 
 /** Поля позиции, общие для создания и правки */
-export function ItemFields({ shelf, form, images }: ItemFieldsProps) {
+export function ItemFields({ shelf, form, images, withNotes = true }: ItemFieldsProps) {
   const {
     register,
     control,
@@ -159,16 +162,7 @@ export function ItemFields({ shelf, form, images }: ItemFieldsProps) {
       <Field label="Ссылка" error={errors.url?.message}>
         {(props) => <Input {...props} {...register("url")} type="url" placeholder="https://…" />}
       </Field>
-      <Field label="Мысли и впечатления">
-        {(props) => (
-          // Поле растёт по тексту, чтобы длинные мысли не прятались за прокруткой
-          <Textarea
-            {...props}
-            {...register("comment")}
-            className="field-sizing-content min-h-28 max-h-[60vh]"
-          />
-        )}
-      </Field>
+      {withNotes ? <NotesField form={form} /> : null}
       {images}
     </>
   );

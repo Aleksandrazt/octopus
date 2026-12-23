@@ -1,6 +1,6 @@
 import { Trash2 } from "lucide-react";
 
-import { Button, Confirm, IconButton } from "@/components/ui";
+import { type ButtonSize, Confirm, IconButton } from "@/components/ui";
 
 import type { Note } from "./api";
 import { useDeleteNote } from "./hooks";
@@ -8,30 +8,23 @@ import { noteHeading } from "./options";
 
 interface DeleteNoteButtonProps {
   readonly note: Note;
-  /** Кнопка с видимой подписью «Удалить» вместо одной корзины, например в окне записи */
-  readonly labelled?: boolean;
+  /** sm — в карточке списка, md — в окне записи рядом с обычными кнопками */
+  readonly size?: ButtonSize;
   /** Вызывается после удаления, например чтобы закрыть окно записи */
   readonly onDeleted?: () => void;
 }
 
 /** Корзина записи: удаляет её после окна подтверждения с названием записи */
-export function DeleteNoteButton({ note, labelled = false, onDeleted }: DeleteNoteButtonProps) {
+export function DeleteNoteButton({ note, size = "sm", onDeleted }: DeleteNoteButtonProps) {
   const remove = useDeleteNote();
   const heading = noteHeading(note) || "Запись";
-  const label = `Удалить: ${heading}`;
-  const trigger = labelled ? (
-    <Button size="sm" variant="ghost" title={label} aria-label={label} disabled={remove.isPending}>
-      <Trash2 className="size-4" />
-      Удалить
-    </Button>
-  ) : (
-    <IconButton size="sm" label={label} disabled={remove.isPending}>
-      <Trash2 className="size-3.5" />
-    </IconButton>
-  );
   return (
     <Confirm
-      trigger={trigger}
+      trigger={
+        <IconButton size={size} label={`Удалить: ${heading}`} disabled={remove.isPending}>
+          <Trash2 className={size === "sm" ? "size-3.5" : "size-4"} />
+        </IconButton>
+      }
       title="Удалить запись?"
       subject={heading}
       description="Запись и её шаги удалятся без возможности восстановления."

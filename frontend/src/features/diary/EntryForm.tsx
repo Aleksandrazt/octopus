@@ -2,9 +2,10 @@ import { ImagePlus } from "lucide-react";
 import { useRef, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 
-import { Button } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
 import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
+import { Spinner } from "@/components/ui/Spinner";
 
 import type { Template } from "./api";
 import { type EntryFieldsState, PLAIN } from "./entryDraft";
@@ -222,10 +223,14 @@ function MediaPicker({
 
   return (
     <>
-      <Button disabled={uploading} onClick={() => input.current?.click()}>
-        <ImagePlus className="size-4" />
-        {uploading ? "Загрузка…" : "Фото или видео"}
-      </Button>
+      <IconButton
+        variant="secondary"
+        label={uploading ? "Загрузка…" : "Фото или видео"}
+        disabled={uploading}
+        onClick={() => input.current?.click()}
+      >
+        {uploading ? <Spinner /> : <ImagePlus className="size-4" />}
+      </IconButton>
       <input
         ref={input}
         type="file"

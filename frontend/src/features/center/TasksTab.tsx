@@ -2,7 +2,14 @@ import { Copy } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { Button, Chip, InlineNotice, ProgressBar, SearchInput } from "@/components/ui";
+import {
+  Button,
+  Chip,
+  CollapseAllButton,
+  InlineNotice,
+  ProgressBar,
+  SearchInput,
+} from "@/components/ui";
 import { copyText } from "@/lib/clipboard";
 import { errorText } from "@/lib/errors";
 import { useStoredFlag } from "@/lib/useStoredFlag";
@@ -56,13 +63,11 @@ export function TasksTab({ roadmap, kind }: TasksTabProps) {
         <Chip size="md" pressed={showDone} onClick={toggleDone} tone="success">
           Показать сделанное
         </Chip>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => (allOpen ? open.collapseAll() : open.expandAll(allAreas))}
-        >
-          {allOpen ? "Свернуть всё" : "Развернуть всё"}
-        </Button>
+        <CollapseAllButton
+          allOpen={allOpen}
+          onCollapse={open.collapseAll}
+          onExpand={() => open.expandAll(allAreas)}
+        />
         <ExportButton />
       </div>
       {visible.length === 0 ? (

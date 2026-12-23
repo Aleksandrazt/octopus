@@ -112,6 +112,9 @@ function ButtonsDemo() {
         <IconButton label="Удалить">
           <Trash2 className="size-4" />
         </IconButton>
+        <IconButton label="Добавить" variant="secondary">
+          <Plus className="size-4" />
+        </IconButton>
         <IconButton label="Удалить" size="sm">
           <Trash2 className="size-3.5" />
         </IconButton>
