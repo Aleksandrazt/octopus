@@ -6,7 +6,13 @@ import logging
 from dataclasses import dataclass
 
 from services.common.errors import IntegrationError
-from services.development.bitrix_models import BitrixComment, BitrixGroup, BitrixTask, TaskPage
+from services.development.bitrix_models import (
+    BitrixComment,
+    BitrixGroup,
+    BitrixTask,
+    FileContent,
+    TaskPage,
+)
 from services.development.board_policy import (
     BOARD_LIMIT,
     GroupSummary,
@@ -80,6 +86,12 @@ class BitrixService:
         Комментарии задачи в порядке публикации
         """
         return await self._tasks.comments(task_id)
+
+    async def file(self, file_id: int) -> FileContent:
+        """
+        Содержимое файла, приложенного к комментарию
+        """
+        return await self._tasks.file(file_id)
 
     async def groups(self) -> list[BitrixGroup]:
         """

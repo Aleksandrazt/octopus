@@ -11,6 +11,7 @@ import { InlineNotice, PageTitle, StatePanel } from "@/components/ui";
 import type { Project, TaskComment, TaskQueue } from "./api";
 import { BbText } from "./BbText";
 import { ClaudeBriefForm } from "./ClaudeBriefForm";
+import { CommentFiles } from "./CommentFiles";
 import { DeadlineBadge } from "./DeadlineBadge";
 import { useTask, useTaskComments } from "./hooks";
 import { PRIORITY_LABELS, STATUS_LABELS } from "./options";
@@ -222,7 +223,8 @@ function CommentCard({ comment, checked, onToggle }: CommentCardProps) {
             </time>
           ) : null}
         </div>
-        <BbText text={comment.text} />
+        {comment.text ? <BbText text={comment.text} /> : null}
+        <CommentFiles files={comment.files} />
       </div>
     </div>
   );

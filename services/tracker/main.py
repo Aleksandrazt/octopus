@@ -60,12 +60,13 @@ from services.common.schemas.schema import CreatedRecord
 from services.common.uploads import read_limited, upload_chunks, upload_error_response
 from services.tracker.achievements import ACHIEVEMENTS
 from services.tracker.config import TrackerConfig
-from services.tracker.contracts import Images, Items, MediaStore, Passes, Quotes
+from services.tracker.contracts import Images, Items, MediaStore, Notes, Passes, Quotes
 from services.tracker.db.achievement_metrics import METRICS as ACHIEVEMENT_METRICS
 from services.tracker.db.repository import (
     ImageRepository,
     ItemRepository,
     MediaRepository,
+    NoteRepository,
     PassRepository,
     QuoteRepository,
 )
@@ -78,6 +79,7 @@ from services.tracker.media_service import (
     MediaService,
     UnknownTrackError,
 )
+from services.tracker.note_service import NoteService
 from services.tracker.pass_service import ItemNotFinishedError, PassService
 from services.tracker.publication_sync import PostDrafter
 from services.tracker.quote_service import QuoteService
@@ -91,6 +93,7 @@ from services.tracker.schema.item import (
     ImportResult,
     ItemListQuery,
     ItemPage,
+    NoteBody,
     ReadItem,
     TopCreator,
     TopCreatorsQuery,
@@ -107,6 +110,7 @@ logger = logging.getLogger(__name__)
 ITEM_NOT_FOUND: Final = "Позиция трекера не найдена"
 IMAGE_NOT_FOUND: Final = "Изображение не найдено"
 QUOTE_NOT_FOUND: Final = "Цитата не найдена"
+NOTE_NOT_FOUND: Final = "Заметка не найдена"
 MEDIA_NOT_FOUND: Final = "Файл не найден"
 SUBTITLES_NOT_FOUND: Final = "Субтитры не найдены"
 MAX_FILE_NAME_QUERY: Final = 1000
@@ -191,6 +195,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         preparer.wake,
     )
     app.state.quote_service = QuoteService(engine, items_factory, quotes_factory)
+    app.state.note_service = NoteService(
+        engine, items_factory, cast(Callable[[AsyncSession], Notes], NoteRepository)
+    )
     app.state.pass_service = PassService(
         engine, items_factory, cast(Callable[[AsyncSession], Passes], PassRepository), today
     )
@@ -241,6 +248,7 @@ def get_post_drafter(request: Request) -> PostDrafter | None:
 get_tracker_service = state_dependency("tracker_service", TrackerService)
 TrackerDependency = Annotated[TrackerService, Depends(get_tracker_service)]
 QuoteDependency = Annotated[QuoteService, Depends(state_dependency("quote_service", QuoteService))]
+NoteDependency = Annotated[NoteService, Depends(state_dependency("note_service", NoteService))]
 PassDependency = Annotated[PassService, Depends(state_dependency("pass_service", PassService))]
 MediaDependency = Annotated[MediaService, Depends(state_dependency("media_service", MediaService))]
 DiaryWriterDependency = Annotated[DiaryWriter | None, Depends(get_diary_writer)]
@@ -252,6 +260,7 @@ items = APIRouter(prefix=ITEMS_PREFIX, tags=[TAG])
 images = APIRouter(prefix="/tracker/images", tags=[TAG])
 media = APIRouter(prefix="/tracker/media", tags=[TAG])
 quotes = APIRouter(prefix="/tracker/quotes", tags=[TAG])
+notes = APIRouter(prefix="/tracker/notes", tags=[TAG])
 overview = APIRouter(prefix="/tracker", tags=[TAG])
 
 
@@ -541,6 +550,38 @@ async def delete_quote(quote_id: UUID, service: QuoteDependency) -> OperationSta
     return ok()
 
 
+@items.post("/{item_id}/notes", status_code=HTTPStatus.CREATED)
+async def add_note(item_id: UUID, record: NoteBody, service: NoteDependency) -> CreatedRecord:
+    """
+    Добавить заметку к позиции
+    """
+    try:
+        note_id = await service.add(item_id, record)
+    except ItemNotFoundError:
+        raise not_found(ITEM_NOT_FOUND) from None
+    return CreatedRecord(id=note_id)
+
+
+@notes.patch("/{note_id}")
+async def update_note(note_id: UUID, record: NoteBody, service: NoteDependency) -> OperationStatus:
+    """
+    Изменить текст заметки
+    """
+    if not await service.update(note_id, record):
+        raise not_found(NOTE_NOT_FOUND)
+    return ok()
+
+
+@notes.delete("/{note_id}")
+async def delete_note(note_id: UUID, service: NoteDependency) -> OperationStatus:
+    """
+    Удалить заметку
+    """
+    if not await service.delete(note_id):
+        raise not_found(NOTE_NOT_FOUND)
+    return ok()
+
+
 @items.post("/{item_id}/restart", status_code=HTTPStatus.CREATED)
 async def restart_item(item_id: UUID, service: PassDependency) -> CreatedRecord:
     """
@@ -577,4 +618,5 @@ app.include_router(
 app.include_router(images)
 app.include_router(media)
 app.include_router(quotes)
+app.include_router(notes)
 app.include_router(overview)

@@ -63,6 +63,15 @@ describe("Dialog", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Проект" })).not.toBeInTheDocument();
   });
+
+  it("при открытии отдаёт фокус содержимому, чтобы его можно было прокрутить с клавиатуры", async () => {
+    const user = userEvent.setup();
+    render(<DialogWithDisclosure />);
+    expect(screen.getByRole("button", { name: "Закрыть" })).not.toHaveFocus();
+    expect(document.activeElement).toContainElement(screen.getByRole("button", { name: "Обзор…" }));
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Обзор…" })).toHaveFocus();
+  });
 });
 
 describe("SearchInput", () => {

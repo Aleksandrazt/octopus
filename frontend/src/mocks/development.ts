@@ -27,6 +27,7 @@ interface MockComment {
   author_name: string;
   created_at: string | null;
   text: string;
+  files: { id: number; name: string; is_image: boolean }[];
 }
 
 interface MockProject {
@@ -116,6 +117,11 @@ function demoComments(): Record<number, MockComment[]> {
         author_name: LEAD.name,
         created_at: fromNow(-48),
         text: "Добавь ещё колонку [i]Сумма[/i]",
+        files: [
+          { id: 71, name: "макет.png", is_image: true },
+          { id: 72, name: "макет-2.png", is_image: true },
+          { id: 73, name: "смета.xlsx", is_image: false },
+        ],
       },
       {
         id: 502,
@@ -123,6 +129,7 @@ function demoComments(): Record<number, MockComment[]> {
         author_name: ME.name,
         created_at: fromNow(-47),
         text: "Ок, сделаю",
+        files: [],
       },
     ],
   };
@@ -216,6 +223,14 @@ export const developmentHandlers = [
     if (!tasks.some((task) => task.id === id)) return notFound("Задача Битрикс24 не найдена");
     return HttpResponse.json({ items: comments[id] ?? [] });
   }),
+  http.get(
+    apiUrl("/bitrix/files/:id/content"),
+    ({ params }) =>
+      new HttpResponse(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="100%" height="100%" fill="#2b4a7a"/><text x="50%" y="50%" fill="#fff" font-size="48" text-anchor="middle">Файл ${String(params.id)}</text></svg>`,
+        { headers: { "Content-Type": "image/svg+xml" } },
+      ),
+  ),
   http.get(apiUrl("/bitrix/tasks/:id"), ({ params }) => {
     const task = tasks.find((item) => item.id === Number(params.id));
     return task ? HttpResponse.json(publicTask(task)) : notFound("Задача Битрикс24 не найдена");

@@ -38,7 +38,10 @@ const section = (title: string, body: string) => `## ${title}\n\n${body}`;
 function commentBlock(comment: TaskComment): string {
   const author = comment.authorName || "Без имени";
   const heading = comment.createdAt ? `${author}, ${formatDate(comment.createdAt)}` : author;
-  return `### ${heading}\n\n${bbCodeToMarkdown(comment.text)}`;
+  // Сами файлы в текст не вставить: Claude видит, что они были, по именам
+  const files = comment.files.map((file) => `[Файл: ${file.name}]`);
+  const body = [bbCodeToMarkdown(comment.text), ...files].filter(Boolean).join("\n");
+  return `### ${heading}\n\n${body}`;
 }
 
 function hasDescription({ task, includeDescription }: ClaudeBriefInput): boolean {

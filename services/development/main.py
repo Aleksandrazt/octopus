@@ -27,6 +27,7 @@ from services.common.schemas.response import OperationStatus
 from services.common.secrets import EnvSecrets, SecretSource, credentials_or_env
 from services.common.timeouts import INTEGRATION_REQUEST_SECONDS
 from services.development.bitrix_client import BitrixClient
+from services.development.bitrix_routes import files_router as bitrix_files_router
 from services.development.bitrix_routes import groups_router as bitrix_groups_router
 from services.development.bitrix_routes import router as bitrix_router
 from services.development.bitrix_service import BitrixService
@@ -111,6 +112,7 @@ install_monitoring(app, Service.DEVELOPMENT)
 app.include_router(health_router(Service.DEVELOPMENT))
 app.include_router(bitrix_router)
 app.include_router(bitrix_groups_router)
+app.include_router(bitrix_files_router)
 app.include_router(task_marks_router)
 app.include_router(projects)
 app.include_router(

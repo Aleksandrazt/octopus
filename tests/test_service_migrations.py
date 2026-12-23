@@ -43,6 +43,7 @@ MIGRATIONS = [
         "tracker.quotes",
         ["DROP TYPE tracker.title_kind"],
     ),
+    ("tracker", "0010_item_notes", "tracker.notes", []),
     (
         "credentials",
         "0001_create_secrets",

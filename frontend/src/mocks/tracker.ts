@@ -142,6 +142,7 @@ interface MockItem {
   images: MockImage[];
   media: MockMedia[];
   quotes: MockQuote[];
+  notes: MockNote[];
   passes: MockPass[];
   created_at: string;
   updated_at: string;
@@ -178,6 +179,7 @@ export function mockItem(fields: Partial<MockItem> & Pick<MockItem, "title" | "k
     images: [],
     media: [],
     quotes: [],
+    notes: [],
     passes: [],
     created_at: at,
     updated_at: at,
@@ -207,6 +209,13 @@ export type MockPass = Pick<MockItem, (typeof PASS_FIELDS)[number]> & {
   id_: string;
   created_at: string;
 };
+
+/** Заметка позиции в формате ReadNote */
+export interface MockNote {
+  id_: string;
+  text: string;
+  created_at: string;
+}
 
 /** Цитата позиции в формате ReadQuote */
 export interface MockQuote {
@@ -445,6 +454,14 @@ function draftPlan(item: MockItem): string[] {
 
 function quoteOwner(quoteId: string): MockItem | undefined {
   return trackerItems().find((item) => item.quotes.some((quote) => quote.id_ === quoteId));
+}
+
+function noteOwner(noteId: string): MockItem | undefined {
+  return trackerItems().find((item) => item.notes.some((note) => note.id_ === noteId));
+}
+
+function noteNotFound() {
+  return HttpResponse.json({ detail: "Заметка не найдена" }, { status: 404 });
 }
 
 function mediaOwner(mediaId: string): MockItem | undefined {
@@ -687,6 +704,43 @@ export const trackerHandlers = [
     store.set(owner.id_, {
       ...owner,
       quotes: owner.quotes.filter((quote) => quote.id_ !== params.id),
+    });
+    return HttpResponse.json({ status: "ok" });
+  }),
+  http.post(url("/items/:id/notes"), async ({ params, request }) => {
+    const item = store.get(String(params.id));
+    if (!item) {
+      return notFound();
+    }
+    const { text } = (await request.json()) as { text: string };
+    const note: MockNote = {
+      id_: crypto.randomUUID(),
+      text: text.trim(),
+      created_at: new Date().toISOString(),
+    };
+    store.set(item.id_, { ...item, notes: [...item.notes, note] });
+    return HttpResponse.json({ id: note.id_ }, { status: 201 });
+  }),
+  http.patch(url("/notes/:id"), async ({ params, request }) => {
+    const owner = noteOwner(String(params.id));
+    if (!owner) {
+      return noteNotFound();
+    }
+    const { text } = (await request.json()) as { text: string };
+    store.set(owner.id_, {
+      ...owner,
+      notes: owner.notes.map((note) => (note.id_ === params.id ? { ...note, text } : note)),
+    });
+    return HttpResponse.json({ status: "ok" });
+  }),
+  http.delete(url("/notes/:id"), ({ params }) => {
+    const owner = noteOwner(String(params.id));
+    if (!owner) {
+      return noteNotFound();
+    }
+    store.set(owner.id_, {
+      ...owner,
+      notes: owner.notes.filter((note) => note.id_ !== params.id),
     });
     return HttpResponse.json({ status: "ok" });
   }),

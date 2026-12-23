@@ -1,8 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, FileQuestion, Send } from "lucide-react";
-import { Tabs } from "radix-ui";
-import { useCallback, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router";
+import { ArrowLeft, FileQuestion, Save, Send } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { z } from "zod";
 
 import { HttpError } from "@/api/http";
@@ -10,12 +9,15 @@ import { SECTIONS } from "@/app/sections";
 import { WritingTabs } from "@/components/layout/WritingTabs";
 import {
   Button,
+  IconButton,
   iconButtonClassName,
   PageHeader,
   SaveState,
   SectionHeader,
   StatePanel,
+  TabLink,
 } from "@/components/ui";
+import { isOneOf, keysOf } from "@/lib/choices";
 import { cn } from "@/lib/cn";
 import { useAutosave, useLeaveWarning } from "@/lib/autosave";
 import { useStoredFlag } from "@/lib/useStoredFlag";
@@ -23,9 +25,9 @@ import { ignoreHandled } from "@/lib/promises";
 
 import { publicationsApi, type Publication } from "./api";
 import { useDiscardBlankDraft } from "./blankDraft";
-import { publicationKeys, usePublication, useUpdatePublication } from "./hooks";
+import { publicationKeys, usePublication, useSaveVersion, useUpdatePublication } from "./hooks";
 import { IllustrationsTab } from "./IllustrationsTab";
-import { editablePlan, savablePlan, type EditablePlanPoint } from "./plan";
+import { editablePlan, samePlan, savablePlan, type EditablePlanPoint } from "./plan";
 import { PlanPanel } from "./PlanPanel";
 import { PublicationMeta } from "./PublicationMeta";
 import { STATUS_LABELS, STATUS_TONES } from "./options";
@@ -33,6 +35,7 @@ import { PublishDialog } from "./PublishDialog";
 import { QuotesTab } from "./QuotesTab";
 import { htmlToPlain } from "./text";
 import { TextEditor } from "./TextEditor";
+import { useReturnRefresh } from "./useReturnRefresh";
 import { VersionsTab } from "./VersionsTab";
 import { KindSelect, PublishedBar, StatusSelect } from "./PublicationControls";
 
@@ -41,6 +44,18 @@ const PLAN_PANEL_KEY = "octopus.publications.planPanelOpen";
 const PUBLICATION_NOT_FOUND = "Публикация не найдена";
 const NOT_FOUND_STATUS = 404;
 const PUBLICATION_ID = z.uuid();
+const TAB_PARAM = "tab";
+const DEFAULT_TAB = "text";
+
+/** Вкладки публикации; открытая хранится в адресе */
+const TAB_LABELS = {
+  text: () => "Текст",
+  images: ({ illustrations }: Publication) => `Картинки (${illustrations.length})`,
+  quotes: ({ quotes }: Publication) => `Цитаты (${quotes.length})`,
+  versions: () => "Версии",
+} as const;
+type PublicationTab = keyof typeof TAB_LABELS;
+const TABS = keysOf(TAB_LABELS);
 
 /** Похож ли кусок адреса на идентификатор публикации */
 function isPublicationId(value: string): boolean {
@@ -167,7 +182,54 @@ function Workspace({ publication }: { readonly publication: Publication }) {
     [flush, queryClient, publication.id, textSave],
   );
 
-  const plain = htmlToPlain(text);
+  useReturnRefresh(publication.id, {
+    content: { title, text, plan },
+    busy: dirty || textLocked,
+    onFresh: (fresh) => {
+      const freshTitle = fresh.title ?? "";
+      if (freshTitle !== title.trim()) {
+        titleSave.accept(freshTitle);
+        setTitle(freshTitle);
+      }
+      if (fresh.text !== text) {
+        textSave.accept(fresh.text);
+        setText(fresh.text);
+      }
+      if (!samePlan(fresh.plan, savablePlan(plan))) {
+        const freshPlan = editablePlan(fresh.plan);
+        planSave.accept(freshPlan);
+        setPlan(freshPlan);
+      }
+    },
+  });
+
+  const version = useSaveVersion(publication.id);
+  const saveVersion = async () => {
+    await flush();
+    await version.mutateAsync();
+  };
+
+  const tabParam = useSearchParams()[0].get(TAB_PARAM);
+  const tab = tabParam && isOneOf(TABS, tabParam) ? tabParam : DEFAULT_TAB;
+  // Другая вкладка открывается с начала, а не с места, до которого домотали текст
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [tab]);
+
+  const contents: Readonly<Record<PublicationTab, () => ReactNode>> = {
+    text: () => (
+      <div className="flex flex-col gap-2">
+        <TextEditor value={text} onChange={setText} readOnly={textLocked} />
+        <TextStats text={htmlToPlain(text)} />
+      </div>
+    ),
+    images: () => <IllustrationsTab publication={publication} />,
+    quotes: () => <QuotesTab publication={publication} />,
+    versions: () => (
+      <VersionsTab publicationId={publication.id} currentText={text} changeText={changeText} />
+    ),
+  };
 
   return (
     <div className="flex h-full flex-col">
@@ -205,9 +267,21 @@ function Workspace({ publication }: { readonly publication: Publication }) {
           ) : null}
         </div>
       </PageHeader>
+      {/* Вне прокрутки: из середины длинного текста видно и вкладки, и сохранение версии */}
+      <div className="flex shrink-0 items-center gap-3 border-b border-line px-4 md:px-8">
+        <PublicationTabs publication={publication} active={tab} />
+        <IconButton
+          label="Сохранить версию"
+          className="ml-auto shrink-0"
+          disabled={version.isPending || textLocked}
+          onClick={() => ignoreHandled(saveVersion())}
+        >
+          <Save className="size-4" />
+        </IconButton>
+      </div>
       {/* Место под полосу прокрутки занято всегда: короткие «Версии» и длинный «Текст»
           не сдвигают план вбок, когда полоса появляется и пропадает */}
-      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div
           className={cn(
             "mx-auto grid max-w-[1600px] gap-6 px-4 py-6 md:px-8",
@@ -225,40 +299,10 @@ function Workspace({ publication }: { readonly publication: Publication }) {
             />
             <PublicationMeta publication={publication} />
             {publication.status === "published" ? <PublishedBar publication={publication} /> : null}
-            <Tabs.Root defaultValue="text" className="flex flex-col gap-3">
-              <Tabs.List
-                aria-label="Разделы публикации"
-                className="flex gap-1 border-b border-line"
-              >
-                <TabTrigger value="text">Текст</TabTrigger>
-                <TabTrigger value="images">
-                  Картинки ({publication.illustrations.length})
-                </TabTrigger>
-                <TabTrigger value="quotes">Цитаты ({publication.quotes.length})</TabTrigger>
-                <TabTrigger value="versions">Версии</TabTrigger>
-              </Tabs.List>
-              <Tabs.Content value="text" className="flex flex-col gap-2">
-                <TextEditor value={text} onChange={setText} readOnly={textLocked} />
-                <TextStats text={plain} />
-              </Tabs.Content>
-              <Tabs.Content value="images">
-                <IllustrationsTab publication={publication} />
-              </Tabs.Content>
-              <Tabs.Content value="quotes">
-                <QuotesTab publication={publication} />
-              </Tabs.Content>
-              <Tabs.Content value="versions">
-                <VersionsTab
-                  publicationId={publication.id}
-                  currentText={text}
-                  flush={flush}
-                  changeText={changeText}
-                />
-              </Tabs.Content>
-            </Tabs.Root>
+            {contents[tab]()}
           </div>
           {/* План рядом с текстом и не уезжают при прокрутке длинного поста */}
-          <div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto">
+          <div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-9rem)] lg:self-start lg:overflow-y-auto">
             <PlanPanel plan={plan} onChange={setPlan} open={planOpen} onToggle={togglePlan} />
           </div>
         </div>
@@ -274,14 +318,32 @@ function Workspace({ publication }: { readonly publication: Publication }) {
   );
 }
 
-function TabTrigger({ value, children }: { readonly value: string; readonly children: ReactNode }) {
+/** Вкладки-ссылки: любую можно открыть в новой вкладке браузера */
+function PublicationTabs({
+  publication,
+  active,
+}: {
+  readonly publication: Publication;
+  readonly active: PublicationTab;
+}) {
+  // Состояние истории хранит отметку новой заготовки: без неё пустая заготовка не удалится
+  const { state } = useLocation();
   return (
-    <Tabs.Trigger
-      value={value}
-      className="-mb-px border-b-2 border-transparent px-3 py-2 text-sm text-muted hover:text-ink data-[state=active]:border-section-notes data-[state=active]:text-ink"
+    <nav
+      aria-label="Разделы публикации"
+      className="flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden"
     >
-      {children}
-    </Tabs.Trigger>
+      {TABS.map((tab) => (
+        <TabLink
+          key={tab}
+          to={{ search: tab === DEFAULT_TAB ? "" : `?${TAB_PARAM}=${tab}` }}
+          state={state}
+          active={tab === active}
+        >
+          {TAB_LABELS[tab](publication)}
+        </TabLink>
+      ))}
+    </nav>
   );
 }
 

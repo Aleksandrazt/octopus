@@ -5,10 +5,15 @@
 проверки, пустые значения вида «0», «» и [] превращаются в None.
 """
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, field_validator
+
+UNNAMED_FILE: Final = "файл"
+# Вид файла чата Битрикс24, который можно показать картинкой
+IMAGE_FILE_TYPE: Final = "image"
 
 
 def _empty_as_none(value: Any) -> Any:
@@ -88,6 +93,42 @@ class BitrixGroup(BaseModel):
     role: str = Field("", validation_alias="ROLE", exclude=True)
 
 
+class BitrixFile(BaseModel):
+    """
+    Файл, приложенный к сообщению в чате задачи
+    """
+
+    id: int = Field(gt=0)
+    name: str = Field("", validate_default=True)
+    is_image: bool = Field(False, validation_alias="type")
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def default_name(cls, value: Any) -> Any:
+        """
+        Подписывает файл без имени
+        """
+        return value or UNNAMED_FILE
+
+    @field_validator("is_image", mode="before")
+    @classmethod
+    def image_type(cls, value: Any) -> bool:
+        """
+        Узнаёт картинку по виду файла в чате
+        """
+        return value == IMAGE_FILE_TYPE
+
+
+@dataclass(frozen=True, slots=True)
+class FileContent:
+    """
+    Содержимое файла: первая часть для определения формата и поток остальных
+    """
+
+    head: bytes
+    rest: AsyncIterator[bytes]
+
+
 class BitrixComment(BaseModel):
     """
     Комментарий к задаче Битрикс24
@@ -98,6 +139,7 @@ class BitrixComment(BaseModel):
     author_name: str = Field("", validation_alias="AUTHOR_NAME")
     created_at: OptionalTime = Field(None, validation_alias="POST_DATE")
     text: str = Field("", validation_alias="POST_MESSAGE")
+    files: list[BitrixFile] = Field(default_factory=list, validation_alias="FILES")
 
     @field_validator("author_name", "text", mode="before")
     @classmethod

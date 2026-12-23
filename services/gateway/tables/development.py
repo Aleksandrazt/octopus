@@ -30,6 +30,13 @@ def bitrix_budget() -> float:
     return BITRIX_RESPONSE_TIMEOUT
 
 
+def bitrix_file_budget() -> float:
+    """
+    Бюджет начала ответа с файлом: запрос ссылки, затем само скачивание
+    """
+    return INTEGRATION_REQUEST_SECONDS + BITRIX_RESPONSE_TIMEOUT
+
+
 def bitrix_board_budget() -> float:
     """
     Бюджет ответа доски задач
@@ -46,6 +53,7 @@ router = service_router(
         Route("/bitrix/tasks/board", GET, timeout=bitrix_board_budget),
         Route("/bitrix/tasks/{task_id}", GET, timeout=bitrix_budget),
         Route("/bitrix/tasks/{task_id}/comments", GET, timeout=bitrix_budget),
+        Route("/bitrix/files/{file_id}/content", GET, timeout=bitrix_file_budget, stream=True),
         Route("/bitrix/groups", GET, timeout=bitrix_budget),
         *crud_routes("/projects"),
         Route("/projects/{project_id}/bitrix-groups", PUT),

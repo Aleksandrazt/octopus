@@ -1,4 +1,4 @@
-import { History, RotateCcw, Save } from "lucide-react";
+import { History, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn";
 import { ignoreHandled } from "@/lib/promises";
 
 import type { TextVersion } from "./api";
-import { useRestoreVersion, useSaveVersion, useVersions } from "./hooks";
+import { useRestoreVersion, useVersions } from "./hooks";
 import { formatDateTime, VERSION_LABELS } from "./options";
 import { type DiffPart, diffWords, htmlToPlain } from "./text";
 
@@ -16,7 +16,6 @@ interface VersionsTabProps {
   readonly publicationId: string;
   /** Текст в редакторе: с ним сравнивается выбранная версия */
   readonly currentText: string;
-  readonly flush: () => Promise<void>;
   readonly changeText: (action: () => Promise<void>) => Promise<void>;
 }
 
@@ -24,19 +23,13 @@ function versionTitle(version: TextVersion): string {
   return VERSION_LABELS[version.source];
 }
 
-/** История текста: сохранить версию, сравнить с текущим как в git diff и вернуть */
-export function VersionsTab({ publicationId, currentText, flush, changeText }: VersionsTabProps) {
+/** История текста: сравнить с текущим как в git diff и вернуть */
+export function VersionsTab({ publicationId, currentText, changeText }: VersionsTabProps) {
   const versions = useVersions(publicationId);
-  const save = useSaveVersion(publicationId);
   const restore = useRestoreVersion(publicationId);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const items = versions.data ?? [];
   const selected = items.find((item) => item.id === selectedId) ?? items[0];
-
-  const saveVersion = async () => {
-    await flush();
-    await save.mutateAsync();
-  };
 
   const restoreVersion = async (version: TextVersion) => {
     await changeText(async () => {
@@ -47,15 +40,9 @@ export function VersionsTab({ publicationId, currentText, flush, changeText }: V
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
-        <Button disabled={save.isPending} onClick={() => ignoreHandled(saveVersion())}>
-          <Save className="size-4" />
-          Сохранить версию
-        </Button>
-        <span className="text-xs text-faint">
-          Версии появляются сами перед возвратом, вручную — когда захочешь.
-        </span>
-      </div>
+      <p className="text-xs text-faint">
+        Версии появляются сами перед возвратом, вручную — кнопкой с дискетой сверху.
+      </p>
       {versions.isPending ? <p className="text-muted">Загрузка…</p> : null}
       {versions.isError ? (
         <InlineNotice>Не удалось загрузить версии: {versions.error.message}</InlineNotice>

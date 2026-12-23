@@ -24,7 +24,7 @@ export function PastPassFields({ shelf, shown, pass }: PastPassFieldsProps) {
     <div className="flex flex-col gap-4">
       <p className="text-xs text-muted">Прошлый раз — только просмотр</p>
       <fieldset disabled className="flex flex-col gap-4 opacity-60">
-        <ItemFields shelf={shelf} form={form} images={null} />
+        <ItemFields shelf={shelf} form={form} />
       </fieldset>
       {pass.diaryEntryId || pass.publicationId ? (
         <p className="flex flex-wrap items-center gap-3 text-xs text-muted">

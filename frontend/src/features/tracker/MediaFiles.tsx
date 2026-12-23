@@ -38,8 +38,7 @@ export function MediaFiles({ item }: { readonly item: TrackedItem }) {
   const choosingMedia = item.media.find((media) => media.id === choosing[0]);
 
   return (
-    <section aria-label="Файлы" className="mt-6 flex flex-col gap-2 border-t border-line pt-4">
-      <h3 className="text-xs font-medium text-muted">Фильм, серии и книги</h3>
+    <section aria-label="Файлы" className="flex flex-col gap-2">
       <FileDropZone
         dropLabel="Отпусти, чтобы прикрепить файлы"
         onFiles={(files) => void upload(files)}

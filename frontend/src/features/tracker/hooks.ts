@@ -23,12 +23,12 @@ import {
 /** Как часто перечитывать список, пока видео готовится к просмотру */
 const PREPARING_REFRESH_MS = 3000;
 
+function isPreparing(item: TrackedItem): boolean {
+  return item.media.some((media) => media.playback === "preparing");
+}
+
 function hasPreparing(pages: ReadonlyArray<CursorPage<TrackedItem>> | undefined): boolean {
-  return Boolean(
-    pages?.some((page) =>
-      page.items.some((item) => item.media.some((media) => media.playback === "preparing")),
-    ),
-  );
+  return Boolean(pages?.some((page) => page.items.some(isPreparing)));
 }
 
 /** Сколько знаков названия нужно, чтобы искать уже добавленные одноимённые позиции */
@@ -74,15 +74,26 @@ export function useItemList(filter: ItemFilter, sort: ItemSort) {
   );
 }
 
-/** Позиции вкладки во всех статусах, в названии или авторе которых есть набранный текст */
-/** Одна позиция по ссылке из другого раздела, например из публикации */
+/** Одна позиция: открытая в окне или по ссылке из другого раздела, например из публикации */
 export function useItem(id: string) {
   return useQuery({
     queryKey: trackerKeys.item(id),
     queryFn: ({ signal }) => trackerApi.get(id, signal),
+    refetchInterval: ({ state }) =>
+      state.data && isPreparing(state.data) ? PREPARING_REFRESH_MS : false,
   });
 }
 
+/**
+ * Запоминает позицию из списка как открытую: окно сразу показывает то же, что карточка,
+ * а не старый ответ, оставшийся в кэше
+ */
+export function useRememberItem() {
+  const queryClient = useQueryClient();
+  return (item: TrackedItem) => queryClient.setQueryData(trackerKeys.item(item.id), item);
+}
+
+/** Позиции вкладки во всех статусах, в названии или авторе которых есть набранный текст */
 export function useSimilarItems(kinds: ReadonlyArray<TitleKind>, title: string) {
   const search = title.trim();
   return useQuery({
@@ -258,6 +269,19 @@ export function useItemQuotes(itemId: string) {
     success: "Цитата добавлена в дневник",
   });
   return { add, update, remove, toDiary };
+}
+
+/** Добавить, изменить и удалить заметку позиции; после изменения список перечитывается */
+export function useItemNotes(itemId: string) {
+  const invalidate = { invalidate: trackerKeys.all };
+  const add = useSectionMutation((text: string) => trackerApi.addNote(itemId, text), invalidate);
+  const update = useSectionMutation(
+    ({ id, text }: { readonly id: string; readonly text: string }) =>
+      trackerApi.updateNote(id, text),
+    invalidate,
+  );
+  const remove = useSectionMutation((id: string) => trackerApi.removeNote(id), invalidate);
+  return { add, update, remove };
 }
 
 /** Перечитать, пересмотреть или переиграть: прошлый раз сохраняется в истории позиции */

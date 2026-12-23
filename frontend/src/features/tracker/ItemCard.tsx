@@ -13,7 +13,6 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
 import { Link } from "react-router";
 
 import { IconButton } from "@/components/ui/Button";
@@ -23,7 +22,6 @@ import { formatShortDay } from "@/lib/dates";
 import { safeHref } from "@/lib/safeHref";
 
 import { imageSrc, type TrackedItem } from "./api";
-import { CompleteDialog } from "./CompleteDialog";
 import { distinction } from "./duplicates";
 import {
   useAddToDiary,
@@ -35,9 +33,8 @@ import {
   useShownPass,
   useUpdateItem,
 } from "./hooks";
-import { EditItemDialog } from "./ItemForm";
 import { startMedia } from "./media";
-import { MediaPlayer } from "./MediaPlayer";
+import type { ItemWindow } from "./OpenedItem";
 import { PassSelect } from "./PassSelect";
 import {
   KIND_LABELS,
@@ -55,16 +52,16 @@ interface ItemCardProps {
   readonly shelf: TrackerShelf;
   /** В списке есть позиция с тем же названием: карточке нужна примета, чем они отличаются */
   readonly repeated?: boolean;
+  /** Открыть окно позиции: оно живёт на странице и не зависит от карточки */
+  readonly onOpen: (window: ItemWindow) => void;
 }
 
 /** Карточка позиции: обложка из первого кадра, оценка, прогресс и быстрые действия */
-export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
-  const [editing, setEditing] = useState(false);
-  const [completing, setCompleting] = useState(false);
-  const [watching, setWatching] = useState<string | null>(null);
+export function ItemCard({ item, shelf, repeated = false, onOpen }: ItemCardProps) {
   // Прошлый раз показывается поверх общих полей позиции и только для просмотра
   const { pass, shown, passId, setPassId } = useShownPass(item);
   const current = pass === undefined;
+  const edit = () => onOpen({ kind: "edit", passId });
   const firstMedia = startMedia(item);
   const itemHref = safeHref(shown.url);
   const update = useUpdateItem(item.id);
@@ -92,7 +89,7 @@ export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
     >
       <button
         type="button"
-        onClick={() => setEditing(true)}
+        onClick={edit}
         aria-label={`Открыть: ${item.title}`}
         className="relative aspect-video bg-raised"
       >
@@ -167,7 +164,7 @@ export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
             <IconButton
               label={`${firstMedia.kind === "video" ? "Смотреть" : "Читать"}: ${item.title}`}
               className="hover:text-success"
-              onClick={() => setWatching(firstMedia.id)}
+              onClick={() => onOpen({ kind: "watch", mediaId: firstMedia.id })}
             >
               <MonitorPlay className="size-4" />
             </IconButton>
@@ -195,7 +192,7 @@ export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
               label={`${shelf.statuses.completed}: ${item.title}`}
               disabled={update.isPending}
               className="hover:text-success"
-              onClick={() => setCompleting(true)}
+              onClick={() => onOpen({ kind: "complete" })}
             >
               <Check className="size-4" />
             </IconButton>
@@ -229,7 +226,7 @@ export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
             </IconButton>
           ) : null}
           <PublicationDraftLink item={shown} canCreate={current} />
-          <IconButton label={`Изменить: ${item.title}`} onClick={() => setEditing(true)}>
+          <IconButton label={`Изменить: ${item.title}`} onClick={edit}>
             <Pencil className="size-3.5" />
           </IconButton>
           <Confirm
@@ -246,21 +243,6 @@ export function ItemCard({ item, shelf, repeated = false }: ItemCardProps) {
           />
         </div>
       </div>
-      {editing ? (
-        <EditItemDialog
-          shelf={shelf}
-          item={item}
-          initialPassId={passId}
-          open
-          onOpenChange={setEditing}
-        />
-      ) : null}
-      {watching ? (
-        <MediaPlayer item={item} startId={watching} onClose={() => setWatching(null)} />
-      ) : null}
-      {completing ? (
-        <CompleteDialog item={item} shelf={shelf} onClose={() => setCompleting(false)} />
-      ) : null}
     </li>
   );
 }

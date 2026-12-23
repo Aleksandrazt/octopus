@@ -22,8 +22,8 @@ import { RatingPicker } from "./RatingPicker";
 interface ItemFieldsProps {
   readonly shelf: TrackerShelf;
   readonly form: UseFormReturn<FormValues>;
-  /** Поле кадров: при создании копит файлы, при правке загружает сразу */
-  readonly images: ReactNode;
+  /** Поле кадров при создании; при правке кадры живут на своей вкладке */
+  readonly images?: ReactNode;
 }
 
 /** Поля позиции, общие для создания и правки */

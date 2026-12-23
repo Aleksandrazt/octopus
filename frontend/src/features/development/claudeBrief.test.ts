@@ -37,6 +37,7 @@ const comment = (fields: Partial<TaskComment>): TaskComment => ({
   authorName: "Иван Петров",
   createdAt: new Date(2026, 11, 10, 12, 5),
   text: "Добавь колонку [i]Сумма[/i]",
+  files: [],
   ...fields,
 });
 
@@ -102,6 +103,20 @@ describe("текст задачи для Claude", () => {
     expect(buildClaudeBrief(input({ task: bare, project: null, includeDescription: false }))).toBe(
       "# Задача #101: Экспорт отчёта в Excel\n",
     );
+  });
+
+  it("называет файлы комментария, даже если текста в нём нет", () => {
+    const files = [
+      { id: 7, name: "макет.png", isImage: true },
+      { id: 8, name: "смета.xlsx", isImage: false },
+    ];
+    const brief = buildClaudeBrief(
+      input({ comments: [comment({ files }), comment({ id: 2, text: "", files })] }),
+    );
+
+    const names = "[Файл: макет.png]\n[Файл: смета.xlsx]";
+    expect(brief).toContain(`Добавь колонку *Сумма*\n${names}\n`);
+    expect(brief).toContain(`12:05\n\n${names}\n`);
   });
 
   it("подписывает неизвестный статус его номером", () => {

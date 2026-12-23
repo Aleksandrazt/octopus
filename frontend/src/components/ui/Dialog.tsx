@@ -1,14 +1,26 @@
 import { X } from "lucide-react";
 import { AlertDialog, Dialog as RadixDialog } from "radix-ui";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+
+import { cn } from "@/lib/cn";
 
 import { Button, IconButton } from "./Button";
 import type { ButtonVariant } from "./styles";
 
 const OVERLAY = "fixed inset-0 z-40 bg-black/60 backdrop-blur-sm";
 const CONTENT =
-  "fixed top-1/2 left-1/2 z-50 max-h-[90vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto " +
-  "rounded-xl border border-line bg-panel p-6 shadow-2xl";
+  "fixed top-1/2 left-1/2 z-50 max-h-[90vh] -translate-x-1/2 -translate-y-1/2 " +
+  "rounded-xl border border-line bg-panel shadow-2xl";
+
+/**
+ * Размеры окна: обычная форма, окно с вкладками и почти весь экран для проигрывателя
+ * и чтения. У окна с вкладками высота постоянная: оно не прыгает при переключении
+ */
+const SIZES = {
+  form: "w-[min(560px,92vw)]",
+  tabs: "h-[min(760px,90vh)] w-[min(800px,92vw)]",
+  wide: "w-[min(1200px,96vw)]",
+} as const;
 
 interface DialogProps {
   readonly open: boolean;
@@ -19,8 +31,7 @@ interface DialogProps {
   readonly closeOnOutsideClick?: boolean;
   /** Сведения рядом с крестиком, например состояние автосохранения */
   readonly status?: ReactNode;
-  /** Широкое окно почти на весь экран: проигрыватель видео, чтение книги */
-  readonly wide?: boolean;
+  readonly size?: keyof typeof SIZES;
   readonly children: ReactNode;
 }
 
@@ -47,7 +58,8 @@ function yieldEscapeToPopup(event: KeyboardEvent) {
 
 /**
  * Модальное окно на Radix: фокус, Esc и блокировку прокрутки берёт на себя библиотека.
- * По умолчанию клик мимо окна его не закрывает, закрывают крестик, «Отмена» и Esc
+ * По умолчанию клик мимо окна его не закрывает, закрывают крестик, «Отмена» и Esc.
+ * Прокручивается только содержимое: заголовок и крестик длинного окна всегда на виду
  */
 export function Dialog({
   open,
@@ -56,22 +68,29 @@ export function Dialog({
   description,
   closeOnOutsideClick = false,
   status,
-  wide = false,
+  size = "form",
   children,
 }: DialogProps) {
+  const body = useRef<HTMLDivElement>(null);
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
         <RadixDialog.Overlay className={OVERLAY} />
         <RadixDialog.Content
-          className={`${CONTENT} ${wide ? "w-[min(1200px,96vw)]" : "w-[min(560px,92vw)]"}`}
+          className={cn(CONTENT, "flex flex-col", SIZES[size])}
           onInteractOutside={closeOnOutsideClick ? undefined : keepOpen}
           onEscapeKeyDown={yieldEscapeToPopup}
+          // Без autoFocus в форме фокус получает содержимое, а не крестик: так окно
+          // сразу прокручивается стрелками и PageDown
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            body.current?.focus();
+          }}
           // Без описания окну не на что ссылаться: пустая ссылка путает экранного диктора
           {...(description ? {} : { "aria-describedby": undefined })}
         >
-          <div className="mb-5 flex items-start justify-between gap-4">
-            <div>
+          <div className="flex shrink-0 items-start justify-between gap-4 px-6 pt-6 pb-4">
+            <div className="min-w-0 break-words">
               <RadixDialog.Title className="text-lg font-semibold">{title}</RadixDialog.Title>
               {description ? (
                 <RadixDialog.Description className="mt-1 text-sm text-muted">
@@ -88,7 +107,18 @@ export function Dialog({
               </RadixDialog.Close>
             </div>
           </div>
-          {children}
+          {/* Верхний отступ оставляет место рамке фокуса первого поля */}
+          <div
+            ref={body}
+            tabIndex={-1}
+            className={cn(
+              "min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-6 outline-none",
+              // Место под полосу прокрутки занято всегда: вкладки не сдвигаются вбок
+              size === "tabs" && "[scrollbar-gutter:stable]",
+            )}
+          >
+            {children}
+          </div>
         </RadixDialog.Content>
       </RadixDialog.Portal>
     </RadixDialog.Root>
@@ -127,7 +157,7 @@ export function Confirm({
       <AlertDialog.Trigger asChild>{trigger}</AlertDialog.Trigger>
       <AlertDialog.Portal>
         <AlertDialog.Overlay className={OVERLAY} />
-        <AlertDialog.Content className={`${CONTENT} w-[min(420px,92vw)]`}>
+        <AlertDialog.Content className={`${CONTENT} w-[min(420px,92vw)] overflow-y-auto p-6`}>
           <AlertDialog.Title className="text-lg font-semibold">{title}</AlertDialog.Title>
           <AlertDialog.Description className="mt-2 text-sm text-muted">
             {subject ? (

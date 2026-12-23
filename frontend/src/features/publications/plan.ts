@@ -15,3 +15,11 @@ export function savablePlan(plan: ReadonlyArray<EditablePlanPoint>): ReadonlyArr
     .filter((point) => point.text.trim())
     .map((point) => ({ text: point.text, done: point.done }));
 }
+
+/** Одинаковы ли пункты двух планов */
+export function samePlan(left: ReadonlyArray<PlanPoint>, right: ReadonlyArray<PlanPoint>): boolean {
+  return (
+    left.length === right.length &&
+    left.every(({ text, done }, index) => text === right[index]?.text && done === right[index].done)
+  );
+}

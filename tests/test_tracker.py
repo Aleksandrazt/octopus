@@ -1279,3 +1279,41 @@ async def test_restart_after_local_midnight_starts_today(client, monkeypatch):
         assert item["started_at"] == "2026-12-22"
     finally:
         await client.post("/tracker/items/bulk-delete", json=[item_id])
+
+
+@pytest.mark.anyio
+async def test_item_notes(client):
+    """
+    Заметки идут в порядке записи, правятся, удаляются и уходят вместе с позицией
+    """
+    created = await client.post("/tracker/items", json={"kind": "book", "title": "Бесы"})
+    item_id = created.json()["id"]
+    url = f"/tracker/items/{item_id}"
+    try:
+        first = await client.post(f"{url}/notes", json={"text": "  Много героев \n Ставрогин  "})
+        assert first.status_code == 201
+        second = await client.post(f"{url}/notes", json={"text": "Глава с Тихоном"})
+        notes = (await client.get(url)).json()["notes"]
+        assert [note["text"] for note in notes] == [
+            "Много героев \n Ставрогин",
+            "Глава с Тихоном",
+        ]
+
+        note_url = f"/tracker/notes/{first.json()['id']}"
+        assert (await client.patch(note_url, json={"text": "Герои"})).status_code == 200
+        assert (await client.patch(note_url, json={"text": " "})).status_code == 422
+        # Правка не переставляет заметку в конец
+        notes = (await client.get(url)).json()["notes"]
+        assert [note["text"] for note in notes] == ["Герои", "Глава с Тихоном"]
+
+        assert (await client.delete(note_url)).status_code == 200
+        assert (await client.delete(note_url)).status_code == 404
+        assert (await client.patch(note_url, json={"text": "Нет"})).status_code == 404
+        long = await client.post(f"{url}/notes", json={"text": "я" * 10001})
+        assert long.status_code == 422
+        missing = await client.post(f"/tracker/items/{uuid4()}/notes", json={"text": "Мысль"})
+        assert missing.status_code == 404
+    finally:
+        await client.post("/tracker/items/bulk-delete", json=[item_id])
+    gone = await client.patch(f"/tracker/notes/{second.json()['id']}", json={"text": "Нет"})
+    assert gone.status_code == 404

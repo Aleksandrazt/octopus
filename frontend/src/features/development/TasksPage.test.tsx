@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -132,6 +132,41 @@ describe("задачи Битрикс24", () => {
     expect(copied).toContain("Добавь ещё колонку *Сумма*");
     expect(copied).toContain("## Указания\n\nБез миграций\n");
     expect(copied).not.toContain("Ок, сделаю");
+  });
+
+  it("показывает вложения комментария: картинки листаются, файл скачивается", async () => {
+    const { user } = renderApp("/development/tasks/101");
+
+    const files = within(await screen.findByRole("list", { name: "Вложения" }));
+    expect(files.getByRole("img", { name: "макет.png" })).toHaveAttribute(
+      "src",
+      expect.stringMatching(/\/bitrix\/files\/71\/content$/),
+    );
+    const sheet = files.getByRole("link", { name: "смета.xlsx" });
+    expect(sheet).toHaveAttribute("download", "смета.xlsx");
+    expect(sheet).toHaveAttribute("href", expect.stringMatching(/\/bitrix\/files\/73\/content$/));
+
+    await user.click(files.getByRole("link", { name: "макет-2.png" }));
+    const viewer = await screen.findByRole("dialog");
+    expect(within(viewer).getByText("2 / 2")).toBeInTheDocument();
+    expect(within(viewer).getByRole("img", { name: "макет-2.png" })).toBeInTheDocument();
+  });
+
+  it("повторяет загрузку картинки, а после второго сбоя оставляет ссылку на скачивание", async () => {
+    renderApp("/development/tasks/101");
+
+    const first = await screen.findByRole("img", { name: "макет.png" });
+    fireEvent.error(first);
+    await waitFor(() => expect(screen.getByRole("img", { name: "макет.png" })).not.toBe(first), {
+      timeout: 4000,
+    });
+    fireEvent.error(screen.getByRole("img", { name: "макет.png" }));
+
+    expect(await screen.findByRole("link", { name: "макет.png" })).toHaveAttribute(
+      "download",
+      "макет.png",
+    );
+    expect(screen.queryByRole("img", { name: "макет.png" })).not.toBeInTheDocument();
   });
 
   it("не даёт копировать, пока ничего не выбрано, и позволяет не указывать репозиторий", async () => {

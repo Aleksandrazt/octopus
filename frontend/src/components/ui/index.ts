@@ -34,6 +34,7 @@ export { SectionIcon, type SectionLook } from "./SectionIcon";
 export { SidebarSection } from "./SidebarSection";
 export { Spinner } from "./Spinner";
 export { SuggestInput } from "./SuggestInput";
+export { PanelTabs, TabLink } from "./Tabs";
 export { TagRow, type TagCount } from "./TagRow";
 export {
   buttonClassName,
