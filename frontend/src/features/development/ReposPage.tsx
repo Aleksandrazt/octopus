@@ -1,6 +1,7 @@
 import { FolderGit2, GitBranch, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 
+import { ActionButton } from "@/components/ui/ActionButton";
 import { Button, IconButton } from "@/components/ui/Button";
 import { InlineNotice, StatePanel } from "@/components/ui/Notice";
 
@@ -19,15 +20,13 @@ export function ReposPage() {
   return (
     <DevelopmentLayout
       actions={
-        <Button
+        <ActionButton
           variant="primary"
-          aria-label="Добавить репозиторий"
+          icon={Plus}
+          label="Добавить репозиторий"
+          labelFrom="lg"
           onClick={() => setEditing(null)}
-        >
-          <Plus className="size-4" />
-          {/* Рядом с вкладками подпись помещается только на широком экране */}
-          <span className="hidden lg:inline">Добавить репозиторий</span>
-        </Button>
+        />
       }
     >
       <div className="min-w-0 flex-1 overflow-y-auto p-4 md:p-6">

@@ -1,9 +1,10 @@
 import { ChevronLeft, ChevronRight, Download, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Select } from "@/components/ui/Field";
+import { buttonClassName } from "@/components/ui/styles";
 
 import { mediaSrc, subtitleSrc, type TrackedItem, type TrackedMedia } from "./api";
 import { useUpdateMedia } from "./hooks";
@@ -55,13 +56,13 @@ export function MediaPlayer({ item, startId, onClose }: MediaPlayerProps) {
           <div className="flex flex-wrap items-center gap-2">
             {playlist.length > 1 ? (
               <>
-                <Button
+                <IconButton
+                  label="Предыдущая серия"
                   disabled={!previous}
                   onClick={() => previous && setCurrentId(previous.id)}
-                  aria-label="Предыдущая серия"
                 >
                   <ChevronLeft className="size-4" />
-                </Button>
+                </IconButton>
                 <Select
                   aria-label="Серия"
                   className="w-auto max-w-xs"
@@ -74,20 +75,20 @@ export function MediaPlayer({ item, startId, onClose }: MediaPlayerProps) {
                     </option>
                   ))}
                 </Select>
-                <Button
+                <IconButton
+                  label="Следующая серия"
                   disabled={!next}
                   onClick={() => next && setCurrentId(next.id)}
-                  aria-label="Следующая серия"
                 >
                   <ChevronRight className="size-4" />
-                </Button>
+                </IconButton>
               </>
             ) : null}
             {current.audioTracks.length > 1 ? <AudioSwitch media={current} /> : null}
             <a
               href={mediaSrc(current.contentUrl)}
               download={current.fileName}
-              className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm text-muted hover:bg-raised hover:text-ink"
+              className={buttonClassName({ className: "ml-auto" })}
             >
               <Download className="size-4" />
               Скачать

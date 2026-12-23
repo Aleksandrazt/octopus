@@ -159,8 +159,8 @@ export function DayConstructor({ day }: { readonly day: string }) {
             onChange={(schedule) => setRepeat({ ...repeat, ...schedule })}
           />
         ) : null}
-        <div className="flex justify-end gap-2">
-          <Button onClick={reset} disabled={pending}>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" onClick={reset} disabled={pending}>
             Очистить
           </Button>
           <Button

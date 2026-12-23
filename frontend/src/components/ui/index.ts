@@ -3,10 +3,13 @@
  * классов Tailwind: тогда шапки, кнопки, метки и пустые состояния выглядят одинаково,
  * а новый раздел собирается быстрее. Живые примеры — на странице /kit
  */
+export { ActionButton } from "./ActionButton";
 export { Badge, Chip } from "./Badge";
 export { BrandMark } from "./BrandMark";
 export { Button, IconButton } from "./Button";
 export { Card, CardSection } from "./Card";
+export { CollapseAllButton } from "./CollapseAllButton";
+export { Collapsible } from "./Collapsible";
 export { CoverBadge, MakeCoverButton } from "./Cover";
 export { Confirm, Dialog } from "./Dialog";
 export { EmptyState, NoResults } from "./EmptyState";
@@ -28,6 +31,7 @@ export { HeaderTabs, PageHeader, SectionHeader, type HeaderTab } from "./PageHea
 export { QuoteList, type QuoteDraft, type QuoteItem } from "./QuoteList";
 export { PageTitle } from "./PageTitle";
 export { SaveState } from "./SaveState";
+export { ScrollRow } from "./ScrollRow";
 export { SearchInput } from "./SearchInput";
 export { Segmented } from "./Segmented";
 export { SectionIcon, type SectionLook } from "./SectionIcon";

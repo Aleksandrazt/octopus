@@ -4,7 +4,8 @@ import { ru } from "date-fns/locale/ru";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
-import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/Button";
+import { CollapseAllButton } from "@/components/ui/CollapseAllButton";
 import { InlineNotice } from "@/components/ui/Notice";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { cn } from "@/lib/cn";
@@ -69,21 +70,19 @@ export function DayTimeline({ plan }: { readonly plan: DayPlan }) {
               Без времени
             </h2>
             {groups.length > 1 ? (
-              <button
-                type="button"
-                onClick={() =>
+              <CollapseAllButton
+                allOpen={groups.every((group) => isOpen(group.key))}
+                onCollapse={() =>
+                  collapsed.replace([...collapsed.values, ...groups.map((group) => group.key)])
+                }
+                onExpand={() =>
                   collapsed.replace(
-                    groups.every((group) => isOpen(group.key))
-                      ? [...collapsed.values, ...groups.map((group) => group.key)]
-                      : [...collapsed.values].filter(
-                          (key) => !groups.some((group) => group.key === key),
-                        ),
+                    [...collapsed.values].filter(
+                      (key) => !groups.some((group) => group.key === key),
+                    ),
                   )
                 }
-                className="text-xs text-muted hover:text-ink"
-              >
-                {groups.every((group) => isOpen(group.key)) ? "Свернуть всё" : "Развернуть всё"}
-              </button>
+              />
             ) : null}
           </div>
           {groups.map((group) => (
@@ -223,15 +222,15 @@ function CalendarSync({ day, syncedAt }: { readonly day: string; readonly synced
         Календарь Apple
         {syncedAt ? ` · обновлён ${syncedLabel(syncedAt)}` : " · ещё не получен"}
       </span>
-      <Button
-        className="ml-auto h-7 px-2 text-xs"
+      <IconButton
+        label={sync.isPending ? "Синхронизирую…" : "Синхронизировать"}
+        title="Синхронизировать: заново получить события этого дня из iCloud"
+        className="ml-auto"
         disabled={sync.isPending}
         onClick={() => sync.mutate()}
-        title="Заново получить события этого дня из iCloud"
       >
-        <RefreshCw className={cn("size-3.5", sync.isPending && "animate-spin")} />
-        {sync.isPending ? "Синхронизирую…" : "Синхронизировать"}
-      </Button>
+        <RefreshCw className={cn("size-4", sync.isPending && "animate-spin")} />
+      </IconButton>
     </div>
   );
 }

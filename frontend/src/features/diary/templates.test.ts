@@ -10,7 +10,8 @@ import {
   quoteOf,
   rowGroups,
   sameInputs,
-  serviceEntriesLast,
+  savedRowGroups,
+  splitServiceEntries,
   titleFieldIds,
   titleFromPattern,
   titleMode,
@@ -193,6 +194,15 @@ describe("план и группы списка", () => {
     expect(rowGroups(exercises, rows)).toEqual([{ name: "", indices: [0, 1, 2, 3] }]);
   });
 
+  it("для чтения сохраняет группу, убранную из шаблона, и опускает пустые", () => {
+    const rows: Record<string, string>[] = [{ g: "" }, { g: "Плечи" }, { g: "Пресс" }, {}];
+    expect(savedRowGroups(workout, rows)).toEqual([
+      { name: "Пресс", indices: [2] },
+      { name: "Плечи", indices: [1] },
+      { name: "", indices: [0, 3] },
+    ]);
+  });
+
   it("не сохраняет строку, где выбрана только группа", () => {
     expect(valuesFromInputs([workout], { ex: [{ g: "Ноги" }, { g: "Пресс", reps: "" }] })).toEqual({
       values: {},
@@ -245,11 +255,8 @@ describe("служебные записи", () => {
       { id: "a2", templateId: "award" },
       { id: "typed", templateId: own.id },
     ];
-    expect(serviceEntriesLast(day, [own, award]).map(({ id }) => id)).toEqual([
-      "mine",
-      "typed",
-      "a1",
-      "a2",
-    ]);
+    const split = splitServiceEntries(day, [own, award]);
+    expect(split.own.map(({ id }) => id)).toEqual(["mine", "typed"]);
+    expect(split.service.map(({ id }) => id)).toEqual(["a1", "a2"]);
   });
 });

@@ -1,4 +1,4 @@
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale/ru";
 import { useState } from "react";
@@ -13,42 +13,43 @@ import { useItemNotes } from "./hooks";
 /** Предел сервиса на длину заметки */
 const NOTE_LIMIT = 10_000;
 
-/** Заметки позиции: мысли по ходу чтения или просмотра, сохраняются сразу */
+/**
+ * Отдельные заметки, сохранённые раньше списком. Новые пишутся одним текстом в NotesField,
+ * а эти остаются доступны для правки и удаления
+ */
 export function ItemNotes({ item }: { readonly item: TrackedItem }) {
-  const { add, update, remove } = useItemNotes(item.id);
+  const { update, remove } = useItemNotes();
+  if (!item.notes.length) {
+    return null;
+  }
   return (
-    <section aria-label="Заметки" className="flex flex-col gap-4">
-      <NoteForm submitLabel="Добавить заметку" onSubmit={(text) => add.mutateAsync(text)} />
-      {item.notes.length ? (
-        <ul className="flex flex-col gap-2">
-          {item.notes.map((note, index) => (
-            <NoteRow
-              key={note.id}
-              note={note}
-              name={`Заметка ${index + 1}`}
-              removing={remove.isPending && remove.variables === note.id}
-              onUpdate={(text) => update.mutateAsync({ id: note.id, text })}
-              onRemove={() => remove.mutate(note.id)}
-            />
-          ))}
-        </ul>
-      ) : (
-        <p className="rounded-xl border border-dashed border-line px-6 py-8 text-center text-sm text-muted">
-          Заметок пока нет. Записывай мысли по ходу: они останутся здесь и никуда не отправятся.
-        </p>
-      )}
+    <section aria-label="Отдельные заметки" className="flex flex-col gap-2">
+      <p className="text-xs text-muted">
+        Отдельные заметки — остались с прежней версии, в дневник и пост не попадают
+      </p>
+      <ul className="flex flex-col gap-2">
+        {item.notes.map((note, index) => (
+          <NoteRow
+            key={note.id}
+            note={note}
+            name={`Заметка ${index + 1}`}
+            removing={remove.isPending && remove.variables === note.id}
+            onUpdate={(text) => update.mutateAsync({ id: note.id, text })}
+            onRemove={() => remove.mutate(note.id)}
+          />
+        ))}
+      </ul>
     </section>
   );
 }
 
 interface NoteFormProps {
-  readonly initial?: string;
-  readonly submitLabel: string;
+  readonly initial: string;
   readonly onSubmit: (text: string) => Promise<unknown>;
-  readonly onCancel?: () => void;
+  readonly onCancel: () => void;
 }
 
-function NoteForm({ initial = "", submitLabel, onSubmit, onCancel }: NoteFormProps) {
+function NoteForm({ initial, onSubmit, onCancel }: NoteFormProps) {
   const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
 
@@ -56,7 +57,6 @@ function NoteForm({ initial = "", submitLabel, onSubmit, onCancel }: NoteFormPro
     setBusy(true);
     try {
       await onSubmit(text.trim());
-      setText("");
     } finally {
       setBusy(false);
     }
@@ -82,10 +82,9 @@ function NoteForm({ initial = "", submitLabel, onSubmit, onCancel }: NoteFormPro
         )}
       </Field>
       <div className="flex justify-end gap-2">
-        {onCancel ? <Button onClick={onCancel}>Отмена</Button> : null}
+        <Button onClick={onCancel}>Отмена</Button>
         <Button type="submit" variant="primary" disabled={busy || !text.trim()}>
-          {onCancel ? null : <Plus className="size-4" />}
-          {submitLabel}
+          Сохранить
         </Button>
       </div>
     </form>
@@ -107,7 +106,6 @@ function NoteRow({ note, name, removing, onUpdate, onRemove }: NoteRowProps) {
       <li aria-label={name}>
         <NoteForm
           initial={note.text}
-          submitLabel="Сохранить"
           onCancel={() => setEditing(false)}
           onSubmit={async (text) => {
             await onUpdate(text);

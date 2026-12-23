@@ -2,6 +2,7 @@ import { ExternalLink, FileText, Megaphone, Plus, Trash2 } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import {
+  ActionButton,
   Button,
   Chip,
   Confirm,
@@ -99,17 +100,13 @@ export function PublicationsPage() {
         section={SECTIONS.notes}
         tabs={<WritingTabs />}
         actions={
-          <Button
+          <ActionButton
             variant="primary"
-            aria-label="Новая заготовка"
-            title="Новая заготовка"
+            icon={Plus}
+            label="Новая заготовка"
             disabled={create.isPending}
             onClick={() => ignoreHandled(createDraft())}
-          >
-            <Plus className="size-4" />
-            {/* На телефоне только значок, иначе подпись забирает место у названия раздела */}
-            <span className="hidden sm:inline">Новая заготовка</span>
-          </Button>
+          />
         }
       />
       <div className="min-h-0 flex-1 overflow-y-auto">

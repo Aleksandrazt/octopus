@@ -151,7 +151,7 @@ describe("коллаж", () => {
     expect(screen.getByText(/Ячейка 2: нажми на фото/)).toBeInTheDocument();
     expect(screen.getByText("200%")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Освободить" }));
+    await user.click(screen.getByRole("button", { name: "Освободить ячейку" }));
     expect(screen.queryByLabelText("Увеличение")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^Фото 3:/ }));
     expect(screen.getByLabelText("Увеличение")).toBeInTheDocument();

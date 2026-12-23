@@ -1,7 +1,7 @@
 import { ImageIcon } from "lucide-react";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/Button";
+import { ActionButton } from "@/components/ui/ActionButton";
 import { CoverBadge } from "@/components/ui/Cover";
 import { Dialog } from "@/components/ui/Dialog";
 import { cn } from "@/lib/cn";
@@ -29,15 +29,12 @@ export function DayCoverPicker({ entries, templates }: DayCoverPickerProps) {
 
   return (
     <>
-      <Button
-        className="shrink-0 whitespace-nowrap"
-        aria-label="Обложка дня"
+      <ActionButton
+        icon={ImageIcon}
+        label="Обложка дня"
+        text="Обложка"
         onClick={() => setOpen(true)}
-      >
-        <ImageIcon className="size-4" />
-        {/* На телефоне рядом с датой помещается только значок */}
-        <span className="hidden sm:inline">Обложка дня</span>
-      </Button>
+      />
       <Dialog
         open={open}
         onOpenChange={setOpen}

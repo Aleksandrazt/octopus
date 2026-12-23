@@ -509,12 +509,6 @@ class TrackerApi extends CrudClient<TrackedItem, ItemDraft> {
     return this.client.delete(`${BASE_PATH}/quotes/${id}`, operationStatusSchema);
   }
 
-  addNote(itemId: string, text: string): Promise<string> {
-    return this.client.post(`${BASE_PATH}/items/${itemId}/notes`, createdRecordSchema, {
-      body: { text },
-    });
-  }
-
   updateNote(id: string, text: string): Promise<void> {
     return this.client.patch(`${BASE_PATH}/notes/${id}`, operationStatusSchema, {
       body: { text },

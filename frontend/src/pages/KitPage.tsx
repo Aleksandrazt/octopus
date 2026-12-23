@@ -84,7 +84,7 @@ function ButtonsDemo() {
   return (
     <CardSection
       title="Кнопки"
-      description="Button: варианты primary, secondary, ghost, danger и размеры md и sm. Для ссылок — buttonClassName"
+      description="С подписью — шапки, формы и окна: Button и ActionButton. Значок без рамки — строки, карточки и панели: IconButton. В одном ряду их не смешивай"
       actions={
         <Confirm
           trigger={<Button variant="danger">Удалить</Button>}

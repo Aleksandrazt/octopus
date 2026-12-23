@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { cn } from "@/lib/cn";
 import { formatShortDay } from "@/lib/dates";
 
 import { changeLabel, formatNumber, formatScalar, type ProgressSeries } from "./templates";
@@ -17,10 +18,13 @@ const PLOT_HEIGHT = HEIGHT - PAD.top - PAD.bottom;
 export function ProgressChart({
   series,
   subject,
+  framed = true,
 }: {
   readonly series: ProgressSeries;
   /** Чья это динамика, например упражнение: различает графики на одной странице */
   readonly subject?: string;
+  /** false — график стоит внутри карточки, и своя рамка ему не нужна */
+  readonly framed?: boolean;
 }) {
   const { points } = series;
   const name = subject ? `${subject}: ${series.label}` : series.label;
@@ -39,7 +43,7 @@ export function ProgressChart({
   return (
     <figure
       aria-label={`Динамика: ${name}`}
-      className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3"
+      className={cn("flex flex-col gap-2", framed && "rounded-xl border border-line bg-panel p-3")}
     >
       <figcaption className="flex flex-col gap-0.5">
         <span className="truncate text-sm text-muted" title={series.label}>

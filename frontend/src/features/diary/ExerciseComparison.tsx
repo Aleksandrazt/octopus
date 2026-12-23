@@ -1,12 +1,13 @@
 import { useState } from "react";
 
+import { Collapsible } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { formatShortDay } from "@/lib/dates";
 
 import type { Entry, Template, TemplateField } from "./api";
 import { useTemplateEntries } from "./hooks";
 import { ProgressChart } from "./ProgressChart";
-import { signedAmount } from "./templates";
+import { formatScalar, NO_GROUP, signedAmount } from "./templates";
 import {
   exerciseProgress,
   exercisesByGroup,
@@ -22,7 +23,6 @@ import {
 
 /** Сколько последних тренировок показывать полоской крепатуры */
 const SORENESS_STRIP = 8;
-const NO_GROUP = "Без группы";
 
 const LEVEL_STYLES: Readonly<Record<SorenessLevel, string>> = {
   none: "bg-success",
@@ -39,11 +39,16 @@ export function ExerciseComparison({
   field,
   entries,
   followUp,
+  collapsed,
+  onToggle,
 }: {
   readonly field: TemplateField;
   readonly entries: ReadonlyArray<Entry>;
   /** Тип записи следующего дня, например «Крепатура» */
   readonly followUp: Template | undefined;
+  /** Ключи свёрнутых блоков: всё поле, группы мышц и отдельные упражнения */
+  readonly collapsed: ReadonlySet<string>;
+  readonly onToggle: (key: string) => void;
 }) {
   const { data: followUpEntries = [] } = useTemplateEntries(followUp?.id);
   const soreness = followUp ? sorenessByDate(followUp, followUpEntries) : new Map();
@@ -52,23 +57,40 @@ export function ExerciseComparison({
     return null;
   }
   return (
-    <section aria-label={`Сравнение: ${field.label}`} className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">{field.label}</h2>
-      {exercisesByGroup(field, exercises).map(({ name, exercises: list }) => (
-        <section
-          key={name}
-          aria-label={name || NO_GROUP}
-          className="flex flex-col gap-3 rounded-xl border border-line p-3"
-        >
-          <GroupHeader name={name} exercises={list} tracked={Boolean(followUp)} />
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {list.map((exercise) => (
-              <ExerciseCard key={exercise.key} exercise={exercise} />
-            ))}
-          </div>
-        </section>
-      ))}
-    </section>
+    <Collapsible
+      title={field.label}
+      titleClassName="text-lg font-semibold"
+      open={!collapsed.has(field.id)}
+      onToggle={() => onToggle(field.id)}
+    >
+      <div className="flex flex-col gap-3">
+        {exercisesByGroup(field, exercises).map(({ name, exercises: list }) => {
+          const key = `${field.id}/${name}`;
+          return (
+            <Collapsible
+              key={key}
+              level={3}
+              title={name || NO_GROUP}
+              summary={<GroupSummary name={name} exercises={list} tracked={Boolean(followUp)} />}
+              open={!collapsed.has(key)}
+              onToggle={() => onToggle(key)}
+              className="rounded-xl border border-line p-3"
+            >
+              <div className="grid items-start gap-3 md:grid-cols-2">
+                {list.map((exercise) => (
+                  <ExerciseCard
+                    key={exercise.key}
+                    exercise={exercise}
+                    open={!collapsed.has(exercise.key)}
+                    onToggle={() => onToggle(exercise.key)}
+                  />
+                ))}
+              </div>
+            </Collapsible>
+          );
+        })}
+      </div>
+    </Collapsible>
   );
 }
 
@@ -80,8 +102,8 @@ function lastSession(exercises: ReadonlyArray<ExerciseProgress>): Session | unde
     .at(-1);
 }
 
-/** Группа мышц: крепатура после последней тренировки и подсказка, как менять нагрузку */
-function GroupHeader({
+/** Итог группы мышц: число упражнений, крепатура после последней тренировки и подсказка, как менять нагрузку */
+function GroupSummary({
   name,
   exercises,
   tracked,
@@ -93,34 +115,50 @@ function GroupHeader({
 }) {
   const last = lastSession(exercises);
   return (
-    <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      <h3 className="font-medium">{name || NO_GROUP}</h3>
+    <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <span>упражнений: {exercises.length}</span>
       {tracked && name && last ? (
         <>
-          <span className="text-xs text-muted">
+          <span>
             Крепатура после {formatShortDay(last.date)}: {last.soreness?.label ?? "не отмечена"}
           </span>
-          <span className="text-xs text-ink">{LOAD_HINTS[last.soreness?.level ?? "unknown"]}</span>
+          <span className="text-ink">{LOAD_HINTS[last.soreness?.level ?? "unknown"]}</span>
         </>
       ) : null}
-    </header>
+    </span>
   );
 }
 
 /** Упражнение: выбор метрики, график, изменение к прошлой тренировке и полоска крепатуры */
-function ExerciseCard({ exercise }: { readonly exercise: ExerciseProgress }) {
+function ExerciseCard({
+  exercise,
+  open,
+  onToggle,
+}: {
+  readonly exercise: ExerciseProgress;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}) {
   const [chosen, setChosen] = useState(exercise.primary);
   const metric: Metric | undefined =
     exercise.metrics.find(({ key }) => key === chosen) ?? exercise.metrics[0];
   const points = metric ? metricPoints(exercise, metric.key) : [];
   const change = metricChange(points);
+  const last = points.at(-1);
 
   return (
-    <article aria-label={exercise.name} className="flex flex-col gap-2">
-      <header className="flex flex-col gap-1.5">
-        <h4 className="truncate text-sm font-medium" title={exercise.name}>
-          {exercise.name}
-        </h4>
+    <Collapsible
+      as="article"
+      level={4}
+      title={exercise.name}
+      titleClassName="text-sm"
+      // В открытой карточке последнее значение уже стоит над графиком
+      summary={!open && metric && last ? formatScalar(metric, last.value) : undefined}
+      open={open}
+      onToggle={onToggle}
+      className="rounded-xl border border-line bg-panel p-3"
+    >
+      <div className="flex flex-col gap-2">
         {exercise.metrics.length > 1 ? (
           <span
             role="group"
@@ -144,26 +182,32 @@ function ExerciseCard({ exercise }: { readonly exercise: ExerciseProgress }) {
             ))}
           </span>
         ) : null}
-      </header>
-      {metric ? (
-        <ProgressChart
-          subject={exercise.name}
-          series={{
-            key: `${exercise.key}:${metric.key}`,
-            label: metric.label,
-            unit: metric.unit,
-            points,
-          }}
-        />
-      ) : null}
-      {change.sincePrevious !== null && metric ? (
-        <p className="text-xs text-muted">
-          К прошлой тренировке:{" "}
-          <span className="text-ink">{signedAmount(change.sincePrevious, metric.unit)}</span>
-        </p>
-      ) : null}
-      <SorenessStrip sessions={exercise.sessions} />
-    </article>
+        {metric ? (
+          <ProgressChart
+            subject={exercise.name}
+            framed={false}
+            series={{
+              key: `${exercise.key}:${metric.key}`,
+              label: metric.label,
+              unit: metric.unit,
+              points,
+            }}
+          />
+        ) : null}
+        {/* Место под обе строки занято всегда, поэтому карточки одного ряда одной высоты */}
+        <div className="flex min-h-9 flex-col gap-1 text-xs text-muted">
+          {change.sincePrevious !== null && metric ? (
+            <p>
+              К прошлой тренировке:{" "}
+              <span className="text-ink">{signedAmount(change.sincePrevious, metric.unit)}</span>
+            </p>
+          ) : (
+            <p>Сравнить пока не с чем</p>
+          )}
+          <SorenessStrip sessions={exercise.sessions} />
+        </div>
+      </div>
+    </Collapsible>
   );
 }
 

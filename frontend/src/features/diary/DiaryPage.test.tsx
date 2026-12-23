@@ -286,6 +286,91 @@ describe("день дневника", () => {
     expect(screen.getByRole("list", { name: "Фото и видео записи" })).toBeInTheDocument();
   });
 
+  it("сворачивает длинный текст и переносит к выбранной записи дня", async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView() {
+      scrolled.push(this);
+    };
+    resetDiary([
+      mockEntry({ entry_date: TODAY, title: "Бесы", text: "Роман Достоевского. ".repeat(100) }),
+      mockEntry({ entry_date: TODAY, text: "Короткая заметка" }),
+    ]);
+    const { user } = renderApp(`/diary/day/${TODAY}`);
+
+    const long = await screen.findByRole("article", { name: "Бесы" });
+    const more = within(long).getByRole("button", { name: "Показать полностью" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    await user.click(more);
+    await user.click(within(long).getByRole("button", { name: "Свернуть" }));
+    expect(within(long).getByRole("button", { name: "Показать полностью" })).toBeVisible();
+    const short = screen.getByRole("article", { name: "Запись" });
+    expect(within(short).queryByRole("button", { name: "Показать полностью" })).toBeNull();
+
+    const nav = screen.getByRole("navigation", { name: "Перейти к записи" });
+    await user.click(within(nav).getByRole("button", { name: "Короткая заметка" }));
+    expect(scrolled.at(-1)).toBe(short.parentElement);
+  });
+
+  it("различает в навигации записи без заголовка", async () => {
+    const quotes = mockTemplate({ name: "Цитата", fields: [], display: "quote" });
+    const at = (hour: number) => ({ entry_date: TODAY, created_at: `${TODAY}T0${hour}:00:00Z` });
+    resetDiary(
+      [
+        mockEntry({ ...at(1), template_id: quotes.id_, text: "Красота спасёт мир" }),
+        mockEntry({ ...at(2), template_id: quotes.id_, text: "Рукописи не горят" }),
+        mockEntry({ ...at(3), photos: [mockPhoto({})] }),
+        mockEntry({ ...at(4), photos: [mockPhoto({})] }),
+      ],
+      [quotes],
+    );
+    renderApp(`/diary/day/${TODAY}`);
+
+    const nav = await screen.findByRole("navigation", { name: "Перейти к записи" });
+    await within(nav).findByText("Красота спасёт мир");
+    const names = within(nav).getAllByRole("button");
+    expect(names.map((button) => button.textContent)).toEqual([
+      "Красота спасёт мир",
+      "Рукописи не горят",
+      "Фото 1",
+      "Фото 2",
+    ]);
+  });
+
+  it("оставляет запись на месте черновика после первого фото", async () => {
+    const awards = mockTemplate({ name: "Ачивка", fields: [], counts_as_activity: false });
+    const at = (hour: number) => `${TODAY}T0${hour}:00:00Z`;
+    const morning = mockEntry({ entry_date: TODAY, title: "Утро", created_at: at(1) });
+    const noon = mockEntry({ entry_date: TODAY, title: "Полдень", created_at: at(2) });
+    const award = mockEntry({
+      entry_date: TODAY,
+      title: "Награда",
+      template_id: awards.id_,
+      created_at: at(3),
+    });
+    resetDiary([morning, noon, award], [awards]);
+    // Настоящий сервис упорядочивает записи одного дня по случайному UUID: новая — первой
+    server.use(
+      http.get(apiUrl("/diary/entries"), () =>
+        HttpResponse.json({ items: diaryEntries().reverse(), next_cursor: null }),
+      ),
+    );
+    const { user } = renderApp(`/diary/day/${TODAY}`);
+    const names = () =>
+      within(screen.getByRole("region", { name: "Записи дня" }))
+        .getAllByRole("article")
+        .map((article) => article.getAttribute("aria-label"));
+
+    await user.click(await screen.findByRole("button", { name: "Ещё запись" }));
+    await waitFor(() => expect(names()).toEqual(["Утро", "Полдень", "Новая запись", "Награда"]));
+    await user.upload(
+      screen.getByLabelText("Файлы фото и видео"),
+      new File(["png"], "snow.png", { type: "image/png" }),
+    );
+
+    await screen.findByRole("button", { name: "Закончить редактирование" });
+    await waitFor(() => expect(names()).toEqual(["Утро", "Полдень", "Запись", "Награда"]));
+  });
+
   it("не сохраняет второй раз файл, который уже есть в этом дне", async () => {
     resetDiary([]);
     const { user } = renderApp("/diary/day/2026-12-03");
@@ -677,7 +762,7 @@ describe("день дневника", () => {
 });
 
 describe("фото по тегам", () => {
-  it("показывает облако тегов, открывает фото тега и уже из него переходит к дню", async () => {
+  it("показывает облако тегов, открывает фото тега и уже из него переходит к записи", async () => {
     const { user, router } = renderApp("/diary/photos");
 
     const cloud = await screen.findByRole("list", { name: "Теги" });
@@ -698,8 +783,30 @@ describe("фото по тегам", () => {
     expect(router.state.location.pathname).toBe(`/diary/photos/${encodeURIComponent("море")}`);
     const viewer = await screen.findByRole("dialog");
     expect(within(viewer).getByRole("img", { name: "Закат" })).toBeInTheDocument();
-    await user.click(within(viewer).getByRole("link", { name: /Перейти к дню/ }));
+    await user.click(within(viewer).getByRole("link", { name: /Перейти к записи/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/diary/day/2024-12-15"));
+  });
+
+  it("прокручивает день к записи с фото и открывает карусель на нём", async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView() {
+      scrolled.push(this);
+    };
+    const first = mockPhoto({ caption: "Берег" });
+    const wanted = mockPhoto({ caption: "Маяк", tags: ["маяк"], position: 1 });
+    const evening = mockEntry({ entry_date: TODAY, title: "Вечер", photos: [first, wanted] });
+    resetDiary([mockEntry({ entry_date: TODAY, title: "Утро", photos: [cat] }), evening]);
+    const { user } = renderApp("/diary/photos/маяк");
+
+    await user.click(await screen.findByRole("link", { name: "15 декабря 2026: Маяк" }));
+    await user.click(await screen.findByRole("link", { name: /Перейти к записи/ }));
+
+    const article = await screen.findByRole("article", { name: "Вечер" });
+    expect(within(article).getByText("2 / 2")).toBeInTheDocument();
+    expect(within(article).getByRole("img", { name: "Маяк" })).toBeInTheDocument();
+    expect(scrolled.length).toBeGreaterThan(0);
+    expect(scrolled.every((element) => element.contains(article))).toBe(true);
+    expect(article.parentElement).toHaveAttribute("aria-current", "true");
   });
 
   it("подсказывает, как завести теги, и сообщает о теге без фото", async () => {
@@ -1337,6 +1444,78 @@ describe("прогресс", () => {
     expect(screen.getByRole("link", { name: "Запись за сегодня" })).toHaveAttribute(
       "href",
       `/diary/day/${TODAY}?template=${SPORT.id_}`,
+    );
+  });
+
+  it("не приписывает упражнения без известной группы к предыдущей", async () => {
+    const exercises: Record<string, string | number>[] = [
+      { name: "Планка", group: "Пресс", sets: 3 },
+      { name: "Бег", group: "Кардио", sets: 1 },
+      { name: "Растяжка", sets: 1 },
+    ];
+    resetDiary(
+      [mockEntry({ entry_date: "2026-12-02", template_id: SPORT.id_, values: { exercises } })],
+      [SPORT],
+    );
+    renderApp(`/diary/progress/${SPORT.id_}`);
+
+    const day = await screen.findByRole("article", { name: "2 декабря 2026" });
+    const headings = within(day).getAllByRole("rowheader");
+    expect(headings.map((heading) => heading.textContent)).toEqual([
+      "Пресс",
+      "Кардио",
+      "Без группы",
+    ]);
+    expect(day).toHaveTextContent("Упражнения: 3 · Пресс, Кардио");
+  });
+
+  it("показывает тренировки таблицами по дням и сворачивает сводки", async () => {
+    resetDiary(progressEntries(), [BODY, SPORT, SORENESS]);
+    const { user } = renderApp(`/diary/progress/${SPORT.id_}`);
+
+    // Последняя тренировка открыта, прошлые свёрнуты до итога
+    const latest = await screen.findByRole("article", { name: "2 декабря 2026" });
+    const rows = within(within(latest).getByRole("table")).getAllByRole("row");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("Упражнение"),
+      "Ноги",
+      expect.stringContaining("45 кг"),
+      expect.stringContaining("50 кг"),
+      "Пресс",
+      expect.stringContaining("Скручивания"),
+    ]);
+    const older = screen.getByRole("article", { name: "2 ноября 2026" });
+    expect(older).toHaveTextContent("Упражнения: 2 · Ноги, Пресс");
+    expect(within(older).queryByRole("table")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Развернуть все дни" }));
+    expect(within(older).getByRole("table")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Свернуть все дни" }));
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+    // Свёрнутое упражнение показывает последнее значение, группа — итог
+    await user.click(screen.getByRole("button", { name: "Присед" }));
+    const squat = screen.getByRole("article", { name: "Присед" });
+    expect(squat).toHaveTextContent("50 кг");
+    expect(within(squat).queryByRole("figure")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Пресс" }));
+    expect(screen.queryByRole("article", { name: "Скручивания" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Развернуть всё" }));
+    expect(within(squat).getByRole("figure")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Свернуть всё" }));
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Упражнения" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+
+    // Свёрнутое переживает уход со страницы
+    await user.click(screen.getByRole("link", { name: "Состояние тела" }));
+    await screen.findByRole("figure", { name: "Динамика: Вес" });
+    await user.click(screen.getByRole("link", { name: "Спорт" }));
+    expect(await screen.findByRole("button", { name: "История записей" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
     );
   });
 

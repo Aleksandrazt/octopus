@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { Button, Input, ChoiceSelect } from "@/components/ui";
+import { entryLink } from "@/lib/diaryEntryLink";
 import { safeHref } from "@/lib/safeHref";
 
 import { PUBLICATION_KINDS, type EditableStatus, type Publication } from "./api";
@@ -76,7 +77,7 @@ export function PublishedBar({ publication }: { readonly publication: Publicatio
       ) : null}
       {publication.diaryEntryId && diaryDate ? (
         <Link
-          to={`/diary/day/${diaryDate}`}
+          to={entryLink({ id: publication.diaryEntryId, date: diaryDate })}
           className="inline-flex items-center gap-1 text-danger hover:underline"
         >
           <BookHeart className="size-3.5" />

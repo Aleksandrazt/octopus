@@ -216,18 +216,12 @@ export function AnnotationEditor({ picture, onClose, onOpenInPhotoEditor }: Anno
               {cropDraft ? "Обрезать" : "Без обрезки"}
             </Button>
           ) : null}
-          <Button
-            variant="ghost"
-            onClick={() => void toPhotoEditor()}
-            title="Открыть в фоторедакторе"
-          >
+          <IconButton label="Открыть в фоторедакторе" onClick={() => void toPhotoEditor()}>
             <SlidersHorizontal className="size-4" />
-            <span className="hidden lg:inline">Фоторедактор</span>
-          </Button>
-          <Button onClick={() => void copy()} title="Ctrl+C">
+          </IconButton>
+          <IconButton label="Копировать" title="Копировать (Ctrl+C)" onClick={() => void copy()}>
             <Copy className="size-4" />
-            Копировать
-          </Button>
+          </IconButton>
           <Button variant="primary" onClick={() => void save()} title="Ctrl+S">
             <Download className="size-4" />
             Сохранить

@@ -40,11 +40,13 @@ export function CalendarPage() {
                 {formatMonth(month)}
               </MonthPicker>
             </PageTitle>
-            <span className="ml-auto flex items-center gap-1">
+            <span className="ml-auto flex shrink-0 items-center gap-1">
               <IconButton label="Предыдущий месяц" onClick={() => goTo(shiftMonth(month, -1))}>
                 <ChevronLeft className="size-4" />
               </IconButton>
-              <Button onClick={() => goTo(new Date())}>Этот месяц</Button>
+              <Button className="whitespace-nowrap" onClick={() => goTo(new Date())}>
+                Этот месяц
+              </Button>
               <IconButton label="Следующий месяц" onClick={() => goTo(shiftMonth(month, 1))}>
                 <ChevronRight className="size-4" />
               </IconButton>

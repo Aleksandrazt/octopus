@@ -1,6 +1,6 @@
 import { Send } from "lucide-react";
 
-import { Button } from "@/components/ui/Button";
+import { ActionButton } from "@/components/ui";
 
 import { useSendToTelegram, useTelegramReady } from "./hooks";
 
@@ -10,7 +10,7 @@ interface SendToTelegramButtonProps {
   readonly className?: string;
 }
 
-/** Кнопка «В Telegram»: видна, только когда бот настроен */
+/** Кнопка отправки в Telegram: видна, только когда бот настроен */
 export function SendToTelegramButton({ send, className }: SendToTelegramButtonProps) {
   const ready = useTelegramReady();
   const mutation = useSendToTelegram(send);
@@ -18,15 +18,14 @@ export function SendToTelegramButton({ send, className }: SendToTelegramButtonPr
     return null;
   }
   return (
-    <Button
+    <ActionButton
       className={className}
-      aria-label="Отправить в Telegram"
-      title="Отправить в Telegram"
-      disabled={mutation.isPending}
+      icon={Send}
+      label="Отправить в Telegram"
+      text="В Telegram"
+      pendingLabel="Отправляю"
+      pending={mutation.isPending}
       onClick={() => mutation.mutate()}
-    >
-      <Send className="size-4" />
-      <span className="hidden sm:inline">{mutation.isPending ? "Отправляю…" : "В Telegram"}</span>
-    </Button>
+    />
   );
 }

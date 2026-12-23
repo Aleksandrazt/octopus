@@ -29,6 +29,7 @@ import { ItemFields } from "./ItemFields";
 import { ItemNotes } from "./ItemNotes";
 import { emptyForm, formSchema, type FormValues, toDraft, toFormValues } from "./itemValues";
 import { MediaFiles } from "./MediaFiles";
+import { NotesField } from "./NotesField";
 import { PassSelect } from "./PassSelect";
 import { PastPassFields } from "./PastPassFields";
 import { KIND_LABELS, type TrackerShelf } from "./options";
@@ -214,7 +215,7 @@ export function EditItemDialog({
                     onSubmit={(event) => event.preventDefault()}
                     noValidate
                   >
-                    <ItemFields shelf={shelf} form={form} />
+                    <ItemFields shelf={shelf} form={form} withNotes={false} />
                   </form>
                   <div className="mt-4 flex justify-end">
                     <Slot name="trackerItemActions" props={{ itemId: item.id }} />
@@ -229,8 +230,17 @@ export function EditItemDialog({
             },
             {
               id: "notes",
-              label: tabLabel("Заметки", item.notes.length),
-              content: <ItemNotes item={item} />,
+              label: "Заметки",
+              content: (
+                <div className="flex flex-col gap-4">
+                  <NotesField
+                    form={form}
+                    hint="Сохраняются сами. Попадут в запись дневника и заготовку поста"
+                    className="min-h-60"
+                  />
+                  <ItemNotes item={item} />
+                </div>
+              ),
             },
             {
               id: "images",

@@ -194,11 +194,11 @@ describe("командный центр: правка записей", () => {
     const { user } = renderApp("/center/plans");
     // userEvent подменяет буфер обмена при создании, поэтому свой ставим после него
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    await user.click(await screen.findByRole("button", { name: "Markdown" }));
+    await user.click(await screen.findByRole("button", { name: "Копировать в Markdown" }));
     expect(await screen.findByText("Markdown скопирован")).toBeVisible();
     expect(writeText).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole("button", { name: "Markdown" }));
+    await user.click(screen.getByRole("button", { name: "Копировать в Markdown" }));
     expect(await screen.findByText(/браузер запретил доступ/)).toBeVisible();
   });
 

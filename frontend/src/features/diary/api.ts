@@ -209,7 +209,7 @@ const foundPhotoSchema = z
     entryDate: entry_date,
   }));
 
-type FoundPhoto = z.output<typeof foundPhotoSchema>;
+export type FoundPhoto = z.output<typeof foundPhotoSchema>;
 
 const tagsSchema = z.array(z.object({ name: z.string(), count: z.number().int() }));
 
@@ -248,6 +248,16 @@ const DAY_PAGE_SIZE = 100;
 /** Наибольшая страница истории в services/common/schemas/schema.py */
 const MAX_PAGE_SIZE = 100;
 
+/**
+ * По дням, внутри дня — по времени создания. Сервис упорядочивает записи одного дня по
+ * случайному UUID, и без этого новая запись вставала бы в произвольное место дня
+ */
+function chronological(entries: ReadonlyArray<Entry>): Entry[] {
+  return [...entries].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.createdAt.getTime() - b.createdAt.getTime(),
+  );
+}
+
 /** Адрес файла фотографии для img: сервис отдаёт путь от корня Gateway */
 export function photoSrc(contentUrl: string): string {
   return `${API_BASE_URL}${contentUrl}`;
@@ -275,7 +285,7 @@ class DiaryApi extends CrudClient<Entry, DatedEntryDraft> {
   async day(date: string, signal?: AbortSignal): Promise<Entry[]> {
     const query = { date_from: date, date_to: date, direction: "asc", limit: DAY_PAGE_SIZE };
     const page = await this.page(query, signal);
-    return [...page.items];
+    return chronological(page.items);
   }
 
   /** Последние записи, новые первыми: из их фото выбирают картинки другие разделы */
@@ -299,7 +309,7 @@ class DiaryApi extends CrudClient<Entry, DatedEntryDraft> {
       entries.push(...page.items);
       cursor = page.nextCursor;
     } while (cursor);
-    return entries;
+    return chronological(entries);
   }
 
   protected override toPayload({ date, templateId, ...rest }: Partial<DatedEntryDraft>) {

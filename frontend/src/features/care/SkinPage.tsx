@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Pencil, Plus, Star, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Pencil, Plus, Star, X } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Button, Card, Dialog, IconButton, Input } from "@/components/ui";
@@ -205,8 +205,8 @@ function SlotEditor({ slot, onClose }: { readonly slot: CareSlot; readonly onClo
               >
                 <ArrowDown className="size-4" />
               </IconButton>
-              <IconButton label={`Удалить шаг ${index + 1}`} onClick={() => remove(index)}>
-                <Trash2 className="size-4" />
+              <IconButton label={`Убрать шаг ${index + 1}`} onClick={() => remove(index)}>
+                <X className="size-4" />
               </IconButton>
             </li>
           ))}

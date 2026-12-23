@@ -24,6 +24,10 @@ export function Button({
   );
 }
 
+/**
+ * Значок без рамки: строки, карточки и панели инструментов. Рамка и заливка бывают только
+ * у кнопок с подписью, поэтому варианта у значка нет
+ */
 interface IconButtonProps extends ComponentProps<"button"> {
   /** Подпись для подсказки и экранного диктора */
   readonly label: string;

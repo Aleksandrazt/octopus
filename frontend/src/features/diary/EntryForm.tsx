@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
+import { Spinner } from "@/components/ui/Spinner";
 
 import type { Template } from "./api";
 import { type EntryFieldsState, PLAIN } from "./entryDraft";
@@ -14,6 +15,8 @@ import { titleFromPattern, titleMode, valuesFromInputs, type FieldInputs } from 
 
 interface EntryFormProps {
   readonly label: string;
+  /** Заголовок формы, рядом с ним справа стоят действия с записью */
+  readonly heading: string;
   /** День записи: из него собирается заголовок вида «Замер от 15 декабря 2026» */
   readonly day: string;
   readonly state: EntryFieldsState;
@@ -26,6 +29,7 @@ interface EntryFormProps {
   readonly uploading: boolean;
   readonly onSave: () => void;
   readonly onFiles: (files: File[]) => void;
+  /** Значки в правом верхнем углу: там же, где карандаш у записи в просмотре */
   readonly end: ReactNode;
   readonly autoFocus?: boolean;
   readonly children?: ReactNode;
@@ -34,6 +38,7 @@ interface EntryFormProps {
 /** Тип записи, поля, сохранение, выбор файлов и действия в правом углу */
 export function EntryForm({
   label,
+  heading,
   day,
   state: { fields, change, checked },
   templates,
@@ -65,6 +70,10 @@ export function EntryForm({
         aria-label={label}
         className="flex flex-col gap-4 rounded-xl border border-line bg-panel p-4"
       >
+        <header className="flex items-center gap-1">
+          <h2 className="mr-auto text-sm font-semibold">{heading}</h2>
+          {end}
+        </header>
         <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
           {templates.length ? (
             <Field label="Тип записи">
@@ -140,7 +149,6 @@ export function EntryForm({
             </Button>
             <MediaPicker uploading={uploading} onFiles={onFiles} />
             <DropHint className="hidden sm:inline" />
-            <span className="ml-auto">{end}</span>
           </div>
         </form>
         {children}
@@ -223,7 +231,7 @@ function MediaPicker({
   return (
     <>
       <Button disabled={uploading} onClick={() => input.current?.click()}>
-        <ImagePlus className="size-4" />
+        {uploading ? <Spinner /> : <ImagePlus className="size-4" />}
         {uploading ? "Загрузка…" : "Фото или видео"}
       </Button>
       <input

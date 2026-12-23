@@ -70,12 +70,13 @@ export function buttonClassName({ variant = "secondary", size = "md", className 
 }
 
 /** Классы квадратной кнопки со значком, в том числе для ссылок «назад» */
-export function iconButtonClassName({ size = "md", className }: Omit<ButtonLook, "variant">) {
+export function iconButtonClassName({ variant = "ghost", size = "md", className }: ButtonLook) {
   return cn(
-    "inline-flex shrink-0 items-center justify-center rounded-md text-muted transition-colors",
-    "hover:bg-raised hover:text-ink disabled:opacity-50",
+    "inline-flex shrink-0 items-center justify-center rounded-md transition-colors",
+    "disabled:opacity-50",
     FOCUS_RING,
     ICON_SIZES[size],
+    VARIANTS[variant],
     className,
   );
 }

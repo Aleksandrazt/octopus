@@ -88,7 +88,7 @@ describe("здоровье и уход: правка и удаление", () =>
 
     await user.click(screen.getByRole("button", { name: "Изменить уход: Пн, вечер" }));
     dialog = await screen.findByRole("dialog", { name: "Уход: Пн, вечер" });
-    await user.click(within(dialog).getByRole("button", { name: "Удалить шаг 1" }));
+    await user.click(within(dialog).getByRole("button", { name: "Убрать шаг 1" }));
     await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const evening = careWeek().find((slot) => slot.weekday === 1 && slot.period === "evening");
@@ -97,7 +97,7 @@ describe("здоровье и уход: правка и удаление", () =>
     await user.click(screen.getByRole("button", { name: "Изменить уход: Вс, вечер" }));
     dialog = await screen.findByRole("dialog", { name: "Уход: Вс, вечер" });
     for (const _ of [1, 2, 3]) {
-      await user.click(within(dialog).getByRole("button", { name: "Удалить шаг 1" }));
+      await user.click(within(dialog).getByRole("button", { name: "Убрать шаг 1" }));
     }
     await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

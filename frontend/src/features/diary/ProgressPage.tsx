@@ -5,6 +5,8 @@ import { Link, NavLink, useNavigate, useParams } from "react-router";
 import {
   Button,
   buttonClassName,
+  CollapseAllButton,
+  Collapsible,
   Confirm,
   EmptyState,
   IconButton,
@@ -12,19 +14,22 @@ import {
   PageTitle,
 } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { formatShortDay, today } from "@/lib/dates";
+import { today } from "@/lib/dates";
+import { useStoredSet } from "@/lib/useStoredSet";
 
-import type { Entry, Template } from "./api";
+import type { Template } from "./api";
 import { DiaryLayout } from "./DiaryLayout";
 import { ExerciseComparison } from "./ExerciseComparison";
 import { useDeleteTemplate, useTemplateEntries, useTemplates } from "./hooks";
-import { MediaPreview } from "./MediaPreview";
 import { ProgressChart } from "./ProgressChart";
+import { ProgressHistory } from "./ProgressHistory";
 import { TemplateDialog } from "./TemplateDialog";
-import { formatValue, progressSeries } from "./templates";
+import { progressSeries } from "./templates";
 
-/** Сколько миниатюр записи показывать в строке истории */
-const THUMBNAILS = 4;
+/** Свёрнутые блоки прогресса: у каждого шаблона свои, выбор переживает перезагрузку */
+const COLLAPSED_KEY = "octopus.diary.progress.collapsed";
+const CHARTS_BLOCK = "charts";
+const HISTORY_BLOCK = "history";
 
 const QUOTE_DISPLAY = "quote";
 
@@ -45,10 +50,12 @@ export function ProgressPage() {
     <DiaryLayout>
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:px-8 lg:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="flex flex-col gap-2">
-          <Button variant="primary" className="w-fit" onClick={() => setCreating(true)}>
-            <Plus className="size-4" />
-            Новый шаблон
-          </Button>
+          <div className="flex items-center justify-between pl-2.5">
+            <h2 className="text-xs font-medium text-faint">Шаблоны</h2>
+            <IconButton label="Новый шаблон" onClick={() => setCreating(true)}>
+              <Plus className="size-4" />
+            </IconButton>
+          </div>
           {isPending ? <p className="text-sm text-muted">Загрузка…</p> : null}
           {isError ? (
             <InlineNotice>Не удалось загрузить шаблоны: {error.message}</InlineNotice>
@@ -115,18 +122,25 @@ function TemplateProgress({
   const remove = useDeleteTemplate();
   const navigate = useNavigate();
   const series = entries ? progressSeries(template, entries) : [];
+  const lists = entries?.length ? template.fields.filter(({ kind }) => kind === "list") : [];
+  const collapsed = useStoredSet(`${COLLAPSED_KEY}.${template.id}`);
+  const blocks = [
+    ...(series.length ? [CHARTS_BLOCK] : []),
+    ...lists.map(({ id }) => id),
+    HISTORY_BLOCK,
+  ];
 
   return (
     <section aria-label={template.name} className="flex min-w-0 flex-col gap-5">
       <header className="flex flex-wrap items-center gap-2">
         <PageTitle className="mr-auto">{template.name}</PageTitle>
-        <Link
-          to={`/diary/day/${today()}?template=${template.id}`}
-          className={buttonClassName({ variant: "primary" })}
-        >
-          <CalendarPlus className="size-4" />
-          Запись за сегодня
-        </Link>
+        {entries?.length ? (
+          <CollapseAllButton
+            allOpen={!collapsed.values.size}
+            onCollapse={() => collapsed.replace(blocks)}
+            onExpand={() => collapsed.replace([])}
+          />
+        ) : null}
         <IconButton label="Изменить шаблон" onClick={() => setEditing(true)}>
           <Pencil className="size-4" />
         </IconButton>
@@ -144,6 +158,16 @@ function TemplateProgress({
             remove.mutate(template.id, { onSuccess: () => void navigate("/diary/progress") })
           }
         />
+        <Link
+          to={`/diary/day/${today()}?template=${template.id}`}
+          aria-label="Запись за сегодня"
+          title="Запись за сегодня"
+          className={buttonClassName({ variant: "primary" })}
+        >
+          <CalendarPlus className="size-4" />
+          {/* На телефоне только значок: иначе кнопки шапки переносятся на вторую строку */}
+          <span className="hidden sm:inline">Запись за сегодня</span>
+        </Link>
       </header>
       {isPending ? <p className="text-muted">Загрузка…</p> : null}
       {isError ? <InlineNotice>Не удалось загрузить записи: {error.message}</InlineNotice> : null}
@@ -154,106 +178,38 @@ function TemplateProgress({
         </p>
       ) : null}
       {series.length ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {series.map((item) => (
-            <ProgressChart key={item.key} series={item} />
-          ))}
-        </div>
+        <Collapsible
+          title="Графики"
+          titleClassName="text-lg font-semibold"
+          open={!collapsed.values.has(CHARTS_BLOCK)}
+          onToggle={() => collapsed.toggle(CHARTS_BLOCK)}
+        >
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {series.map((item) => (
+              <ProgressChart key={item.key} series={item} />
+            ))}
+          </div>
+        </Collapsible>
       ) : null}
-      {entries?.length
-        ? template.fields
-            .filter(({ kind }) => kind === "list")
-            .map((field) => (
-              <ExerciseComparison
-                key={field.id}
-                field={field}
-                entries={entries}
-                followUp={followUp}
-              />
-            ))
-        : null}
-      {entries?.length ? <ProgressTable template={template} entries={entries} /> : null}
+      {lists.map((field) => (
+        <ExerciseComparison
+          key={field.id}
+          field={field}
+          entries={entries ?? []}
+          followUp={followUp}
+          collapsed={collapsed.values}
+          onToggle={collapsed.toggle}
+        />
+      ))}
+      {entries?.length ? (
+        <ProgressHistory
+          template={template}
+          entries={entries}
+          open={!collapsed.values.has(HISTORY_BLOCK)}
+          onToggle={() => collapsed.toggle(HISTORY_BLOCK)}
+        />
+      ) : null}
       {editing ? <TemplateDialog template={template} onClose={() => setEditing(false)} /> : null}
     </section>
-  );
-}
-
-/** Все записи шаблона по датам: значения полей и миниатюры фото для сравнения «было — стало» */
-function ProgressTable({
-  template,
-  entries,
-}: {
-  readonly template: Template;
-  readonly entries: ReadonlyArray<Entry>;
-}) {
-  return (
-    <div className="overflow-x-auto rounded-xl border border-line">
-      <table className="w-full text-sm">
-        <caption className="sr-only">История записей «{template.name}»</caption>
-        <thead className="bg-raised/60 text-left text-xs text-muted">
-          <tr>
-            <th scope="col" className="px-3 py-2 font-medium">
-              Дата
-            </th>
-            {template.fields.map((field) => (
-              <th key={field.id} scope="col" className="px-3 py-2 font-medium whitespace-nowrap">
-                {field.label}
-              </th>
-            ))}
-            <th scope="col" className="px-3 py-2 font-medium">
-              Фото
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {[...entries].reverse().map((entry) => (
-            <tr key={entry.id} className="border-t border-line align-top">
-              <td className="px-3 py-2 whitespace-nowrap">
-                <Link
-                  to={`/diary/day/${entry.date}`}
-                  className="text-section-diary hover:underline"
-                >
-                  {formatShortDay(entry.date)}
-                </Link>
-              </td>
-              {template.fields.map((field) => {
-                const value = entry.values[field.id];
-                return (
-                  <td key={field.id} className="px-3 py-2">
-                    {value === undefined ? (
-                      <span className="text-faint">—</span>
-                    ) : (
-                      formatValue(field, value)
-                    )}
-                  </td>
-                );
-              })}
-              <td className="px-3 py-2">
-                <span className="flex gap-1">
-                  {entry.photos.slice(0, THUMBNAILS).map((photo) => (
-                    <Link
-                      key={photo.id}
-                      to={`/diary/day/${entry.date}`}
-                      className="block size-12 overflow-hidden rounded-md"
-                    >
-                      <MediaPreview
-                        media={photo}
-                        alt={photo.caption ?? `Фото ${formatShortDay(entry.date)}`}
-                        className="size-full"
-                      />
-                    </Link>
-                  ))}
-                  {entry.photos.length > THUMBNAILS ? (
-                    <span className="self-center text-xs text-muted">
-                      +{entry.photos.length - THUMBNAILS}
-                    </span>
-                  ) : null}
-                </span>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }

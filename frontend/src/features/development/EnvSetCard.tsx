@@ -36,19 +36,6 @@ export function EnvSetCard({ set, projectId, onEdit, onCopy }: EnvSetCardProps) 
             {format(set.updatedAt, "d MMM yyyy, HH:mm", { locale: ru })}
           </p>
         </div>
-        <Confirm
-          trigger={
-            <Button variant="primary" disabled={apply.isPending}>
-              <Upload className="size-4" />
-              {apply.isPending ? "Подставляю…" : "Подставить"}
-            </Button>
-          }
-          title="Подставить набор?"
-          subject={set.name}
-          description={`Файл ${set.target} в репозитории будет перезаписан этим набором. Если текущий файл нужен, сначала запомни его отдельным набором.`}
-          confirmLabel="Перезаписать"
-          onConfirm={() => apply.mutate({ id: set.id, target: set.target })}
-        />
         <IconButton label={`Изменить ${set.name}`} onClick={onEdit}>
           <Pencil className="size-4" />
         </IconButton>
@@ -66,6 +53,19 @@ export function EnvSetCard({ set, projectId, onEdit, onCopy }: EnvSetCardProps) 
           description="Значения удалятся из хранилища. Файл в репозитории не меняется."
           confirmLabel="Удалить"
           onConfirm={() => remove.mutate(set.id)}
+        />
+        <Confirm
+          trigger={
+            <Button variant="primary" disabled={apply.isPending}>
+              <Upload className="size-4" />
+              {apply.isPending ? "Подставляю…" : "Подставить"}
+            </Button>
+          }
+          title="Подставить набор?"
+          subject={set.name}
+          description={`Файл ${set.target} в репозитории будет перезаписан этим набором. Если текущий файл нужен, сначала запомни его отдельным набором.`}
+          confirmLabel="Перезаписать"
+          onConfirm={() => apply.mutate({ id: set.id, target: set.target })}
         />
       </div>
       <p className="flex flex-wrap gap-1">

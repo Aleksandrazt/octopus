@@ -4,6 +4,7 @@ import { Link } from "react-router";
 
 import { IconButton } from "@/components/ui/Button";
 import { SidebarSection } from "@/components/ui/SidebarSection";
+import { entryLink } from "@/lib/diaryEntryLink";
 import { formatShortDay, yearsAgoLabel, yearsBetween } from "@/lib/dates";
 
 import type { Entry } from "./api";
@@ -96,7 +97,7 @@ export function RandomQuote() {
         ) : null
       }
     >
-      <Link to={`/diary/day/${current.entry.date}`} className="block hover:opacity-90">
+      <Link to={entryLink(current.entry)} className="block hover:opacity-90">
         <Quote quote={current.quote} />
       </Link>
     </SidebarSection>
@@ -114,7 +115,7 @@ function MemoryCard({ entry, badge }: { readonly entry: Entry; readonly badge: s
   const summary = entry.title ?? entry.text ?? cover?.caption ?? "Без заголовка";
   return (
     <Link
-      to={`/diary/day/${entry.date}`}
+      to={entryLink(entry)}
       aria-label={`${badge}: ${summary}`}
       className="group flex gap-3 overflow-hidden rounded-xl border border-line bg-panel p-2 hover:border-section-diary/60"
     >

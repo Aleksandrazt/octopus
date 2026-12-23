@@ -2,7 +2,14 @@ import { Copy } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { Button, Chip, InlineNotice, ProgressBar, SearchInput } from "@/components/ui";
+import {
+  Chip,
+  CollapseAllButton,
+  IconButton,
+  InlineNotice,
+  ProgressBar,
+  SearchInput,
+} from "@/components/ui";
 import { copyText } from "@/lib/clipboard";
 import { errorText } from "@/lib/errors";
 import { useStoredFlag } from "@/lib/useStoredFlag";
@@ -56,13 +63,11 @@ export function TasksTab({ roadmap, kind }: TasksTabProps) {
         <Chip size="md" pressed={showDone} onClick={toggleDone} tone="success">
           Показать сделанное
         </Chip>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => (allOpen ? open.collapseAll() : open.expandAll(allAreas))}
-        >
-          {allOpen ? "Свернуть всё" : "Развернуть всё"}
-        </Button>
+        <CollapseAllButton
+          allOpen={allOpen}
+          onCollapse={open.collapseAll}
+          onExpand={() => open.expandAll(allAreas)}
+        />
         <ExportButton />
       </div>
       {visible.length === 0 ? (
@@ -90,9 +95,8 @@ export function TasksTab({ roadmap, kind }: TasksTabProps) {
 function ExportButton() {
   const exportMarkdown = useExportMarkdown();
   return (
-    <Button
-      variant="ghost"
-      size="sm"
+    <IconButton
+      label="Копировать в Markdown"
       disabled={exportMarkdown.isPending}
       onClick={() =>
         exportMarkdown.mutate(undefined, {
@@ -107,9 +111,8 @@ function ExportButton() {
         })
       }
     >
-      <Copy className="size-3.5" />
-      Markdown
-    </Button>
+      <Copy className="size-4" />
+    </IconButton>
   );
 }
 

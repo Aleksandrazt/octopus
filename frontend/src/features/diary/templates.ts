@@ -368,6 +368,9 @@ export function presetInputs(template: Template, previous?: Entry): FieldInputs 
   );
 }
 
+/** Подпись строк списка, у которых группа не выбрана */
+export const NO_GROUP = "Без группы";
+
 /** Группа строк списка по колонке-выбору: подпись и номера строк по порядку */
 interface RowGroup {
   /** Вариант выбора; пустая строка — строки без группы */
@@ -380,14 +383,11 @@ export function groupColumn(field: Pick<TemplateField, "columns" | "groupBy">): 
   return field.columns?.find(({ id, kind }) => id === field.groupBy && kind === "choice");
 }
 
-/**
- * Строки списка по группам в порядке вариантов выбора; строки без группы или с
- * убранным из шаблона вариантом — в конце
- */
-export function rowGroups(
-  field: Pick<TemplateField, "columns" | "groupBy">,
-  rows: ReadonlyArray<Readonly<Record<string, ScalarValue>>>,
-): RowGroup[] {
+type GroupedField = Pick<TemplateField, "columns" | "groupBy">;
+type GroupedRows = ReadonlyArray<Readonly<Record<string, ScalarValue>>>;
+
+/** Раскладывает строки по вариантам группы; keepRemoved — не терять варианты, убранные из шаблона */
+function groupRows(field: GroupedField, rows: GroupedRows, keepRemoved: boolean): RowGroup[] {
   const column = groupColumn(field);
   if (!column) {
     return [{ name: "", indices: rows.map((_, index) => index) }];
@@ -396,12 +396,28 @@ export function rowGroups(
   const byName = new Map<string, number[]>(options.map((option) => [option, []]));
   rows.forEach((row, index) => {
     const value = row[column.id];
-    const name = typeof value === "string" && byName.has(value) ? value : "";
+    const name = typeof value === "string" && (keepRemoved || byName.has(value)) ? value : "";
     byName.set(name, [...(byName.get(name) ?? []), index]);
   });
   return [...byName]
     .map(([name, indices]) => ({ name, indices }))
     .sort((a, b) => Number(a.name === "") - Number(b.name === ""));
+}
+
+/**
+ * Группы строк для редактора в порядке вариантов выбора, в том числе пустые; строки без
+ * группы или с убранным из шаблона вариантом — в конце: группу им нужно выбрать заново
+ */
+export function rowGroups(field: GroupedField, rows: GroupedRows): RowGroup[] {
+  return groupRows(field, rows, false);
+}
+
+/**
+ * Группы строк для чтения, только непустые. Убранный из шаблона вариант остаётся группой
+ * со своим названием: в записи он сохранён; строки без группы — в конце
+ */
+export function savedRowGroups(field: GroupedField, rows: GroupedRows): RowGroup[] {
+  return groupRows(field, rows, true).filter(({ indices }) => indices.length);
 }
 
 /** Цитата из записи: текст записи и подпись из текстовых полей (автор, источник) */
@@ -491,14 +507,17 @@ export function titleMode(template: Template | undefined): TitleMode {
   return template?.display === "quote" ? "none" : "manual";
 }
 
-/** Записи служебных типов, например «Ачивка», уходят в конец дня, порядок внутри групп прежний */
-export function serviceEntriesLast<T extends Pick<Entry, "templateId">>(
+/** Свои записи дня и записи служебных типов, например «Ачивка»; порядок внутри групп прежний */
+export function splitServiceEntries<T extends Pick<Entry, "templateId">>(
   entries: ReadonlyArray<T>,
   templates: ReadonlyArray<Pick<Template, "id" | "countsAsActivity">>,
-): T[] {
-  const service = new Set(
+): { readonly own: T[]; readonly service: T[] } {
+  const serviceIds = new Set(
     templates.filter(({ countsAsActivity }) => !countsAsActivity).map(({ id }) => id),
   );
-  const isService = ({ templateId }: T) => templateId !== null && service.has(templateId);
-  return [...entries.filter((entry) => !isService(entry)), ...entries.filter(isService)];
+  const isService = ({ templateId }: T) => templateId !== null && serviceIds.has(templateId);
+  return {
+    own: entries.filter((entry) => !isService(entry)),
+    service: entries.filter(isService),
+  };
 }

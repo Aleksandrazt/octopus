@@ -1,4 +1,4 @@
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 
 import { Button, IconButton } from "@/components/ui/Button";
@@ -80,7 +80,7 @@ export function TemplateFields({
               disabled={rows.length === 1}
               onClick={() => setRows((current) => current.filter(({ id }) => id !== row.id))}
             >
-              <Trash2 className="size-4" />
+              <X className="size-4" />
             </IconButton>
           </div>
           {row.kind === "choice" ? (
@@ -244,7 +244,7 @@ function ColumnsEditor({
               disabled={columns.length === 1}
               onClick={() => onColumns(columns.filter(({ id }) => id !== column.id))}
             >
-              <Trash2 className="size-4" />
+              <X className="size-4" />
             </IconButton>
           </div>
           {column.kind === "choice" ? (

@@ -2,7 +2,7 @@ import { ChefHat, Clock, Plus } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { Button, EmptyState, SearchInput } from "@/components/ui";
+import { ActionButton, EmptyState, SearchInput } from "@/components/ui";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 import type { Recipe } from "./api";
@@ -22,10 +22,12 @@ export function RecipesPage() {
   const [creating, setCreating] = useState(false);
   const navigate = useNavigate();
   const add = (
-    <Button variant="primary" onClick={() => setCreating(true)}>
-      <Plus className="size-4" />
-      Новый рецепт
-    </Button>
+    <ActionButton
+      variant="primary"
+      icon={Plus}
+      label="Новый рецепт"
+      onClick={() => setCreating(true)}
+    />
   );
 
   return (

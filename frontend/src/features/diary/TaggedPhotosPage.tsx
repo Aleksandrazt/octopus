@@ -1,10 +1,12 @@
-import { CalendarDays, Tags } from "lucide-react";
+import { NotebookPen, Tags } from "lucide-react";
 import { Link, useParams } from "react-router";
 
 import { EmptyState, ImageLink, InlineNotice, PageTitle, TagRow } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { entryLink } from "@/lib/diaryEntryLink";
 import { formatShortDay } from "@/lib/dates";
 
+import type { FoundPhoto } from "./api";
 import { DiaryLayout } from "./DiaryLayout";
 import { usePhotosWithTag, useTags } from "./hooks";
 import { MediaPreview } from "./MediaPreview";
@@ -12,7 +14,7 @@ import { photoSlides } from "./photoSlides";
 
 /**
  * Облако тегов и фото выбранной темы. Фото открывается в просмотрщике, а уже оттуда
- * кнопка ведёт в его день
+ * кнопка ведёт к записи с ним
  */
 export function TaggedPhotosPage() {
   const { tag } = useParams();
@@ -75,7 +77,7 @@ function TaggedPhotos({ tag }: { readonly tag: string }) {
   if (!photos.length) {
     return <p className="text-muted">С тегом #{tag} фото нет.</p>;
   }
-  const slides = photoSlides(photos, (photo) => <DayLink photo={photo} />);
+  const slides = photoSlides(photos, (photo) => <EntryPhotoLink photo={photo} />);
   return (
     <ul
       aria-label={`Фото с тегом ${tag}`}
@@ -109,15 +111,15 @@ function TaggedPhotos({ tag }: { readonly tag: string }) {
   );
 }
 
-/** Переход из просмотрщика к дню, в который снято фото */
-function DayLink({ photo }: { readonly photo: { readonly entryDate: string } }) {
+/** Переход из просмотрщика к записи, в которой лежит фото */
+function EntryPhotoLink({ photo }: { readonly photo: FoundPhoto }) {
   return (
     <Link
-      to={`/diary/day/${photo.entryDate}`}
+      to={entryLink({ id: photo.entryId, date: photo.entryDate }, photo.id)}
       className="inline-flex items-center gap-1.5 rounded-md bg-white/10 px-3 py-1.5 text-white hover:bg-white/20"
     >
-      <CalendarDays className="size-4" />
-      Перейти к дню · {formatShortDay(photo.entryDate)}
+      <NotebookPen className="size-4" />
+      Перейти к записи · {formatShortDay(photo.entryDate)}
     </Link>
   );
 }

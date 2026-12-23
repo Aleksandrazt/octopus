@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import {
+  ActionButton,
   Button,
   Chip,
   EmptyState,
@@ -120,10 +121,12 @@ export function TrackerPage() {
         actions={
           <>
             {shelf.id === "books" ? <LivelibImport /> : null}
-            <Button variant="primary" aria-label="Добавить" onClick={() => setCreating(true)}>
-              <Plus className="size-4" />
-              <span className="hidden sm:inline">Добавить</span>
-            </Button>
+            <ActionButton
+              variant="primary"
+              icon={Plus}
+              label="Добавить"
+              onClick={() => setCreating(true)}
+            />
           </>
         }
       />
@@ -167,7 +170,7 @@ export function TrackerPage() {
             <SearchInput
               value={search}
               onValueChange={setSearch}
-              placeholder="Поиск по названию, автору, мыслям"
+              placeholder="Поиск по названию, автору, заметкам"
               aria-label="Поиск"
               className="min-w-48 flex-1"
             />
@@ -183,10 +186,12 @@ export function TrackerPage() {
                 </option>
               ))}
             </Select>
-            <Button aria-pressed={showTop} onClick={() => setShowTop((value) => !value)}>
-              <Trophy className="size-4" />
-              Топ {shelf.creators}
-            </Button>
+            <ActionButton
+              icon={Trophy}
+              label={`Топ ${shelf.creators}`}
+              pressed={showTop}
+              onClick={() => setShowTop((value) => !value)}
+            />
           </div>
           {creator ? (
             <p className="text-sm text-muted">
@@ -239,12 +244,13 @@ function LivelibImport() {
   const importFile = useImportLivelib();
   return (
     <>
-      <Button disabled={importFile.isPending} onClick={() => input.current?.click()}>
-        <Upload className="size-4" />
-        <span className="hidden sm:inline">
-          {importFile.isPending ? "Импорт…" : "Импорт из LiveLib"}
-        </span>
-      </Button>
+      <ActionButton
+        icon={Upload}
+        label="Импорт из LiveLib"
+        pendingLabel="Импорт…"
+        pending={importFile.isPending}
+        onClick={() => input.current?.click()}
+      />
       <input
         ref={input}
         type="file"

@@ -28,7 +28,7 @@
 | `POST /tracker/items/{id}/images` | Кадр: multipart `file` и `caption`, JPEG, PNG, GIF или WebP |
 | `GET /tracker/images/{id}/content`; `PATCH`, `DELETE /tracker/images/{id}` | Файл, подпись и место, удаление |
 | `POST /tracker/items/{id}/quotes`; `PATCH`, `DELETE /tracker/quotes/{id}` | Цитата `text` (до 5000) и `source` (до 300), правка, удаление |
-| `POST /tracker/items/{id}/notes`; `PATCH`, `DELETE /tracker/notes/{id}` | Заметка `text` (до 10 000), правка, удаление; в дневник и заготовку поста не уходит |
+| `POST /tracker/items/{id}/notes`; `PATCH`, `DELETE /tracker/notes/{id}` | Отдельная заметка `text` (до 10 000), правка, удаление; в дневник и заготовку поста не уходит. Интерфейс новые не создаёт: заметки позиции хранит `comment` |
 | `POST /tracker/items/{id}/restart` | Начать завершённое или брошенное заново; прошлый раз целиком уходит в `passes` |
 | `POST /tracker/items/{id}/media?name=` | Видео или книга: тело запроса потоком (не multipart) |
 | `PATCH`, `DELETE /tracker/media/{id}` | Название, сезон и серия, основная озвучка, субтитры по умолчанию; удаление |

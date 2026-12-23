@@ -149,36 +149,32 @@ export function PhotoEditor({ picture, fileName, onClose, onAnnotate }: PhotoEdi
         <IconButton label="Повторить (Ctrl+Y)" onClick={history.redo} disabled={!history.canRedo}>
           <Redo2 className="size-4" />
         </IconButton>
-        <Button
-          variant="ghost"
+        <IconButton
+          label="До / после"
           aria-pressed={comparing}
-          title="Держи, чтобы увидеть исходник (или клавиша \)"
+          title="До / после: держи, чтобы увидеть исходник (или клавиша \)"
           onPointerDown={() => setComparing(true)}
           onPointerUp={() => setComparing(false)}
           onPointerLeave={() => setComparing(false)}
           disabled={pristine}
         >
           <Eye className="size-4" />
-          До / после
-        </Button>
-        <Button variant="ghost" onClick={() => history.push(INITIAL_EDIT)} disabled={pristine}>
+        </IconButton>
+        <IconButton
+          label="Сбросить всё"
+          onClick={() => history.push(INITIAL_EDIT)}
+          disabled={pristine}
+        >
           <RotateCcw className="size-4" />
-          Сбросить всё
-        </Button>
+        </IconButton>
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <Button
-            variant="ghost"
-            onClick={() => void annotate()}
-            title="Открыть в редакторе пометок"
-          >
+          <IconButton label="Открыть в редакторе пометок" onClick={() => void annotate()}>
             <PenLine className="size-4" />
-            <span className="hidden lg:inline">Пометки</span>
-          </Button>
+          </IconButton>
           <FormatPicker value={format} onChange={setFormat} />
-          <Button onClick={() => void copy()} title="Ctrl+C">
+          <IconButton label="Копировать" title="Копировать (Ctrl+C)" onClick={() => void copy()}>
             <Copy className="size-4" />
-            Копировать
-          </Button>
+          </IconButton>
           <Button variant="primary" onClick={() => void save()} title="Ctrl+S">
             <Download className="size-4" />
             Сохранить

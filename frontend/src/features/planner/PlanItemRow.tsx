@@ -62,9 +62,10 @@ export function ItemRow({ item, previous, next }: ItemRowProps) {
         onChange={(event) =>
           update.mutate({ id: item.id, changes: { done: event.target.checked } })
         }
-        className="mt-1 size-4 shrink-0 accent-accent"
+        className="mt-2 size-4 shrink-0 accent-accent"
       />
-      <div className="min-w-0 flex-1">
+      {/* Отступы ставят первую строку вровень со значками справа */}
+      <div className="min-w-0 flex-1 py-1.5">
         <p className={cn("text-sm", item.done && "line-through")}>
           {range ? <span className="mr-2 font-mono text-xs text-muted">{range}</span> : null}
           {item.title}
