@@ -184,7 +184,6 @@ function SelectableTitle({ id, title, checked, onChange, checkLabel }: Selectabl
           type="checkbox"
           checked={checked}
           onChange={(event) => onChange(event.target.checked)}
-          className="accent-accent"
         />
         {checkLabel}
       </label>
@@ -212,7 +211,7 @@ function CommentCard({ comment, checked, onToggle }: CommentCardProps) {
         checked={checked}
         onChange={onToggle}
         aria-label={`Передать комментарий ${author}`}
-        className="mt-1 accent-accent"
+        className="mt-1"
       />
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex flex-wrap items-baseline gap-x-2 text-xs">

@@ -3,8 +3,8 @@ import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 const SIZES = {
-  sm: { box: "size-5 rounded", icon: "size-3" },
-  lg: { box: "size-12 rounded-xl", icon: "size-6" },
+  sm: { box: "size-6 rounded-sm", icon: "size-3.5" },
+  lg: { box: "size-11 rounded-lg", icon: "size-6" },
 } as const;
 
 /** Что значку и шапке нужно знать о разделе; реестр разделов подходит под этот вид */
@@ -28,7 +28,7 @@ export function SectionIcon({ section, size = "sm" }: SectionIconProps) {
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center justify-center bg-linear-to-br text-white",
+        "inline-flex shrink-0 items-center justify-center bg-linear-to-br text-white inset-shadow-2xs inset-shadow-white/30",
         tone,
         size === "lg" && `shadow-lg ${glow}`,
         SIZES[size].box,

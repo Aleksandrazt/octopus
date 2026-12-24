@@ -8,7 +8,7 @@ import { FOCUS_RING } from "./styles";
 
 // Рамка фокуса внутри: снаружи её обрезала бы прокрутка списка вкладок
 const TAB =
-  "shrink-0 border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap text-muted hover:text-ink focus-visible:ring-inset";
+  "shrink-0 border-b-2 border-transparent px-3 py-2.5 text-sm font-medium whitespace-nowrap text-muted transition-colors hover:text-ink focus-visible:ring-inset";
 const ACTIVE_TAB = "border-accent text-ink";
 
 interface PanelTab {

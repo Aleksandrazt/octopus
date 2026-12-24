@@ -1,8 +1,7 @@
 import { Check, Plus, X } from "lucide-react";
 import { useState } from "react";
 
-import { IconButton, SearchInput } from "@/components/ui";
-import { cn } from "@/lib/cn";
+import { Chip, IconButton, SearchInput } from "@/components/ui";
 
 import type { ItemDraft, NewItem, Suggestion, Template } from "./api";
 import { useDeleteTemplate, useSuggestions, useTemplates } from "./hooks";
@@ -139,20 +138,13 @@ export function SuggestionList({ onPick, onQuickAdd, planned }: SuggestionListPr
           />
           <div role="group" aria-label="Блоки подсказок" className="flex flex-wrap gap-1">
             {blocks.map((block) => (
-              <button
+              <Chip
                 key={block.key}
-                type="button"
-                aria-pressed={groupKey === block.key}
+                pressed={groupKey === block.key}
                 onClick={() => choose(block.key)}
-                className={cn(
-                  "h-7 rounded-full border px-2.5 text-xs transition-colors",
-                  groupKey === block.key
-                    ? "border-accent bg-accent/20 text-ink"
-                    : "border-line text-muted hover:bg-raised",
-                )}
               >
                 {block.title} <span className="text-faint">{block.count}</span>
-              </button>
+              </Chip>
             ))}
           </div>
           {visible.length === 0 ? <p className="text-sm text-faint">Ничего не нашлось</p> : null}
@@ -163,16 +155,16 @@ export function SuggestionList({ onPick, onQuickAdd, planned }: SuggestionListPr
           <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">
             {group.title}
           </h3>
-          <ul className="flex flex-col gap-1">
+          <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
             {group.items.map((entry) => (
               <li
                 key={entry.key}
-                className="group flex items-start gap-1 rounded-md hover:bg-raised"
+                className="group flex items-center gap-1 pr-1.5 transition-colors hover:bg-raised/60"
               >
                 <button
                   type="button"
                   onClick={() => onPick(entry.prefill)}
-                  className="flex min-w-0 flex-1 flex-col items-start px-2 py-1 text-left"
+                  className="flex min-w-0 flex-1 flex-col items-start px-3 py-2 text-left"
                 >
                   {/* Пункты планов бывают длинными: текст переносится, а не обрезается */}
                   <span className="w-full text-sm break-words">{entry.title}</span>

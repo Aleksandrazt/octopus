@@ -2,7 +2,7 @@ import { ArrowLeftRight, Bug, ListChecks, ScrollText } from "lucide-react";
 import { Navigate, useParams } from "react-router";
 
 import { useServicesHealth } from "@/api/useServicesHealth";
-import { HeaderTabs, SectionHeader, type HeaderTab } from "@/components/ui";
+import { HeaderTabs, SectionHeader, type HeaderTab, LoadingNote } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 import { Slot } from "@/app/Slot";
 import { RouteFallback } from "@/app/RouteFallback";
@@ -67,7 +67,6 @@ export function CenterPage() {
           <HeaderTabs
             label="Вкладки командного центра"
             tabs={tabs.map((name) => HEADER_TABS[name])}
-            labelFrom="md"
           />
         }
       />
@@ -89,6 +88,6 @@ function TabContent({ tab }: { readonly tab: Tab }) {
 function TasksContent({ kind }: { readonly kind: TaskKind }) {
   const roadmap = useRoadmap();
   if (roadmap.isError) return <TasksError message={roadmap.error.message} />;
-  if (!roadmap.data) return <p className="text-muted">Загрузка…</p>;
+  if (!roadmap.data) return <LoadingNote />;
   return <TasksTab key={kind} roadmap={roadmap.data} kind={kind} />;
 }

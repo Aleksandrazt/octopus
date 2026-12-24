@@ -190,9 +190,9 @@ function SecretRow({ secret }: { readonly secret: Secret }) {
         to={`/credentials/${secret.id}`}
         className={({ isActive }) =>
           cn(
-            "flex items-center gap-3 rounded-lg py-2 pl-2 hover:bg-raised",
+            "flex items-center gap-3 rounded-lg py-2 pl-2 transition-colors hover:bg-raised/60",
             padding,
-            isActive && "bg-raised ring-1 ring-white/10",
+            isActive && "bg-raised",
           )
         }
       >
@@ -285,8 +285,10 @@ function KindChip({ active, onClick, children }: KindChipProps) {
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "shrink-0 rounded-md px-1.5 py-0.5 text-xs whitespace-nowrap transition-colors",
-        active ? "bg-raised text-ink ring-1 ring-white/10" : "text-muted hover:text-ink",
+        "shrink-0 rounded-full px-2.5 py-1 text-xs whitespace-nowrap transition-colors",
+        active
+          ? "bg-accent/20 font-medium text-ink"
+          : "text-muted hover:bg-raised/60 hover:text-ink",
       )}
     >
       {children}

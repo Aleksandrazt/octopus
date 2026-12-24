@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import { Dialog, InlineNotice } from "@/components/ui";
+import { Dialog, InlineNotice, LoadingNote } from "@/components/ui";
 
 import { useItem } from "./hooks";
 import { EditItemDialog } from "./ItemForm";
@@ -35,7 +35,7 @@ export function LinkedItem({ id, shelfId, onShelf, onClose }: LinkedItemProps) {
         {isError ? (
           <InlineNotice>Не удалось открыть позицию: {error.message}</InlineNotice>
         ) : (
-          <p className="text-sm text-muted">Загрузка…</p>
+          <LoadingNote />
         )}
       </Dialog>
     );

@@ -12,10 +12,13 @@ import {
   SearchInput,
   SectionHeader,
   Select,
+  LoadingNote,
+  CHIP_STRIP_CLASS,
 } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 import { keysOf } from "@/lib/choices";
 import { cn } from "@/lib/cn";
+import { useCurrentInView } from "@/lib/useCurrentInView";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 import type { Wish, WishFilter, WishPriority } from "./api";
@@ -76,6 +79,7 @@ const GROUPINGS: Partial<Record<string, (wishes: ReadonlyArray<Wish>) => WishGro
 };
 
 export function WishlistPage() {
+  const statuses = useCurrentInView<HTMLElement>();
   const { tab, sort, category, priorities, update } = useListParams();
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
@@ -110,7 +114,7 @@ export function WishlistPage() {
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6 md:px-8">
-          <nav aria-label="Статус" className="flex flex-wrap gap-1">
+          <nav ref={statuses} aria-label="Статус" className={CHIP_STRIP_CLASS}>
             {keysOf(STATUS_TABS).map((key) => (
               <Chip
                 size="md"
@@ -157,7 +161,7 @@ export function WishlistPage() {
               ))}
             </Select>
           </div>
-          <div role="group" aria-label="Приоритет" className="flex flex-wrap items-center gap-1">
+          <div role="group" aria-label="Приоритет" className={CHIP_STRIP_CLASS}>
             {PRIORITY_ORDER.map((priority) => (
               <Chip
                 size="md"
@@ -219,7 +223,7 @@ function WishList({ filter, sortKey, onCreate, onReset }: WishListProps) {
     useWishList(filter, SORT_OPTIONS[sortKey].sort);
 
   if (isPending) {
-    return <p className="text-muted">Загрузка…</p>;
+    return <LoadingNote />;
   }
   if (isError) {
     return <InlineNotice>Не удалось загрузить покупки: {error.message}</InlineNotice>;
@@ -252,7 +256,7 @@ function WishList({ filter, sortKey, onCreate, onReset }: WishListProps) {
               {group.title}
             </h2>
           ) : null}
-          <ul className="flex flex-col gap-1.5">
+          <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel shadow-sm shadow-black/20">
             {group.wishes.map((wish) => (
               <WishRow key={wish.id} wish={wish} />
             ))}

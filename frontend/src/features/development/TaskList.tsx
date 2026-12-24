@@ -2,6 +2,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { CalendarClock, CloudOff, Inbox, Tag } from "lucide-react";
 
 import { Button, ChoiceSelect, SearchInput, Select, StatePanel } from "@/components/ui";
+import { optionClassName } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
 
 import { type Project, TASK_ROLES, type TaskBoard, type TaskMarks } from "./api";
@@ -124,7 +125,6 @@ export function TaskList({
         <label className="flex w-fit cursor-pointer items-center gap-2 text-xs text-muted hover:text-ink">
           <input
             type="checkbox"
-            className="accent-accent"
             checked={filters.deadline === "set"}
             onChange={(event) => onChange({ deadline: event.target.checked ? "set" : "any" })}
           />
@@ -140,12 +140,7 @@ export function TaskList({
                   type="button"
                   aria-pressed={active}
                   onClick={() => onChange({ tags: toggleTag(filters, tag.name) })}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors",
-                    active
-                      ? "border-accent bg-accent/20 text-ink"
-                      : "border-line text-muted hover:text-ink",
-                  )}
+                  className={optionClassName(active, "h-7 gap-1 rounded-full px-2.5 text-xs")}
                 >
                   <Tag className="size-3" />
                   {tag.name}

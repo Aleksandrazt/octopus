@@ -56,7 +56,7 @@ export function AreaBranch({ group, shown, kind, areas, expanded, onToggle }: Ar
   }
 
   return (
-    <li className="rounded-lg border border-transparent">
+    <li>
       <button
         type="button"
         aria-expanded={expanded}
@@ -73,8 +73,8 @@ export function AreaBranch({ group, shown, kind, areas, expanded, onToggle }: Ar
           if (id) move(id, { area: group.area.area });
         }}
         className={cn(
-          "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-raised/60",
-          dropping && "bg-accent/10 ring-1 ring-accent",
+          "flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm transition-colors hover:bg-raised/40",
+          dropping && "bg-accent/10 ring-1 ring-accent ring-inset",
         )}
       >
         <ChevronRight
@@ -83,12 +83,17 @@ export function AreaBranch({ group, shown, kind, areas, expanded, onToggle }: Ar
         />
         <AreaIcon area={group.area.area} className="size-4 shrink-0 text-muted" />
         <span
-          className={cn("min-w-0 flex-1 truncate", group.counts.total ? "text-ink" : "text-faint")}
+          className={cn(
+            "min-w-0 flex-1 truncate",
+            group.counts.total ? "font-medium text-ink" : "text-muted",
+          )}
         >
           {group.area.title}
         </span>
         {open ? (
-          <span className="shrink-0 rounded-full bg-raised px-2 text-xs text-ink">{open}</span>
+          <span className="shrink-0 rounded-full bg-accent/20 px-2 py-0.5 text-xs font-medium text-ink">
+            {open}
+          </span>
         ) : null}
         {group.counts.total ? (
           <span className="w-12 shrink-0 text-right text-xs text-faint tabular-nums">
@@ -97,7 +102,7 @@ export function AreaBranch({ group, shown, kind, areas, expanded, onToggle }: Ar
         ) : null}
       </button>
       {expanded ? (
-        <div className="mb-2 ml-6 border-l border-line pl-2">
+        <div className="mr-3 mb-3 ml-6 border-l border-line pl-2">
           {shown.length ? (
             <ul aria-label={group.area.title} className="flex flex-col">
               {shown.map((task, index) => (

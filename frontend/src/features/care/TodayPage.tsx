@@ -115,11 +115,11 @@ function DoseRow({ dose, day }: { readonly dose: Dose; readonly day: string }) {
       >
         <span
           className={cn(
-            "flex size-5 shrink-0 items-center justify-center rounded border",
-            dose.taken ? "border-success bg-success/20 text-success" : "border-line",
+            "flex size-5.5 shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors",
+            dose.taken ? "border-success bg-success text-canvas" : "border-faint",
           )}
         >
-          {dose.taken ? <Check className="size-3.5" /> : null}
+          {dose.taken ? <Check className="size-3.5" strokeWidth={3} /> : null}
         </span>
         <span className="w-12 font-mono text-sm text-muted">{dose.time}</span>
         <span className={cn("flex-1", dose.taken && "text-muted line-through")}>

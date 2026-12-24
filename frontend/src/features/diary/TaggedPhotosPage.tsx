@@ -1,7 +1,14 @@
 import { NotebookPen, Tags } from "lucide-react";
 import { Link, useParams } from "react-router";
 
-import { EmptyState, ImageLink, InlineNotice, PageTitle, TagRow } from "@/components/ui";
+import {
+  EmptyState,
+  ImageLink,
+  InlineNotice,
+  PageTitle,
+  TagRow,
+  LoadingNote,
+} from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { entryLink } from "@/lib/diaryEntryLink";
 import { formatShortDay } from "@/lib/dates";
@@ -32,7 +39,7 @@ export function TaggedPhotosPage() {
 function TagCloud({ selected }: { readonly selected: string | undefined }) {
   const { data: tags, isPending, isError, error } = useTags();
   if (isPending) {
-    return <p className="text-muted">Загрузка…</p>;
+    return <LoadingNote />;
   }
   if (isError) {
     return <InlineNotice>Не удалось загрузить теги: {error.message}</InlineNotice>;
@@ -69,7 +76,7 @@ function TagCloud({ selected }: { readonly selected: string | undefined }) {
 function TaggedPhotos({ tag }: { readonly tag: string }) {
   const { data: photos, isPending, isError, error } = usePhotosWithTag(tag);
   if (isPending) {
-    return <p className="text-muted">Загрузка…</p>;
+    return <LoadingNote />;
   }
   if (isError) {
     return <InlineNotice>Не удалось найти фото: {error.message}</InlineNotice>;

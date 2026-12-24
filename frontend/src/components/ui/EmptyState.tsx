@@ -15,18 +15,20 @@ interface EmptyStateProps {
 }
 
 /**
- * Пустой список внутри страницы: пунктирная рамка, значок, пояснение и кнопка.
+ * Пустой список внутри страницы: приглушённая карточка, значок, пояснение и кнопка.
  * Для пустой области на всю высоту или ошибки загрузки есть StatePanel
  */
 export function EmptyState({ icon: Icon, children, action, className }: EmptyStateProps) {
   return (
     <div
       className={cn(
-        "flex flex-col items-center gap-3 rounded-xl border border-dashed border-line px-6 py-12 text-center",
+        "flex flex-col items-center gap-4 rounded-xl border border-line/60 bg-panel/40 px-6 py-14 text-center",
         className,
       )}
     >
-      <Icon className="size-10 text-faint" />
+      <span className="inline-flex size-14 items-center justify-center rounded-2xl bg-raised/60 text-muted">
+        <Icon className="size-7" />
+      </span>
       <div className="max-w-sm text-sm text-muted">{children}</div>
       {action}
     </div>

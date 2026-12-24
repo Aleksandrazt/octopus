@@ -10,7 +10,7 @@ import { useAddTaskImages } from "./hooks";
 import { PickImages, TaskImages } from "./TaskImages";
 
 const SMALL_SELECT =
-  "h-7 max-w-36 rounded-md border border-line bg-canvas px-1.5 text-xs text-ink focus:border-accent focus:outline-none";
+  "h-7 max-w-36 rounded-md bg-raised/70 px-2 text-xs text-ink transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none";
 /** Тип данных перетаскивания: id записи */
 export const DRAG_TYPE = "application/x-octopus-task";
 

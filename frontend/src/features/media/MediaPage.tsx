@@ -56,7 +56,6 @@ export function MediaPage() {
         tabs={
           <HeaderTabs
             label="Инструменты"
-            labelFrom="md"
             tabs={TOOL_IDS.map((id) => ({
               to: `/media/${id}`,
               label: TOOLS[id].title,

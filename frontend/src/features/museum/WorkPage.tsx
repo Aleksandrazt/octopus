@@ -3,7 +3,15 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { Slot } from "@/app/Slot";
-import { Badge, Confirm, IconButton, InlineNotice, PageTitle, Select } from "@/components/ui";
+import {
+  Badge,
+  Confirm,
+  IconButton,
+  InlineNotice,
+  PageTitle,
+  Select,
+  LoadingNote,
+} from "@/components/ui";
 
 import type { Work } from "./api";
 import { useDeleteWork, useHalls, useHang, useUnhang, useWork } from "./hooks";
@@ -26,7 +34,7 @@ export function WorkPage() {
         >
           <ArrowLeft className="size-4" />К коллекции
         </Link>
-        {isPending ? <p className="text-muted">Загрузка…</p> : null}
+        {isPending ? <LoadingNote /> : null}
         {isError ? <InlineNotice>Не удалось открыть работу: {error.message}</InlineNotice> : null}
         {work ? <WorkView work={work} /> : null}
       </div>

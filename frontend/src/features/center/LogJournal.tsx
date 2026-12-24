@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { ServiceGate } from "@/api/ServiceGate";
-import { IconButton, InlineNotice } from "@/components/ui";
+import { IconButton, InlineNotice, LoadingNote } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
@@ -49,7 +49,7 @@ export function Journal({
   if (log.isError) {
     return <InlineNotice title="Журнал не загрузился">{log.error.message}</InlineNotice>;
   }
-  if (!log.data) return <p className="text-sm text-faint">Загрузка…</p>;
+  if (!log.data) return <LoadingNote />;
   if (log.data.length === 0) {
     return (
       <p className="text-sm text-faint">

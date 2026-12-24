@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { InlineNotice } from "@/components/ui/Notice";
 import { FileDropZone } from "@/components/ui/FileDropZone";
-import { cn } from "@/lib/cn";
+import { optionClassName } from "@/components/ui/styles";
 import { errorText } from "@/lib/errors";
 import { imagesOnly } from "@/lib/files";
 import { useStoredFlag } from "@/lib/useStoredFlag";
@@ -187,12 +187,7 @@ export function ScreenshotTool() {
                       role="radio"
                       aria-checked={delay === seconds}
                       onClick={() => setDelay(seconds)}
-                      className={cn(
-                        "h-7 rounded-md border border-line px-2.5 text-xs",
-                        delay === seconds
-                          ? "border-accent bg-accent/15 text-ink"
-                          : "text-muted hover:bg-raised",
-                      )}
+                      className={optionClassName(delay === seconds, "h-7 px-2.5 text-xs")}
                     >
                       {seconds ? `${seconds} с` : "сразу"}
                     </button>
@@ -228,7 +223,7 @@ export function ScreenshotTool() {
                   type="checkbox"
                   checked={watchClipboard}
                   onChange={toggleWatch}
-                  className="size-4 accent-accent"
+                  className="size-4"
                 />
                 Открывать новый снимок из буфера сам, когда возвращаюсь во вкладку
               </label>

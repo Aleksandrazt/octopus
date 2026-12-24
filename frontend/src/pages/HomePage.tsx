@@ -1,32 +1,30 @@
-import { ArrowUpRight } from "lucide-react";
 import { Link } from "react-router";
 
 import { useServicesHealth, type Availability } from "@/api/useServicesHealth";
 import { type Section, sectionHome } from "@/app/sections";
 import { sectionHealthServices, useConnectedSections } from "@/app/useConnectedSections";
-import { Badge, BrandMark, PageTitle, SectionIcon } from "@/components/ui";
+import { Badge, BrandMark, FOCUS_RING, PageTitle, SectionIcon } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { formatDay } from "@/lib/dates";
 import { ThemeDecoration } from "@/theme";
 
-/** Меню входа: выбор раздела карточками, как галерея в Notion */
+/** Меню входа: плитки разделов, как полка игр в Steam; на телефоне — сетка значков, как в iOS */
 export function HomePage() {
   const today = formatDay(new Date());
   const { availabilityOfAll, isConnected } = useServicesHealth();
   const sections = useConnectedSections();
   return (
     <div className="h-full overflow-y-auto">
-      <div className="relative h-28 overflow-hidden md:h-44 border-b border-line bg-[radial-gradient(circle_at_20%_30%,var(--color-cover-a)_0,transparent_45%),radial-gradient(circle_at_80%_20%,var(--color-cover-b)_0,transparent_40%),radial-gradient(circle_at_60%_90%,var(--color-cover-c)_0,transparent_45%)]">
+      <div className="relative h-24 overflow-hidden border-b md:h-36 border-line bg-[radial-gradient(circle_at_20%_30%,var(--color-cover-a)_0,transparent_45%),radial-gradient(circle_at_80%_20%,var(--color-cover-b)_0,transparent_40%),radial-gradient(circle_at_60%_90%,var(--color-cover-c)_0,transparent_45%)]">
         <div className="absolute inset-0 bg-[radial-gradient(#ffffff14_1px,transparent_1px)] bg-size-[18px_18px]" />
         <ThemeDecoration slot="homeCover" />
       </div>
-      <div className="mx-auto max-w-5xl px-5 pb-16 md:px-10">
+      <div className="mx-auto max-w-6xl px-4 pb-10 md:px-8">
         {/* Знак заходит на обложку, как значок страницы в Notion */}
         <BrandMark size="lg" className="relative -mt-8 block drop-shadow-xl" />
-        <p className="mt-4 text-sm text-muted">{today}</p>
+        <p className="mt-3 text-sm text-muted">{today}</p>
         <PageTitle className="mt-1 text-3xl md:text-4xl">С чего начнём?</PageTitle>
-        <p className="mt-2 text-muted">Выбери раздел. Его всегда можно сменить в боковой панели.</p>
-        <div className="mt-8 grid grid-cols-1 md:mt-10 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
           {sections.map((section) => (
             <SectionCard
               key={section.id}
@@ -46,25 +44,36 @@ interface SectionCardProps {
 }
 
 function SectionCard({ section, availability }: SectionCardProps) {
+  const Watermark = section.icon;
   return (
     <Link
       to={sectionHome(section)}
       className={cn(
-        "group relative flex flex-col gap-4 rounded-xl border border-line bg-panel p-5 transition",
-        "hover:-translate-y-0.5 hover:border-white/20 hover:bg-raised hover:shadow-xl",
+        "group relative isolate flex flex-col gap-3 overflow-hidden rounded-xl border border-line bg-panel p-4",
+        "transition duration-300 ease-spring hover:-translate-y-1 hover:border-faint/60 hover:shadow-xl active:scale-[0.98]",
+        FOCUS_RING,
         section.glow,
       )}
     >
-      <div className="flex items-start justify-between">
+      {/* Отсвет цветом раздела и крупный значок в углу разгораются под курсором */}
+      <span
+        aria-hidden
+        className={cn(
+          "absolute inset-0 -z-10 bg-linear-to-br opacity-10 transition-opacity duration-300 group-hover:opacity-25",
+          section.tone,
+        )}
+      />
+      <Watermark
+        aria-hidden
+        className="absolute -right-5 -bottom-5 -z-10 size-28 text-ink opacity-[0.05] transition duration-500 ease-spring group-hover:scale-110 group-hover:opacity-10"
+      />
+      <div className="flex items-start justify-between gap-2">
         <SectionIcon section={section} size="lg" />
-        <span className="flex items-center gap-2">
-          {availability === "offline" ? <Badge tone="danger">нет связи</Badge> : null}
-          <ArrowUpRight className="size-4 text-faint transition group-hover:text-ink" />
-        </span>
+        {availability === "offline" ? <Badge tone="danger">нет связи</Badge> : null}
       </div>
       <div>
         <h2 className="font-semibold">{section.title}</h2>
-        <p className="mt-1 text-sm text-muted">{section.description}</p>
+        <p className="mt-1 hidden text-sm text-muted sm:line-clamp-3">{section.description}</p>
       </div>
     </Link>
   );

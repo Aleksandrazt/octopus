@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { useSectionMutation } from "@/api/mutations";
 import { ServiceGate } from "@/api/ServiceGate";
 import type { SharedImage, SharedPicture } from "@/app/slotRegistry";
-import { Button, Dialog, IconButton } from "@/components/ui";
+import { Button, Dialog, IconButton, LoadingNote } from "@/components/ui";
 import { errorText } from "@/lib/errors";
 
 import { publicationsApi } from "./api";
@@ -113,7 +113,7 @@ function ChoosePublication({
           <Plus className="size-4" />
           Новая заготовка
         </Button>
-        {loading ? <p className="text-sm text-faint">Загрузка…</p> : null}
+        {loading ? <LoadingNote /> : null}
         {publications.length > 0 ? (
           <ul aria-label="Публикации" className="flex max-h-80 flex-col gap-1 overflow-y-auto">
             {publications.map((publication) => (

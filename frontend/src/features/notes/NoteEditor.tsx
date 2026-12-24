@@ -12,6 +12,7 @@ import {
   Select,
   ChoiceSelect,
   Textarea,
+  LoadingNote,
 } from "@/components/ui";
 import { useAutosave, useLeaveWarning } from "@/lib/autosave";
 import { errorText } from "@/lib/errors";
@@ -45,7 +46,7 @@ export function NoteEditor({ id, onClose }: NoteEditorProps) {
         {isError ? (
           <InlineNotice>Не удалось открыть запись: {error.message}</InlineNotice>
         ) : (
-          <p className="text-sm text-muted">Загрузка…</p>
+          <LoadingNote />
         )}
       </Dialog>
     );

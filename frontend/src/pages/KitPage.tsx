@@ -20,6 +20,7 @@ import {
   Select,
   ChoiceSelect,
   SidebarSection,
+  LoadingNote,
   Spinner,
   StatePanel,
   TONES,
@@ -214,6 +215,7 @@ function StatesDemo() {
       <div className="flex items-center gap-2 text-sm text-muted">
         <Spinner /> Spinner для загрузки
       </div>
+      <LoadingNote />
       <InlineNotice tone="info" title="Подсказка">
         InlineNotice с тоном info: чего-то не хватает, но работать можно.
       </InlineNotice>

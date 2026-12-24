@@ -1,7 +1,7 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
 
-import { Button, Dialog, SearchInput } from "@/components/ui";
+import { Button, Dialog, SearchInput, LoadingNote } from "@/components/ui";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 import type { Hall } from "./api";
@@ -93,7 +93,7 @@ export function AddWorksDialog({
           placeholder="Название, автор, место"
           aria-label="Поиск работ"
         />
-        {isPending ? <p className="text-sm text-muted">Загрузка…</p> : null}
+        {isPending ? <LoadingNote /> : null}
         {!isPending && !candidates.length ? (
           <p className="text-sm text-muted">Все подходящие работы уже в этом зале.</p>
         ) : null}

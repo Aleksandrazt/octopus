@@ -158,7 +158,7 @@ export function TemplateDialog({
           <input
             type="checkbox"
             checked={settings.showInMemories}
-            className="size-4 accent-accent"
+            className="size-4"
             onChange={(event) => changeSettings({ showInMemories: event.target.checked })}
           />
           Фото записей могут быть обложкой дня в календаре

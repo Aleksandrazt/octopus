@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronDown, MapPin, RefreshCw } from "lucide-react";
+import { CalendarCheck, CalendarDays, ChevronDown, MapPin, RefreshCw } from "lucide-react";
 import { format, isToday } from "date-fns";
 import { ru } from "date-fns/locale/ru";
 import type { ReactNode } from "react";
@@ -6,6 +6,7 @@ import { Link } from "react-router";
 
 import { IconButton } from "@/components/ui/Button";
 import { CollapseAllButton } from "@/components/ui/CollapseAllButton";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { InlineNotice } from "@/components/ui/Notice";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { cn } from "@/lib/cn";
@@ -44,9 +45,9 @@ export function DayTimeline({ plan }: { readonly plan: DayPlan }) {
         </ul>
       ) : null}
       {empty ? (
-        <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-faint">
+        <EmptyState icon={CalendarCheck}>
           На этот день пока ничего нет. Добавь дело вручную или выбери из подсказок.
-        </p>
+        </EmptyState>
       ) : null}
       {timed.length > 0 ? (
         <Section title="По времени">
@@ -198,7 +199,7 @@ function CalendarNotice({
     );
   }
   return (
-    <div className="rounded-lg border border-line bg-panel p-3 text-sm text-muted">
+    <div className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">
       <p className="font-medium text-ink">Календарь Apple не подключён</p>
       <p className="mt-1">
         Создай на appleid.apple.com пароль приложения и добавь в{" "}
@@ -238,7 +239,7 @@ function CalendarSync({ day, syncedAt }: { readonly day: string; readonly synced
 function EventRow({ event, day }: { readonly event: CalendarEvent; readonly day: string }) {
   const range = eventRange(event, day);
   return (
-    <li className="flex items-start gap-3 rounded-lg border border-info/30 bg-info/5 px-3 py-2">
+    <li className="flex items-start gap-3 rounded-xl border border-info/30 bg-info/5 px-3 py-2.5">
       <CalendarDays aria-hidden className="mt-0.5 size-4 shrink-0 text-info" />
       <div className="min-w-0 flex-1">
         <p className="text-sm">

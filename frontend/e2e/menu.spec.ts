@@ -48,4 +48,33 @@ test.describe("меню входа", () => {
     await expect(drawer).toBeHidden();
     await expect(page).toHaveURL(/\/credentials$/);
   });
+
+  test("в узком окне открытая вкладка трекера не остаётся за краем @mobile", async ({ page }) => {
+    await page.goto("/tracker/playlists");
+
+    const shelves = page.getByRole("navigation", { name: "Разделы трекера" });
+    await expect(shelves.getByRole("link", { name: "Плейлисты" })).toBeInViewport({ ratio: 1 });
+  });
+
+  test("в узком окне выбранный статус трекера виден после перезагрузки @mobile", async ({
+    page,
+  }) => {
+    await page.goto("/tracker/books?status=dropped");
+
+    const status = page.getByRole("button", { name: "Бросила", pressed: true });
+    await expect(status).toBeInViewport({ ratio: 1 });
+  });
+
+  test("в узком окне папки сворачиваются после выбора @mobile", async ({ page }) => {
+    await page.goto("/notes");
+    await page.getByRole("button", { name: "Папки и теги" }).click();
+    const folders = page.getByRole("navigation", { name: "Папки" });
+    await folders
+      .getByRole("button", { name: /Путешествия/ })
+      .first()
+      .click();
+
+    await expect(folders).toBeHidden();
+    await expect(page.getByRole("button", { name: /Папки и теги.*Путешествия/ })).toBeVisible();
+  });
 });

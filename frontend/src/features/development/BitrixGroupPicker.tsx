@@ -55,7 +55,6 @@ export function GroupPicker({ value, onChange }: GroupPickerProps) {
                   type="checkbox"
                   checked={selected.has(group.id)}
                   onChange={() => toggle(group)}
-                  className="accent-accent"
                 />
                 {group.name || `Проект ${group.id}`}
               </label>

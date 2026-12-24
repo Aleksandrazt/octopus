@@ -21,6 +21,7 @@ import {
   IconButton,
   InlineNotice,
   PageTitle,
+  LoadingNote,
 } from "@/components/ui";
 
 import type { Exhibit, Hall } from "./api";
@@ -58,7 +59,7 @@ export function HallPage() {
           <ArrowLeft className="size-4" />
           Все залы
         </Link>
-        {isPending ? <p className="text-muted">Загрузка…</p> : null}
+        {isPending ? <LoadingNote /> : null}
         {isError ? <InlineNotice>Не удалось открыть зал: {error.message}</InlineNotice> : null}
         {hall ? <HallView hall={hall} onAdd={() => setAdding(true)} /> : null}
       </div>

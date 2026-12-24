@@ -122,6 +122,25 @@ describe("трекер: правила клиента", () => {
 });
 
 describe("трекер: страница", () => {
+  it("рисует под обложкой полосу прогресса, а без общего числа обходится без неё", async () => {
+    resetTracker([
+      mockItem({
+        kind: "book",
+        title: "Дюна",
+        status: "in_progress",
+        progress: 150,
+        progress_total: 600,
+      }),
+      mockItem({ kind: "book", title: "Сборник", status: "in_progress", progress: 10 }),
+    ]);
+    renderApp("/tracker/books");
+
+    const known = await screen.findByRole("button", { name: "Открыть: Дюна" });
+    expect(known.querySelector("[style]")).toHaveStyle({ width: "25%" });
+    const unknown = screen.getByRole("button", { name: "Открыть: Сборник" });
+    expect(unknown.querySelector("[style]")).toBeNull();
+  });
+
   it("показывает фильмы с оценкой и статусом во вкладке «Кино»", async () => {
     open();
     const card = await screen.findByRole("listitem", { name: "Сталкер" });

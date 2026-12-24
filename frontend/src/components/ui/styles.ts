@@ -18,16 +18,17 @@ export const TONES = {
 export type Tone = keyof typeof TONES;
 
 const VARIANTS = {
-  primary: "bg-accent text-on-accent hover:bg-accent/85",
-  secondary: "border border-line bg-panel text-ink hover:bg-raised",
+  // Ровные заливки без рамок, как в iOS: действия различаются цветом, а не обводкой
+  primary: "bg-accent text-on-accent hover:brightness-110",
+  secondary: "bg-raised/70 text-ink hover:bg-raised",
   ghost: "text-muted hover:bg-raised hover:text-ink",
-  danger: "bg-danger-strong/90 text-white hover:bg-danger-strong",
+  danger: "bg-danger/15 text-danger hover:bg-danger/25",
 } as const;
 
 /** sm — кнопки внутри строк и карточек, md — шапки, формы и окна */
 const SIZES = {
-  sm: "h-7 gap-1 px-2 text-xs",
-  md: "h-8 gap-1.5 px-3 text-sm",
+  sm: "h-7 gap-1 rounded-md px-2.5 text-xs",
+  md: "h-9 gap-1.5 rounded-lg px-4 text-sm",
 } as const;
 
 const ICON_SIZES = {
@@ -43,7 +44,44 @@ export const FOCUS_RING =
 
 /** Всплывающее окно или меню Radix: панель с рамкой и тенью поверх страницы */
 export const POPOVER_CLASS =
-  "z-50 rounded-xl border border-line bg-panel p-1.5 text-sm shadow-2xl shadow-black/40";
+  "z-50 rounded-xl border border-line bg-panel/90 p-1.5 text-sm shadow-2xl shadow-black/50 " +
+  "backdrop-blur-xl data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in";
+
+/** Нажатие слегка сжимает элемент, как в iOS */
+const PRESS = "transition duration-150 active:scale-[0.97]";
+
+/** Дорожка переключателя: общая подложка вкладок и вариантов */
+export const TAB_TRACK_CLASS =
+  "scroll-strip flex max-w-full shrink-0 items-center gap-0.5 rounded-lg bg-raised/40 p-0.5";
+
+/** Строка фильтров, которую листают вбок; поля дают место рамке фокуса, иначе её срезает прокрутка */
+export const CHIP_STRIP_CLASS = "scroll-strip -m-1 flex items-center gap-1.5 p-1";
+
+/** Вкладка на дорожке: выбранная приподнята, остальные приглушены */
+export function tabClassName(active: boolean, className?: string) {
+  return cn(
+    "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-3 text-sm whitespace-nowrap transition-colors",
+    FOCUS_RING,
+    "focus-visible:ring-inset",
+    active
+      ? "bg-raised font-medium text-ink shadow-sm shadow-black/30"
+      : "text-muted hover:text-ink",
+    className,
+  );
+}
+
+/** Кнопка-вариант в форме: приоритет, пропорции, оценка; выбранная подкрашена, без обводки */
+export function optionClassName(active: boolean, className?: string) {
+  return cn(
+    "inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-sm",
+    PRESS,
+    FOCUS_RING,
+    active
+      ? "bg-accent/25 font-medium text-ink"
+      : "bg-raised/70 text-muted hover:bg-raised hover:text-ink",
+    className,
+  );
+}
 
 /** Квадратная кнопка со значком, которая открывает всплывающее окно: подсвечена, пока оно открыто */
 export const POPOVER_TRIGGER_CLASS = "data-[state=open]:bg-raised data-[state=open]:text-ink";
@@ -60,7 +98,8 @@ interface ButtonLook {
  */
 export function buttonClassName({ variant = "secondary", size = "md", className }: ButtonLook) {
   return cn(
-    "inline-flex items-center rounded-md font-medium transition-colors",
+    "inline-flex items-center justify-center font-medium whitespace-nowrap",
+    PRESS,
     "disabled:pointer-events-none disabled:opacity-50",
     FOCUS_RING,
     SIZES[size],
@@ -72,8 +111,9 @@ export function buttonClassName({ variant = "secondary", size = "md", className 
 /** Классы квадратной кнопки со значком, в том числе для ссылок «назад» */
 export function iconButtonClassName({ variant = "ghost", size = "md", className }: ButtonLook) {
   return cn(
-    "inline-flex shrink-0 items-center justify-center rounded-md transition-colors",
-    "disabled:opacity-50",
+    "inline-flex shrink-0 items-center justify-center rounded-md",
+    PRESS,
+    "disabled:pointer-events-none disabled:opacity-50",
     FOCUS_RING,
     ICON_SIZES[size],
     VARIANTS[variant],

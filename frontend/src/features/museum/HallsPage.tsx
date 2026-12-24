@@ -9,6 +9,7 @@ import {
   EmptyState,
   IconButton,
   InlineNotice,
+  LoadingNote,
 } from "@/components/ui";
 
 import type { HallSummary } from "./api";
@@ -35,7 +36,7 @@ export function HallsPage() {
       }
     >
       <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 md:px-8">
-        {isPending ? <p className="text-muted">Загрузка…</p> : null}
+        {isPending ? <LoadingNote /> : null}
         {isError ? <InlineNotice>Не удалось загрузить залы: {error.message}</InlineNotice> : null}
         {halls?.length === 0 ? (
           <EmptyState

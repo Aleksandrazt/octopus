@@ -233,7 +233,7 @@ export function RecorderTool() {
               type="checkbox"
               checked={settings.countdown}
               onChange={(event) => update({ countdown: event.target.checked })}
-              className="size-4 accent-accent"
+              className="size-4"
             />
             <Timer className="size-4" />
             Отсчёт 3 секунды

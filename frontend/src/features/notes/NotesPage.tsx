@@ -11,12 +11,14 @@ import {
   NoResults,
   SearchInput,
   SectionHeader,
+  LoadingNote,
+  SideFilters,
 } from "@/components/ui";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 import { NOTE_KINDS, type Note, type NoteFilter, type NoteKind } from "./api";
 import { FolderNav } from "./FolderNav";
-import { useNoteList } from "./hooks";
+import { useNoteList, usePlaceTitle } from "./hooks";
 import { NoteCard } from "./NoteCard";
 import { NoteEditor } from "./NoteEditor";
 import { KIND_VIEWS } from "./options";
@@ -35,6 +37,7 @@ export function NotesPage() {
   const debouncedSearch = useDebouncedValue(search.trim(), SEARCH_DELAY_MS);
   const filter: NoteFilter = { ...params, search: debouncedSearch || undefined };
   const kinds = params.kinds ?? [];
+  const placeTitle = usePlaceTitle(params.place);
 
   const toggleKind = (kind: NoteKind) => {
     const next = kinds.includes(kind) ? kinds.filter((item) => item !== kind) : [...kinds, kind];
@@ -49,12 +52,19 @@ export function NotesPage() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:grid-cols-[13rem_1fr] md:px-8">
           <aside className="md:sticky md:top-0 md:self-start">
-            <FolderNav
-              place={filter.place}
-              tag={filter.tag}
-              onPlace={(place) => update({ place: placeParam(place) })}
-              onTag={showTag}
-            />
+            <SideFilters
+              label="Папки и теги"
+              sideFrom="md"
+              choice={`${placeParam(params.place)}#${params.tag ?? ""}`}
+              chosen={placeTitle}
+            >
+              <FolderNav
+                place={filter.place}
+                tag={filter.tag}
+                onPlace={(place) => update({ place: placeParam(place) })}
+                onTag={showTag}
+              />
+            </SideFilters>
           </aside>
           <div className="flex min-w-0 flex-col gap-4">
             <QuickCapture place={filter.place} />
@@ -148,7 +158,7 @@ function NoteList({ filter, onOpen, onTag, onReset }: NoteListProps) {
     useNoteList(filter);
 
   if (isPending) {
-    return <p className="text-muted">Загрузка…</p>;
+    return <LoadingNote />;
   }
   if (isError) {
     return <InlineNotice>Не удалось загрузить заметки: {error.message}</InlineNotice>;

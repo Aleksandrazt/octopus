@@ -3,7 +3,13 @@ import { type Query, useQuery } from "@tanstack/react-query";
 import { several, useSectionMutation } from "@/api/mutations";
 import { useCursorList } from "@/api/useCursorList";
 
-import { notesApi, type NoteChanges, type NoteFilter, type StepChanges } from "./api";
+import {
+  notesApi,
+  type NoteChanges,
+  type NoteFilter,
+  type NotePlace,
+  type StepChanges,
+} from "./api";
 
 const noteKeys = {
   all: ["notes"] as const,
@@ -153,4 +159,13 @@ export function useDeleteFolder() {
     invalidate: NOTES_CHANGED,
     success: "Папка удалена, её записи во «Входящих»",
   });
+}
+
+/** Название места для подписи: у «Всех записей» его нет, отбор не выбран */
+export function usePlaceTitle(place: NotePlace): string | undefined {
+  const folders = useFolders().data ?? [];
+  if (typeof place === "string") {
+    return place === "inbox" ? "Входящие" : undefined;
+  }
+  return folders.find((folder) => folder.id === place.folderId)?.name;
 }

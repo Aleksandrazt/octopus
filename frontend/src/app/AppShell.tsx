@@ -1,29 +1,32 @@
-import { Menu } from "lucide-react";
+import { House, Menu, type LucideIcon } from "lucide-react";
 import { Dialog, VisuallyHidden } from "radix-ui";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 
 import { ServicesStatus } from "@/components/layout/ServicesStatus";
 import { ThemePicker } from "@/components/layout/ThemePicker";
-import { BrandMark, IconButton, SectionIcon } from "@/components/ui";
+import { BrandMark, FOCUS_RING, SectionIcon } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { PHONE_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { ThemeDecoration } from "@/theme";
 
-import { type Section, sectionHome } from "./sections";
+import { type Section, sectionHome, SECTIONS } from "./sections";
 import { useConnectedSections } from "./useConnectedSections";
 
+/** Разделы на каждый день: на телефоне они под большим пальцем, остальные — в меню */
+const PHONE_SECTIONS: ReadonlyArray<Section> = [SECTIONS.planner, SECTIONS.diary, SECTIONS.tracker];
+
 /**
- * Боковая панель в духе Notion и область содержимого раздела.
- * На узком экране панель уезжает в выдвижное меню, чтобы содержимому хватало ширины.
+ * Боковая панель и область содержимого раздела. На телефоне вместо панели — нижняя
+ * строка вкладок, как в iOS, и выдвижное меню со всеми разделами
  */
 export function AppShell() {
   return (
-    <div className="flex h-full flex-col md:flex-row">
+    <div className="flex h-dvh flex-col md:flex-row">
       {/* Панель прокручивается сама: раскрытое состояние сервисов не растягивает страницу */}
       <aside className="hidden w-60 shrink-0 overflow-y-auto border-r border-line bg-sidebar md:flex">
         <SidebarContent />
       </aside>
-      <MobileTopBar />
       {/*
         relative делает main опорным блоком для абсолютных элементов разделов, например
         скрытых подписей sr-only: иначе они крепятся к body и дают странице вторую прокрутку
@@ -31,25 +34,70 @@ export function AppShell() {
       <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
         <Outlet />
       </main>
+      <PhoneTabBar />
     </div>
   );
 }
 
-function MobileTopBar() {
+/** Вид вкладки нижней строки: значок над подписью, выбранная — цветом акцента */
+function phoneTabClassName(active: boolean) {
+  return cn(
+    "flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium transition active:scale-95",
+    FOCUS_RING,
+    active ? "text-accent" : "text-muted",
+  );
+}
+
+function PhoneTab({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <>
+      <Icon aria-hidden className="size-5.5" />
+      <span className="max-w-full truncate">{children}</span>
+    </>
+  );
+}
+
+/** Ссылки нижней строки: главная и ежедневные разделы из подключённых */
+function PhoneLinks() {
+  const { pathname } = useLocation();
+  const connected = useConnectedSections();
+  const home = pathname === "/";
+  return (
+    <>
+      <Link to="/" aria-current={home ? "page" : undefined} className={phoneTabClassName(home)}>
+        <PhoneTab icon={House}>Главная</PhoneTab>
+      </Link>
+      {PHONE_SECTIONS.filter((section) => connected.includes(section)).map((section) => {
+        const active = isSectionActive(section, pathname);
+        return (
+          <Link
+            key={section.id}
+            to={sectionHome(section)}
+            aria-current={active ? "page" : undefined}
+            className={phoneTabClassName(active)}
+          >
+            <PhoneTab icon={section.icon}>{section.title}</PhoneTab>
+          </Link>
+        );
+      })}
+    </>
+  );
+}
+
+function PhoneTabBar() {
   const [open, setOpen] = useState(false);
+  const isPhone = useMediaQuery(PHONE_QUERY);
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
-      <header className="flex h-12 shrink-0 items-center gap-1 border-b border-line bg-sidebar px-2 md:hidden">
-        <Dialog.Trigger asChild>
-          <IconButton label="Открыть меню">
-            <Menu className="size-5" />
-          </IconButton>
+      <div className="flex shrink-0 gap-1 border-t border-line bg-sidebar px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden">
+        {isPhone ? <PhoneLinks /> : null}
+        <Dialog.Trigger aria-label="Открыть меню" className={phoneTabClassName(open)}>
+          <PhoneTab icon={Menu}>Меню</PhoneTab>
         </Dialog.Trigger>
-        <Logo />
-      </header>
+      </div>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60 md:hidden" />
-        <Dialog.Content className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] overflow-y-auto border-r border-line bg-sidebar shadow-2xl md:hidden">
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm data-[state=closed]:animate-overlay-out data-[state=open]:animate-overlay-in md:hidden" />
+        <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-line bg-sidebar pb-[env(safe-area-inset-bottom)] shadow-2xl data-[state=closed]:animate-sheet-out data-[state=open]:animate-sheet-in md:hidden">
           <VisuallyHidden.Root>
             <Dialog.Title>Разделы</Dialog.Title>
             <Dialog.Description>Выбор раздела и состояние связи с Gateway</Dialog.Description>
@@ -71,7 +119,7 @@ function SidebarContent({ onNavigate }: { readonly onNavigate?: () => void }) {
       <div className="mb-4">
         <Logo onClick={onNavigate} />
       </div>
-      <p className="px-2 pb-1 text-xs font-medium text-faint">Разделы</p>
+      <p className="px-2 pb-1.5 text-xs font-medium text-faint">Разделы</p>
       <nav className="flex flex-col gap-0.5">
         {sections.map((section) => {
           const active = isSectionActive(section, pathname);
@@ -82,8 +130,9 @@ function SidebarContent({ onNavigate }: { readonly onNavigate?: () => void }) {
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-muted hover:bg-raised hover:text-ink",
-                active && "bg-raised text-ink",
+                "flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-muted transition hover:bg-raised/60 hover:text-ink active:scale-[0.98]",
+                FOCUS_RING,
+                active && "bg-raised font-medium text-ink hover:bg-raised",
               )}
             >
               <SectionIcon section={section} />
@@ -92,7 +141,7 @@ function SidebarContent({ onNavigate }: { readonly onNavigate?: () => void }) {
           );
         })}
       </nav>
-      <div className="mt-auto flex items-center gap-1 border-t border-line pt-2">
+      <div className="mt-auto flex items-center gap-1 pt-3">
         <ServicesStatus />
         <ThemePicker />
       </div>
@@ -105,7 +154,10 @@ function Logo({ onClick }: { readonly onClick?: () => void }) {
     <NavLink
       to="/"
       onClick={onClick}
-      className="flex items-center gap-2 rounded-md px-2 py-1.5 font-semibold hover:bg-raised"
+      className={cn(
+        "flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-base font-semibold hover:bg-raised/60",
+        FOCUS_RING,
+      )}
     >
       <BrandMark />
       Осьминог

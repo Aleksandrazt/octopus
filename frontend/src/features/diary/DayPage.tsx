@@ -13,7 +13,14 @@ import {
   parseIsoDate,
 } from "@/lib/dates";
 import { ENTRY_PARAM, PHOTO_PARAM } from "@/lib/diaryEntryLink";
-import { ActionButton, Button, EmptyState, InlineNotice, PageTitle } from "@/components/ui";
+import {
+  ActionButton,
+  Button,
+  EmptyState,
+  InlineNotice,
+  PageTitle,
+  LoadingNote,
+} from "@/components/ui";
 
 import type { Entry } from "./api";
 import { DayCoverPicker } from "./DayCoverPicker";
@@ -123,7 +130,7 @@ function Day({ date }: { readonly date: Date }) {
             ) : null}
           </span>
         </header>
-        {isPending ? <p className="text-muted">Загрузка…</p> : null}
+        {isPending ? <LoadingNote /> : null}
         {isError ? <InlineNotice>Не удалось загрузить день: {error.message}</InlineNotice> : null}
         {entries?.length === 0 && future ? (
           <EmptyState icon={NotebookPen}>{FUTURE_DAY}</EmptyState>

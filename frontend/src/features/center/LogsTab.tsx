@@ -205,9 +205,9 @@ function SnapshotDetails({ state }: { readonly state: ServiceState | undefined }
   return (
     <dl className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2">
       {facts.map(([label, value]) => (
-        <div key={label} className="rounded-md bg-raised/50 px-2.5 py-1.5">
+        <div key={label} className="rounded-lg bg-panel px-3 py-2">
           <dt className="truncate text-xs text-faint">{label}</dt>
-          <dd className="text-sm text-ink tabular-nums">{value}</dd>
+          <dd className="font-semibold text-ink tabular-nums">{value}</dd>
         </div>
       ))}
     </dl>

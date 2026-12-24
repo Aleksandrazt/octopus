@@ -12,6 +12,9 @@ import {
   SectionHeader,
   Segmented,
   TagRow,
+  LoadingNote,
+  TAB_TRACK_CLASS,
+  tabClassName,
 } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 import { WritingTabs } from "@/components/layout/WritingTabs";
@@ -111,17 +114,14 @@ export function PublicationsPage() {
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6 md:px-8">
-          <nav aria-label="Вид" className="flex flex-wrap gap-1 border-b border-line pb-2">
+          <nav aria-label="Вид" className={cn(TAB_TRACK_CLASS, "self-start")}>
             {PUBLICATION_KINDS.map((key) => (
               <button
                 key={key}
                 type="button"
                 aria-pressed={kind === key}
                 onClick={() => choose({ kind: key })}
-                className={cn(
-                  "inline-flex h-8 items-center rounded-md px-3 text-sm text-muted hover:bg-raised hover:text-ink",
-                  kind === key && "bg-raised font-medium text-ink",
-                )}
+                className={tabClassName(kind === key)}
               >
                 {KIND_LABELS[key]}
               </button>
@@ -217,7 +217,7 @@ function PublicationList({
   const filtered = Boolean(filter.source || filter.tag);
 
   if (isPending) {
-    return <p className="text-muted">Загрузка…</p>;
+    return <LoadingNote />;
   }
   if (isError) {
     return <InlineNotice>Не удалось загрузить публикации: {error.message}</InlineNotice>;
@@ -305,7 +305,7 @@ function PublicationRow({
   return (
     <li
       aria-label={title}
-      className="group flex gap-3 rounded-xl border border-line bg-panel p-3 hover:border-section-notes/50"
+      className="group flex flex-wrap gap-3 rounded-xl border border-line bg-panel p-3 sm:flex-nowrap shadow-sm shadow-black/20 transition-colors hover:border-section-notes/50"
     >
       <button
         type="button"
@@ -330,7 +330,7 @@ function PublicationRow({
             <span className="truncate text-sm font-medium">{title}</span>
             <span
               className={cn(
-                "shrink-0 rounded px-1.5 py-0.5 text-[11px]",
+                "shrink-0 rounded-full px-2 py-0.5 text-[11px]",
                 STATUS_TONES[publication.status],
               )}
             >
@@ -343,7 +343,8 @@ function PublicationRow({
           </span>
         </span>
       </button>
-      <div className="flex shrink-0 flex-col items-end gap-1 self-start">
+      {/* На телефоне источник и теги уходят под текст, чтобы название не сжималось */}
+      <div className="order-last flex w-full items-center justify-between gap-1 empty:hidden sm:order-none sm:w-auto sm:shrink-0 sm:flex-col sm:items-end sm:justify-start sm:self-start">
         {source.href ? (
           <Link
             to={source.href}
@@ -355,7 +356,10 @@ function PublicationRow({
           </Link>
         ) : null}
         {publication.tags.length ? (
-          <ul aria-label={`Теги: ${title}`} className="flex max-w-48 flex-wrap justify-end gap-1">
+          <ul
+            aria-label={`Теги: ${title}`}
+            className="flex flex-wrap gap-1 sm:max-w-48 sm:justify-end"
+          >
             {publication.tags.map((name) => (
               <li key={name}>
                 <button
