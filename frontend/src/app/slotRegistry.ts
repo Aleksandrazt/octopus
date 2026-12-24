@@ -53,6 +53,8 @@ export interface SlotContracts {
   readonly museumWorkActions: { readonly picture: SharedPicture };
   /** Вкладка «Перенос данных» командного центра */
   readonly centerTransfer: NoSlotProps;
+  /** Плашки в шапке командного центра */
+  readonly centerHeader: NoSlotProps;
   /** Панель над журналом выбранного сервиса в командном центре */
   readonly centerServiceLog: { readonly service: string };
 }
@@ -80,6 +82,7 @@ function emptyFills(): SlotFills {
     trackerItemActions: [],
     museumWorkActions: [],
     centerTransfer: [],
+    centerHeader: [],
     centerServiceLog: [],
   };
 }

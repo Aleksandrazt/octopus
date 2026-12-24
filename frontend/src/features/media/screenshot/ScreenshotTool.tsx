@@ -1,6 +1,6 @@
 import { AppWindow, ClipboardPaste, Monitor, SquareDashedMousePointer } from "lucide-react";
-import { useState } from "react";
-import { useNavigate } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -9,6 +9,7 @@ import { FileDropZone } from "@/components/ui/FileDropZone";
 import { optionClassName } from "@/components/ui/styles";
 import { errorText } from "@/lib/errors";
 import { imagesOnly } from "@/lib/files";
+import { isScreenshotRequest } from "@/lib/screenshotRequest";
 import { useStoredFlag } from "@/lib/useStoredFlag";
 
 import { readClipboardImage, useClipboardWatch } from "../clipboardWatch";
@@ -35,16 +36,18 @@ type Stage =
   | { readonly kind: "select"; readonly frame: HTMLCanvasElement }
   | { readonly kind: "edit"; readonly picture: Picture };
 
+const REGION_MODE: CaptureMode = {
+  id: "region",
+  title: "Область",
+  hint: "Выбери экран, затем протяни рамку",
+  icon: SquareDashedMousePointer,
+  surface: "monitor",
+  selectRegion: true,
+  needsDelay: true,
+};
+
 const CAPTURE_MODES: ReadonlyArray<CaptureMode> = [
-  {
-    id: "region",
-    title: "Область",
-    hint: "Выбери экран, затем протяни рамку",
-    icon: SquareDashedMousePointer,
-    surface: "monitor",
-    selectRegion: true,
-    needsDelay: true,
-  },
+  REGION_MODE,
   {
     id: "window",
     title: "Окно",
@@ -78,6 +81,27 @@ function announceReady() {
   const original = document.title;
   document.title = READY_TITLE;
   window.addEventListener("focus", () => (document.title = original), { once: true });
+}
+
+/** Съёмка по Alt+S: просьба приходит в состоянии перехода и выполняется один раз */
+function useCaptureRequest(onRequest: () => void) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const handled = useRef<string | null>(null);
+  const latest = useRef(onRequest);
+  useEffect(() => {
+    latest.current = onRequest;
+  });
+
+  useEffect(() => {
+    if (!isScreenshotRequest(location.state) || handled.current === location.key) {
+      return;
+    }
+    handled.current = location.key;
+    // Без очистки обновление страницы снова открыло бы окно выбора экрана
+    void navigate(location.pathname, { replace: true, state: null });
+    latest.current();
+  }, [location, navigate]);
 }
 
 /** Скриншоты: снять экран, окно или область, вставить из буфера и добавить пометки */
@@ -117,6 +141,14 @@ export function ScreenshotTool() {
       }
     }
   };
+
+  useCaptureRequest(() => {
+    if (editing) {
+      toast.info("Сначала закрой текущий снимок: пометки на нём пропали бы");
+    } else if (stage.kind === "start" && isCaptureSupported()) {
+      void capture(REGION_MODE);
+    }
+  });
 
   const pasteFromClipboard = async () => {
     const image = await readClipboardImage();
@@ -164,6 +196,9 @@ export function ScreenshotTool() {
           <p className="mt-1 text-sm text-muted">
             После снимка откроется редактор: стрелки, рамки, подписи, шаги, маркер и скрытие
             личного. Готовое — Ctrl+C в буфер или Ctrl+S в папку.
+          </p>
+          <p className="mt-2 text-sm text-muted">
+            <Kbd>Alt</Kbd> <Kbd>S</Kbd> в любом разделе «Осьминога» сразу начинает снимок области.
           </p>
           {isCaptureSupported() ? (
             <>

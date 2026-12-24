@@ -6,9 +6,11 @@
                             копий и всего, что указано в .gitignore
     data/<архив>.cexp       необязательно: зашифрованный архив данных экспортера
     install-octopus.ps1,
-    OctopusBlocks.psm1,
-    blocks.json             установщик и каталог блоков той же версии, что и код
-    install.cmd             запуск установщика двойным щелчком
+    uninstall-octopus.ps1,
+    setup-octopus.*,
+    Octopus*.psm1,
+    blocks.json             установщик с окном и каталог блоков той же версии, что и код
+    install.cmd             открывает окно установки, а с ключами ставит в консоли
     checksums.sha256        SHA-256 всех файлов в формате sha256sum
 """
 
@@ -32,13 +34,30 @@ LAUNCHER_FILE: Final = "install.cmd"
 # Файлы установщика берутся из app.zip, поэтому всегда совпадают по версии с кодом
 INSTALLER_SOURCES: Final = (
     "scripts/windows/install-octopus.ps1",
+    "scripts/windows/uninstall-octopus.ps1",
+    "scripts/windows/setup-octopus.ps1",
+    "scripts/windows/setup-octopus.xaml",
+    "scripts/windows/octopus.ico",
+    "scripts/windows/OctopusSetup.psm1",
+    "scripts/windows/OctopusDocker.psm1",
     "scripts/windows/OctopusBlocks.psm1",
     "scripts/windows/blocks.json",
 )
+# Без распаковки Проводник запускает install.cmd из временной папки, где остальных файлов нет
 LAUNCHER: Final = (
     "@echo off\r\n"
     "chcp 65001 >nul\r\n"
+    'if not exist "%~dp0setup-octopus.ps1" goto unpack\r\n'
+    'if not "%~1"=="" goto console\r\n'
+    'start "" powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden '
+    '-File "%~dp0setup-octopus.ps1"\r\n'
+    "exit /b\r\n"
+    ":console\r\n"
     'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-octopus.ps1" %*\r\n'
+    "pause\r\n"
+    "exit /b\r\n"
+    ":unpack\r\n"
+    "echo Сначала распакуй весь zip в обычную папку, затем запусти install.cmd из неё\r\n"
     "pause\r\n"
 )
 HASH_CHUNK: Final = 2**20
@@ -226,7 +245,7 @@ class InstallerBuilder:
                     ) from None
                 members[target.name] = target
         launcher = work / LAUNCHER_FILE
-        launcher.write_bytes(LAUNCHER.encode("ascii"))
+        launcher.write_bytes(LAUNCHER.encode("utf-8"))
         members[LAUNCHER_FILE] = launcher
         if data_archive is not None:
             members[f"{DATA_DIR}/{data_archive.name}"] = data_archive

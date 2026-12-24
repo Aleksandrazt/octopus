@@ -14,7 +14,11 @@
          .env (OCTOPUS_BLOCKS). Блоки, без которых выбранные не работают, добавляются сами.
       5. Собирает и запускает стенд. Пароли и ключи создаёт secrets-init при первом запуске.
       6. Импортирует данные из архива экспорта без дублей, если он есть.
-      7. Создаёт ярлык на рабочем столе и автозапуск.
+      7. Создаёт ярлыки на рабочем столе и в меню «Пуск» и автозапуск.
+
+    То же самое в окне делает setup-octopus.ps1: он собирает ответы и запускает этот скрипт.
+    Если «Осьминог» уже стоит в другой папке, установка не начинается: у двух копий были бы
+    общие данные в Docker.
 
     Права администратора нужны только для установки Docker Desktop.
 
@@ -37,14 +41,27 @@
 .PARAMETER NoShortcuts
     Не создавать ярлыки.
 
+.PARAMETER NoDesktop
+    Без ярлыка на рабочем столе.
+
+.PARAMETER NoStartMenu
+    Без ярлыков в меню «Пуск».
+
 .PARAMETER NoAutostart
-    Создать только ярлык на рабочем столе, без автозапуска.
+    Без автозапуска.
 
 .PARAMETER InstallDocker
-    Ставить Docker Desktop через winget без вопроса.
+    Ставить Docker Desktop через winget без вопроса. Ключ означает и согласие с условиями
+    winget и лицензией Docker Desktop.
 
 .PARAMETER Yes
     Не задавать вопросов: нужны -Blocks, а для импорта — EXPORT_PASSPHRASE в окружении.
+
+.PARAMETER ForWindow
+    Вывод в UTF-8 для окна установщика.
+
+.NOTES
+    Код завершения 3010 — установлен Docker Desktop, нужна перезагрузка и повторный запуск.
 #>
 [CmdletBinding()]
 param(
@@ -54,12 +71,27 @@ param(
     [switch]$SkipData,
     [string]$CodeRoot,
     [switch]$NoShortcuts,
+    [switch]$NoDesktop,
+    [switch]$NoStartMenu,
     [switch]$NoAutostart,
     [switch]$InstallDocker,
-    [switch]$Yes
+    [switch]$Yes,
+    [switch]$ForWindow
 )
 
 $ErrorActionPreference = 'Stop'
+trap {
+    # Окну нужна одна понятная строка, а не дамп ошибки PowerShell
+    if (-not $ForWindow) { break }
+    Write-Host "Ошибка: $($_.Exception.Message)"
+    exit 1
+}
+if ($ForWindow) {
+    [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+}
+# OctopusSetup сам подключает OctopusBlocks, поэтому идёт первым
+Import-Module (Join-Path $PSScriptRoot 'OctopusSetup.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'OctopusDocker.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'OctopusBlocks.psm1') -Force
 
 $ChecksumsFile = Join-Path $PSScriptRoot 'checksums.sha256'
@@ -67,9 +99,9 @@ $AppArchive = Join-Path $PSScriptRoot 'app.zip'
 $RepoCandidate = Join-Path $PSScriptRoot '..\..'
 $DefaultInstallDir = Join-Path $env:USERPROFILE 'octopus'
 $ComposeFile = 'docker-compose.yaml'
-$DockerDesktopExe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
 $DockerPackageId = 'Docker.DockerDesktop'
 $MinPowerShell = [version]'5.1'
+$RebootRequiredCode = 3010
 
 function Write-Step {
     <#
@@ -139,7 +171,7 @@ function Test-PackageIntegrity {
             $bad += $relative
         }
     }
-    $required = @('app.zip', 'install-octopus.ps1', 'OctopusBlocks.psm1', 'blocks.json')
+    $required = @('app.zip', 'install-octopus.ps1', 'uninstall-octopus.ps1', 'OctopusBlocks.psm1', 'OctopusDocker.psm1', 'OctopusSetup.psm1', 'blocks.json')
     $bad += @($required | Where-Object { $listed -notcontains $_ })
     if ($bad.Count -gt 0) {
         throw "Файлы установщика повреждены при переносе или не перечислены в checksums.sha256: $($bad -join ', '). Скачай установщик заново"
@@ -147,24 +179,12 @@ function Test-PackageIntegrity {
     Write-Host 'Файлы установщика целы'
 }
 
-function Test-DockerCli {
-    <#
-    .SYNOPSIS
-        Есть ли команда docker с подкомандой compose
-    #>
-    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-        return $false
-    }
-    & cmd.exe /d /c 'docker compose version >nul 2>&1'
-    return $LASTEXITCODE -eq 0
-}
-
 function Install-DockerDesktop {
     <#
     .SYNOPSIS
         Ставит Docker Desktop через winget с согласия пользователя
     #>
-    if ((Test-DockerCli) -or (Test-Path -LiteralPath $DockerDesktopExe)) {
+    if (Test-OctopusDockerInstalled) {
         Write-Host 'Docker Desktop установлен'
         return
     }
@@ -174,12 +194,16 @@ function Install-DockerDesktop {
     if (-not ($InstallDocker -or (Confirm-Action 'Docker Desktop не найден. Установить его через winget? Понадобятся права администратора'))) {
         throw 'Без Docker Desktop стенд не запустить'
     }
-    & winget install --exact --id $DockerPackageId
+    $wingetArgs = @('install', '--exact', '--id', $DockerPackageId)
+    if ($InstallDocker) {
+        $wingetArgs += '--accept-package-agreements', '--accept-source-agreements'
+    }
+    & winget @wingetArgs
     if ($LASTEXITCODE -ne 0) {
         throw "winget не установил Docker Desktop (код $LASTEXITCODE)"
     }
     Write-Host 'Docker Desktop установлен. Перезагрузи компьютер, запусти Docker Desktop, прими его условия и запусти установщик снова.' -ForegroundColor Yellow
-    exit 0
+    exit $RebootRequiredCode
 }
 
 function Resolve-InstallDir {
@@ -196,7 +220,19 @@ function Resolve-InstallDir {
         return $repo
     }
     $target = if ($InstallDir) { $InstallDir } else { $DefaultInstallDir }
-    return [System.IO.Path]::GetFullPath($target)
+    return Resolve-OctopusInstallTarget -Path $target
+}
+
+function Assert-SingleInstallation {
+    <#
+    .SYNOPSIS
+        Не даёт поставить вторую копию: у обеих были бы одни и те же тома Docker
+    #>
+    param([Parameter(Mandatory)][string]$Target)
+    $existing = Find-OctopusInstallation
+    if ($existing -and $existing -ne $Target) {
+        throw "«Осьминог» уже установлен в $existing. Обнови его там или сначала удали: uninstall-octopus.ps1 -InstallDir `"$existing`""
+    }
 }
 
 function Expand-Application {
@@ -205,18 +241,17 @@ function Expand-Application {
         Распаковывает код в папку установки, не трогая .env и данные
 
     .DESCRIPTION
-        В непустую папку без «Осьминога» код не распаковывается, чтобы не смешать его с
-        чужими файлами. Файлы, удалённые из кода в новой версии, при обновлении
+        Папку выбирает Resolve-OctopusInstallTarget: в занятую чужими файлами код не
+        попадает. Файлы, удалённые из кода в новой версии, при обновлении
         остаются на месте: они не мешают работе.
     #>
     param([Parameter(Mandatory)][string]$Target)
     if (-not (Test-Path -LiteralPath $AppArchive)) {
         return
     }
-    $existing = Test-Path -LiteralPath (Join-Path $Target $ComposeFile)
-    $occupied = (Test-Path -LiteralPath $Target) -and @(Get-ChildItem -LiteralPath $Target -Force).Count -gt 0
-    if ($occupied -and -not $existing) {
-        throw "Папка $Target не пуста и не похожа на установку «Осьминога». Укажи другую через -InstallDir"
+    $existing = Test-OctopusFolder -Path $Target
+    if ($existing -and (Test-OctopusClone -Path $Target)) {
+        throw "В $Target лежит клон репозитория. Обновляй его через git, а не установщиком"
     }
     if ($existing -and -not (Confirm-Action "В $Target уже установлен «Осьминог». Обновить код? .env и данные сохранятся")) {
         throw 'Установка отменена'
@@ -382,7 +417,9 @@ Write-Step 'Docker Desktop'
 Install-DockerDesktop
 Write-Step 'Код'
 $root = Resolve-InstallDir
+Assert-SingleInstallation -Target $root
 Expand-Application -Target $root
+Register-OctopusInstallation -Root $root
 $catalog = Get-OctopusBlockCatalog
 Write-Step 'Блоки'
 $selected = Select-Blocks -Root $root -Catalog $catalog
@@ -400,8 +437,7 @@ if ($archive) {
 }
 if (-not $NoShortcuts) {
     Write-Step 'Ярлыки'
-    $shortcutArgs = @{}
-    if ($NoAutostart) { $shortcutArgs.NoAutostart = $true }
+    $shortcutArgs = @{ NoDesktop = $NoDesktop; NoStartMenu = $NoStartMenu; NoAutostart = $NoAutostart }
     & (Join-Path $root 'scripts\windows\install-shortcuts.ps1') @shortcutArgs
 }
 Write-Step 'Готово'

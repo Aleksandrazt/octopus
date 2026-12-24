@@ -6,6 +6,7 @@ import { Button, Field, InlineNotice, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { telegramApi, type BotStatus } from "./api";
+import { botState, type BotState } from "./botState";
 import { useLiveBotStatus, useSendToTelegram } from "./hooks";
 
 const dateTimeFormat = new Intl.DateTimeFormat("ru-RU", {
@@ -35,21 +36,11 @@ export function BotPanel() {
   );
 }
 
-/** Состояние бота для карточки: работает, настроен, но без связи, или не настроен */
-type BotState = "working" | "broken" | "unconfigured";
-
 const BOT_STATES: Record<BotState, { readonly label: string; readonly dot: string }> = {
   working: { label: "Работает", dot: "bg-success" },
   broken: { label: "Сбой связи", dot: "bg-danger" },
   unconfigured: { label: "Не настроен", dot: "bg-warning" },
 };
-
-function botState(status: BotStatus): BotState {
-  if (!status.configured) {
-    return "unconfigured";
-  }
-  return status.error === null ? "working" : "broken";
-}
 
 function StatusCard({ status }: { readonly status: BotStatus }) {
   const state = botState(status);

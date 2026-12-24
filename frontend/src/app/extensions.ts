@@ -60,6 +60,12 @@ registerSlotFill(
   "telegram",
 );
 
+// Плашка бота видна и без сервиса telegram: тогда она говорит, что бот выключен
+registerSlotFill(
+  "centerHeader",
+  lazy(async () => ({ default: (await import("@/features/telegram/BotBadge")).BotBadge })),
+);
+
 // Перенос данных: вкладка командного центра
 registerSlotFill(
   "centerTransfer",

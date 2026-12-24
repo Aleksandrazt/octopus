@@ -1,3 +1,5 @@
 # Скрипты bash запускаются и под Windows: переводы строк только LF
 *.sh text eol=lf
 .github/rulesets/*.json text eol=lf
+# Иконка установщика и ярлыков
+*.ico binary

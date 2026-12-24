@@ -1,11 +1,10 @@
 import { useEffect, useRef } from "react";
 
+import { isTyping } from "@/lib/keyboard";
+
 import { TOOL_BY_KEY } from "./tools";
 import { useAnnotations } from "./useAnnotations";
 
-function isTyping(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
-}
 interface Shortcuts {
   readonly undo: () => void;
   readonly redo: () => void;
