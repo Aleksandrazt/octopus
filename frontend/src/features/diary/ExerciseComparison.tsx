@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { Collapsible } from "@/components/ui";
+import { optionClassName } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
 import { formatShortDay } from "@/lib/dates";
 
@@ -172,10 +173,7 @@ function ExerciseCard({
                 aria-pressed={key === metric?.key}
                 title={label}
                 onClick={() => setChosen(key)}
-                className={cn(
-                  "rounded-md border border-line px-2 py-0.5 text-xs text-muted hover:text-ink",
-                  key === metric?.key && "border-accent bg-accent/15 text-ink",
-                )}
+                className={optionClassName(key === metric?.key, "h-7 px-2 text-xs")}
               >
                 {shortLabel(label)}
               </button>

@@ -18,6 +18,7 @@ import {
 import { SECTIONS } from "@/app/sections";
 import { keysOf } from "@/lib/choices";
 import { cn } from "@/lib/cn";
+import { useCurrentInView } from "@/lib/useCurrentInView";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 import type { Wish, WishFilter, WishPriority } from "./api";
@@ -78,6 +79,7 @@ const GROUPINGS: Partial<Record<string, (wishes: ReadonlyArray<Wish>) => WishGro
 };
 
 export function WishlistPage() {
+  const statuses = useCurrentInView<HTMLElement>();
   const { tab, sort, category, priorities, update } = useListParams();
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
@@ -112,7 +114,7 @@ export function WishlistPage() {
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6 md:px-8">
-          <nav aria-label="Статус" className={CHIP_STRIP_CLASS}>
+          <nav ref={statuses} aria-label="Статус" className={CHIP_STRIP_CLASS}>
             {keysOf(STATUS_TABS).map((key) => (
               <Chip
                 size="md"

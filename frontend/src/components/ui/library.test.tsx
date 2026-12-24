@@ -259,10 +259,25 @@ describe("SectionHeader", () => {
 });
 
 describe("SideFilters", () => {
+  it("после выбора сворачивается к списку и называет выбранное", async () => {
+    const user = userEvent.setup();
+    const filters = (choice: string, chosen?: string) => (
+      <SideFilters label="Папки и теги" sideFrom="md" choice={choice} chosen={chosen}>
+        <p>Входящие</p>
+      </SideFilters>
+    );
+    const { rerender } = render(filters("all"));
+    await user.click(screen.getByRole("button", { name: "Папки и теги" }));
+    rerender(filters("inbox", "Входящие"));
+
+    const toggle = screen.getByRole("button", { name: /Папки и теги\s*Входящие/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("на узком экране прячет отбор под кнопку и раскрывает его", async () => {
     const user = userEvent.setup();
     render(
-      <SideFilters label="Папки и теги" sideFrom="md">
+      <SideFilters label="Папки и теги" sideFrom="md" choice="all">
         <p>Входящие</p>
       </SideFilters>,
     );

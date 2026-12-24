@@ -89,6 +89,7 @@ function useListParams() {
 export function TrackerPage() {
   const { shelfId } = useParams();
   const shelves = useCurrentInView<HTMLElement>();
+  const statuses = useCurrentInView<HTMLDivElement>();
   const shelf = SHELVES[isShelfId(shelfId) ? shelfId : DEFAULT_SHELF];
   const { status, sort, creator, linkedItem, update } = useListParams();
   const [search, setSearch] = useState("");
@@ -159,7 +160,7 @@ export function TrackerPage() {
               );
             })}
           </nav>
-          <div role="group" aria-label="Статус" className={CHIP_STRIP_CLASS}>
+          <div ref={statuses} role="group" aria-label="Статус" className={CHIP_STRIP_CLASS}>
             {STATUS_FILTERS.map((key) => (
               <Chip
                 size="md"

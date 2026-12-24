@@ -86,7 +86,7 @@ export function CollectionPage() {
         )}
       >
         {hasWorks ? (
-          <SideFilters label="Авторы, эпохи и теги" sideFrom="lg">
+          <SideFilters label="Авторы, эпохи и теги" sideFrom="lg" choice={JSON.stringify(filter)}>
             <CollectionNav filter={filter} onChoose={choose} />
           </SideFilters>
         ) : null}

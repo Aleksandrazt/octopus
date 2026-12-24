@@ -18,18 +18,17 @@ export const TONES = {
 export type Tone = keyof typeof TONES;
 
 const VARIANTS = {
-  // Светлая кромка сверху и цветная тень приподнимают главное действие над остальными
-  primary:
-    "bg-accent text-on-accent shadow-md shadow-accent/20 inset-shadow-2xs inset-shadow-white/25 hover:brightness-110",
-  secondary: "border border-line bg-raised/50 text-ink hover:border-faint/60 hover:bg-raised",
+  // Ровные заливки без рамок, как в iOS: действия различаются цветом, а не обводкой
+  primary: "bg-accent text-on-accent hover:brightness-110",
+  secondary: "bg-raised/70 text-ink hover:bg-raised",
   ghost: "text-muted hover:bg-raised hover:text-ink",
-  danger: "bg-danger-strong/90 text-white hover:bg-danger-strong",
+  danger: "bg-danger/15 text-danger hover:bg-danger/25",
 } as const;
 
 /** sm — кнопки внутри строк и карточек, md — шапки, формы и окна */
 const SIZES = {
-  sm: "h-7 gap-1 px-2.5 text-xs",
-  md: "h-9 gap-1.5 px-3.5 text-sm",
+  sm: "h-7 gap-1 rounded-md px-2.5 text-xs",
+  md: "h-9 gap-1.5 rounded-lg px-4 text-sm",
 } as const;
 
 const ICON_SIZES = {
@@ -71,6 +70,19 @@ export function tabClassName(active: boolean, className?: string) {
   );
 }
 
+/** Кнопка-вариант в форме: приоритет, пропорции, оценка; выбранная подкрашена, без обводки */
+export function optionClassName(active: boolean, className?: string) {
+  return cn(
+    "inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-sm",
+    PRESS,
+    FOCUS_RING,
+    active
+      ? "bg-accent/25 font-medium text-ink"
+      : "bg-raised/70 text-muted hover:bg-raised hover:text-ink",
+    className,
+  );
+}
+
 /** Квадратная кнопка со значком, которая открывает всплывающее окно: подсвечена, пока оно открыто */
 export const POPOVER_TRIGGER_CLASS = "data-[state=open]:bg-raised data-[state=open]:text-ink";
 
@@ -86,7 +98,7 @@ interface ButtonLook {
  */
 export function buttonClassName({ variant = "secondary", size = "md", className }: ButtonLook) {
   return cn(
-    "inline-flex items-center justify-center rounded-md font-medium whitespace-nowrap",
+    "inline-flex items-center justify-center font-medium whitespace-nowrap",
     PRESS,
     "disabled:pointer-events-none disabled:opacity-50",
     FOCUS_RING,

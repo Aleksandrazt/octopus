@@ -8,6 +8,10 @@ const CONTROL =
   "hover:border-faint/60 focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none " +
   "aria-invalid:border-danger/70";
 
+/** Список выбора выглядит как кнопка, которая открывает меню, а не как поле для текста */
+const SELECT =
+  "h-9 rounded-lg border-transparent bg-raised/70 hover:border-transparent hover:bg-raised";
+
 export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={cn(CONTROL, "h-9", className)} {...props} />;
 }
@@ -17,7 +21,7 @@ export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
 }
 
 export function Select({ className, ...props }: ComponentProps<"select">) {
-  return <select className={cn(CONTROL, "h-9", className)} {...props} />;
+  return <select className={cn(CONTROL, SELECT, className)} {...props} />;
 }
 
 interface ChoiceSelectProps<T extends string> extends Omit<

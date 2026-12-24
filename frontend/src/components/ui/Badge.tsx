@@ -61,7 +61,11 @@ export function Chip({
         busy && "cursor-wait",
         FOCUS_RING,
         pressed
-          ? cn(TONES[tone], "font-medium")
+          ? cn(
+              TONES[tone],
+              "border-transparent font-medium text-ink",
+              tone === "accent" && "bg-accent/25",
+            )
           : "border-transparent bg-raised/50 text-muted hover:bg-raised hover:text-ink",
         className,
       )}

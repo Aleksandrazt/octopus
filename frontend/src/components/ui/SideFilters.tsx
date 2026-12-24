@@ -15,6 +15,10 @@ interface SideFiltersProps {
   /** Что под кнопкой: «Папки и теги» */
   readonly label: string;
   readonly sideFrom: keyof typeof SIDE_FROM;
+  /** Ключ выбранного отбора: когда он меняется, раскрытая колонка сворачивается к списку */
+  readonly choice: string;
+  /** Что выбрано, для подписи на кнопке; не нужно, если отбор показан рядом со списком */
+  readonly chosen?: string | undefined;
   readonly className?: string;
   readonly children: ReactNode;
 }
@@ -23,8 +27,20 @@ interface SideFiltersProps {
  * Боковая колонка отбора. На узком экране она стоит над списком и прячется под кнопку,
  * чтобы сами записи были видны сразу
  */
-export function SideFilters({ label, sideFrom, className, children }: SideFiltersProps) {
+export function SideFilters({
+  label,
+  sideFrom,
+  choice,
+  chosen,
+  className,
+  children,
+}: SideFiltersProps) {
   const [open, setOpen] = useState(false);
+  const [seenChoice, setSeenChoice] = useState(choice);
+  if (choice !== seenChoice) {
+    setSeenChoice(choice);
+    setOpen(false);
+  }
   const contentId = useId();
   const { button, content } = SIDE_FROM[sideFrom];
   return (
@@ -37,6 +53,7 @@ export function SideFilters({ label, sideFrom, className, children }: SideFilter
       >
         <SlidersHorizontal className="size-4 text-muted" />
         {label}
+        {chosen ? <span className="min-w-0 truncate text-muted">{chosen}</span> : null}
         <ChevronDown
           aria-hidden
           className={cn("ml-auto size-4 text-muted transition-transform", open && "rotate-180")}

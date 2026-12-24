@@ -1,6 +1,7 @@
 import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
+import { optionClassName } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
 
 import { Segmented, Slider } from "../controls";
@@ -207,12 +208,7 @@ export function FramePanel({
               role="radio"
               aria-checked={geometry.aspect === aspect.id}
               onClick={() => onAspect(aspect.id)}
-              className={cn(
-                "h-8 rounded-md border border-line text-xs",
-                geometry.aspect === aspect.id
-                  ? "border-accent bg-accent/15 text-ink"
-                  : "text-muted hover:bg-raised",
-              )}
+              className={optionClassName(geometry.aspect === aspect.id, "px-1 text-xs")}
             >
               {aspect.label}
             </button>
@@ -243,7 +239,7 @@ export function FramePanel({
             title="Отразить по горизонтали"
             aria-pressed={geometry.flipH}
             onClick={() => onFlip("flipH")}
-            className={cn("justify-center px-0", geometry.flipH && "border-accent")}
+            className={cn("justify-center px-0", geometry.flipH && "bg-accent/25")}
           >
             <FlipHorizontal2 className="size-4" />
           </Button>
@@ -252,7 +248,7 @@ export function FramePanel({
             title="Отразить по вертикали"
             aria-pressed={geometry.flipV}
             onClick={() => onFlip("flipV")}
-            className={cn("justify-center px-0", geometry.flipV && "border-accent")}
+            className={cn("justify-center px-0", geometry.flipV && "bg-accent/25")}
           >
             <FlipVertical2 className="size-4" />
           </Button>

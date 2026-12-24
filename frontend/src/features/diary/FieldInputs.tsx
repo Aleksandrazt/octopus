@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
 import { Field, Input } from "@/components/ui/Field";
-import { cn } from "@/lib/cn";
+import { optionClassName } from "@/components/ui/styles";
 
 import type { Template } from "./api";
 import { useTemplateEntries } from "./hooks";
@@ -112,10 +112,7 @@ function ChoiceInput({
             role="radio"
             aria-checked={value === option}
             onClick={() => onChange(value === option ? "" : option)}
-            className={cn(
-              "h-8 rounded-md border border-line px-3 text-sm text-muted hover:bg-raised hover:text-ink",
-              value === option && "border-accent bg-accent/15 text-ink",
-            )}
+            className={optionClassName(value === option)}
           >
             {option}
           </button>

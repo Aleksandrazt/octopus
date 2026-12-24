@@ -1,5 +1,5 @@
 import { ChoiceSelect, Field, Input } from "@/components/ui/Field";
-import { cn } from "@/lib/cn";
+import { optionClassName } from "@/components/ui/styles";
 import { WEEKDAYS } from "@/lib/weekdays";
 
 import { FREQUENCIES } from "./api";
@@ -56,12 +56,7 @@ export function ScheduleFields({ values, onChange }: ScheduleFieldsProps) {
               type="button"
               aria-pressed={values.weekdays.includes(value)}
               onClick={() => toggleDay(value)}
-              className={cn(
-                "h-7 w-9 rounded-md border text-xs transition-colors",
-                values.weekdays.includes(value)
-                  ? "border-accent bg-accent/20 text-ink"
-                  : "border-line text-muted hover:bg-raised",
-              )}
+              className={optionClassName(values.weekdays.includes(value), "h-7 w-9 px-0 text-xs")}
             >
               {short}
             </button>

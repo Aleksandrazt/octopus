@@ -7,6 +7,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field, Input, REQUIRED, Select, Textarea } from "@/components/ui/Field";
+import { optionClassName } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/errors";
 
@@ -243,10 +244,7 @@ function WishForm({ initial, submitLabel, onCancel, onSubmit }: WishFormProps) {
                     role="radio"
                     aria-checked={field.value === priority}
                     onClick={() => field.onChange(priority)}
-                    className={cn(
-                      "inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-line text-sm text-muted hover:text-ink",
-                      field.value === priority && "border-accent bg-accent/15 text-ink",
-                    )}
+                    className={optionClassName(field.value === priority, "flex-1")}
                   >
                     <span className={cn("size-2 rounded-full", PRIORITY_VIEWS[priority].tone)} />
                     {PRIORITY_VIEWS[priority].label}

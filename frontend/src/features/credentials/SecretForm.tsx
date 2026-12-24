@@ -6,7 +6,7 @@ import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { SERVICES, type ServiceName } from "@/api/services";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Field, Input, Select, Textarea } from "@/components/ui/Field";
-import { cn } from "@/lib/cn";
+import { optionClassName } from "@/components/ui/styles";
 
 import { kindHasValue, SECRET_KINDS } from "./api";
 import { FieldsEditor } from "./FieldsEditor";
@@ -204,11 +204,9 @@ export function SecretForm({
                   type="button"
                   aria-pressed={allowed.includes(service)}
                   onClick={() => toggleService(service)}
-                  className={cn(
-                    "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
-                    allowed.includes(service)
-                      ? "border-accent bg-accent/20 text-ink"
-                      : "border-line text-muted hover:text-ink",
+                  className={optionClassName(
+                    allowed.includes(service),
+                    "h-7 rounded-full px-2.5 text-xs",
                   )}
                 >
                   {service}

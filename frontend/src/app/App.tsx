@@ -4,6 +4,7 @@ import { Toaster } from "sonner";
 
 import { createQueryClient } from "@/api/queryClient";
 import { PHONE_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
+import { useSelectMenuEscape } from "@/lib/useSelectMenuEscape";
 import { createThemeRegistry, ThemeProvider, type ThemeRegistry, useTheme } from "@/theme";
 
 import { routes } from "./routes";
@@ -39,6 +40,7 @@ function ThemedToaster() {
 
 /** Провайдеры приложения; тесты подставляют сюда свой роутер, чистый кэш и дату */
 export function AppProviders({ router, queryClient, themes, now }: AppProvidersProps) {
+  useSelectMenuEscape();
   return (
     <ThemeProvider registry={themes} now={now}>
       <QueryClientProvider client={queryClient}>

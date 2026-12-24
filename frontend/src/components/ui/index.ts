@@ -46,6 +46,7 @@ export {
   CHIP_STRIP_CLASS,
   FOCUS_RING,
   iconButtonClassName,
+  optionClassName,
   POPOVER_CLASS,
   POPOVER_TRIGGER_CLASS,
   TAB_TRACK_CLASS,

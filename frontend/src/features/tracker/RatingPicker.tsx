@@ -1,3 +1,4 @@
+import { optionClassName } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
 
 import { MAX_RATING } from "./options";
@@ -22,9 +23,14 @@ export function RatingPicker({ value, onChange, labelId }: RatingPickerProps) {
           aria-checked={value === rating}
           aria-label={`Оценка ${rating}`}
           onClick={() => onChange(value === rating ? null : rating)}
-          className={cn(
-            "inline-flex size-8 items-center justify-center rounded-md border border-line text-sm text-muted hover:text-ink",
-            value !== null && rating <= value && "border-rating/70 bg-rating/15 text-rating",
+          className={optionClassName(
+            false,
+            cn(
+              "size-8 px-0",
+              value !== null &&
+                rating <= value &&
+                "bg-rating/20 font-medium text-rating hover:bg-rating/30 hover:text-rating",
+            ),
           )}
         >
           {rating}
