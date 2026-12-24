@@ -14,5 +14,6 @@ METRICS: Final[MetricQueries] = {
     Metric.BUGS_FIXED: count_rows(Task, Task.kind == TaskKind.BUG, Task.done),
     Metric.PLANS_DONE: count_rows(Task, Task.kind == TaskKind.PLAN, Task.done),
     Metric.SCREENSHOTS: count_rows(TaskImage),
-    Metric.AREAS: count_distinct(Task.area),
+    # Части своих проектов не считаются: ачивка про разделы «Осьминога»
+    Metric.AREAS: count_distinct(Task.area, Task.project_id.is_(None)),
 }

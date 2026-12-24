@@ -17,7 +17,8 @@ import { SOURCE_LABELS, timeRange } from "./schedule";
 const SOURCE_LINKS: Partial<Record<PlanSource, (ref: string, day: string) => string>> = {
   tracker: () => "/tracker",
   publication: (ref) => `/publications/${ref}`,
-  roadmap: () => "/center/plans",
+  // Пункт проекта («проект:пункт») открывает проект, пункт «Осьминога» — командный центр
+  roadmap: (ref) => (ref.includes(":") ? `/projects/${ref.split(":")[0]}` : "/center/plans"),
   // Запись или шаг цели («запись:шаг») открывают окно записи в разделе заметок
   notes: (ref) => `/notes?note=${ref.split(":")[0]}`,
   // Рецепт открывается в разделе «Здоровье и уход»

@@ -66,7 +66,7 @@ Git, перезапись `.env`, восстановление копии) тр�
 | [care](services/care.md) | FastAPI | Уход, лекарства, рецепты |
 | [tracker](services/tracker.md) | FastAPI, ffmpeg | Трекер и медиатека |
 | [wishlist](services/wishlist.md) | FastAPI | Покупки |
-| [roadmap](services/roadmap.md) | FastAPI | Планы и баги по сервисам |
+| [roadmap](services/roadmap.md) | FastAPI | Планы и баги «Осьминога» и других проектов |
 | [achievements](services/achievements.md) | FastAPI | Ачивки разделов, записи о них в дневник |
 | [telegram](services/telegram.md), `telegram-watch` | FastAPI | Бот и просмотр больших файлов по ссылке |
 | [exporter](services/exporter.md) | FastAPI, CLI | Перенос данных и установщик |

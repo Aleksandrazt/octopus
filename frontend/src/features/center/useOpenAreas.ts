@@ -4,10 +4,10 @@ function storageKey(scope: string) {
   return `center.${scope}.openAreas`;
 }
 
-function readOpen(scope: string): ReadonlySet<string> {
+function readOpen(scope: string, initial: ReadonlyArray<string>): ReadonlySet<string> {
   try {
     const stored = localStorage.getItem(storageKey(scope));
-    const parsed: unknown = stored ? JSON.parse(stored) : [];
+    const parsed: unknown = stored ? JSON.parse(stored) : initial;
     return new Set(
       Array.isArray(parsed)
         ? parsed.filter((area): area is string => typeof area === "string")
@@ -19,11 +19,11 @@ function readOpen(scope: string): ReadonlySet<string> {
 }
 
 /**
- * Развёрнутые ветки дерева сервисов; по умолчанию всё свёрнуто, выбор переживает
- * перезагрузку страницы
+ * Развёрнутые ветки дерева сервисов; пока выбора нет, развёрнуты ветки initial. Выбор
+ * переживает перезагрузку страницы
  */
-export function useOpenAreas(scope: string) {
-  const [open, setOpen] = useState(() => readOpen(scope));
+export function useOpenAreas(scope: string, initial: ReadonlyArray<string> = []) {
+  const [open, setOpen] = useState(() => readOpen(scope, initial));
 
   const save = useCallback(
     (next: ReadonlySet<string>) => {

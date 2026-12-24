@@ -4,17 +4,16 @@ import { useState, type FormEvent } from "react";
 import { Button, Input, Select } from "@/components/ui";
 
 import { pastedImages, type Area, type TaskKind } from "./api";
+import { boardScope, useBoard } from "./board";
 import { useAddTaskImages, useCreateTask } from "./hooks";
 import { PendingImages, PickImages } from "./TaskImages";
 import { KIND_VIEWS } from "./kindViews";
 
-const LAST_AREA_KEY = "center.lastArea";
-
-function readLastArea(fallback: string): string {
+function readLastArea(key: string): string | null {
   try {
-    return localStorage.getItem(LAST_AREA_KEY) ?? fallback;
+    return localStorage.getItem(key);
   } catch {
-    return fallback;
+    return null;
   }
 }
 
@@ -28,7 +27,11 @@ export function QuickAdd({
   readonly areas: ReadonlyArray<Area>;
   readonly onAdded: (area: string) => void;
 }) {
-  const [area, setArea] = useState(() => readLastArea(areas[0]?.area ?? "general"));
+  const board = useBoard();
+  const lastAreaKey = `center.${boardScope(board, "lastArea")}`;
+  const [chosen, setChosen] = useState(() => readLastArea(lastAreaKey));
+  // Выбранную часть проекта могли удалить: тогда запись идёт в первую
+  const area = areas.find((item) => item.area === chosen)?.area ?? areas[0]?.area ?? "general";
   const [text, setText] = useState("");
   const [shots, setShots] = useState<File[]>([]);
   const create = useCreateTask();
@@ -51,7 +54,7 @@ export function QuickAdd({
     setText("");
     onAdded(area);
     try {
-      localStorage.setItem(LAST_AREA_KEY, area);
+      localStorage.setItem(lastAreaKey, area);
     } catch {
       // Без хранилища выбор живёт до перезагрузки
     }
@@ -62,9 +65,9 @@ export function QuickAdd({
       {/* Скриншоты лежат под строкой ввода, чтобы не сжимать поле текста */}
       <div className="flex flex-wrap gap-2 sm:flex-nowrap">
         <Select
-          aria-label="Сервис"
+          aria-label={board.words.area}
           value={area}
-          onChange={(event) => setArea(event.target.value)}
+          onChange={(event) => setChosen(event.target.value)}
           className="w-full sm:w-44 sm:shrink-0"
         >
           {areas.map((item) => (

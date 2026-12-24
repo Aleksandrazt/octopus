@@ -239,6 +239,7 @@ class BotService:
             Action.SORT: ButtonRoute("выбор раздела", self._show_choice),
             Action.MOVE: ButtonRoute("запись в раздел", self._move_note),
             Action.PLACE: ButtonRoute("место в разделе", self._move_note_to_place),
+            Action.PLACES: ButtonRoute("места внутри", self._show_places),
             Action.UNDO: ButtonRoute("не туда", self._undo),
             Action.ASK: ButtonRoute("добавить", self._ask),
             Action.CANCEL: ButtonRoute("отмена", self._cancel),
@@ -460,9 +461,22 @@ class BotService:
             return None
         return await self._file(request, note_id, text, key, handler, None)
 
+    async def _show_places(self, request: Request, callback: Callback) -> str | None:
+        """
+        Показать места внутри выбранного места, например части проекта
+        """
+        note_id, parent = unpack_id(callback.arg(0)), unpack_place(callback.arg(1))
+        key, handler = self._flow.handler(callback.arg(2))
+        if (text := await self._note_text(note_id)) is None:
+            return NOTE_GONE
+        places = await handler.places(parent)
+        reply = places_reply(note_id, text, key, handler, places, inner=True)
+        await self._messenger.edit(request.token, request.incoming.chat, reply)
+        return None
+
     async def _move_note_to_place(self, request: Request, callback: Callback) -> str | None:
         """
-        Переложить запись «Входящих» в выбранный сервис планов или багов
+        Переложить запись «Входящих» в план или баги выбранного сервиса или проекта
 
         Старые кнопки без третьего аргумента вели в планы.
         """

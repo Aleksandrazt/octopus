@@ -1,5 +1,5 @@
 """
-Маршруты Gateway для Roadmap: планы проекта со скриншотами
+Маршруты Gateway для Roadmap: планы и баги «Осьминога» и других проектов со скриншотами
 """
 
 from services.gateway.passthrough import (
@@ -19,6 +19,15 @@ router = service_router(
     [
         Route("/roadmap", GET),
         Route("/roadmap/export", GET),
+        Route("/roadmap/projects", GET),
+        Route("/roadmap/projects", POST, CREATED),
+        Route("/roadmap/projects/{project_id}", GET),
+        Route("/roadmap/projects/{project_id}", PATCH),
+        Route("/roadmap/projects/{project_id}", DELETE),
+        Route("/roadmap/projects/{project_id}/export", GET),
+        Route("/roadmap/projects/{project_id}/areas", POST, CREATED),
+        Route("/roadmap/projects/{project_id}/areas/{area_id}", PATCH),
+        Route("/roadmap/projects/{project_id}/areas/{area_id}", DELETE),
         Route("/roadmap/tasks", POST, CREATED),
         Route("/roadmap/tasks/{task_id}", PATCH),
         Route("/roadmap/tasks/{task_id}", DELETE),

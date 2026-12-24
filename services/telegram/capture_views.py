@@ -54,22 +54,28 @@ def places_reply(
     key: Destination,
     handler: DestinationHandler,
     places: Sequence[Place],
+    *,
+    inner: bool = False,
 ) -> Reply:
     """
     Места внутри раздела кнопками и возврат к выбору раздела
+
+    inner — показаны места внутри другого места: возврат ведёт к списку мест раздела.
     """
     packed = pack_id(note_id)
     rows = [[Button(short(place.title), place_data(packed, place, key))] for place in places]
-    rows.append([Button(BACK_BUTTON, Callback(Action.SORT, (packed,)).pack())])
+    back = Callback(Action.MOVE, (packed, key.value)) if inner else Callback(Action.SORT, (packed,))
+    rows.append([Button(BACK_BUTTON, back.pack())])
     question = "куда именно?" if places else html(NO_PLACES)
     return Reply(f"{html(handler.label)}: {question}\n\n{preview(text)}", rows)
 
 
 def place_data(packed_note: str, place: Place, key: Destination) -> str:
     """
-    Данные кнопки места: запись «Входящих», выбранное место и раздел, куда она уйдёт
+    Данные кнопки места: запись «Входящих», место и раздел; место с местами внутри их открывает
     """
-    return Callback(Action.PLACE, (packed_note, pack_place(place.place_id), key.value)).pack()
+    action = Action.PLACES if place.nested else Action.PLACE
+    return Callback(action, (packed_note, pack_place(place.place_id), key.value)).pack()
 
 
 def saved_reply(key: Destination, handler: DestinationHandler, saved: Saved) -> Reply:

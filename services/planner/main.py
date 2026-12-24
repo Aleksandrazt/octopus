@@ -71,6 +71,7 @@ from services.planner.suggestions import (
     SUGGESTIONS_HTTP_TIMEOUT,
     HttpCare,
     HttpNotes,
+    HttpProjects,
     HttpPublications,
     HttpRoadmap,
     HttpTracker,
@@ -103,6 +104,7 @@ def suggestion_sources(http: httpx.AsyncClient, config: PlannerConfig) -> list[S
         (HttpTracker, config.tracker_url),
         (HttpPublications, config.publications_url),
         (HttpRoadmap, config.roadmap_url),
+        (HttpProjects, config.roadmap_url),
         (HttpNotes, config.notes_url),
         (HttpCare, config.care_url),
     )

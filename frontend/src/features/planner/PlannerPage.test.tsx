@@ -158,6 +158,21 @@ describe("план дня", () => {
     );
   });
 
+  it("ведёт пункт плана в его проект, а пункт «Осьминога» — в командный центр", async () => {
+    resetPlanner([
+      mockPlanItem({ day: DAY, title: "Макет", source: "roadmap", source_ref: "site:p1" }),
+      mockPlanItem({ day: DAY, title: "Свой пункт", source: "roadmap", source_ref: "r1" }),
+    ]);
+    renderApp(`/planner/${DAY}`);
+
+    await screen.findByText("Макет");
+    const links = within(section("Без времени")).getAllByRole("link", { name: "Планы" });
+    expect(links.map((link) => link.getAttribute("href")).sort()).toEqual([
+      "/center/plans",
+      "/projects/site",
+    ]);
+  });
+
   it("объясняет, как подключить календарь, и показывает его ошибку", async () => {
     open();
     expect(await screen.findByText("Календарь Apple не подключён")).toBeVisible();

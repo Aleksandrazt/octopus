@@ -31,11 +31,11 @@ def kind_block(roadmap: RoadmapData, kind: TaskKind) -> list[str]:
     return lines
 
 
-def render_markdown(roadmap: RoadmapData) -> str:
+def render_markdown(roadmap: RoadmapData, title: str = DOCUMENT_TITLE) -> str:
     """
     Документ целиком: заголовок, планы и баги
     """
-    lines = [f"# {DOCUMENT_TITLE}", ""]
+    lines = [f"# {title}", ""]
     for kind in TaskKind:
         lines += kind_block(roadmap, kind)
     return "\n".join(lines).rstrip() + "\n"

@@ -92,6 +92,8 @@ def progress_hint(item: Mapping[str, Any], unit: str | None) -> str | None:
 
 
 HINT_SEPARATOR: Final = " · "
+# Составная ссылка дела: владелец и его часть, например запись и её шаг
+REF_SEPARATOR: Final = ":"
 
 
 def tracker_hint(item: Mapping[str, Any], unit: str | None) -> str | None:
@@ -210,6 +212,8 @@ class HttpPublications(SuggestionClient):
 
 # Подсказки из командного центра: все несделанные пункты планов по сервисам
 ROADMAP_NEXT: Final = ("roadmap_next", "Следующее по планам")
+# Несделанные пункты планов остальных проектов
+PROJECT_PLANS: Final = ("project_plans", "Из проектов")
 PLAN_KIND: Final = "plan"
 ELLIPSIS: Final = "…"
 
@@ -246,6 +250,23 @@ def roadmap_suggestions(answer: Mapping[str, Any]) -> list[Suggestion]:
     ]
 
 
+def project_suggestions(answer: Mapping[str, Any]) -> list[Suggestion]:
+    """
+    Пункты планов проектов в порядке ответа; подсказка — проект и его часть
+
+    Ссылка дела — «проект:пункт»: по ней интерфейс открывает нужный проект.
+    """
+    return [
+        Suggestion(
+            title=plan_title(plan["text"]),
+            source=PlanSource.ROADMAP,
+            source_ref=f"{plan['project_id']}{REF_SEPARATOR}{plan['id_']}",
+            hint=HINT_SEPARATOR.join((plan["project"], plan["area"])),
+        )
+        for plan in answer["plans"]
+    ]
+
+
 class HttpRoadmap(SuggestionClient):
     """
     Предлагает несделанные пункты планов командного центра
@@ -256,20 +277,34 @@ class HttpRoadmap(SuggestionClient):
 
     async def suggestions(self) -> list[SuggestionGroup]:
         """
-        Группа «Следующее по планам»: все несделанные пункты планов по сервисам
+        Группа «Следующее по планам»: все несделанные пункты планов
         """
         answer = await self._answer("/roadmap")
         with self._understood():
-            items = roadmap_suggestions(answer)
-        return [SuggestionGroup(*ROADMAP_NEXT, items)]
+            return [SuggestionGroup(*ROADMAP_NEXT, roadmap_suggestions(answer))]
+
+
+class HttpProjects(SuggestionClient):
+    """
+    Предлагает несделанные пункты планов проектов; сбой не мешает планам командного центра
+    """
+
+    name: ClassVar[str] = "projects"
+    service_name = "Раздел проектов"
+
+    async def suggestions(self) -> list[SuggestionGroup]:
+        """
+        Группа «Из проектов»: все несделанные пункты планов
+        """
+        answer = await self._answer("/roadmap/open-plans")
+        with self._understood():
+            return [SuggestionGroup(*PROJECT_PLANS, project_suggestions(answer))]
 
 
 # Группы подсказок из заметок: отмеченные записи и шаги любых записей, не только целей
 NOTES_GROUP: Final = ("notes", "Из заметок")
 NOTE_STEPS_GROUP: Final = ("note_steps", "Шаги из заметок")
 NOTE_KIND_HINTS: Final[Mapping[str, str]] = {"note": "Заметка", "idea": "Идея", "goal": "Цель"}
-# Ссылка дела на шаг: UUID записи и UUID шага, чтобы по ней можно было открыть запись
-STEP_REF_SEPARATOR: Final = ":"
 
 
 def note_suggestions(picks: Mapping[str, Any]) -> tuple[list[Suggestion], list[Suggestion]]:
@@ -289,7 +324,7 @@ def note_suggestions(picks: Mapping[str, Any]) -> tuple[list[Suggestion], list[S
         Suggestion(
             title=plan_title(step["text"]),
             source=PlanSource.NOTES,
-            source_ref=f"{step['note_id']}{STEP_REF_SEPARATOR}{step['id_']}",
+            source_ref=f"{step['note_id']}{REF_SEPARATOR}{step['id_']}",
             hint=step["note_title"],
         )
         for step in picks["steps"]

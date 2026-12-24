@@ -2,6 +2,7 @@
 Проверки сервиса командного центра: планы и баги по сервисам
 """
 
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -126,7 +127,7 @@ def empty_roadmap(migrated_postgres):
     """
     Очистить записи командного центра
     """
-    execute("TRUNCATE roadmap.tasks CASCADE")
+    execute("TRUNCATE roadmap.tasks, roadmap.projects CASCADE")
 
 
 @pytest.fixture
@@ -389,3 +390,260 @@ async def test_screenshot_upload_rejects_bad_files_and_missing_task(client, file
     assert (await attach(client, bug)).status_code == 201
     assert (await attach(client, bug)).status_code == 409
     assert len(list(files_dir.iterdir())) == 1
+
+
+async def new_project(client, name: str = "Сайт") -> str:
+    """
+    Создать проект и вернуть его id
+    """
+    response = await client.post("/roadmap/projects", json={"name": name})
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+async def new_area(client, project: str, title: str) -> str:
+    """
+    Добавить часть проекта и вернуть её ключ
+    """
+    response = await client.post(f"/roadmap/projects/{project}/areas", json={"title": title})
+    assert response.status_code == 201, response.text
+    return response.json()["id"].replace("-", "")
+
+
+async def board(client, project: str) -> dict:
+    """
+    Части и записи проекта
+    """
+    response = await client.get(f"/roadmap/projects/{project}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@pytest.mark.anyio
+async def test_project_keeps_own_plans_apart_from_octopus(client):
+    """
+    Записи проекта не видны в командном центре и других проектах, порядок у каждого свой
+    """
+    site, game = await new_project(client), await new_project(client, "  Игра ")
+    design = await new_area(client, site, "Дизайн")
+    await add(client, "general", "План осьминога")
+    await add(client, "general", "План сайта", project_id=site)
+    await add(client, "general", "Первым в сайте", project_id=site, position=0)
+    bug = await add(client, design, "Съехала кнопка", project_id=site, kind="bug")
+    await client.patch(f"/roadmap/tasks/{bug}", json={"done": True})
+
+    assert await texts(client, "general") == ["План осьминога"]
+    found = await board(client, site)
+    assert found["name"] == "Сайт"
+    assert [area["title"] for area in found["areas"]] == ["Общее", "Дизайн"]
+    assert [task["text"] for task in found["tasks"]] == [
+        "Первым в сайте",
+        "План сайта",
+        "Съехала кнопка",
+    ]
+    assert (await board(client, game))["tasks"] == []
+
+    projects = (await client.get("/roadmap/projects")).json()["projects"]
+    assert [project["name"] for project in projects] == ["Сайт", "Игра"]
+    assert [[area["title"] for area in project["areas"]] for project in projects] == [
+        ["Общее", "Дизайн"],
+        ["Общее"],
+    ]
+    assert projects[0]["plans"] == {"done": 0, "total": 2}
+    assert projects[0]["bugs"] == {"done": 1, "total": 1}
+    assert projects[1]["plans"] == {"done": 0, "total": 0}
+
+    markdown = (await client.get(f"/roadmap/projects/{site}/export")).json()["markdown"]
+    assert markdown.startswith("# Сайт\n") and "### Дизайн\n\n- [x] Съехала кнопка" in markdown
+    assert "осьминога" not in markdown
+
+
+@pytest.mark.anyio
+async def test_task_moves_only_between_areas_of_its_project(client):
+    """
+    Запись проекта переходит в его часть, но не в сервис «Осьминога» и не в чужую часть
+    """
+    site, game = await new_project(client), await new_project(client, "Игра")
+    design = await new_area(client, site, "Дизайн")
+    levels = await new_area(client, game, "Уровни")
+    task = await add(client, "general", "Макет", project_id=site)
+    own = await add(client, "notes", "План осьминога")
+
+    async def move(task_id: str, area: str) -> int:
+        """
+        Перенести запись и вернуть код ответа
+        """
+        return (await client.patch(f"/roadmap/tasks/{task_id}", json={"area": area})).status_code
+
+    assert await move(task, design) == 200
+    assert [await move(task, area) for area in ("notes", levels)] == [422, 422]
+    assert [await move(own, area) for area in (design, "nowhere")] == [422, 422]
+    assert (await board(client, site))["tasks"][0]["area"] == design
+
+    body = {"area": "general", "text": "x", "project_id": str(uuid4())}
+    assert (await client.post("/roadmap/tasks", json=body)).status_code == 404
+    body = {"area": "notes", "text": "x", "project_id": site}
+    assert (await client.post("/roadmap/tasks", json=body)).status_code == 422
+
+
+@pytest.mark.anyio
+async def test_deleting_area_moves_its_tasks_to_general(client):
+    """
+    Записи удалённой части встают в конец «Общего» в прежнем порядке
+    """
+    site = await new_project(client)
+    design = await new_area(client, site, "Дизайн")
+    await add(client, "general", "Общий", project_id=site)
+    await add(client, design, "Макет", project_id=site)
+    await add(client, design, "Шрифты", project_id=site)
+
+    path = f"/roadmap/projects/{site}/areas/{design}"
+    assert (await client.patch(path, json={"title": "Графика"})).status_code == 200
+    assert (await board(client, site))["areas"][1]["title"] == "Графика"
+    game = await new_project(client, "Игра")
+    foreign = f"/roadmap/projects/{game}/areas/{design}"
+    assert (await client.delete(foreign)).status_code == 404
+
+    assert (await client.delete(path)).status_code == 200
+    found = await board(client, site)
+    assert [area["area"] for area in found["areas"]] == ["general"]
+    assert [task["text"] for task in found["tasks"]] == ["Общий", "Макет", "Шрифты"]
+    assert {task["area"] for task in found["tasks"]} == {"general"}
+    assert (await client.delete(path)).status_code == 404
+
+
+@pytest.mark.anyio
+async def test_deleting_project_drops_tasks_and_files_but_keeps_octopus(client, files_dir):
+    """
+    Вместе с проектом пропадают его записи и скриншоты, командный центр не меняется
+    """
+    site = await new_project(client)
+    own = await add(client, "notes", "Баг осьминога", kind="bug")
+    bug = await add(client, "general", "Баг сайта", kind="bug", project_id=site)
+    kept = (await attach(client, own)).json()["id"]
+    dropped = (await attach(client, bug)).json()["id"]
+    assert (await board(client, site))["tasks"][0]["images"] == [dropped]
+
+    renamed = await client.patch(f"/roadmap/projects/{site}", json={"name": "Лендинг"})
+    assert renamed.status_code == 200
+    assert (await board(client, site))["name"] == "Лендинг"
+    assert (await client.delete(f"/roadmap/projects/{site}")).status_code == 200
+    assert [path.name for path in files_dir.iterdir()] == [kept]
+    assert await texts(client, "notes", "bug") == ["Баг осьминога"]
+    for method, path in (
+        ("GET", ""),
+        ("GET", "/export"),
+        ("DELETE", ""),
+    ):
+        response = await client.request(method, f"/roadmap/projects/{site}{path}")
+        assert response.status_code == 404
+    missing = await client.post(f"/roadmap/projects/{site}/areas", json={"title": "x"})
+    assert missing.status_code == 404
+    assert (await client.post("/roadmap/projects", json={"name": "  "})).status_code == 422
+
+
+async def wait_blocked(request: asyncio.Task) -> None:
+    """
+    Дождаться, пока запрос упрётся в чужую блокировку строки
+    """
+    engine = create_engine(database_url(), isolation_level="AUTOCOMMIT")
+    blocked = text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'")
+    try:
+        with engine.connect() as connection:
+            async with asyncio.timeout(10):
+                while not connection.scalar(blocked):
+                    assert not request.done(), "Запрос не ждал чужую транзакцию"
+                    await asyncio.sleep(0.02)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("change", "body"),
+    [
+        ("text = 'Чужая правка'", {"text": "Исходный"}),
+        ("area = 'tracker'", {"area": "notes"}),
+        ("done = true", {"done": False}),
+    ],
+)
+async def test_concurrent_edit_is_not_lost(client, change, body):
+    """
+    Правка, дождавшаяся чужой транзакции, сохраняется, даже если равна прежнему значению
+    """
+    task = await add(client, "notes", "Исходный")
+    engine = create_engine(database_url())
+    try:
+        with engine.begin() as other:
+            other.execute(text(f"UPDATE roadmap.tasks SET {change} WHERE id = '{task}'"))
+            request = asyncio.create_task(client.patch(f"/roadmap/tasks/{task}", json=body))
+            await wait_blocked(request)
+    finally:
+        engine.dispose()
+    assert (await request).status_code == 200
+    saved = (await client.get(f"/roadmap/tasks/{task}")).json()
+    assert {name: saved[name] for name in body} == body
+
+
+@pytest.mark.anyio
+async def test_project_deletion_drops_screenshot_added_meanwhile(client, files_dir):
+    """
+    Файл скриншота, который добавляли во время удаления проекта, на диске не остаётся
+    """
+    site = await new_project(client)
+    bug = await add(client, "general", "Баг", kind="bug", project_id=site)
+    await attach(client, bug)
+    late = str(uuid4())
+    (files_dir / late).write_bytes(PNG)
+    engine = create_engine(database_url())
+    try:
+        with engine.begin() as other:
+            other.execute(text(f"SELECT 1 FROM roadmap.tasks WHERE id = '{bug}' FOR UPDATE"))
+            other.execute(
+                text(
+                    "INSERT INTO roadmap.task_images (id, task_id, content_type, size, position)"
+                    f" VALUES ('{late}', '{bug}', 'image/png', 1, 1)"
+                )
+            )
+            request = asyncio.create_task(client.delete(f"/roadmap/projects/{site}"))
+            await wait_blocked(request)
+    finally:
+        engine.dispose()
+    assert (await request).status_code == 200
+    assert list(files_dir.iterdir()) == []
+
+
+@pytest.mark.anyio
+async def test_reads_one_task_of_octopus_or_project(client):
+    """
+    Одна запись читается по id независимо от проекта; без записи — 404
+    """
+    site = await new_project(client)
+    design = await new_area(client, site, "Дизайн")
+    task = await add(client, design, "Макет", project_id=site)
+    image = (await attach(client, task)).json()["id"]
+    found = (await client.get(f"/roadmap/tasks/{task}")).json()
+    assert (found["text"], found["area"], found["images"]) == ("Макет", design, [image])
+    assert (await client.get(f"/roadmap/tasks/{uuid4()}")).status_code == 404
+
+
+@pytest.mark.anyio
+async def test_open_plans_lists_undone_plans_of_projects(client):
+    """
+    Для плана дня отдаются только несделанные пункты планов проектов, без багов и «Осьминога»
+    """
+    site = await new_project(client)
+    design = await new_area(client, site, "Дизайн")
+    await add(client, design, "Макет", project_id=site)
+    await add(client, "general", "Домен", project_id=site)
+    done = await add(client, "general", "Готово", project_id=site)
+    await client.patch(f"/roadmap/tasks/{done}", json={"done": True})
+    await add(client, "general", "Баг", project_id=site, kind="bug")
+    await add(client, "notes", "План осьминога")
+
+    plans = (await client.get("/roadmap/open-plans")).json()["plans"]
+    assert [(plan["project"], plan["area"], plan["text"]) for plan in plans] == [
+        ("Сайт", "Общее", "Домен"),
+        ("Сайт", "Дизайн", "Макет"),
+    ]
+    assert {plan["project_id"] for plan in plans} == {site}

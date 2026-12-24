@@ -42,6 +42,7 @@ const COVER_TOKENS = ["cover-a", "cover-b", "cover-c"] as const;
  */
 export const SECTION_ACCENTS = [
   "development",
+  "projects",
   "planner",
   "notes",
   "diary",

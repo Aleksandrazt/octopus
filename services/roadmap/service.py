@@ -2,9 +2,7 @@
 Сценарии командного центра: просмотр, правка планов и багов и выгрузка
 """
 
-from collections import defaultdict
-from collections.abc import AsyncIterable, Callable, Mapping, Sequence
-from typing import Final
+from collections.abc import AsyncIterable, Callable, Sequence
 from uuid import UUID, uuid4
 
 from services.common.db.transactions import Transactions
@@ -16,15 +14,12 @@ from services.common.files import (
     UploadRules,
     save_then_record,
 )
-from services.roadmap.board import AreaEntry, RoadmapData, TaskEntry
+from services.roadmap.areas import OCTOPUS_AREAS, require_area
+from services.roadmap.board import RoadmapData, TaskEntry, build_board, task_entry
 from services.roadmap.contracts import ImageData, RoadmapStores, TaskData
-from services.roadmap.enums import AREA_TITLES, Area, TaskKind
 from services.roadmap.export import render_markdown
 from services.roadmap.limits import MAX_IMAGES_PER_TASK
 from services.roadmap.schema import CreateTask, ImageSlot, UpdateTask
-
-AREAS: Final = tuple(AreaEntry(area=area, title=AREA_TITLES[area]) for area in Area)
-AREA_ORDER: Final[Mapping[Area, int]] = {area: index for index, area in enumerate(Area)}
 
 
 class TaskNotFoundError(LookupError):
@@ -41,27 +36,9 @@ class TooManyImagesError(ValueError):
 
 def build_roadmap(records: Sequence[TaskData], images: Sequence[ImageData] = ()) -> RoadmapData:
     """
-    Записи по сервисам в порядке перечисления; внутри сервиса порядок хранилища сохраняется
+    Записи «Осьминога» по его сервисам в порядке перечисления
     """
-    by_task: defaultdict[UUID, list[UUID]] = defaultdict(list)
-    for image in images:
-        by_task[image.task_id].append(image.id_)
-    ordered = sorted(records, key=lambda record: AREA_ORDER[Area(record.area)])
-    return RoadmapData(
-        modified_at=max((record.updated_at for record in records), default=None),
-        areas=AREAS,
-        tasks=[
-            TaskEntry(
-                id_=record.id_,
-                kind=TaskKind(record.kind),
-                area=Area(record.area),
-                text=record.text,
-                done=record.done,
-                images=by_task[record.id_],
-            )
-            for record in ordered
-        ],
-    )
+    return build_board(OCTOPUS_AREAS, records, images)
 
 
 class RoadmapService[Session]:
@@ -88,7 +65,9 @@ class RoadmapService[Session]:
         Вернуть сервисы и все записи по порядку
         """
         async with self._stores() as stores:
-            return build_roadmap(await stores.tasks.all(), await stores.images.all())
+            return build_roadmap(
+                await stores.tasks.of_project(None), await stores.images.of_project(None)
+            )
 
     async def export(self) -> str:
         """
@@ -98,16 +77,33 @@ class RoadmapService[Session]:
 
     async def create(self, record: CreateTask) -> UUID:
         """
-        Добавить запись в свой сервис
+        Добавить запись в свой сервис или часть проекта
         """
         async with self._stores() as stores:
+            await require_area(stores, record.project_id, record.area)
             return (await stores.tasks.create(record)).id_
+
+    async def task(self, task_id: UUID) -> TaskEntry | None:
+        """
+        Вернуть одну запись «Осьминога» или проекта; None, если её нет
+        """
+        async with self._stores() as stores:
+            task = await stores.tasks.get(task_id)
+            if task is None:
+                return None
+            images = await stores.images.of_task(task_id)
+            return task_entry(task, task.area, [image.id_ for image in images])
 
     async def update(self, task_id: UUID, record: UpdateTask) -> bool:
         """
         Изменить текст или отметку, переставить или перенести запись в другой сервис
         """
         async with self._stores() as stores:
+            task = await stores.tasks.get(task_id)
+            if task is None:
+                return False
+            if "area" in record.model_fields_set:
+                await require_area(stores, task.project_id, record.area)
             return await stores.tasks.update(task_id, record) is not None
 
     async def delete(self, task_id: UUID) -> bool:

@@ -15,12 +15,16 @@ import { errorText } from "@/lib/errors";
 import { useStoredFlag } from "@/lib/useStoredFlag";
 
 import type { Roadmap, TaskKind } from "./api";
+import { boardScope, useBoard } from "./board";
 import { useExportMarkdown } from "./hooks";
 import { countTasks, groupByArea, matches } from "./tasks";
 import { useOpenAreas } from "./useOpenAreas";
 import { AreaBranch } from "./AreaBranch";
 import { KIND_VIEWS } from "./kindViews";
 import { QuickAdd } from "./QuickAdd";
+
+/** В новом проекте одна часть: она развёрнута сразу, чтобы было куда писать */
+const PROJECT_OPEN_AREAS = ["general"];
 
 interface TasksTabProps {
   readonly roadmap: Roadmap;
@@ -32,9 +36,11 @@ interface TasksTabProps {
  * задаёт важность. Сверху быстрая запись в любой сервис
  */
 export function TasksTab({ roadmap, kind }: TasksTabProps) {
+  const board = useBoard();
+  const scope = boardScope(board, kind);
   const [query, setQuery] = useState("");
-  const [showDone, toggleDone] = useStoredFlag(`center.${kind}.showDone`, false);
-  const open = useOpenAreas(kind);
+  const [showDone, toggleDone] = useStoredFlag(`center.${scope}.showDone`, false);
+  const open = useOpenAreas(scope, board.projectId ? PROJECT_OPEN_AREAS : undefined);
   const groups = groupByArea(roadmap.areas, roadmap.tasks, kind);
   const counts = countTasks(groups.flatMap((group) => group.tasks));
   const searching = query.trim() !== "";
@@ -74,7 +80,7 @@ export function TasksTab({ roadmap, kind }: TasksTabProps) {
         <p className="py-8 text-center text-sm text-muted">Ничего не нашлось</p>
       ) : (
         <ul
-          aria-label="Сервисы"
+          aria-label={board.words.areas}
           className="divide-y divide-line/60 overflow-hidden rounded-xl border border-line bg-panel shadow-sm shadow-black/20"
         >
           {visible.map((group) => (

@@ -55,12 +55,16 @@ function keepOpen(event: Event) {
  */
 const EXPANDED_COMBOBOX = '[role="combobox"][aria-expanded="true"]';
 
+/** Поле с атрибутом data-handles-escape само отменяет правку по Esc */
+const ESCAPE_OWNERS = `${EXPANDED_COMBOBOX}, [data-handles-escape]`;
+
 /**
- * Esc в раскрытом списке подсказок закрывает только список. Radix ловит Esc на
- * документе раньше самого поля, поэтому окно уступает ему здесь, а список закрывает поле
+ * Esc в раскрытом списке подсказок закрывает только список, а в правке на месте отменяет
+ * только правку. Radix ловит Esc на документе раньше самого поля, поэтому окно уступает
+ * ему здесь, а остальное делает поле
  */
-function yieldEscapeToPopup(event: KeyboardEvent) {
-  if (event.target instanceof Element && event.target.matches(EXPANDED_COMBOBOX)) {
+function yieldEscapeToField(event: KeyboardEvent) {
+  if (event.target instanceof Element && event.target.matches(ESCAPE_OWNERS)) {
     event.preventDefault();
   }
 }
@@ -88,7 +92,7 @@ export function Dialog({
         <RadixDialog.Content
           className={cn(CONTENT, "flex flex-col", SIZES[size], SHEET)}
           onInteractOutside={closeOnOutsideClick ? undefined : keepOpen}
-          onEscapeKeyDown={yieldEscapeToPopup}
+          onEscapeKeyDown={yieldEscapeToField}
           // Без autoFocus в форме фокус получает содержимое, а не крестик: так окно
           // сразу прокручивается стрелками и PageDown
           onOpenAutoFocus={(event) => {

@@ -5,6 +5,7 @@ import { Confirm, IconButton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { pastedImages, type Area, type Task, type TaskChanges } from "./api";
+import { useBoard } from "./board";
 import { EditableText, InlineCode, type EditableTextHandle } from "./controls";
 import { useAddTaskImages } from "./hooks";
 import { PickImages, TaskImages } from "./TaskImages";
@@ -145,6 +146,7 @@ function RowActions({
   onRemove,
   onImages,
 }: RowActionsProps) {
+  const { words } = useBoard();
   return (
     <span
       role="toolbar"
@@ -189,7 +191,7 @@ function RowActions({
         onFiles={onImages}
       />
       <select
-        aria-label="Перенести в сервис"
+        aria-label={words.move}
         value={task.area}
         onChange={(event) => onChange({ area: event.target.value })}
         className={SMALL_SELECT}

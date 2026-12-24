@@ -77,6 +77,23 @@ export const routes: RouteObject[] = [
         ],
       ),
       requires(
+        ["roadmap"],
+        [
+          {
+            path: "projects",
+            lazy: async () => ({
+              Component: (await import("@/features/center/ProjectsPage")).ProjectsPage,
+            }),
+          },
+          {
+            path: "projects/:projectId/:tab?",
+            lazy: async () => ({
+              Component: (await import("@/features/center/ProjectPage")).ProjectPage,
+            }),
+          },
+        ],
+      ),
+      requires(
         ["diary"],
         [
           {
