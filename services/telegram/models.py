@@ -296,11 +296,30 @@ class RoadmapTask(TypedDict):
 @with_config(KEEP_EXTRA)
 class RoadmapBoard(TypedDict):
     """
-    Сервисы и их пункты
+    Сервисы «Осьминога»
     """
 
     areas: list[RoadmapArea]
-    tasks: list[RoadmapTask]
+
+
+@with_config(KEEP_EXTRA)
+class RoadmapProject(TypedDict):
+    """
+    Проект и его части; первая часть — «Общее»
+    """
+
+    id_: str
+    name: str
+    areas: list[RoadmapArea]
+
+
+@with_config(KEEP_EXTRA)
+class RoadmapProjects(TypedDict):
+    """
+    Проекты в порядке создания
+    """
+
+    projects: list[RoadmapProject]
 
 
 @with_config(KEEP_EXTRA)
@@ -340,5 +359,7 @@ RECIPE: Final = TypeAdapter(Recipe)
 PUBLICATION: Final = TypeAdapter(Publication)
 PUBLICATIONS: Final = TypeAdapter(list[Publication])
 ROADMAP_BOARD: Final = TypeAdapter(RoadmapBoard)
+ROADMAP_PROJECTS: Final = TypeAdapter(RoadmapProjects)
+ROADMAP_TASK: Final = TypeAdapter(RoadmapTask)
 CREATED: Final = TypeAdapter(Created)
 DELETED: Final = TypeAdapter(Deleted)

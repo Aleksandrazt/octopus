@@ -19,21 +19,44 @@ const taskSchema = z.object({
   images: z.array(z.uuid()).default([]),
 });
 
-const roadmapSchema = z
-  .object({
-    modified_at: z.iso.datetime({ offset: true }).nullable(),
-    areas: z.array(z.object({ area: z.string(), title: z.string() })),
-    tasks: z.array(taskSchema),
-  })
-  .transform(({ modified_at, ...rest }) => ({
+const roadmapFields = z.object({
+  modified_at: z.iso.datetime({ offset: true }).nullable(),
+  areas: z.array(z.object({ area: z.string(), title: z.string() })),
+  tasks: z.array(taskSchema),
+});
+
+const roadmapSchema = roadmapFields.transform(({ modified_at, ...rest }) => ({
+  ...rest,
+  modifiedAt: modified_at ? new Date(modified_at) : null,
+}));
+
+const projectSchema = roadmapFields
+  .extend({ id_: z.uuid(), name: z.string() })
+  .transform(({ id_, modified_at, ...rest }) => ({
     ...rest,
+    id: id_,
     modifiedAt: modified_at ? new Date(modified_at) : null,
   }));
+
+const progressSchema = z.object({ done: z.number().int(), total: z.number().int() });
+
+const projectsSchema = z
+  .object({
+    projects: z.array(
+      z
+        .object({ id_: z.uuid(), name: z.string(), plans: progressSchema, bugs: progressSchema })
+        .transform(({ id_, ...rest }) => ({ ...rest, id: id_ })),
+    ),
+  })
+  .transform(({ projects }) => projects);
 
 const exportSchema = z.object({ markdown: z.string() }).transform(({ markdown }) => markdown);
 
 export type Roadmap = z.output<typeof roadmapSchema>;
 export type Task = z.output<typeof taskSchema>;
+export type Project = z.output<typeof projectSchema>;
+export type ProjectSummary = z.output<typeof projectsSchema>[number];
+export type Progress = z.output<typeof progressSchema>;
 export type Area = Roadmap["areas"][number];
 
 export interface NewTask {
@@ -64,8 +87,10 @@ class RoadmapApi {
     return this.client.get("/roadmap/export", exportSchema);
   }
 
-  create(task: NewTask): Promise<string> {
-    return this.client.post("/roadmap/tasks", createdRecordSchema, { body: task });
+  /** Без проекта запись попадает в командный центр */
+  create(task: NewTask, projectId: string | null): Promise<string> {
+    const body = projectId ? { ...task, project_id: projectId } : task;
+    return this.client.post("/roadmap/tasks", createdRecordSchema, { body });
   }
 
   update(id: string, changes: TaskChanges): Promise<void> {
@@ -87,6 +112,55 @@ class RoadmapApi {
   removeImage(imageId: string): Promise<void> {
     return this.client.delete(`/roadmap/images/${imageId}`, operationStatusSchema);
   }
+}
+
+/** Проекты и их части через Gateway */
+class ProjectsApi {
+  constructor(private readonly client: HttpClient) {}
+
+  list(signal?: AbortSignal): Promise<ProjectSummary[]> {
+    return this.client.get("/roadmap/projects", projectsSchema, { signal });
+  }
+
+  read(id: string, signal?: AbortSignal): Promise<Project> {
+    return this.client.get(projectPath(id), projectSchema, { signal });
+  }
+
+  exportMarkdown(id: string): Promise<string> {
+    return this.client.get(`${projectPath(id)}/export`, exportSchema);
+  }
+
+  create(name: string): Promise<string> {
+    return this.client.post("/roadmap/projects", createdRecordSchema, { body: { name } });
+  }
+
+  rename(id: string, name: string): Promise<void> {
+    return this.client.patch(projectPath(id), operationStatusSchema, { body: { name } });
+  }
+
+  remove(id: string): Promise<void> {
+    return this.client.delete(projectPath(id), operationStatusSchema);
+  }
+
+  addArea(id: string, title: string): Promise<string> {
+    return this.client.post(`${projectPath(id)}/areas`, createdRecordSchema, { body: { title } });
+  }
+
+  renameArea(id: string, area: string, title: string): Promise<void> {
+    return this.client.patch(areaPath(id, area), operationStatusSchema, { body: { title } });
+  }
+
+  removeArea(id: string, area: string): Promise<void> {
+    return this.client.delete(areaPath(id, area), operationStatusSchema);
+  }
+}
+
+function projectPath(id: string): string {
+  return `/roadmap/projects/${encodeURIComponent(id)}`;
+}
+
+function areaPath(id: string, area: string): string {
+  return `${projectPath(id)}/areas/${encodeURIComponent(area)}`;
 }
 
 /** Адрес файла скриншота записи */
@@ -111,6 +185,7 @@ export function imageFiles(files: FileList | null | undefined): File[] {
 }
 
 export const roadmapApi = new RoadmapApi(gateway);
+export const projectsApi = new ProjectsApi(gateway);
 
 /** Совпадают с LogLevel и LogKind в services/common/monitoring/schema.py */
 export const LOG_LEVELS = ["info", "warning", "error"] as const;

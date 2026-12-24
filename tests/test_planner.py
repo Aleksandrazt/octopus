@@ -45,6 +45,7 @@ from services.planner.service import ERROR_CALENDAR_SLOW, CalendarDays, Suggesti
 from services.planner.suggestions import (
     HttpCare,
     HttpNotes,
+    HttpProjects,
     HttpPublications,
     HttpRoadmap,
     HttpTracker,
@@ -920,6 +921,21 @@ ROADMAP_ANSWER = {
     ],
 }
 
+ROADMAP_ANSWERS = {
+    "/roadmap": ROADMAP_ANSWER,
+    "/roadmap/open-plans": {
+        "plans": [
+            {
+                "id_": "p1",
+                "project_id": "site",
+                "project": "Сайт",
+                "area": "Дизайн",
+                "text": "Нарисовать `макет`",
+            }
+        ]
+    },
+}
+
 
 @pytest.mark.anyio
 async def test_suggestions_from_roadmap():
@@ -931,18 +947,22 @@ async def test_suggestions_from_roadmap():
 
     def answer(request: httpx.Request) -> httpx.Response:
         """
-        Ответить записями командного центра
+        Ответить записями командного центра и открытыми пунктами проектов
         """
         seen.append(request.url.path)
-        return httpx.Response(200, json=ROADMAP_ANSWER)
+        return httpx.Response(200, json=ROADMAP_ANSWERS[request.url.path])
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
         result = await SuggestionService(
-            [HttpRoadmap(http, "http://roadmap.test")], BUDGET
+            [source(http, "http://roadmap.test") for source in (HttpRoadmap, HttpProjects)], BUDGET
         ).collect()
     groups = {group.key: group for group in result.groups}
-    assert seen == ["/roadmap"]
-    assert list(groups) == ["roadmap_next"]
+    assert seen == ["/roadmap", "/roadmap/open-plans"]
+    assert list(groups) == ["roadmap_next", "project_plans"]
+    (project_plan,) = groups["project_plans"].items
+    assert project_plan.title == "Нарисовать макет"
+    assert project_plan.hint == "Сайт · Дизайн"
+    assert (project_plan.source, project_plan.source_ref) == ("roadmap", "site:p1")
     items = groups["roadmap_next"].items
     assert [item.source_ref for item in items] == ["r7", "r2", "r3", "r5"]
     general, important, _, long = items
@@ -951,6 +971,28 @@ async def test_suggestions_from_roadmap():
     assert important.hint == "Заметки" and important.source == "roadmap"
     assert len(long.title) == TITLE_LENGTH and long.title.endswith("…")
     assert long.hint == "Telegram"
+
+
+@pytest.mark.anyio
+async def test_projects_failure_keeps_command_center_suggestions():
+    """
+    Без ответа о проектах планы командного центра остаются в подсказках
+    """
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        """
+        Ответить только записями командного центра
+        """
+        if request.url.path == "/roadmap":
+            return httpx.Response(200, json=ROADMAP_ANSWER)
+        return httpx.Response(500)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
+        result = await SuggestionService(
+            [source(http, "http://roadmap.test") for source in (HttpRoadmap, HttpProjects)], BUDGET
+        ).collect()
+    assert [group.key for group in result.groups] == ["roadmap_next"]
+    assert [failure.source for failure in result.failures] == ["projects"]
 
 
 @pytest.mark.anyio

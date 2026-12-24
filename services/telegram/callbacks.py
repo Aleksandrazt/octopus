@@ -14,6 +14,8 @@ DAY_FORMAT: Final = "%Y%m%d"
 CALLBACK_LIMIT: Final = 64
 # Метка места-ключа в кнопке, например сервиса планов, в отличие от сжатого UUID
 KEY_MARK: Final = "~"
+# Метка проекта целиком, в отличие от UUID его части: «@» и UUID проекта
+PROJECT_MARK: Final = "@"
 
 
 class Action(StrEnum):
@@ -37,6 +39,7 @@ class Action(StrEnum):
     SORT = "ns"
     MOVE = "nm"
     PLACE = "nr"
+    PLACES = "ni"
     UNDO = "u"
     ASK = "a"
     CANCEL = "x"
@@ -53,6 +56,8 @@ class Action(StrEnum):
     RECIPE_PLAN = "cp"
     POSTS = "ul"
     POST = "uo"
+    PLANS = "rl"
+    PROJECT = "rp"
 
 
 class CallbackError(ValueError):
@@ -81,8 +86,10 @@ def unpack_id(value: str) -> str:
 
 def pack_place(value: str) -> str:
     """
-    Место внутри раздела для кнопки: UUID сжимается, короткий ключ сервиса идёт с меткой
+    Место внутри раздела для кнопки: UUID сжимается, проект и ключ сервиса идут с меткой
     """
+    if value.startswith(PROJECT_MARK):
+        return f"{PROJECT_MARK}{pack_id(value[len(PROJECT_MARK) :])}"
     try:
         return pack_id(value)
     except ValueError:
@@ -91,8 +98,10 @@ def pack_place(value: str) -> str:
 
 def unpack_place(value: str) -> str:
     """
-    Место из кнопки: ключ сервиса или UUID
+    Место из кнопки: ключ сервиса, проект или UUID
     """
+    if value.startswith(PROJECT_MARK):
+        return f"{PROJECT_MARK}{unpack_id(value[len(PROJECT_MARK) :])}"
     if value.startswith(KEY_MARK) and len(value) > len(KEY_MARK):
         return value[len(KEY_MARK) :]
     return unpack_id(value)

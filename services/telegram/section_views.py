@@ -16,6 +16,7 @@ ADD_PER_ROW: Final = 3
 LIST_LIMIT: Final = 10
 ENTRY_PREVIEW: Final = 80
 CANCEL_BUTTON: Final = "✖️ Отмена"
+BACK_TO_PLANS: Final = "↩️ Все планы"
 PRIORITY_MARKS: Final[Mapping[str, str]] = {"high": "🔥 ", "medium": "", "low": "· "}
 
 
@@ -80,20 +81,36 @@ def diary_reply(entries: Sequence[Mapping[str, Any]]) -> Reply:
     return Reply("\n".join(lines))
 
 
+def plan_button(place: Place) -> Button:
+    """
+    Кнопка места: добавляет пункт в его план, а проект со своими частями — открывает
+    """
+    packed = pack_place(place.place_id)
+    if place.nested:
+        return Button(short(place.title), Callback(Action.PROJECT, (packed,)).pack())
+    return ask_button(f"➕ {place.title}", Destination.ROADMAP.value, packed)
+
+
 def plans_reply(places: Sequence[Place]) -> Reply:
     """
-    Сервисы командного центра; кнопка у каждого добавляет пункт в его план
+    Проекты и сервисы командного центра; кнопка у каждого ведёт к его плану
     """
     if not places:
         return Reply(f"{bold('🧭 Планы развития')}\n\nСервисов пока нет.")
     lines = [bold("🧭 Планы развития"), "", *(f"• {html(place.title)}" for place in places)]
     lines += [
         "",
-        "Кнопка с сервисом добавит пункт в его план.",
-        "Баг запиши сообщением «Баг …»: бот спросит, к какому сервису он относится.",
+        "Кнопка с «➕» добавит пункт в план, кнопка проекта без «➕» покажет его части.",
+        "Баг запиши сообщением «Баг …»: бот спросит, к чему он относится.",
     ]
-    buttons = [
-        ask_button(f"➕ {place.title}", Destination.ROADMAP.value, pack_place(place.place_id))
-        for place in places
-    ]
-    return Reply("\n".join(lines), ask_rows(buttons))
+    return Reply("\n".join(lines), ask_rows([plan_button(place) for place in places]))
+
+
+def project_reply(title: str, parts: Sequence[Place]) -> Reply:
+    """
+    Части проекта с кнопками добавления пункта и возврат ко всем планам
+    """
+    lines = [bold(title), "", *(f"• {html(part.title)}" for part in parts)]
+    lines += ["", "Кнопка с частью добавит пункт в её план."]
+    back = Button(BACK_TO_PLANS, Callback(Action.PLANS).pack())
+    return Reply("\n".join(lines), [*ask_rows([plan_button(part) for part in parts]), [back]])

@@ -51,7 +51,7 @@ class BaseDestination:
     needs_place = False
     open_action: Action | None = None
 
-    async def places(self) -> Sequence[Place]:
+    async def places(self, parent: str | None = None) -> Sequence[Place]:
         """
         Место выбирать не нужно
         """
@@ -257,7 +257,7 @@ class DayPlanDestination(BaseDestination):
 
 class RoadmapDestination:
     """
-    Пункт плана или баг сервиса, выбранного кнопкой
+    Пункт плана или баг сервиса или проекта, выбранного кнопкой
     """
 
     needs_place = True
@@ -278,15 +278,15 @@ class RoadmapDestination:
         self.label = label
         self.target = target
 
-    async def places(self) -> Sequence[Place]:
+    async def places(self, parent: str | None = None) -> Sequence[Place]:
         """
-        Сервисы на выбор
+        Проекты и сервисы на выбор или части проекта parent
         """
-        return await self._roadmap.places()
+        return await self._roadmap.places(parent)
 
     async def save(self, text: str, place_id: str | None = None) -> Saved:
         """
-        Добавить пункт в план выбранного сервиса; без сервиса или слишком длинный текст — отказ
+        Добавить пункт в план выбранного места; без сервиса или слишком длинный текст — отказ
         """
         if place_id is None:
             raise SectionUnavailableError(NO_ROADMAP_SECTIONS)

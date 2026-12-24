@@ -4,6 +4,7 @@ import {
   Camera,
   Clapperboard,
   FolderGit2,
+  FolderKanban,
   Gauge,
   KeyRound,
   HeartPulse,
@@ -19,6 +20,7 @@ import type { SectionAccent } from "@/theme";
 /** У каждого раздела есть цвета в теме: раздел без токенов section-<id> не соберётся */
 export const SECTION_IDS = [
   "development",
+  "projects",
   "planner",
   "notes",
   "diary",
@@ -72,6 +74,15 @@ export const SECTIONS = {
     tone: "from-section-development to-section-development-deep",
     glow: "shadow-section-development-deep/30",
     services: ["development"],
+  },
+  projects: {
+    id: "projects",
+    title: "Проекты",
+    description: "Планы и баги каждого проекта по его частям, со скриншотами и прогрессом",
+    icon: FolderKanban,
+    tone: "from-section-projects to-section-projects-deep",
+    glow: "shadow-section-projects-deep/30",
+    services: ["roadmap"],
   },
   planner: {
     id: "planner",

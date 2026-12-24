@@ -527,22 +527,24 @@ class Place:
 
     place_id: str
     title: str
+    # Внутри есть свои места: кнопка открывает их, а не выбирает это
+    nested: bool = False
 
 
 class Roadmap(Protocol):
     """
-    Планы развития проекта глазами бота
+    Планы «Осьминога» и других проектов глазами бота
     """
 
-    async def places(self) -> list[Place]:
+    async def places(self, parent: str | None = None) -> list[Place]:
         """
-        Сервисы, в планы которых можно добавить пункт
+        Проекты и сервисы, в планы которых можно добавить пункт, или части проекта parent
         """
         ...
 
-    async def add(self, area: str, text: str, kind: str = "plan") -> str:
+    async def add(self, place_id: str, text: str, kind: str = "plan") -> str:
         """
-        Добавить пункт плана или баг (kind="bug") в конец списка сервиса и вернуть его id
+        Добавить пункт плана или баг (kind="bug") в конец списка места и вернуть его id
         """
         ...
 
@@ -735,9 +737,9 @@ class DestinationHandler(Protocol):
     # Кнопка, которая открывает положенную запись в боте; None — открыть нельзя
     open_action: Action | None
 
-    async def places(self) -> Sequence[Place]:
+    async def places(self, parent: str | None = None) -> Sequence[Place]:
         """
-        Места внутри раздела на выбор; у раздела без выбора места — пусто
+        Места внутри раздела или места parent на выбор; у раздела без выбора места — пусто
         """
         ...
 

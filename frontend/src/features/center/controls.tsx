@@ -30,8 +30,11 @@ interface EditableTextProps {
   readonly onSave: (value: string) => void;
   readonly className?: string;
   readonly children?: ReactNode;
-  /** Своя кнопка с карандашом; без неё правку открывают двойной клик или ref.edit() */
-  readonly editButton?: boolean;
+  /**
+   * Своя кнопка с карандашом: true — при наведении на строку, "always" — видна всегда,
+   * false — правку открывают двойной клик или ref.edit()
+   */
+  readonly editButton?: boolean | "always";
   readonly ref?: Ref<EditableTextHandle>;
   /** Сообщает, открыто ли поле правки, например чтобы спрятать панель действий строки */
   readonly onEditingChange?: (editing: boolean) => void;
@@ -80,6 +83,7 @@ export function EditableText({
     return (
       <Input
         autoFocus
+        data-handles-escape
         aria-label={label}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
@@ -98,7 +102,11 @@ export function EditableText({
         <IconButton
           label={`Изменить: ${label}`}
           onClick={() => setDraft(value)}
-          className="size-6 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100"
+          className={cn(
+            "size-6",
+            editButton !== "always" &&
+              "opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100",
+          )}
         >
           <Pencil className="size-3.5" />
         </IconButton>

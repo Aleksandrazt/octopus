@@ -35,6 +35,8 @@
   /* Разделы: светлый цвет для текста и рамок, глубокий — конец градиента плитки */
   --color-section-development: #38bdf8;
   --color-section-development-deep: #2563eb;
+  --color-section-projects: #f0abfc;
+  --color-section-projects-deep: #a21caf;
   --color-section-planner: #fdba74;
   --color-section-planner-deep: #ef4444;
   --color-section-notes: #fde047;

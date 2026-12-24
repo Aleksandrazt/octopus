@@ -10,7 +10,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from services.telegram.callbacks import Action, Callback, pack_id
+from services.telegram.callbacks import Action, Callback, pack_id, pack_place
 from services.telegram.capture import Capture, Destination, route
 from services.telegram.contracts import (
     Incoming,
@@ -103,14 +103,24 @@ class FakeDiary:
 @dataclass
 class FakeRoadmap:
     """
-    Планы командного центра в памяти: ключ сервиса — его название
+    Планы в памяти: ключ сервиса — его название, id проекта — название и свои части
     """
 
     sections: dict = field(default_factory=lambda: {"telegram": "Telegram", "tracker": "Трекер"})
     items: dict = field(default_factory=dict)
+    projects: dict = field(default_factory=dict)
 
-    async def places(self):
-        return [Place(section_id, title) for section_id, title in self.sections.items()]
+    async def places(self, parent=None):
+        if parent is not None:
+            if parent not in self.projects:
+                raise SectionUnavailableError("Проекта больше нет")
+            _, parts = self.projects[parent]
+            return [Place(parent, "Общее"), *(Place(key, title) for key, title in parts.items())]
+        projects = [
+            Place(key, f"📁 {name}", nested=bool(parts))
+            for key, (name, parts) in self.projects.items()
+        ]
+        return projects + [Place(key, title) for key, title in self.sections.items()]
 
     async def add(self, area, text, kind="plan"):
         item_id = str(uuid4())
@@ -586,9 +596,7 @@ async def test_section_clients_create_read_and_delete():
     seen = []
     roadmap = {
         "areas": [{"area": "telegram", "title": "Telegram"}],
-        "tasks": [
-            {"id_": record_id, "kind": "plan", "area": "telegram", "text": "Голос", "done": False}
-        ],
+        "tasks": [],
     }
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -598,11 +606,13 @@ async def test_section_clients_create_read_and_delete():
             return httpx.Response(200, json={"deleted": len(json.loads(request.content))})
         if path == "/roadmap":
             return httpx.Response(200, json=roadmap)
+        if path == "/roadmap/projects":
+            return httpx.Response(200, json={"projects": []})
         if request.method == "POST":
             return httpx.Response(201, json={"id": record_id})
         if record_id not in path:
             return httpx.Response(404, json={"detail": "нет"})
-        return httpx.Response(200, json={"id_": record_id, "title": "x"})
+        return httpx.Response(200, json={"id_": record_id, "title": "x", "text": "Голос"})
 
     tracker, tracker_http = section_client(handler, HttpTracker)
     wishlist, wishlist_http = section_client(handler, HttpWishlist)
@@ -612,7 +622,7 @@ async def test_section_clients_create_read_and_delete():
         assert await tracker.add({"kind": "movie", "title": "Дюна"}) == record_id
         assert await tracker.delete(record_id) is True
         assert await wishlist.add("Кроссовки", None) == record_id
-        assert await wishlist.item(record_id) == {"id_": record_id, "title": "x"}
+        assert (await wishlist.item(record_id))["title"] == "x"
         assert await wishlist.item(str(uuid4())) is None
         assert await wishlist.delete(record_id) is True
         assert await diary.add(TODAY, "Гуляли") == record_id
@@ -649,6 +659,121 @@ async def test_bug_asks_for_area_and_lands_in_bugs():
     (saved,) = world.roadmap.items.values()
     assert saved == ("tracker", "не сохраняется группа в кредах", "bug")
     assert world.notes.notes == {}
+
+
+def world_with_projects():
+    """
+    Бот с проектом «Игра» с частью «Уровни» и проектом «Сайт» без своих частей
+    """
+    game, site = f"@{uuid4()}", f"@{uuid4()}"
+    levels = str(uuid4())
+    projects = {game: ("Игра", {levels: "Уровни"}), site: ("Сайт", {})}
+    return World(roadmap=FakeRoadmap(projects=projects)), game, site, levels
+
+
+async def test_bug_goes_into_project_part_and_comes_back():
+    """
+    «Баг …» предлагает проекты первыми; проект с частями открывает их, «Назад» возвращает
+    к списку, выбранная часть получает баг, «Не туда» возвращает текст во «Входящие»
+    """
+    world, game, _, levels = world_with_projects()
+    service, messenger = world.bot()
+    await service.handle(SETTINGS, message("Баг герой проваливается"))
+    places = messenger.sent[0][1]
+    assert labels(places) == ["📁 Игра", "📁 Сайт", "Telegram", "Трекер", "↩️ Назад"]
+
+    await service.handle(SETTINGS, press(button_with(places, "📁 Игра").data))
+    parts = messenger.edited[-1][1]
+    assert labels(parts) == ["Общее", "Уровни", "↩️ Назад"]
+    await service.handle(SETTINGS, press(button_with(parts, "↩️").data))
+    assert labels(messenger.edited[-1][1]) == labels(places)
+
+    await service.handle(SETTINGS, press(button_with(parts, "Уровни").data))
+    assert list(world.roadmap.items.values()) == [(levels, "герой проваливается", "bug")]
+    assert world.notes.notes == {}
+    await service.handle(SETTINGS, press(button_with(messenger.edited[-1][1], "↩️").data))
+    assert world.roadmap.items == {} and len(world.notes.notes) == 1
+
+    world.roadmap.projects.pop(game)
+    (note_id,) = world.notes.notes
+    stale = Callback(Action.PLACES, (pack_id(note_id), pack_place(game), Destination.BUG.value))
+    await service.handle(SETTINGS, press(stale.pack()))
+    assert messenger.answers[-1] == "⚠️ Проекта больше нет"
+
+
+async def test_plan_goes_straight_into_project_without_parts():
+    """
+    У проекта без своих частей выбирать нечего: пункт сразу ложится в «Общее»
+    """
+    world, _, site, _ = world_with_projects()
+    service, messenger = world.bot()
+    await service.handle(SETTINGS, message("План купить домен"))
+    await service.handle(SETTINGS, press(button_with(messenger.sent[0][1], "📁 Сайт").data))
+    assert list(world.roadmap.items.values()) == [(site, "купить домен")]
+
+
+async def test_plans_screen_opens_project_and_adds_into_its_part():
+    """
+    В «Планах» проект открывает свои части с названием проекта, «➕» ждёт текст пункта
+    """
+    world, _, _, levels = world_with_projects()
+    service, messenger = world.bot()
+    await service.handle(SETTINGS, message("/plans"))
+    plans = messenger.sent[-1][1]
+    assert labels(plans) == ["📁 Игра", "➕ 📁 Сайт", "➕ Telegram", "➕ Трекер"]
+    await service.handle(SETTINGS, press(button_with(plans, "📁 Игра").data))
+    project = messenger.edited[-1][1]
+    assert project.text.startswith("<b>📁 Игра</b>")
+    assert labels(project) == ["➕ Общее", "➕ Уровни", "↩️ Все планы"]
+
+    await service.handle(SETTINGS, press(button_with(project, "↩️").data))
+    assert labels(messenger.edited[-1][1]) == labels(plans)
+    await service.handle(SETTINGS, press(button_with(project, "➕ Уровни").data))
+    await service.handle(SETTINGS, message("Второй уровень"))
+    assert list(world.roadmap.items.values()) == [(levels, "Второй уровень")]
+
+
+async def test_roadmap_client_works_with_projects():
+    """
+    Клиент показывает проекты перед сервисами, находит проект по его части, а пропавший
+    проект и часть отклоняет понятной ошибкой
+    """
+    project, area = str(uuid4()), uuid4()
+    general = {"area": "general", "title": "Общее"}
+    listed = [
+        {"id_": project, "name": "Игра", "areas": [general, {"area": area.hex, "title": "Уровни"}]}
+    ]
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/roadmap/projects":
+            return httpx.Response(200, json={"projects": listed})
+        if request.method == "GET":
+            return httpx.Response(200, json={"areas": [general], "tasks": []})
+        sent.append(json.loads(request.content))
+        if sent[-1].get("project_id") not in (project, None):
+            return httpx.Response(404, json={"detail": "Проект не найден"})
+        return httpx.Response(201, json={"id": str(uuid4())})
+
+    plans, http = section_client(handler, HttpRoadmap)
+    place = f"@{project}"
+    async with http:
+        assert await plans.places() == [
+            Place(place, "📁 Игра", nested=True),
+            Place("general", "Общее"),
+        ]
+        assert await plans.places(place) == [Place(place, "Общее"), Place(area.hex, "Уровни")]
+        await plans.add(place, "Сюжет")
+        await plans.add(str(area), "Босс", "bug")
+        assert sent == [
+            {"kind": "plan", "text": "Сюжет", "project_id": project, "area": "general"},
+            {"kind": "bug", "text": "Босс", "project_id": project, "area": area.hex},
+        ]
+        for gone in (f"@{uuid4()}", str(uuid4())):
+            with pytest.raises(SectionUnavailableError, match="Этого проекта или его части"):
+                await plans.add(gone, "Поздно")
+        with pytest.raises(SectionUnavailableError, match="Этого проекта или его части"):
+            await plans.places(f"@{uuid4()}")
 
 
 async def test_empty_roadmap_keeps_text_in_inbox_and_explains():

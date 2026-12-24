@@ -30,6 +30,7 @@
 | Пункт меню | Адрес | Сервисы |
 | --- | --- | --- |
 | Разработка | `/development/tasks`, `/git`, `/env`, `/repos` | development |
+| Проекты | `/projects`, `/projects/:id/plans`, `/projects/:id/bugs` | roadmap |
 | План дня | `/planner/:date?` | planner |
 | Заметки и публикации | `/notes`, `/publications` | notes, publications |
 | Дневник | `/diary`, `/diary/day/:date`, `/diary/photos`, `/diary/progress` | diary |

@@ -16,6 +16,7 @@ from services.telegram.section_views import (
     ask_rows,
     diary_reply,
     plans_reply,
+    project_reply,
     purchases_reply,
     with_rows,
 )
@@ -23,6 +24,7 @@ from services.telegram.sections import SectionKey, Sections, require
 from services.telegram.views import tracker_reply
 
 LIST_LIMIT: Final = 10
+PROJECT_TITLE: Final = "Проект"
 NOTE_BUTTON: Final = "➕ 📝 Заметка"
 DAY_BUTTON: Final = "➕ Дело на этот день"
 # Что добавляется кнопками из трекера и заметок
@@ -81,10 +83,19 @@ class SectionScreens:
 
     async def plans(self) -> Reply:
         """
-        Разделы планов развития с кнопками добавления пункта
+        Проекты и сервисы с кнопками добавления пункта
         """
         roadmap = require(self._sections.roadmap, SectionKey.ROADMAP)
         return plans_reply(await roadmap.places())
+
+    async def project(self, place_id: str) -> Reply:
+        """
+        Части проекта с кнопками добавления пункта; удалённый проект — отказ клиента
+        """
+        roadmap = require(self._sections.roadmap, SectionKey.ROADMAP)
+        parts = await roadmap.places(place_id)
+        titles = {place.place_id: place.title for place in await roadmap.places()}
+        return project_reply(titles.get(place_id, PROJECT_TITLE), parts)
 
     def with_day_add(self, reply: Reply, day: date) -> Reply:
         """
