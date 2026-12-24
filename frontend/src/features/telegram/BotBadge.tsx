@@ -6,6 +6,7 @@ import { Badge, FOCUS_RING, type Tone } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { botState, type BotState } from "./botState";
+import { BotSwitch } from "./BotSwitch";
 import { useLiveBotStatus } from "./hooks";
 
 const TELEGRAM_SERVICE = "telegram";
@@ -19,16 +20,17 @@ interface BadgeView {
 const VIEWS: Readonly<Record<BotState, BadgeView>> = {
   working: { label: "Бот включён", tone: "success", hint: "Бот Telegram отвечает" },
   broken: { label: "Бот без связи", tone: "danger", hint: "Бот включён, но связи нет" },
-  unconfigured: { label: "Бот выключен", tone: "neutral", hint: "Бот не настроен: нет токена" },
+  off: { label: "Бот выключен", tone: "neutral", hint: "Бот не отвечает с этого компьютера" },
+  unconfigured: { label: "Бот не настроен", tone: "neutral", hint: "Нет токена или пользователей" },
 };
 
 const NOT_INSTALLED: BadgeView = {
-  label: "Бот выключен",
+  label: "Бот не установлен",
   tone: "neutral",
   hint: "Блок «Бот Telegram» на этом компьютере не запущен",
 };
 
-/** Включён ли бот Telegram: плашка в шапке командного центра */
+/** Бот Telegram в шапке командного центра: состояние и выключатель */
 export function BotBadge() {
   const { isChecking, isConnected } = useServicesHealth();
   if (isChecking) return null;
@@ -41,9 +43,12 @@ function LiveBadge() {
   if (status.isPending) return null;
   const view = VIEWS[status.isError ? "broken" : botState(status.data)];
   return (
-    <Link to="/center/logs?service=telegram" className={cn("rounded-full", FOCUS_RING)}>
-      <BadgeFace view={view} />
-    </Link>
+    <>
+      <Link to="/center/logs?service=telegram" className={cn("rounded-full", FOCUS_RING)}>
+        <BadgeFace view={view} />
+      </Link>
+      {status.data && !status.isError ? <BotSwitch compact status={status.data} /> : null}
+    </>
   );
 }
 

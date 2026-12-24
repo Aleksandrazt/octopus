@@ -17,10 +17,32 @@ describe("плашка бота в командном центре", () => {
     );
   });
 
-  it("ненастроенный бот выключен", async () => {
+  it("выключатель рядом с плашкой выключает бота", async () => {
+    const { user } = renderApp("/center/plans");
+    const toggle = await screen.findByRole("switch", { name: /Бот на этом компьютере/ });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    expect(await screen.findByRole("link", { name: "Бот выключен" })).toBeVisible();
+    expect(toggle).not.toBeChecked();
+  });
+
+  it("возвращает включённое состояние, если выключить не удалось", async () => {
+    server.use(
+      http.put(apiUrl("/telegram/polling"), () =>
+        HttpResponse.json({ detail: "Нет места" }, { status: 500 }),
+      ),
+    );
+    const { user } = renderApp("/center/plans");
+    const toggle = await screen.findByRole("switch", { name: /Бот на этом компьютере/ });
+    await user.click(toggle);
+    expect(await screen.findByText(/Нет места/)).toBeVisible();
+    expect(toggle).toBeChecked();
+  });
+
+  it("ненастроенный бот так и назван", async () => {
     setTelegramConfigured(false);
     renderApp("/center/plans");
-    expect(await screen.findByRole("link", { name: "Бот выключен" })).toBeVisible();
+    expect(await screen.findByRole("link", { name: "Бот не настроен" })).toBeVisible();
   });
 
   it("сообщает о потере связи", async () => {
@@ -29,7 +51,7 @@ describe("плашка бота в командном центре", () => {
     expect(await screen.findByRole("link", { name: "Бот без связи" })).toBeVisible();
   });
 
-  it("без сервиса бота показывает «выключен» и не шлёт ему запросов", async () => {
+  it("без сервиса бота говорит об этом и не шлёт ему запросов", async () => {
     const asked = vi.fn();
     server.use(
       http.get("/api/check_all_services", () =>
@@ -48,8 +70,8 @@ describe("плашка бота в командном центре", () => {
       }),
     );
     renderApp("/center/plans");
-    expect(await screen.findByText("Бот выключен")).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Бот выключен" })).toBeNull();
+    expect(await screen.findByText("Бот не установлен")).toBeVisible();
+    expect(screen.queryByRole("switch")).toBeNull();
     expect(asked).not.toHaveBeenCalled();
   });
 });

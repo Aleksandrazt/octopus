@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { useSectionMutation } from "@/api/mutations";
 
-import { telegramApi } from "./api";
+import { telegramApi, type BotStatus } from "./api";
 
 const telegramKeys = {
   all: ["telegram"] as const,
@@ -34,6 +34,19 @@ export function useTelegramReady(): boolean {
 /** Состояние бота для раздела «Telegram», обновляется само */
 export function useLiveBotStatus() {
   return useBotStatus(true);
+}
+
+/** Включить или выключить бота на этом компьютере */
+export function useTurnBot() {
+  return useSectionMutation((enabled: boolean) => telegramApi.turn(enabled), {
+    invalidate: telegramKeys.status(),
+    success: (enabled) =>
+      enabled ? "Бот включён на этом компьютере" : "Бот выключен на этом компьютере",
+    optimistic: {
+      queryKey: telegramKeys.status(),
+      update: (status: BotStatus | undefined, enabled) => status && { ...status, enabled },
+    },
+  });
 }
 
 /** Отправка в бота с итогом во всплывающем сообщении; журнал сразу показывает отправку */

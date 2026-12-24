@@ -13,7 +13,7 @@
 | Код | `services/telegram` | `services/telegram/watch.py` |
 | Порт | 8000 внутри сети | `${WATCH_BIND:-127.0.0.1}:${WATCH_PORT:-8090}` на хосте |
 | Сети | `apps`, `secrets-access`, `telegram-outside` | `watch` (общая только с Tracker), `watch-public` |
-| Тома | `secrets-telegram` (токен Credentials, ключ ссылок) | `secrets-telegram-watch` (ключ ссылок) |
+| Тома | `secrets-telegram` (токен Credentials, ключ ссылок), `telegram_state` (выключен ли бот) | `secrets-telegram-watch` (ключ ссылок) |
 | Настройки | `.env.example`, `.env.blocks`, `.env` | `watch.env.example`, `watch.env` |
 | Вызывает | Credentials, Bot API, сервисы разделов | Tracker |
 
@@ -24,7 +24,8 @@
 
 | Метод и путь | Результат |
 | --- | --- |
-| `GET /telegram/status` | `{configured, username, polled_at, error}` |
+| `GET /telegram/status` | `{enabled, configured, username, polled_at, error}` |
+| `PUT /telegram/polling` | Включить или выключить приём сообщений на этом компьютере: `{enabled}`; отвечает состоянием бота |
 | `GET /telegram/journal?limit=50` | Последние события `{at, kind, text}`; `kind`: `command`, `button`, `shared`, `ignored`, `error`, `connected` |
 | `POST /telegram/messages` | Текст `{text}` каждому допущенному пользователю; так другие сервисы шлют уведомления |
 | `POST /telegram/share/day` | План дня `{day, tz}` с кнопками отметки дел |
@@ -64,6 +65,7 @@
 | Модуль | Что делает |
 | --- | --- |
 | `poller.py`, `bot.py` | Опрос `getUpdates`, разбор команд и кнопок; смещение опроса в памяти. Недоступность Telegram или Credentials попадает в журнал, только если длится дольше минуты (ответ Credentials 5xx, пока он ждёт Postgres, — тоже недоступность), а до первой связи после запуска — не раньше чем через 2 минуты: при холодном старте Credentials ждёт Postgres и `db-init`, а бот — только `secrets-init` |
+| `switch.py` | Выключатель бота: файл-отметка в томе `telegram_state`. Выключение прерывает длинный опрос и подтверждает обработанные события, чтобы их не повторил другой компьютер. Том не входит в копии и архивы, поэтому у каждого компьютера свой выбор |
 | `access.py` | Кому отвечать: личный чат, id пользователя в списке, id чата совпадает с id пользователя |
 | `plugins/*.py` | Разделы бота, регистрируются декоратором `@section_plugin`; меню (`setMyCommands`) собирается из подключённых |
 | `sections.py`, `section_client.py`, `*_client.py` | Клиенты API разделов |
@@ -139,6 +141,7 @@ Credentials нет.
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, `TELEGRAM_WATCH_URL` | — | Запасные значения без Credentials |
 | `TELEGRAM_TIMEZONE` | `Europe/Moscow` | Пояс «сегодня» |
 | `TELEGRAM_POLL_SECONDS` | 25 | Длительность длинного опроса |
+| `TELEGRAM_STATE_DIR` | `/var/lib/octopus/files` | Где хранится выбор «бот выключен» |
 | `TELEGRAM_API_URL` | `https://api.telegram.org` | Адрес Bot API |
 | `PLANNER_URL`, `TRACKER_URL`, `NOTES_URL`, `WISHLIST_URL`, `DIARY_URL`, `ROADMAP_URL`, `MUSEUM_URL`, `CARE_URL`, `PUBLICATIONS_URL` | адреса сервисов | Разделы бота |
 | `WATCH_BIND`, `WATCH_PORT` (корневой `.env`) | `127.0.0.1`, `8090` | Где слушает `telegram-watch` |

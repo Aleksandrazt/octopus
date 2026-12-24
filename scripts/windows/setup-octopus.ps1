@@ -88,6 +88,18 @@ function Show-Folder {
     Show-Page -Name PageFolder -Next 'Далее' -Back $(if ($state.Existing) { 'Назад' })
 }
 
+function Set-ShortcutChecks {
+    <#
+    .SYNOPSIS
+        Отмечает ярлыки: у новой установки все, при обновлении только те, что уже есть
+    #>
+    $choice = if ($state.Existing) { Get-OctopusShortcutChoice -Root $state.Existing }
+    else { @{ Desktop = $true; Programs = $true; Startup = $true } }
+    $ui.DesktopCheck.IsChecked = $choice.Desktop
+    $ui.StartMenuCheck.IsChecked = $choice.Programs
+    $ui.AutostartCheck.IsChecked = $choice.Startup
+}
+
 function Update-FolderHint {
     <#
     .SYNOPSIS
@@ -163,7 +175,8 @@ function Show-Remove {
     $items += if ($clone) { "`nПапка с кодом останется: это клон репозитория." } else { '•  папка программы вместе с настройками' }
     $folders = @(Get-OctopusUserFolders -Root $root)
     $canKeep = -not $clone -and $folders.Count -gt 0
-    $hasPassphrase = $canKeep -and (Get-DotEnvValue -Path (Join-Path $root '.env') -Name 'BACKUP_PASSPHRASE')
+    # Копии могут лежать и вне установки, а пароль к ним удалится вместе с .env
+    $hasPassphrase = -not $clone -and (Get-DotEnvValue -Path (Join-Path $root '.env') -Name 'BACKUP_PASSPHRASE')
     $ui.RemovePath.Text = $root
     $ui.RemoveList.Text = $items -join "`n"
     $ui.KeepText.Text = 'Сохранить копии, архивы и медиа, перенести их в соседнюю папку: ' + (@($folders | ForEach-Object { Split-Path -Leaf $_ }) -join ', ')
@@ -430,6 +443,7 @@ function Complete-Remove {
     $state.Existing = ''
     $ui.FolderBox.Text = ''
     $ui.BlockList.Children.Clear()
+    Set-ShortcutChecks
     $state.Retry = ''
     Show-Done -Title 'Удалено' -Text $text -Back $(if ($HasPackage) { 'Установить заново' })
 }
@@ -668,6 +682,7 @@ try {
     $bundled = Get-ChildItem -Path (Join-Path $PSScriptRoot 'data') -Filter '*.cexp' -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
     if ($bundled) { $ui.ArchiveBox.Text = $bundled.FullName }
 
+    Set-ShortcutChecks
     if ($Uninstall) { $window.Title = 'Удаление «Осьминога»'; Show-Remove }
     elseif ($state.Existing) { Show-Existing }
     else { Show-Folder }

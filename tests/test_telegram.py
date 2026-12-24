@@ -2,6 +2,7 @@
 Проверки бота Telegram: доступ, команды, кнопки, опрос и отправка из приложения
 """
 
+import asyncio
 import json
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -45,6 +46,7 @@ from services.telegram.planner_client import HttpPlanner
 from services.telegram.poller import RETRY_SECONDS, STARTUP_GRACE, BotPoller
 from services.telegram.sections import Sections
 from services.telegram.service import ShareService
+from services.telegram.switch import BotSwitch
 from services.telegram.telegram_client import TelegramBotApi
 from services.telegram.text import MESSAGE_LIMIT, fit
 from services.telegram.tracker_client import HttpTracker
@@ -701,11 +703,15 @@ class FakeUpdates:
 
     batches: list
     offsets: list = field(default_factory=list)
+    confirmed: list = field(default_factory=list)
     commands: list = field(default_factory=list)
 
     async def updates(self, token, offset):
         self.offsets.append(offset)
         return self.batches.pop(0) if self.batches else []
+
+    async def confirm(self, token, offset):
+        self.confirmed.append(offset)
 
     async def set_commands(self, token, commands):
         self.commands.append(dict(commands))
@@ -769,7 +775,7 @@ async def test_share_sends_to_every_allowed_user_or_explains_setup():
         await ShareService(FixedSettings(None), messenger, None, None).send_text("x")
 
 
-async def test_api_status_and_validation(monkeypatch):
+async def test_api_status_and_validation(monkeypatch, tmp_path):
     """
     API отдаёт состояние бота и отклоняет пустой текст и неизвестный часовой пояс
     """
@@ -779,6 +785,7 @@ async def test_api_status_and_validation(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("CREDENTIALS_TOKEN", "")
     monkeypatch.setenv("CREDENTIALS_URL", "")
+    monkeypatch.setenv("TELEGRAM_STATE_DIR", str(tmp_path))
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
@@ -797,6 +804,114 @@ async def test_api_status_and_validation(monkeypatch):
     assert health.status_code == 200
     assert journal.status_code == 200 and isinstance(journal.json(), list)
     assert too_many.status_code == 422
+
+
+async def test_api_switch_survives_restart(monkeypatch, tmp_path):
+    """
+    Выключенный через API бот остаётся выключенным после перезапуска, пока его не включат
+    """
+    from services.telegram.main import app
+
+    for name in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOWED_USERS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CREDENTIALS_TOKEN", "")
+    monkeypatch.setenv("CREDENTIALS_URL", "")
+    monkeypatch.setenv("TELEGRAM_STATE_DIR", str(tmp_path / "state"))
+    seen = []
+    for enabled in (None, False, None, True, None):
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client,
+        ):
+            if enabled is None:
+                answer = await client.get("/telegram/status")
+            else:
+                answer = await client.put("/telegram/polling", json={"enabled": enabled})
+            seen.append(answer.json()["enabled"])
+            assert (await client.get("/health")).status_code == 200
+    assert seen == [True, False, False, True, True]
+
+
+async def test_switched_off_bot_confirms_events_and_frees_telegram():
+    """
+    Выключение прерывает длинный опрос и подтверждает обработанное, включение опрашивает снова
+    """
+
+    @dataclass
+    class LongPoll(FakeUpdates):
+        waiting: asyncio.Event = field(default_factory=asyncio.Event)
+        cancelled: int = 0
+
+        async def updates(self, token, offset):
+            if self.batches:
+                return await super().updates(token, offset)
+            self.offsets.append(offset)
+            self.waiting.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                self.cancelled += 1
+                raise
+
+    api = LongPoll([[message("/help")]])
+    service, messenger = bot()
+    switch = BotSwitch()
+    journal = BotJournal()
+    poller = BotPoller(FixedSettings(SETTINGS), api, service, journal=journal, switch=switch)
+    task = asyncio.create_task(poller.run())
+    try:
+        async with asyncio.timeout(5):
+            await api.waiting.wait()
+            switch.turn(False)
+            while not api.confirmed:
+                await asyncio.sleep(0)
+            assert api.cancelled == 1 and api.confirmed == [2]
+            for _ in range(20):
+                await asyncio.sleep(0)
+            assert api.offsets == [None, 2]
+            assert poller.state.configured and poller.state.username == "octopus_bot"
+
+            api.waiting.clear()
+            switch.turn(True)
+            await api.waiting.wait()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert api.offsets == [None, 2, None] and len(messenger.sent) == 1
+    assert journal_texts(journal) == [
+        "Бот подключён как @octopus_bot",
+        "Бот выключен на этом компьютере",
+        "Бот подключён как @octopus_bot",
+    ]
+
+
+async def test_bot_api_confirms_events_and_explains_second_receiver():
+    """
+    Подтверждение не ждёт новых событий; второй получатель назван прямо
+    """
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        if len(seen) == 1:
+            return httpx.Response(200, json={"ok": True, "result": []})
+        return httpx.Response(
+            409,
+            json={
+                "ok": False,
+                "description": "Conflict: terminated by other getUpdates request; "
+                "make sure that only one bot instance is running",
+            },
+        )
+
+    api, http = bot_api(handler)
+    async with http:
+        await api.confirm(TOKEN, 7)
+        with pytest.raises(IntegrationError, match="на другом компьютере"):
+            await api.updates(TOKEN, None)
+    assert seen[0] == {"offset": 7, "limit": 1, "timeout": 0}
 
 
 async def test_poller_keeps_running_after_unexpected_failure():

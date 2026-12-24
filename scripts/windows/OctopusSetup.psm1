@@ -26,6 +26,12 @@ $script:KeptFolders = [ordered]@{
     EXPORT_DIR        = '.\exports'
     TRACKER_MEDIA_DIR = ''
 }
+# Удаляются последними: по ним прерванное удаление узнаёт установку и запускается снова
+$script:LastRemoved = 'docker-compose.yaml', '.env', 'scripts'
+# Отметка в реестре: данные уже стёрты, осталось дочистить папку
+$script:RemovalMark = 'RemovalStarted'
+$script:MoveAttempts = 5
+$script:MovePauseMilliseconds = 500
 
 function Get-NormalizedPath {
     <#
@@ -132,9 +138,58 @@ function Get-ShortcutFiles {
         $path = [Environment]::GetFolderPath($folder)
         if (-not $path) { continue }
         foreach ($file in Get-ChildItem -LiteralPath $path -Filter '*.lnk' -File -ErrorAction SilentlyContinue) {
-            [pscustomobject]@{ Path = $file.FullName; Arguments = [string]$shell.CreateShortcut($file.FullName).Arguments }
+            [pscustomobject]@{
+                Path      = $file.FullName
+                Folder    = $folder
+                Arguments = [string]$shell.CreateShortcut($file.FullName).Arguments
+            }
         }
     }
+}
+
+function Get-RootShortcuts {
+    <#
+    .SYNOPSIS
+        Ярлыки, которые запускают скрипты из этой папки
+    #>
+    param([Parameter(Mandatory)][string]$Root)
+    $scripts = (Join-Path $Root 'scripts\windows') + '\'
+    return @(Get-ShortcutFiles | Where-Object {
+            $_.Arguments.IndexOf($scripts, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+        })
+}
+
+function Get-OctopusShortcutChoice {
+    <#
+    .SYNOPSIS
+        Какие ярлыки есть у установки: обновление не возвращает те, от которых отказались
+
+    .OUTPUTS
+        Таблица «папка ярлыков → есть ли там ярлык»
+    #>
+    param([Parameter(Mandatory)][string]$Root)
+    $folders = @(Get-RootShortcuts -Root $Root | ForEach-Object { $_.Folder })
+    $registered = Get-RegisteredRoot
+    # Прежние версии не писали себя в реестр и не умели класть ярлык в «Пуск», так что
+    # его отсутствие у них не означает отказ
+    $isOldVersion = -not $registered -or (Get-NormalizedPath -Path $registered) -ne (Get-NormalizedPath -Path $Root)
+    return @{
+        Desktop  = $folders -contains 'Desktop'
+        Startup  = $folders -contains 'Startup'
+        Programs = $isOldVersion -or $folders -contains 'Programs'
+    }
+}
+
+function Test-RemovalStarted {
+    <#
+    .SYNOPSIS
+        Прервалось ли удаление этой папки, когда данные уже были стёрты
+    #>
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Root)
+    if (-not $Root -or -not (Test-Path -LiteralPath $Root -PathType Container)) { return $false }
+    $record = Get-ItemProperty -LiteralPath $script:UninstallKey -ErrorAction SilentlyContinue
+    return [bool]($record -and $record.PSObject.Properties[$script:RemovalMark] -and
+        (Get-NormalizedPath -Path $record.InstallLocation) -eq (Get-NormalizedPath -Path $Root))
 }
 
 function Get-ShortcutRoots {
@@ -212,7 +267,7 @@ function Find-OctopusInstallation {
     $candidates += @(Get-ShortcutRoots)
     $candidates += Join-Path $env:USERPROFILE $script:InstallFolderName
     foreach ($candidate in $candidates) {
-        if (Test-OctopusFolder -Path ([string]$candidate)) {
+        if ((Test-OctopusFolder -Path ([string]$candidate)) -or (Test-RemovalStarted -Root ([string]$candidate))) {
             return Get-NormalizedPath -Path $candidate
         }
     }
@@ -299,11 +354,9 @@ function Remove-RootShortcuts {
     #>
     param([Parameter(Mandatory)][string]$Root)
     $scripts = (Join-Path $Root 'scripts\windows') + '\'
-    foreach ($shortcut in @(Get-ShortcutFiles)) {
-        if ($shortcut.Arguments.IndexOf($scripts, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
-            Remove-Item -LiteralPath $shortcut.Path
-            Write-Host "Удалён ярлык: $($shortcut.Path)"
-        }
+    foreach ($shortcut in @(Get-RootShortcuts -Root $Root)) {
+        Remove-Item -LiteralPath $shortcut.Path
+        Write-Host "Удалён ярлык: $($shortcut.Path)"
     }
     foreach ($task in @(Get-ScheduledTask -TaskPath '\' -ErrorAction SilentlyContinue)) {
         $arguments = [string](@($task.Actions | ForEach-Object { $_.Arguments }) -join ' ')
@@ -318,20 +371,30 @@ function Get-OctopusUserFolders {
     <#
     .SYNOPSIS
         Непустые папки с копиями, архивами и медиа внутри установки
+
+    .DESCRIPTION
+        Настройки могут указывать на одну папку или на вложенные: такие выводятся один раз,
+        вместе с внешней папкой.
     #>
     param([Parameter(Mandatory)][string]$Root)
-    foreach ($name in $script:KeptFolders.Keys) {
-        $value = Get-DotEnvValue -Path (Join-Path $Root '.env') -Name $name
-        if (-not $value) { $value = $script:KeptFolders[$name] }
-        if (-not $value) { continue }
-        $path = if ([System.IO.Path]::IsPathRooted($value)) { $value } else { Join-Path $Root $value }
-        $path = Get-NormalizedPath -Path $path
-        if ($path -ne $Root -and (Test-PathInside -Path $path -Folder $Root) -and
-            (Test-Path -LiteralPath $path -PathType Container) -and
-            @(Get-ChildItem -LiteralPath $path -Force).Count -gt 0) {
-            $path
-        }
+    $found = @(foreach ($name in $script:KeptFolders.Keys) {
+            $value = Get-DotEnvValue -Path (Join-Path $Root '.env') -Name $name
+            if (-not $value) { $value = $script:KeptFolders[$name] }
+            if (-not $value) { continue }
+            $path = if ([System.IO.Path]::IsPathRooted($value)) { $value } else { Join-Path $Root $value }
+            $path = Get-NormalizedPath -Path $path
+            if ($path -ne $Root -and (Test-PathInside -Path $path -Folder $Root) -and
+                (Test-Path -LiteralPath $path -PathType Container) -and
+                @(Get-ChildItem -LiteralPath $path -Force).Count -gt 0) {
+                $path
+            }
+        })
+    $kept = @()
+    # Внешняя папка короче вложенной, поэтому встречается раньше
+    foreach ($path in $found | Sort-Object Length) {
+        if (-not ($kept | Where-Object { Test-PathInside -Path $path -Folder $_ })) { $kept += $path }
     }
+    return $kept
 }
 
 function Assert-FolderRemovable {
@@ -351,6 +414,82 @@ function Assert-FolderRemovable {
                 throw "Внутри установки лежит твоя папка $path ($($Matches[1])). Перенеси её и повтори удаление"
             }
         }
+    }
+}
+
+function Move-FolderWithRetry {
+    <#
+    .SYNOPSIS
+        Переименовывает папку; короткие блокировки антивируса и индексатора пережидает
+    #>
+    param(
+        [Parameter(Mandatory)][string]$From,
+        [Parameter(Mandatory)][string]$To
+    )
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            [System.IO.Directory]::Move($From, $To)
+            return
+        }
+        catch {
+            if ($attempt -ge $script:MoveAttempts) { throw }
+            Start-Sleep -Milliseconds $script:MovePauseMilliseconds
+        }
+    }
+}
+
+function Assert-FolderFree {
+    <#
+    .SYNOPSIS
+        Проверяет до потери данных, что папку ничто не держит: переименовывает её и возвращает
+    #>
+    param([Parameter(Mandatory)][string]$Root)
+    $probe = '{0}-check-{1}' -f $Root, [guid]::NewGuid().ToString('N')
+    try {
+        Move-FolderWithRetry -From $Root -To $probe
+    }
+    catch {
+        throw "Папка $Root занята другой программой. Закрой открытые из неё файлы, окна и терминалы и повтори удаление. Данные не тронуты"
+    }
+    try {
+        Move-FolderWithRetry -From $probe -To $Root
+    }
+    catch {
+        throw "Папка установки осталась под именем $probe. Переименуй её обратно в $Root и повтори удаление. Данные не тронуты"
+    }
+}
+
+function Assert-StandRemovable {
+    <#
+    .SYNOPSIS
+        Останавливает контейнеры и проверяет папку; если она занята, запускает их снова
+
+    .DESCRIPTION
+        Работающие контейнеры сами держат подключённые к ним папки установки.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [Parameter(Mandatory)][string]$Project,
+        [Parameter(Mandatory)][bool]$HasDocker
+    )
+    $running = @()
+    if ($HasDocker) {
+        $running = @(Invoke-DockerList -Arguments @('ps', '-q', '--filter', "label=$($script:ProjectLabel)=$Project"))
+    }
+    try {
+        if ($running.Count -gt 0) {
+            Write-Host 'Останавливаю контейнеры'
+            [void](Invoke-DockerList -Arguments (@('stop') + $running))
+        }
+        Assert-FolderFree -Root $Root
+    }
+    catch {
+        $reason = $_
+        if ($running.Count -gt 0) {
+            try { [void](Invoke-DockerList -Arguments (@('start') + $running)) }
+            catch { Write-Host 'Контейнеры остались остановленными: запусти «Осьминога» ярлыком' }
+        }
+        throw $reason
     }
 }
 
@@ -374,12 +513,25 @@ function Remove-InstallFolder {
             $saved = '{0}-saved-{1:yyyyMMdd-HHmmss}' -f $Root, (Get-Date)
             New-Item -ItemType Directory -Path $saved | Out-Null
             foreach ($folder in $folders) {
-                Move-Item -LiteralPath $folder -Destination (Join-Path $saved (Split-Path -Leaf $folder))
+                # Путь внутри установки сохраняется: у двух папок может быть одно имя
+                $destination = Join-Path $saved $folder.Substring($Root.Length).TrimStart('\')
+                New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+                Move-Item -LiteralPath $folder -Destination $destination
             }
         }
     }
-    # Directory.Delete не заходит в точки соединения, в отличие от Remove-Item в PowerShell 5.1
-    [System.IO.Directory]::Delete($Root, $true)
+    try {
+        # Directory.Delete не заходит в точки соединения, в отличие от Remove-Item в PowerShell 5.1
+        foreach ($item in Get-ChildItem -LiteralPath $Root -Force | Where-Object { $script:LastRemoved -notcontains $_.Name }) {
+            if ($item.PSIsContainer) { [System.IO.Directory]::Delete($item.FullName, $true) }
+            else { [System.IO.File]::Delete($item.FullName) }
+        }
+        [System.IO.Directory]::Delete($Root, $true)
+    }
+    catch {
+        $note = if ($saved) { " Копии и архивы уже лежат в $saved." } else { '' }
+        throw "Данные удалены, но часть папки $Root осталась: $($_.Exception.GetBaseException().Message)$note Закрой программы, которые её держат, и повтори удаление"
+    }
     return $saved
 }
 
@@ -389,8 +541,10 @@ function Uninstall-Octopus {
         Удаляет стенд с данными, ярлыки, задачу копирования и папку установки
 
     .DESCRIPTION
-        Из клона репозитория удаляются только стенд и ярлыки, код остаётся. Запись в списке
-        приложений стирается последней, чтобы прерванное удаление можно было повторить.
+        Из клона репозитория удаляются только стенд и ярлыки, код остаётся. Всё, что может
+        помешать, проверяется до удаления данных. Запись в списке приложений стирается
+        последней, чтобы прерванное удаление можно было повторить. Если Docker на компьютере
+        уже нет, удаляется остальное.
 
     .OUTPUTS
         Папка с сохранёнными копиями и архивами или пустая строка
@@ -400,7 +554,8 @@ function Uninstall-Octopus {
         [switch]$KeepUserFiles
     )
     $target = Get-NormalizedPath -Path $Root
-    if (-not (Test-OctopusFolder -Path $target)) {
+    $resumed = Test-RemovalStarted -Root $target
+    if (-not $resumed -and -not (Test-OctopusFolder -Path $target)) {
         throw "В $target нет установки «Осьминога»"
     }
     $clone = Test-OctopusClone -Path $target
@@ -416,11 +571,24 @@ function Uninstall-Octopus {
         }
         $project = Get-OctopusProjectName -Root $target
         Write-Host '== Проверка стенда'
-        Start-OctopusDockerEngine
-        Assert-StandOwner -Root $target -Project $project
-        Register-OctopusInstallation -Root $target
-        Write-Host '== Стенд и данные'
-        Remove-DockerStand -Project $project
+        $hasDocker = (Test-OctopusDockerEngine) -or (Test-OctopusDockerInstalled)
+        if ($hasDocker) {
+            Start-OctopusDockerEngine
+            Assert-StandOwner -Root $target -Project $project
+        }
+        else {
+            Write-Host 'Docker на компьютере не найден: удаляю только папку, ярлыки и задачи'
+        }
+        if (-not $clone) {
+            Assert-StandRemovable -Root $target -Project $project -HasDocker $hasDocker
+        }
+        if (-not $resumed) {
+            Register-OctopusInstallation -Root $target
+        }
+        if ($hasDocker) {
+            Write-Host '== Стенд и данные'
+            Remove-DockerStand -Project $project
+        }
         Write-Host '== Ярлыки'
         Remove-RootShortcuts -Root $target
         Write-Host '== Папка'
@@ -429,6 +597,7 @@ function Uninstall-Octopus {
             Write-Host "Это клон репозитория, код остался в $target"
         }
         else {
+            Set-ItemProperty -LiteralPath $script:UninstallKey -Name $script:RemovalMark -Value 1 -Type DWord
             $saved = Remove-InstallFolder -Root $target -KeepUserFiles:$KeepUserFiles
             Write-Host "Удалена папка $target"
         }
@@ -456,5 +625,5 @@ function ConvertTo-ProcessArguments {
 }
 
 Export-ModuleMember -Function Test-PathInside, Test-OctopusFolder, Test-OctopusClone, Resolve-OctopusInstallTarget,
-    Find-OctopusInstallation, Register-OctopusInstallation, Get-OctopusUserFolders, Uninstall-Octopus,
-    ConvertTo-ProcessArguments
+    Find-OctopusInstallation, Register-OctopusInstallation, Get-OctopusShortcutChoice, Get-OctopusUserFolders,
+    Uninstall-Octopus, ConvertTo-ProcessArguments

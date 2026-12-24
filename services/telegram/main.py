@@ -50,9 +50,11 @@ from services.telegram.schema import (
     ReadJournalEntry,
     SendMessage,
     ShareDay,
+    SwitchBot,
 )
 from services.telegram.sections import SectionKey, Sections
 from services.telegram.service import ShareService
+from services.telegram.switch import BotSwitch
 from services.telegram.telegram_client import TelegramBotApi
 from services.telegram.tracker_client import HttpTracker
 from services.telegram.watch_links import WatchLinks, WatchTokens
@@ -127,7 +129,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             else None
         )
         bot = build_bot(api, sections, zone, journal, links)
-        poller = BotPoller(settings, api, bot, journal=journal)
+        switch = BotSwitch(config.state_dir)
+        poller = BotPoller(settings, api, bot, journal=journal, switch=switch)
+        app.state.switch = switch
         app.state.poller = poller
         app.state.journal = journal
         app.state.share_service = ShareService(
@@ -187,14 +191,34 @@ router = APIRouter(prefix="/telegram", tags=["Telegram"])
 @router.get("/status")
 async def status(request: Request) -> BotStatus:
     """
-    Настроен ли бот, как его зовут и когда он последний раз получил ответ Telegram
+    Включён и настроен ли бот, как его зовут и когда он последний раз получил ответ Telegram
+    """
+    return bot_status(request)
+
+
+@router.put("/polling")
+async def switch_bot(record: SwitchBot, request: Request) -> BotStatus:
+    """
+    Включить или выключить приём сообщений ботом на этом компьютере
+
+    Отправка из приложения работает и у выключенного бота.
+    """
+    request.app.state.switch.turn(record.enabled)
+    return bot_status(request)
+
+
+def bot_status(request: Request) -> BotStatus:
+    """
+    Состояние бота; у выключенного прежняя ошибка опроса уже ни о чём не говорит
     """
     state = request.app.state.poller.state
+    enabled = request.app.state.switch.enabled
     return BotStatus(
+        enabled=enabled,
         configured=state.configured,
         username=state.username,
         polled_at=state.polled_at,
-        error=state.error,
+        error=state.error if enabled else None,
     )
 
 

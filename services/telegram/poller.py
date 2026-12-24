@@ -3,6 +3,7 @@
 """
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -12,8 +13,15 @@ from typing import Final, Protocol
 from services.common.errors import IntegrationError, IntegrationTimeout, IntegrationUnavailable
 from services.common.scheduling import LoopHealth
 from services.telegram.bot import BotService
-from services.telegram.contracts import BotSettings, BotSettingsSource, Journal, Updates
+from services.telegram.contracts import (
+    BotSettings,
+    BotSettingsSource,
+    Incoming,
+    Journal,
+    Updates,
+)
 from services.telegram.journal import BotJournal, EventKind
+from services.telegram.switch import BotSwitch
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +35,7 @@ NOT_CONFIGURED: Final = (
 )
 UNEXPECTED_ERROR: Final = "Непредвиденная ошибка опроса Telegram, повторю через несколько секунд"
 RESTORED: Final = "Связь с Telegram восстановлена"
+TURNED_OFF: Final = "Бот выключен на этом компьютере"
 # Недоступность, которая обычно проходит сама: например, Credentials ещё запускается
 TRANSIENT_ERRORS: Final = (IntegrationUnavailable, IntegrationTimeout)
 # Сколько после запуска ждать первой связи, не записывая недоступность в журнал. При
@@ -84,10 +93,12 @@ class BotPoller:
         idle_seconds: float = IDLE_SECONDS,
         journal: Journal | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        switch: BotSwitch | None = None,
     ) -> None:
         """
-        Запомнить источник настроек, Bot API, бота, паузы, журнал и часы
+        Запомнить источник настроек, Bot API, бота, паузы, журнал, часы и выключатель
         """
+        self._switch = switch or BotSwitch()
         self._journal = journal or BotJournal()
         self._settings = settings
         self._api = api
@@ -109,7 +120,15 @@ class BotPoller:
         Опрашивать до отмены задачи
         """
         while True:
-            await asyncio.sleep(await self.poll_safely())
+            await self._pause(await self.poll_safely())
+
+    async def _pause(self, delay: float) -> None:
+        """
+        Подождать до следующего опроса; щелчок выключателя прерывает ожидание
+        """
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(delay):
+                await self._switch.wait(not self._switch.enabled)
 
     async def poll_safely(self) -> float:
         """
@@ -128,6 +147,8 @@ class BotPoller:
         """
         Один опрос; возвращает паузу до следующего
         """
+        if not self._switch.enabled:
+            return await self._stay_off()
         try:
             settings = await self._settings.load()
         except IntegrationError as error:
@@ -139,9 +160,11 @@ class BotPoller:
             return self._idle
         try:
             await self._prepare(settings)
-            updates = await self._api.updates(settings.token, self._offset)
+            updates = await self._updates(settings.token)
         except IntegrationError as error:
             return self._fail(str(error), transient=isinstance(error, TRANSIENT_ERRORS))
+        if updates is None:
+            return 0.0
         self.state.polled_at = self._now()
         self._recover()
         for incoming in updates:
@@ -153,6 +176,50 @@ class BotPoller:
                 logger.exception("Бот не обработал событие %s", incoming.update_id)
                 self._journal.record(EventKind.ERROR, "Бот не смог ответить на событие")
         return 0.0
+
+    async def _updates(self, token: str) -> list[Incoming] | None:
+        """
+        Новые события; None — бота выключили, пока Telegram держал запрос
+
+        Прерывается только ожидание: уже полученные события бот обработает до конца.
+        """
+        request = asyncio.ensure_future(self._api.updates(token, self._offset))
+        turned_off = asyncio.ensure_future(self._switch.wait(False))
+        try:
+            await asyncio.wait((request, turned_off), return_when=asyncio.FIRST_COMPLETED)
+            return request.result() if request.done() else None
+        finally:
+            request.cancel()
+            turned_off.cancel()
+            await asyncio.gather(request, turned_off, return_exceptions=True)
+
+    async def _stay_off(self) -> float:
+        """
+        Не опрашивать Telegram; отправка из приложения работает, поэтому настройки читаются
+
+        Обработанные события сначала подтверждаются, иначе их повторил бы другой компьютер.
+        """
+        token, offset = self.state._token, self._offset
+        self._offset = None
+        self._reported = None
+        self._health.recover()
+        if token is not None:
+            self.state._token = None
+            self._journal.record(EventKind.CONNECTED, TURNED_OFF)
+            if offset is not None:
+                try:
+                    await self._api.confirm(token, offset)
+                except IntegrationError as error:
+                    logger.warning("Не удалось подтвердить события Telegram: %s", error)
+        try:
+            configured = await self._settings.load() is not None
+        except IntegrationError as error:
+            logger.warning("Настройки выключенного бота недоступны: %s", error)
+            return self._retry
+        self.state = PollerState(
+            configured=configured, username=self.state.username if configured else None
+        )
+        return self._idle
 
     def _fail(self, error: str, transient: bool = False) -> float:
         """

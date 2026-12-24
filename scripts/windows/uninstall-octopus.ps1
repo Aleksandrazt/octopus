@@ -31,7 +31,9 @@ $ErrorActionPreference = 'Stop'
 if ($ForWindow) {
     [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 }
+# OctopusSetup сам подключает остальные модули, поэтому идёт первым
 Import-Module (Join-Path $PSScriptRoot 'OctopusSetup.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'OctopusBlocks.psm1') -Force
 
 $ConfirmWord = 'удалить'
 
@@ -40,6 +42,10 @@ try {
     # Папку, которая служит чьим-то рабочим каталогом, Windows удалить не даст
     Set-Location -LiteralPath $env:SystemRoot
     [Environment]::CurrentDirectory = $env:SystemRoot
+    $envFile = Join-Path $root '.env'
+    if (-not (Test-OctopusClone -Path $root) -and (Get-DotEnvValue -Path $envFile -Name 'BACKUP_PASSPHRASE')) {
+        Write-Host "Внимание: пароль резервных копий (BACKUP_PASSPHRASE) лежит в $envFile и удалится вместе с папкой. Без него копии не открыть, где бы они ни хранились: сначала сохрани его." -ForegroundColor Yellow
+    }
     if (-not $Yes) {
         Write-Host "Будут удалены «Осьминог» из $root и все его данные. Вернуть их можно только из копии или архива."
         if ((Read-Host "Напиши «$ConfirmWord», чтобы продолжить").Trim().ToLowerInvariant() -ne $ConfirmWord) {

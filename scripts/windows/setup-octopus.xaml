@@ -158,7 +158,7 @@
             <Button x:Name="ArchiveButton" Grid.Column="1" Content="Выбрать архив…" Margin="8,0,0,0"/>
           </Grid>
           <StackPanel x:Name="PasswordPanel" Visibility="Collapsed">
-            <TextBlock Style="{StaticResource Hint}" Text="Вместе с учётными данными переносится токен бота Telegram. Бот должен работать только на одном компьютере: на втором сними отметку с его блока или заведи отдельного бота."/>
+            <TextBlock Style="{StaticResource Hint}" Text="Вместе с учётными данными переносится токен бота Telegram. Бот должен работать только на одном компьютере: на втором выключи его переключателем в командном центре или заведи отдельного бота."/>
             <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,4" Text="Пароль архива"/>
             <PasswordBox x:Name="PasswordBox" AutomationProperties.Name="Пароль архива"/>
           </StackPanel>
@@ -175,7 +175,7 @@
           <TextBlock x:Name="KeepText"/>
         </CheckBox>
         <StackPanel x:Name="PassphrasePanel" Visibility="Collapsed" Margin="0,12,0,0">
-          <TextBlock Style="{StaticResource Hint}" Text="Копии зашифрованы паролем из файла .env, а он тоже удалится. Без пароля копии не открыть, поэтому сохрани его в надёжном месте."/>
+          <TextBlock Style="{StaticResource Hint}" Text="Резервные копии зашифрованы паролем из файла .env, а он тоже удалится. Без пароля копии не открыть, где бы они ни лежали, поэтому сохрани его в надёжном месте."/>
           <Button x:Name="CopyPassphraseButton" Content="Скопировать пароль копий" HorizontalAlignment="Left" Margin="0,8,0,0"/>
         </StackPanel>
         <TextBlock Style="{StaticResource Hint}" Margin="0,16,0,0" Text="Docker Desktop останется на компьютере."/>

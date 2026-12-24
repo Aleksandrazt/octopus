@@ -5,6 +5,7 @@ on:
         branches: [main]
         paths:
             - "**/*.py"
+            - "scripts/windows/**"
             - "services/common_go/**"
             - "services/task-manager/**"
             - "services/gateway/**/*.html"
@@ -23,6 +24,7 @@ on:
         branches: [main]
         paths:
             - "**/*.py"
+            - "scripts/windows/**"
             - "services/common_go/**"
             - "services/task-manager/**"
             - "services/gateway/**/*.html"
@@ -96,6 +98,27 @@ jobs:
                   --cov=services
                   --cov-branch
                   --cov-report=term-missing
+
+    windows-setup:
+        name: Windows setup scripts
+        runs-on: windows-latest
+        timeout-minutes: 15
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v7
+
+            - name: Set up Python
+              uses: actions/setup-python@v7
+              with:
+                  python-version: "3.13"
+                  cache: pip
+                  cache-dependency-path: requirements-test.txt
+
+            - name: Install test dependencies
+              run: python -m pip install -r requirements-test.txt
+
+            - name: Test install and uninstall scripts
+              run: python -m pytest tests/test_windows_setup.py -v
 
     workflow-git:
         name: Workflow Git decisions

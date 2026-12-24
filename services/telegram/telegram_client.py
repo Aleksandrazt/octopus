@@ -33,6 +33,8 @@ MEDIA_GROUP_LIMIT: Final = 10
 ALLOWED_UPDATES: Final = ("message", "callback_query")
 # Поля сообщения с голосом: голосовое, аудиофайл и кружок
 VOICE_KEYS: Final = ("voice", "audio", "video_note")
+# Отказ Telegram, когда того же бота опрашивает ещё кто-то
+OTHER_RECEIVER: Final = "other getUpdates request"
 # Повторная правка тем же текстом — не ошибка: пользователь нажал кнопку дважды
 NOT_MODIFIED: Final = "message is not modified"
 # Метод Bot API и поле файла: видео со встроенным проигрывателем или документ
@@ -137,6 +139,12 @@ class TelegramBotApi:
             token, "getUpdates", json=payload, timeout=self._poll_seconds + POLL_MARGIN_SECONDS
         )
         return [parse_update(update) for update in result]
+
+    async def confirm(self, token: str, offset: int) -> None:
+        """
+        Подтвердить события до offset; следующие Telegram оставит другому получателю
+        """
+        await self._call(token, "getUpdates", json={"offset": offset, "limit": 1, "timeout": 0})
 
     async def set_commands(self, token: str, commands: Mapping[str, str]) -> None:
         """
@@ -290,4 +298,6 @@ class TelegramBotApi:
         if response.status_code == HTTPStatus.FORBIDDEN:
             return "Telegram не дал написать пользователю: сначала отправь боту /start с телефона"
         description = body.get("description") or f"статус {response.status_code}"
+        if OTHER_RECEIVER in description:
+            return "Бот уже работает на другом компьютере: выключи его там или здесь"
         return f"Telegram отказал: {description}"

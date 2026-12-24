@@ -29,6 +29,20 @@ describe("бот Telegram в командном центре", () => {
     await waitFor(() => expect(within(form).getByLabelText("Сообщение в бота")).toHaveValue(""));
   });
 
+  it("выключается и включается, а отправка из приложения остаётся", async () => {
+    const { user } = renderApp(LOGS);
+    const state = await screen.findByRole("region", { name: "Состояние бота" });
+    const panelSwitch = within(state).getByRole("switch", { name: /Бот на этом компьютере/ });
+    await user.click(panelSwitch);
+    expect(await within(state).findByText("Выключен")).toBeVisible();
+    expect(await screen.findByText("Бот выключен на этом компьютере")).toBeVisible();
+    expect(screen.getByRole("form", { name: "Пробное сообщение" })).toBeVisible();
+
+    await waitFor(() => expect(panelSwitch).toBeEnabled());
+    await user.click(panelSwitch);
+    expect(await within(state).findByText("Работает")).toBeVisible();
+  });
+
   it("без настройки показывает шаги подключения", async () => {
     setTelegramConfigured(false);
     renderApp(LOGS);
@@ -42,6 +56,7 @@ describe("бот Telegram в командном центре", () => {
     server.use(
       http.get(apiUrl("/telegram/status"), () =>
         HttpResponse.json({
+          enabled: true,
           configured: true,
           username: null,
           polled_at: null,

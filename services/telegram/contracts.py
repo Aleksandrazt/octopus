@@ -263,6 +263,12 @@ class Updates(Protocol):
         """
         ...
 
+    async def confirm(self, token: str, offset: int) -> None:
+        """
+        Подтвердить события до offset, не ожидая новых
+        """
+        ...
+
 
 class Planner(Protocol):
     """

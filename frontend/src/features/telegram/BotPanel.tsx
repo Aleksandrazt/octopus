@@ -6,6 +6,7 @@ import { Button, Field, InlineNotice, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { telegramApi, type BotStatus } from "./api";
+import { BotSwitch } from "./BotSwitch";
 import { botState, type BotState } from "./botState";
 import { useLiveBotStatus, useSendToTelegram } from "./hooks";
 
@@ -37,6 +38,7 @@ export function BotPanel() {
 }
 
 const BOT_STATES: Record<BotState, { readonly label: string; readonly dot: string }> = {
+  off: { label: "Выключен", dot: "bg-faint" },
   working: { label: "Работает", dot: "bg-success" },
   broken: { label: "Сбой связи", dot: "bg-danger" },
   unconfigured: { label: "Не настроен", dot: "bg-warning" },
@@ -70,6 +72,7 @@ function StatusCard({ status }: { readonly status: BotStatus }) {
         ) : null}
       </div>
       {status.error ? <InlineNotice>{status.error}</InlineNotice> : null}
+      <BotSwitch status={status} />
       {working ? (
         <p className="text-sm text-muted">
           Бот отвечает только пользователям из записи <code>telegram.allowed_users</code>. На

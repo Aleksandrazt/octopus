@@ -4,7 +4,7 @@
 
 from typing import Final
 
-from services.gateway.passthrough import GET, POST, Route, service_router
+from services.gateway.passthrough import GET, POST, PUT, Route, service_router
 from services.gateway.service_name import Service
 from services.gateway.tables.planner import planner_day_budget
 
@@ -25,6 +25,7 @@ router = service_router(
     "Telegram",
     [
         Route("/telegram/status", GET),
+        Route("/telegram/polling", PUT),
         Route("/telegram/journal", GET),
         Route("/telegram/messages", POST, timeout=lambda: TELEGRAM_SEND_SECONDS),
         Route("/telegram/share/day", POST, timeout=telegram_day_budget),

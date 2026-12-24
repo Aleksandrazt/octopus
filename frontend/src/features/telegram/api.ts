@@ -5,6 +5,7 @@ import type { HttpClient } from "@/api/http";
 
 const statusSchema = z
   .object({
+    enabled: z.boolean(),
     configured: z.boolean(),
     username: z.string().nullable(),
     polled_at: z.iso.datetime({ offset: true }).nullable(),
@@ -15,7 +16,7 @@ const statusSchema = z
     polledAt: polled_at === null ? null : new Date(polled_at),
   }));
 
-/** Состояние бота: настроен ли, имя, последний ответ Telegram и ошибка */
+/** Состояние бота: включён ли на этом компьютере, настроен ли, имя, последний ответ Telegram и ошибка */
 export type BotStatus = z.output<typeof statusSchema>;
 
 /** Скольким допущенным пользователям ушло сообщение */
@@ -31,6 +32,11 @@ class TelegramApi {
 
   status(signal?: AbortSignal): Promise<BotStatus> {
     return this.client.get(`${BASE_PATH}/status`, statusSchema, { signal });
+  }
+
+  /** Включить или выключить приём сообщений ботом на этом компьютере */
+  turn(enabled: boolean): Promise<BotStatus> {
+    return this.client.put(`${BASE_PATH}/polling`, statusSchema, { body: { enabled } });
   }
 
   sendText(text: string): Promise<number> {
