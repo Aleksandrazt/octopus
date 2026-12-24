@@ -390,6 +390,8 @@ services:
             WATCH_LINK_KEY_FILE: /run/octopus/secrets/watch_link_key
         volumes:
             - secrets-telegram:/run/octopus/secrets:ro
+            # Включён ли бот на этом компьютере; в копии и архивы том не входит
+            - telegram_state:/var/lib/octopus/files
         # Credentials не нужен для старта: без него токен бота берётся из окружения
         depends_on:
             secrets-init:
@@ -845,6 +847,7 @@ volumes:
     publication_files:
     museum_files:
     roadmap_files:
+    telegram_state:
 
 # Сети по реальным связям сервисов. internal: true — без выхода в интернет и без
 # публикации портов, поэтому у сервисов с портами или внешними API есть ещё своя сеть

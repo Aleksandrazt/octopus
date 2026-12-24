@@ -12,6 +12,7 @@ import { ThemeDecoration } from "@/theme";
 
 import { type Section, sectionHome, SECTIONS } from "./sections";
 import { useConnectedSections } from "./useConnectedSections";
+import { useScreenshotHotkey } from "./useScreenshotHotkey";
 
 /** Разделы на каждый день: на телефоне они под большим пальцем, остальные — в меню */
 const PHONE_SECTIONS: ReadonlyArray<Section> = [SECTIONS.planner, SECTIONS.diary, SECTIONS.tracker];
@@ -21,6 +22,7 @@ const PHONE_SECTIONS: ReadonlyArray<Section> = [SECTIONS.planner, SECTIONS.diary
  * строка вкладок, как в iOS, и выдвижное меню со всеми разделами
  */
 export function AppShell() {
+  useScreenshotHotkey();
   return (
     <div className="flex h-dvh flex-col md:flex-row">
       {/* Панель прокручивается сама: раскрытое состояние сервисов не растягивает страницу */}

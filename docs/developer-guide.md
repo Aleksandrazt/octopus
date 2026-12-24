@@ -220,7 +220,7 @@ docker compose up -d --force-recreate --wait postgres redis
 | Workflow | Что проверяет |
 | --- | --- |
 | `ci.yml` | pre-commit (Ruff, Markdown, YAML, Dockerfile, общие проверки), `gofmt`, `docker compose config` |
-| `python-ci.yml` | Тесты Python с PostgreSQL и покрытием, контракт очереди (`generate --check`); отдельный job поднимает стенд и проверяет решения о конфликтах Git |
+| `python-ci.yml` | Тесты Python с PostgreSQL и покрытием, контракт очереди (`generate --check`); отдельные job поднимают стенд и проверяют решения о конфликтах Git, а на Windows — скрипты установки и удаления |
 | `go-ci.yml` | `go vet` и тесты с `-race` для `common_go` и `task-manager` (с Redis) |
 | `frontend-ci.yml` | Prettier, ESLint, типы, Vitest с порогом покрытия, сборка; отдельный job — Playwright |
 

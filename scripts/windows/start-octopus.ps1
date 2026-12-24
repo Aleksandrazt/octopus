@@ -38,16 +38,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'OctopusBlocks.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'OctopusDocker.psm1') -Force
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $LogDir = Join-Path $RepoRoot '.local\logs'
 $LogFile = Join-Path $LogDir 'start-octopus.log'
 $LogMaxBytes = 2MB
 $WebUiUrl = 'http://127.0.0.1:3000'
-$MutexName = 'Local\OctopusQuickStart'
+$MutexName = Get-OctopusStartMutexName
 $MutexWaitMinutes = 30
-$DockerPollSeconds = 5
-$DockerDesktopExe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
 # Уведомление показывается от имени Windows PowerShell: своего ярлыка с AppUserModelID у
 # стенда нет, а без зарегистрированного отправителя Windows уведомление не покажет
 $ToastAppId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
@@ -72,46 +71,6 @@ function Write-Log {
     $line = '{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $Message
     Write-Host $line
     Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8
-}
-
-function Test-DockerEngine {
-    <#
-    .SYNOPSIS
-        Проверяет, что движок Docker отвечает на запросы
-    #>
-    & cmd.exe /d /c 'docker info >nul 2>&1'
-    return $LASTEXITCODE -eq 0
-}
-
-function Start-DockerDesktop {
-    <#
-    .SYNOPSIS
-        Запускает Docker Desktop, если его процесс ещё не работает
-    #>
-    if (Get-Process -Name 'Docker Desktop' -ErrorAction SilentlyContinue) {
-        Write-Log 'Docker Desktop уже запущен, жду готовности движка'
-        return
-    }
-    if (-not (Test-Path -LiteralPath $DockerDesktopExe)) {
-        throw "Не найден Docker Desktop: $DockerDesktopExe"
-    }
-    Write-Log 'Запускаю Docker Desktop'
-    Start-Process -FilePath $DockerDesktopExe | Out-Null
-}
-
-function Wait-DockerEngine {
-    <#
-    .SYNOPSIS
-        Ждёт готовности движка Docker не дольше заданного времени
-    #>
-    $deadline = (Get-Date).AddSeconds($DockerTimeoutSeconds)
-    while (-not (Test-DockerEngine)) {
-        if ((Get-Date) -gt $deadline) {
-            throw "Docker не ответил за $DockerTimeoutSeconds с"
-        }
-        Start-Sleep -Seconds $DockerPollSeconds
-    }
-    Write-Log 'Движок Docker готов'
 }
 
 function Get-SelectedServices {
@@ -294,10 +253,7 @@ try {
     Initialize-Log
     $startedAt = Get-Date
     Write-Log ('--- Запуск стенда (Build={0}, Background={1}) ---' -f [bool]$Build, [bool]$Background)
-    if (-not (Test-DockerEngine)) {
-        Start-DockerDesktop
-        Wait-DockerEngine
-    }
+    Start-OctopusDockerEngine -TimeoutSeconds $DockerTimeoutSeconds -Log { param($Message) Write-Log $Message }
     Invoke-ComposeUp
     if ($OpenBrowser) {
         Start-Process $WebUiUrl

@@ -147,7 +147,7 @@ function InstallerCard({ busy }: { readonly busy: boolean }) {
   return (
     <CardSection
       title="Установщик"
-      description="Один zip с кодом, установщиком и, по желанию, архивом данных. На другом компьютере распакуй его и запусти install.cmd: он поставит Docker Desktop, предложит выбрать блоки и перенесёт данные."
+      description="Один zip с кодом, установщиком и, по желанию, архивом данных. На другом компьютере распакуй его и запусти install.cmd: откроется окно, где можно выбрать папку, блоки и ярлыки и перенести данные."
     >
       {source.isPending ? (
         <p className="flex items-center gap-2 text-sm text-faint">

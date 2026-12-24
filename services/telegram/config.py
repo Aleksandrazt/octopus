@@ -5,6 +5,7 @@
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Final, Self
 
 from services.common.config import (
@@ -24,6 +25,8 @@ DEFAULT_TOKEN_KEY: Final = "telegram.bot_token"
 DEFAULT_USERS_KEY: Final = "telegram.allowed_users"
 DEFAULT_WATCH_URL_KEY: Final = "telegram.watch_url"
 DEFAULT_TIMEZONE: Final = "Europe/Moscow"
+# Каталог тома telegram_state; его владельца задаёт образ
+DEFAULT_STATE_DIR: Final = "/var/lib/octopus/files"
 WATCH_LINK_KEY_SETTING: Final = "WATCH_LINK_KEY"
 TRACKER_URL_VARIABLE: Final = "TRACKER_URL"
 
@@ -55,6 +58,8 @@ class TelegramConfig:
     section_urls: Mapping[SectionKey, str]
     time_zone: str
     poll_seconds: int
+    # Где хранится выбор «бот выключен на этом компьютере»
+    state_dir: Path
 
     @classmethod
     def from_env(cls, section_variables: Mapping[SectionKey, str]) -> Self:
@@ -75,6 +80,7 @@ class TelegramConfig:
             },
             time_zone=time_zone_from_env(),
             poll_seconds=seconds("TELEGRAM_POLL_SECONDS", 25),
+            state_dir=Path(os.getenv("TELEGRAM_STATE_DIR") or DEFAULT_STATE_DIR),
         )
 
     def bot_environment(self) -> EnvSecrets:

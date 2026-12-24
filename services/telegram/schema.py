@@ -51,11 +51,20 @@ class Delivered(BaseModel):
     recipients: int
 
 
-class BotStatus(BaseModel):
+class SwitchBot(BaseModel):
     """
-    Состояние бота для интерфейса: настроен ли, имя, последний опрос и ошибка
+    Включить или выключить бота на этом компьютере
     """
 
+    enabled: bool
+
+
+class BotStatus(BaseModel):
+    """
+    Состояние бота для интерфейса: включён ли, настроен ли, имя, последний опрос и ошибка
+    """
+
+    enabled: bool
     configured: bool
     username: str | None
     polled_at: datetime | None

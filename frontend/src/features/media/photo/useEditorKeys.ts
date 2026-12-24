@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 
+import { isTyping } from "@/lib/keyboard";
+
 interface EditorKeys {
   readonly undo: () => void;
   readonly redo: () => void;
@@ -24,10 +26,7 @@ export function useEditorKeys(keys: EditorKeys) {
     };
     const onKeyDown = (event: KeyboardEvent) => {
       // В полях ввода клавиши правят набранный текст, а не картинку
-      const typing =
-        event.target instanceof HTMLTextAreaElement ||
-        (event.target instanceof HTMLInputElement && event.target.type !== "range");
-      if (typing) {
+      if (isTyping(event.target)) {
         return;
       }
       if (event.key === COMPARE_KEY) {

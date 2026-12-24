@@ -39,6 +39,7 @@ export { SidebarSection } from "./SidebarSection";
 export { SideFilters } from "./SideFilters";
 export { LoadingNote, Spinner } from "./Spinner";
 export { SuggestInput } from "./SuggestInput";
+export { Switch } from "./Switch";
 export { PanelTabs, TabLink } from "./Tabs";
 export { TagRow, type TagCount } from "./TagRow";
 export {

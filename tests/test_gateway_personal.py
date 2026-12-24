@@ -160,6 +160,7 @@ def upstream_response(status: int, body: bytes, headers: dict[str, str]) -> http
         ("POST", "/planner/templates", "planner.test"),
         ("DELETE", f"/planner/templates/{RECORD}", "planner.test"),
         ("GET", "/telegram/status", "telegram.test"),
+        ("PUT", "/telegram/polling", "telegram.test"),
         ("GET", "/telegram/journal", "telegram.test"),
         ("POST", "/telegram/messages", "telegram.test"),
         ("POST", "/telegram/share/day", "telegram.test"),

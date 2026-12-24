@@ -24,6 +24,8 @@ from services.exporter import library as library_module
 from services.exporter.config import ExporterSettings
 from services.exporter.installer import (
     CHECKSUMS_FILE,
+    INSTALLER_SOURCES,
+    LAUNCHER,
     DirtyTreeError,
     GitRepository,
     InstallerBuilder,
@@ -48,7 +50,7 @@ from tests.test_exporter import (  # noqa: F401 — fast_kdf подключае�
     make_service,
 )
 
-INSTALLER_FILES = {
+INSTALLER_FILES = dict.fromkeys(INSTALLER_SOURCES, "файл установщика\n") | {
     "scripts/windows/install-octopus.ps1": "Write-Host 'установка'\n",
     "scripts/windows/OctopusBlocks.psm1": "function Get-X {}\n",
     "scripts/windows/blocks.json": '{"core": {}}\n',
@@ -126,13 +128,19 @@ def test_installer_contains_code_installer_and_checksums(repository, tmp_path):
     assert set(files) == {
         "app.zip",
         "install-octopus.ps1",
+        "uninstall-octopus.ps1",
+        "setup-octopus.ps1",
+        "setup-octopus.xaml",
+        "octopus.ico",
+        "OctopusSetup.psm1",
+        "OctopusDocker.psm1",
         "OctopusBlocks.psm1",
         "blocks.json",
         "install.cmd",
         CHECKSUMS_FILE,
     }
     assert files["install-octopus.ps1"] == "Write-Host 'установка'\r\n".encode()
-    assert files["install.cmd"].count(b"\r\n") == 4
+    assert files["install.cmd"].decode("utf-8") == LAUNCHER
     lines = files[CHECKSUMS_FILE].decode("ascii").splitlines()
     sums = dict(reversed(line.split("  ", 1)) for line in lines)
     assert set(sums) == set(files) - {CHECKSUMS_FILE}

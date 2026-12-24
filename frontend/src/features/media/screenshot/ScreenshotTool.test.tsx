@@ -392,6 +392,45 @@ describe("новый снимок", () => {
     expect(await screen.findByText("Не удалось получить доступ к экрану")).toBeInTheDocument();
   });
 
+  const pressHotkey = (target: Element | Window = window) =>
+    fireEvent.keyDown(target, { key: "ы", code: "KeyS", altKey: true });
+
+  it("Alt+S из другого раздела один раз просит выбрать экран", async () => {
+    const getDisplayMedia = stubScreen(() => new Promise(() => undefined));
+    const { router } = renderApp("/center/logs");
+    await screen.findByRole("navigation", { name: "Вкладки командного центра" });
+    pressHotkey();
+    await screen.findByRole("heading", { name: "Новый снимок" });
+    await waitFor(() => expect(getDisplayMedia).toHaveBeenCalledTimes(1));
+    expect(router.state.location.pathname).toBe("/media/screenshot");
+    expect(router.state.location.state).toBeNull();
+    pressHotkey();
+    await waitFor(() => expect(router.state.location.state).toBeNull());
+    expect(getDisplayMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it("Alt+S не мешает набирать текст и не прерывает запись экрана", async () => {
+    const getDisplayMedia = stubScreen();
+    const { router } = renderApp("/media/recorder");
+    await screen.findByRole("navigation", { name: "Инструменты" });
+    pressHotkey();
+    expect(router.state.location.pathname).toBe("/media/recorder");
+
+    await act(() => router.navigate("/center/logs?service=telegram"));
+    pressHotkey(await screen.findByLabelText("Сообщение в бота"));
+    expect(router.state.location.pathname).toBe("/center/logs");
+    expect(getDisplayMedia).not.toHaveBeenCalled();
+  });
+
+  it("Alt+S не стирает пометки на открытом снимке", async () => {
+    const getDisplayMedia = stubScreen();
+    await openEditor();
+    pressHotkey();
+    expect(await screen.findByText(/Сначала закрой текущий снимок/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Скриншот с пометками")).toBeInTheDocument();
+    expect(getDisplayMedia).not.toHaveBeenCalled();
+  });
+
   it("пока открыто окно выбора, снимать заново нельзя", async () => {
     stubScreen(() => new Promise(() => undefined));
     renderApp("/media/screenshot");
