@@ -30,6 +30,7 @@ from services.exporter.blocks import (
 )
 from services.exporter.catalog import Column, ForeignKey, Table, dependency_order
 from services.exporter.config import ARCHIVE_PREFIX, ExporterSettings
+from services.exporter.conflicts import ConflictPolicy
 from services.exporter.database import ExportedBlock, PostgresExchange, TableResult
 from services.exporter.files import merge_tree
 from services.exporter.keyring import KeyringError, merge_keyring
@@ -353,6 +354,7 @@ class FakeExchange:
         self.schemas = set(schemas)
         self.rows = {schema: dict(rows or {}) for schema in schemas}
         self.rewrites = []
+        self.policies = []
 
     def server_version(self):
         """
@@ -388,11 +390,12 @@ class FakeExchange:
         target = {"items": table("items", column("id", required=True), column("key_id"))}
         return plan_block(tables, target, allow_partial=allow_partial)
 
-    def merge(self, schema, plan, path_for, rewrites, *, dry_run):
+    def merge(self, schema, plan, path_for, rewrites, *, dry_run, on_conflict, update_matched):
         """
         Добавить строки, которых нет
         """
         self.rewrites.append(dict(rewrites))
+        self.policies.append((schema, on_conflict, update_matched))
         lines = path_for("items").read_text("utf-8").splitlines()[1:]
         mapping = rewrites.get("key_id", {})
         incoming = {
@@ -463,6 +466,34 @@ def test_export_and_import_between_stands_without_duplicates(tmp_path):
     assert second.blocks[1].files.identical == 1
     assert first.restart == ("credentials",)
     assert second.restart == ()
+
+
+def test_conflict_policy_reaches_rows_and_files(tmp_path):
+    """
+    «Взять из архива» заменяет и файлы; записи Credentials с чужим id не переписываются
+    """
+    source, source_settings = make_service(
+        tmp_path, "source", FakeExchange(["credentials", "diary"]), BLOCKS
+    )
+    target_db = FakeExchange(["credentials", "diary"])
+    target, target_settings = make_service(tmp_path, "target", target_db, BLOCKS)
+    for settings, content in ((source_settings, "архив"), (target_settings, "стенд")):
+        (settings.secrets_dir / CREDENTIALS_KEYS_FILE).write_text(KEY_A, "utf-8")
+        (settings.section_dir("diary") / "photo.jpg").write_text(content, "utf-8")
+    source.export(PASSPHRASE)
+    photo = target_settings.section_dir("diary") / "photo.jpg"
+
+    newer = target.import_archive("latest", PASSPHRASE, on_conflict=ConflictPolicy.NEWER)
+    assert newer.blocks[1].files.conflicts == ("photo.jpg",)
+    assert photo.read_text("utf-8") == "стенд"
+
+    archive = target.import_archive("latest", PASSPHRASE, on_conflict=ConflictPolicy.ARCHIVE)
+    assert archive.blocks[1].files.replaced == 1
+    assert photo.read_text("utf-8") == "архив"
+    assert target_db.policies[-2:] == [
+        ("credentials", ConflictPolicy.ARCHIVE, False),
+        ("diary", ConflictPolicy.ARCHIVE, True),
+    ]
 
 
 def test_block_missing_on_target_is_skipped(tmp_path):
@@ -688,7 +719,8 @@ def test_postgres_merge_keeps_existing_rows_and_matches_unique_keys(postgres, tm
 
     assert dry == first
     assert first["folders"] == TableResult(2, 0, 1)
-    assert first["notes"] == TableResult(2, 1, 0)
+    # Заметка B на стенде изменена: импорт её не тронул, но отчёт об этом говорит
+    assert first["notes"] == TableResult(2, 1, kept=1)
     notes = dict(
         connection.execute(
             f"SELECT id::text, coalesce(folder_id::text, body) FROM {SCHEMA}.notes"
@@ -697,6 +729,169 @@ def test_postgres_merge_keeps_existing_rows_and_matches_unique_keys(postgres, tm
     assert notes == {NOTE_A: FOLDER_OTHER, NOTE_B: "изменено на стенде"}
     assert connection.execute(f"SELECT count(*) FROM {SCHEMA}.folders").fetchone()[0] == 2
     assert all(result.inserted == 0 for result in second.values())
+
+
+TIMED_DDL = f"""
+CREATE TABLE {SCHEMA}.templates (
+    id uuid PRIMARY KEY,
+    name text NOT NULL UNIQUE,
+    body json,
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL
+);
+"""
+OLD, EDITED, LATER = "2026-12-01", "2026-12-10", "2026-12-20"
+
+
+def put_template(connection, key, name, body, created, updated):
+    """
+    Записать шаблон с заданным временем создания и изменения
+    """
+    connection.execute(
+        f"INSERT INTO {SCHEMA}.templates VALUES (%s, %s, to_json(%s::text), %s, %s)",
+        (key, name, body, created, updated),
+    )
+
+
+def template_bodies(connection):
+    """
+    Содержимое шаблонов по id
+    """
+    return dict(
+        connection.execute(f"SELECT id::text, body #>> '{{}}' FROM {SCHEMA}.templates").fetchall()
+    )
+
+
+@pytest.mark.parametrize(
+    ("policy", "stand_time", "expected", "result"),
+    [
+        (ConflictPolicy.KEEP, OLD, "стенд", TableResult(1, 0, kept=1)),
+        (ConflictPolicy.NEWER, OLD, "архив", TableResult(1, 0, updated=1)),
+        (ConflictPolicy.NEWER, LATER, "стенд", TableResult(1, 0, kept=1)),
+        (ConflictPolicy.ARCHIVE, LATER, "архив", TableResult(1, 0, updated=1)),
+    ],
+)
+def test_postgres_conflict_policy_for_same_record(
+    postgres, tmp_path, policy, stand_time, expected, result
+):
+    """
+    Правка из архива попадает на стенд, где запись уже есть, если это разрешает политика
+    """
+    admin, connection = postgres
+    connection.execute(TIMED_DDL)
+    put_template(connection, NOTE_A, "сон", "архив", OLD, EDITED)
+    exchange = PostgresExchange(admin)
+    exported = export_rows(exchange, tmp_path)
+    connection.execute(f"TRUNCATE {SCHEMA}.templates")
+    put_template(connection, NOTE_A, "сон", "стенд", OLD, stand_time)
+    plan = exchange.plan(SCHEMA, exported.tables, allow_partial=False)
+
+    def merge(*, dry_run):
+        return exchange.merge(
+            SCHEMA,
+            plan,
+            lambda name: tmp_path / f"{name}.csv",
+            {},
+            dry_run=dry_run,
+            on_conflict=policy,
+        )["templates"]
+
+    assert merge(dry_run=True) == result
+    assert template_bodies(connection) == {NOTE_A: "стенд"}
+    assert merge(dry_run=False) == result
+    assert template_bodies(connection) == {NOTE_A: expected}
+
+
+@pytest.mark.parametrize(
+    ("stand_time", "update_matched", "expected"),
+    [(LATER, True, "архив"), ("2026-12-21", True, "стенд"), (LATER, False, "стенд")],
+)
+def test_postgres_edited_archive_row_replaces_untouched_seed(
+    postgres, tmp_path, stand_time, update_matched, expected
+):
+    """
+    Стартовый шаблон переустановленного стенда новее архива, но его никто не правил:
+    побеждают правки архива, если блок разрешает менять записи с другим id
+    """
+    admin, connection = postgres
+    connection.execute(TIMED_DDL)
+    put_template(connection, NOTE_A, "сон", "архив", OLD, EDITED)
+    exchange = PostgresExchange(admin)
+    exported = export_rows(exchange, tmp_path)
+    connection.execute(f"TRUNCATE {SCHEMA}.templates")
+    put_template(connection, NOTE_B, "сон", "стенд", LATER, stand_time)
+
+    plan = exchange.plan(SCHEMA, exported.tables, allow_partial=False)
+    exchange.merge(
+        SCHEMA,
+        plan,
+        lambda name: tmp_path / f"{name}.csv",
+        {},
+        dry_run=False,
+        on_conflict=ConflictPolicy.NEWER,
+        update_matched=update_matched,
+    )
+
+    assert template_bodies(connection) == {NOTE_B: expected}
+
+
+@pytest.mark.parametrize("policy", list(ConflictPolicy))
+def test_postgres_rows_numbered_by_stand_are_never_overwritten(postgres, tmp_path, policy):
+    """
+    Под одним автоматическим номером у стендов лежат разные события: архив их не заменяет
+    """
+    admin, connection = postgres
+    connection.execute(f"INSERT INTO {SCHEMA}.counters (label) VALUES ('архив')")
+    exchange = PostgresExchange(admin)
+    exported = export_rows(exchange, tmp_path)
+    connection.execute(f"TRUNCATE {SCHEMA}.counters RESTART IDENTITY")
+    connection.execute(f"INSERT INTO {SCHEMA}.counters (label) VALUES ('стенд')")
+
+    plan = exchange.plan(SCHEMA, exported.tables, allow_partial=False)
+    result = exchange.merge(
+        SCHEMA,
+        plan,
+        lambda name: tmp_path / f"{name}.csv",
+        {},
+        dry_run=False,
+        on_conflict=policy,
+    )["counters"]
+
+    assert result == TableResult(1, 0)
+    assert snapshot(connection)["counters"] == [(1, "стенд")]
+
+
+def test_postgres_busy_unique_key_does_not_cancel_other_updates(postgres, tmp_path):
+    """
+    Новое имя из архива занято другой записью стенда: остаётся прежней только эта строка
+    """
+    admin, connection = postgres
+    connection.execute(TIMED_DDL)
+    put_template(connection, NOTE_A, "сон", "архив", OLD, EDITED)
+    put_template(connection, NOTE_B, "спорт", "архив", OLD, EDITED)
+    exchange = PostgresExchange(admin)
+    exported = export_rows(exchange, tmp_path)
+    connection.execute(f"TRUNCATE {SCHEMA}.templates")
+    put_template(connection, NOTE_A, "старое имя", "стенд", OLD, OLD)
+    put_template(connection, NOTE_B, "спорт", "стенд", OLD, OLD)
+    put_template(connection, FOLDER_OTHER, "сон", "другая", OLD, LATER)
+
+    plan = exchange.plan(SCHEMA, exported.tables, allow_partial=False)
+    result = exchange.merge(
+        SCHEMA,
+        plan,
+        lambda name: tmp_path / f"{name}.csv",
+        {},
+        dry_run=False,
+        on_conflict=ConflictPolicy.NEWER,
+    )["templates"]
+
+    assert template_bodies(connection) == {
+        NOTE_A: "стенд",
+        NOTE_B: "архив",
+        FOLDER_OTHER: "другая",
+    }
+    assert (result.updated, result.kept) == (1, 1)
 
 
 def test_postgres_rewrites_and_partial_columns(postgres, tmp_path):

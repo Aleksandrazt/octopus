@@ -1,4 +1,5 @@
-import { loadThemeChoice, themeIdForChoice } from "./choice";
+import { loadPaletteChoice, loadThemeChoice, themeIdForChoice } from "./choice";
+import { paletteIdForChoice, systemColorScheme, withPalette } from "./palette";
 import type { ThemeRegistry } from "./registry";
 import { THEME_TOKENS, tokenVariable } from "./tokens";
 import type { ResolvedTheme } from "./types";
@@ -16,12 +17,12 @@ export function applyTheme(theme: ResolvedTheme, root: HTMLElement): void {
       root.style.setProperty(tokenVariable(token), value);
     }
   });
-  root.style.colorScheme = theme.colorScheme;
+  root.dataset.colorScheme = theme.colorScheme;
   root.dataset.theme = theme.id;
 }
 
 /**
- * Применить выбранную тему (или тему по дате) до отрисовки React: иначе, пока грузится
+ * Применить выбранную тему (или тему по дате) с её цветовой схемой до отрисовки React: иначе, пока грузится
  * приложение, страница показывает цвета темы по умолчанию и потом меняет их
  */
 export function applyChosenTheme(
@@ -29,5 +30,7 @@ export function applyChosenTheme(
   root: HTMLElement,
   now: Date = new Date(),
 ): void {
-  applyTheme(registry.resolve(themeIdForChoice(registry, loadThemeChoice(), now)), root);
+  const theme = registry.resolve(themeIdForChoice(registry, loadThemeChoice(), now));
+  const paletteId = paletteIdForChoice(loadPaletteChoice());
+  applyTheme(withPalette(theme, paletteId, systemColorScheme()), root);
 }

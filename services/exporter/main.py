@@ -257,6 +257,7 @@ def _submit_import(request: ImportJobRequest, components: ExporterComponents) ->
             blocks,
             dry_run=request.dry_run,
             allow_partial=request.allow_partial,
+            on_conflict=request.on_conflict,
         ),
     )
 

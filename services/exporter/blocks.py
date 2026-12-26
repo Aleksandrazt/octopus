@@ -66,6 +66,8 @@ class BlockPolicy:
     """
 
     secret_files: ClassVar[tuple[str, ...]] = ()
+    # Можно ли переписать запись стенда с другим id, совпавшую по уникальному ключу
+    update_matched: ClassVar[bool] = True
 
     def prepare_import(
         self, staged_secrets: Path, secrets: SecretsLayout, *, dry_run: bool
@@ -87,6 +89,8 @@ class CredentialsKeysPolicy(BlockPolicy):
     """
 
     secret_files: ClassVar[tuple[str, ...]] = (CREDENTIALS_KEYS_FILE,)
+    # Шифротекст привязан к id записи: под чужим id он не расшифруется
+    update_matched: ClassVar[bool] = False
 
     def prepare_import(
         self, staged_secrets: Path, secrets: SecretsLayout, *, dry_run: bool

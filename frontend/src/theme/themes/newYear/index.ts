@@ -16,7 +16,7 @@ export const NEW_YEAR_THEME_ID = "new-year";
  */
 export const newYearTheme: ThemeDefinition = {
   id: NEW_YEAR_THEME_ID,
-  name: "Новогодняя",
+  name: "Новогоднее",
   extends: OCTOPUS_THEME_ID,
   season: { from: "12-15", to: "01-14" },
   tokens: {

@@ -1,4 +1,4 @@
-import type { BlockStatus, JobStatus } from "./api";
+import type { BlockStatus, ConflictPolicy, JobStatus } from "./api";
 
 /** Названия блоков данных как в меню разделов; блок новой сборки показывается по имени */
 const BLOCK_TITLES: Readonly<Record<string, string>> = {
@@ -72,3 +72,22 @@ export const dateTimeFormat = new Intl.DateTimeFormat("ru-RU", {
   hour: "2-digit",
   minute: "2-digit",
 });
+
+/** Чья версия записи остаётся при импорте */
+export const CONFLICT_POLICY_VIEWS: Record<
+  ConflictPolicy,
+  { readonly label: string; readonly hint: string }
+> = {
+  newer: {
+    label: "Взять более новую",
+    hint: "Останется версия, которую правили позже. Записи без времени правки и файлы не меняются.",
+  },
+  archive: {
+    label: "Взять из архива",
+    hint: "Версия архива заменит записи и файлы стенда, даже если здесь их правили позже.",
+  },
+  keep: {
+    label: "Оставить как здесь",
+    hint: "Записи и файлы стенда не изменятся, из архива придёт только недостающее.",
+  },
+};

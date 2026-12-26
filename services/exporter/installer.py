@@ -41,6 +41,7 @@ INSTALLER_SOURCES: Final = (
     "scripts/windows/OctopusSetup.psm1",
     "scripts/windows/OctopusDocker.psm1",
     "scripts/windows/OctopusBlocks.psm1",
+    "scripts/windows/OctopusGit.psm1",
     "scripts/windows/blocks.json",
 )
 # Без распаковки Проводник запускает install.cmd из временной папки, где остальных файлов нет

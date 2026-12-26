@@ -23,7 +23,7 @@ test.describe("темы", () => {
 
   test("после выбора темы мышью на кнопке нет рамки фокуса", async ({ page }) => {
     await themeButton(page).click();
-    await page.getByRole("menuitemradio", { name: "Осьминог" }).click();
+    await page.getByRole("menuitemradio", { name: "Обычное" }).click();
 
     await expect(themeButton(page)).toBeFocused();
     expect(await isFocusVisible(page)).toBe(false);
@@ -32,7 +32,7 @@ test.describe("темы", () => {
   test("после выбора темы с клавиатуры рамка фокуса видна", async ({ page }) => {
     await themeButton(page).focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("menuitemradio", { name: "Осьминог" })).toBeFocused();
+    await expect(page.getByRole("menuitemradio", { name: "Обычное" })).toBeFocused();
     await page.keyboard.press("Enter");
 
     await expect(page.locator("html")).toHaveAttribute("data-theme", "octopus");

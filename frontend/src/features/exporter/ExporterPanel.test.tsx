@@ -79,11 +79,15 @@ describe("раздел «Перенос данных»", () => {
     expect(within(report).getByText(/Проверка без изменений/)).toBeVisible();
     expect(within(report).getByText(/добавится 20 из/)).toBeVisible();
     expect(within(report).getByText(/импорт добавит записей 20, файлов 5/)).toBeVisible();
+    expect(within(report).getByText(/обновит записей 7/)).toBeVisible();
+    expect(within(report).getByText(/отличаются и не перенесены 2/)).toBeVisible();
+    expect(within(report).getByText(/останутся как на стенде: записей 2, файлов 1/)).toBeVisible();
     expect(within(report).getByText("можно перенести")).toBeVisible();
     expect(within(report).queryByText("перенесён")).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("checkbox", { name: /Трекер/ }));
     expect(within(dialog).queryByRole("region", { name: "Отчёт импорта" })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("radio", { name: "Взять из архива" }));
     await user.click(within(dialog).getByRole("button", { name: "Импортировать" }));
     const confirm = await screen.findByRole("alertdialog", { name: "Импортировать архив?" });
     await user.click(within(confirm).getByRole("button", { name: "Импортировать" }));
@@ -92,6 +96,7 @@ describe("раздел «Перенос данных»", () => {
     expect(
       await within(jobsCard).findByText(/Импорт закончен: добавлено записей 40, файлов 10/),
     ).toBeVisible();
+    expect(within(jobsCard).getByText(/остались как на стенде: записей/)).toBeVisible();
     expect(within(jobsCard).getAllByText("Подробно по блокам")[0]).toBeVisible();
     for (const status of within(jobsCard).getAllByText("перенесён")) {
       expect(status).not.toBeVisible();
@@ -107,8 +112,13 @@ describe("раздел «Перенос данных»", () => {
       blocks: ["diary"],
       dry_run: true,
       allow_partial: false,
+      on_conflict: "newer",
     });
-    expect(exporterRequests[3]).toMatchObject({ blocks: ["diary", "tracker"], dry_run: false });
+    expect(exporterRequests[3]).toMatchObject({
+      blocks: ["diary", "tracker"],
+      dry_run: false,
+      on_conflict: "archive",
+    });
   });
 
   it("собирает установщик с архивом данных и предупреждает о незакоммиченном", async () => {

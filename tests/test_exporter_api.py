@@ -53,6 +53,7 @@ from tests.test_exporter import (  # noqa: F401 — fast_kdf подключае�
 INSTALLER_FILES = dict.fromkeys(INSTALLER_SOURCES, "файл установщика\n") | {
     "scripts/windows/install-octopus.ps1": "Write-Host 'установка'\n",
     "scripts/windows/OctopusBlocks.psm1": "function Get-X {}\n",
+    "scripts/windows/OctopusGit.psm1": "function Get-Y {}\n",
     "scripts/windows/blocks.json": '{"core": {}}\n',
 }
 NOW = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
@@ -135,6 +136,7 @@ def test_installer_contains_code_installer_and_checksums(repository, tmp_path):
         "OctopusSetup.psm1",
         "OctopusDocker.psm1",
         "OctopusBlocks.psm1",
+        "OctopusGit.psm1",
         "blocks.json",
         "install.cmd",
         CHECKSUMS_FILE,

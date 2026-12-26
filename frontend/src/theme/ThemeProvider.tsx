@@ -1,8 +1,27 @@
-import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { applyTheme } from "./apply";
-import { loadThemeChoice, saveThemeChoice, themeIdForChoice } from "./choice";
+import {
+  loadPaletteChoice,
+  loadThemeChoice,
+  savePaletteChoice,
+  saveThemeChoice,
+  themeIdForChoice,
+} from "./choice";
 import { ThemeContext, type ThemeContextValue } from "./context";
+import {
+  paletteIdForChoice,
+  subscribeToSystemScheme,
+  systemColorScheme,
+  withPalette,
+} from "./palette";
 import type { ThemeRegistry } from "./registry";
 import { ThemeDecoration } from "./ThemeDecoration";
 
@@ -14,7 +33,7 @@ interface ThemeProviderProps {
 }
 
 /**
- * Держит выбор темы, применяет её к html и показывает фоновое украшение темы.
+ * Держит выбор темы и цветовой схемы, применяет их к html и показывает фоновое украшение темы.
  * Пока тема не выбрана, показывает тему по дате; выбор переживает перезагрузку страницы
  */
 export function ThemeProvider({ registry, children, now }: ThemeProviderProps) {
@@ -22,7 +41,13 @@ export function ThemeProvider({ registry, children, now }: ThemeProviderProps) {
   // Дата берётся при открытии приложения: сезон не меняется посреди работы
   const [today] = useState(() => now ?? new Date());
   const themeId = themeIdForChoice(registry, choice, today);
-  const theme = useMemo(() => registry.resolve(themeId), [registry, themeId]);
+  const [paletteChoice, setPaletteChoice] = useState(loadPaletteChoice);
+  const paletteId = paletteIdForChoice(paletteChoice);
+  const system = useSyncExternalStore(subscribeToSystemScheme, systemColorScheme);
+  const theme = useMemo(
+    () => withPalette(registry.resolve(themeId), paletteId, system),
+    [registry, themeId, paletteId, system],
+  );
 
   // До отрисовки: иначе первый кадр мелькнёт цветами темы по умолчанию
   useLayoutEffect(() => applyTheme(theme, document.documentElement), [theme]);
@@ -32,9 +57,14 @@ export function ThemeProvider({ registry, children, now }: ThemeProviderProps) {
     setChoice(next);
   }, []);
 
+  const setPalette = useCallback((next: string) => {
+    savePaletteChoice(next);
+    setPaletteChoice(next);
+  }, []);
+
   const value = useMemo<ThemeContextValue>(
-    () => ({ theme, themes: registry.list(), setTheme }),
-    [theme, registry, setTheme],
+    () => ({ theme, themes: registry.list(), setTheme, paletteId, setPalette }),
+    [theme, registry, setTheme, paletteId, setPalette],
   );
 
   return (

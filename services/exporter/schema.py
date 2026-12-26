@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from services.common.constant.enums import TaskStatus
 from services.exporter.archive import ExportManifest
+from services.exporter.conflicts import ConflictPolicy
 from services.exporter.files import FileMergeResult
 from services.exporter.installer import BuiltInstaller, SourceState
 from services.exporter.jobs import Job, JobKind
@@ -55,6 +56,7 @@ class ImportJobRequest(BaseModel):
     blocks: BlockNames = []
     dry_run: bool = True
     allow_partial: bool = False
+    on_conflict: ConflictPolicy = ConflictPolicy.KEEP
 
 
 class InstallerJobRequest(BaseModel):
@@ -171,6 +173,8 @@ class TableResultView(BaseModel):
     skipped: int
     matched: int
     ambiguous: int
+    updated: int
+    kept: int
 
 
 class FileMergeView(BaseModel):
@@ -181,6 +185,7 @@ class FileMergeView(BaseModel):
     copied: int
     identical: int
     conflicts: list[str]
+    replaced: int
 
     @classmethod
     def of(cls, result: FileMergeResult) -> "FileMergeView":
@@ -188,7 +193,10 @@ class FileMergeView(BaseModel):
         Ответ по итогу слияния
         """
         return cls(
-            copied=result.copied, identical=result.identical, conflicts=list(result.conflicts)
+            copied=result.copied,
+            identical=result.identical,
+            conflicts=list(result.conflicts),
+            replaced=result.replaced,
         )
 
 
@@ -222,6 +230,8 @@ class BlockReportView(BaseModel):
                     skipped=counts.skipped,
                     matched=counts.matched,
                     ambiguous=counts.ambiguous,
+                    updated=counts.updated,
+                    kept=counts.kept,
                 )
                 for name, counts in block.tables.items()
             ],

@@ -34,6 +34,7 @@ from services.exporter.archive import (
 )
 from services.exporter.blocks import BLOCKS, BlockSpec, PreparedImport, ValueRewrites
 from services.exporter.config import ExporterSettings
+from services.exporter.conflicts import ConflictPolicy
 from services.exporter.database import ExchangeError, ExportedBlock, TableResult
 from services.exporter.files import FileMergeError, FileMergeResult, merge_tree
 from services.exporter.keyring import KeyringError
@@ -108,9 +109,11 @@ class ExchangeDatabase(Protocol):
         rewrites: ValueRewrites,
         *,
         dry_run: bool,
+        on_conflict: ConflictPolicy,
+        update_matched: bool,
     ) -> dict[str, TableResult]:
         """
-        Добавить строки архива, которых нет на стенде
+        Добавить строки архива, которых нет на стенде, и обновить разрешённые политикой
         """
 
 
@@ -259,10 +262,12 @@ class ExportService:
         *,
         dry_run: bool = False,
         allow_partial: bool = False,
+        on_conflict: ConflictPolicy = ConflictPolicy.KEEP,
     ) -> ImportReport:
         """
         Добавить на стенд данные выбранных блоков архива, которых там ещё нет
 
+        Записи, которые на стенде есть, но отличаются, меняются по on_conflict.
         Каждый блок импортируется отдельно: ошибка в одном не мешает остальным, а
         повторный запуск после сбоя досылает только недостающее.
         """
@@ -270,7 +275,7 @@ class ExportService:
             names = _import_selection(staged.manifest, selected)
             installed = set(self.installed_blocks())
             reports = tuple(
-                self._import_block(staged, block, installed, dry_run, allow_partial)
+                self._import_block(staged, block, installed, dry_run, allow_partial, on_conflict)
                 for block in names
             )
             return ImportReport(staged.manifest, reports, dry_run)
@@ -373,6 +378,7 @@ class ExportService:
         installed: set[str],
         dry_run: bool,
         allow_partial: bool,
+        on_conflict: ConflictPolicy,
     ) -> BlockReport:
         """
         Импортировать один блок: проверка схемы, файлы, правила блока, строки
@@ -388,14 +394,20 @@ class ExportService:
             if not plan.possible:
                 return BlockReport(name, BlockStatus.SKIPPED, plan.problems, plan.warnings)
             layout = staged.layout(name)
-            files = self._merge_files(spec, entry, layout, dry_run)
+            files = self._merge_files(spec, entry, layout, dry_run, on_conflict)
             prepared = (
                 spec.policy.prepare_import(layout.secrets, self._settings.secrets, dry_run=dry_run)
                 if set(spec.policy.secret_files) <= set(entry.secrets)
                 else PreparedImport()
             )
             tables = self._database.merge(
-                spec.schema, plan, layout.table, prepared.rewrites, dry_run=dry_run
+                spec.schema,
+                plan,
+                layout.table,
+                prepared.rewrites,
+                dry_run=dry_run,
+                on_conflict=on_conflict,
+                update_matched=spec.policy.update_matched,
             )
         except BLOCK_ERRORS as error:
             logger.error("Блок %s не импортирован: %s", name, error)
@@ -405,7 +417,12 @@ class ExportService:
         )
 
     def _merge_files(
-        self, spec: BlockSpec, entry: BlockEntry, layout: BlockLayout, dry_run: bool
+        self,
+        spec: BlockSpec,
+        entry: BlockEntry,
+        layout: BlockLayout,
+        dry_run: bool,
+        on_conflict: ConflictPolicy,
     ) -> FileMergeResult | None:
         """
         Слить файлы раздела раньше строк: лишний файл безвреден, а строка без файла — нет
@@ -415,7 +432,13 @@ class ExportService:
         target = self._settings.section_dir(spec.files)
         if not target.is_dir():
             raise ExportMountError(f"Не смонтирован том раздела: {target}")
-        return merge_tree(layout.files, target, owner=self._settings.files_owner, dry_run=dry_run)
+        return merge_tree(
+            layout.files,
+            target,
+            owner=self._settings.files_owner,
+            dry_run=dry_run,
+            overwrite=on_conflict is ConflictPolicy.ARCHIVE,
+        )
 
     @contextmanager
     def _staged(self, name: str, passphrase: str) -> Iterator[StagedExport]:

@@ -1,22 +1,40 @@
 import type { ThemeRegistry } from "./registry";
 
-const STORAGE_KEY = "octopus.theme";
+const THEME_KEY = "octopus.theme";
+const PALETTE_KEY = "octopus.palette";
 
-/** Тема, которую человек выбрал сам; null — ещё не выбирал или хранилище недоступно */
-export function loadThemeChoice(): string | null {
+function load(key: string): string | null {
   try {
-    return localStorage.getItem(STORAGE_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-export function saveThemeChoice(themeId: string): void {
+function save(key: string, value: string): void {
   try {
-    localStorage.setItem(STORAGE_KEY, themeId);
+    localStorage.setItem(key, value);
   } catch {
     // Без доступа к хранилищу выбор живёт до перезагрузки страницы
   }
+}
+
+/** Тема, которую человек выбрал сам; null — ещё не выбирал или хранилище недоступно */
+export function loadThemeChoice(): string | null {
+  return load(THEME_KEY);
+}
+
+export function saveThemeChoice(themeId: string): void {
+  save(THEME_KEY, themeId);
+}
+
+/** Цветовая схема, которую человек выбрал сам; null — ещё не выбирал */
+export function loadPaletteChoice(): string | null {
+  return load(PALETTE_KEY);
+}
+
+export function savePaletteChoice(paletteId: string): void {
+  save(PALETTE_KEY, paletteId);
 }
 
 /**

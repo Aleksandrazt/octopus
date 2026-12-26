@@ -2,9 +2,13 @@ import { defineConfig, devices } from "@playwright/test";
 
 const MOCK_PORT = 5190;
 const OFFLINE_PORT = 5191;
+const BUILT_PORT = 5192;
+const BUILT_DIR = "node_modules/.cache/e2e-dist";
 // На этом адресе заведомо никто не слушает: так проверяется работа без стенда
 const UNREACHABLE_GATEWAY = "http://127.0.0.1:9";
 const OFFLINE_SPEC = /offline\.spec\.ts/;
+const BUILT_SPEC = /built\.spec\.ts/;
+const OWN_SERVER_SPECS = [OFFLINE_SPEC, BUILT_SPEC];
 
 const DESKTOP = { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } };
 
@@ -16,7 +20,8 @@ function devServer(script: string, port: number) {
 /**
  * Сквозные тесты интерфейса в браузере.
  * Основные сценарии идут в режиме моков: ответы Gateway подменяет MSW, стенд не нужен.
- * Проект offline поднимает интерфейс без моков с недоступным Gateway.
+ * Проект offline поднимает интерфейс без моков с недоступным Gateway,
+ * проект built собирает интерфейс и открывает готовую статику.
  */
 export default defineConfig({
   testDir: "e2e",
@@ -32,12 +37,22 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   projects: [
-    { name: "desktop", use: DESKTOP, grepInvert: /@mobile/, testIgnore: OFFLINE_SPEC },
-    { name: "mobile", use: { ...devices["Pixel 7"] }, grep: /@mobile/, testIgnore: OFFLINE_SPEC },
+    { name: "desktop", use: DESKTOP, grepInvert: /@mobile/, testIgnore: OWN_SERVER_SPECS },
+    {
+      name: "mobile",
+      use: { ...devices["Pixel 7"] },
+      grep: /@mobile/,
+      testIgnore: OWN_SERVER_SPECS,
+    },
     {
       name: "offline",
       use: { ...DESKTOP, baseURL: `http://127.0.0.1:${OFFLINE_PORT}` },
       testMatch: OFFLINE_SPEC,
+    },
+    {
+      name: "built",
+      use: { ...DESKTOP, baseURL: `http://127.0.0.1:${BUILT_PORT}` },
+      testMatch: BUILT_SPEC,
     },
   ],
   webServer: [
@@ -53,6 +68,14 @@ export default defineConfig({
       env: { GATEWAY_URL: UNREACHABLE_GATEWAY },
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
+    },
+    {
+      command: `npx vite build --outDir ${BUILT_DIR} --emptyOutDir && npx vite preview --outDir ${BUILT_DIR} --port ${BUILT_PORT} --strictPort --host 127.0.0.1`,
+      url: `http://127.0.0.1:${BUILT_PORT}`,
+      env: { GATEWAY_URL: UNREACHABLE_GATEWAY },
+      // Сборка всегда свежая: старая статика скрыла бы поломку
+      reuseExistingServer: false,
+      timeout: 120_000,
     },
   ],
 });

@@ -25,6 +25,8 @@ $MaxLogChars = 200000
 $PollMilliseconds = 250
 # Сколько опросов после выхода процесса ждать остаток вывода
 $DrainTicks = 4
+# Сколько предупреждений установки показать на итоговой странице
+$MaxWarnings = 6
 $PageNames = 'PageExisting', 'PageFolder', 'PageBlocks', 'PageRemove', 'PageProgress', 'PageDone'
 
 function Show-Page {
@@ -64,11 +66,11 @@ function Show-Existing {
     }
     else {
         $ui.UpdateTitle.Text = 'Обновить'
-        $ui.UpdateHint.Text = if ($isClone) { 'Это клон репозитория: обновляй его через git.' }
-        elseif (-not $HasPackage) { 'Обновить эту копию можно только из распакованного установщика.' }
+        $ui.UpdateHint.Text = if (-not $HasPackage) { 'Обновить эту копию можно только из распакованного установщика.' }
+        elseif ($isClone) { 'Папка связана с git: новая версия придёт с сервера. Данные, настройки и свои правки сохранятся.' }
         else { 'Поставить новую версию поверх. Данные, настройки, копии и архивы сохранятся.' }
         $ui.UpdateButton.Content = 'Обновить'
-        $ui.UpdateButton.IsEnabled = $HasPackage -and -not $isClone
+        $ui.UpdateButton.IsEnabled = $HasPackage -and (-not $isClone -or (Test-OctopusGit))
     }
     Show-Page -Name PageExisting
 }
@@ -84,8 +86,31 @@ function Show-Folder {
     if ($fixed) { $ui.FolderBox.Text = $fixed }
     elseif (-not $ui.FolderBox.Text) { $ui.FolderBox.Text = Join-Path $env:USERPROFILE 'octopus' }
     $ui.DockerPanel.Visibility = if (Test-OctopusDockerInstalled) { 'Collapsed' } else { 'Visible' }
+    Update-GitPanel
     $ui.SideText.Text = 'Шаг 1 из 2'
     Show-Page -Name PageFolder -Next 'Далее' -Back $(if ($state.Existing) { 'Назад' })
+}
+
+function Update-GitPanel {
+    <#
+    .SYNOPSIS
+        Связать папку с git или обновить уже связанную; без git на компьютере выбор закрыт
+
+    .DESCRIPTION
+        При пересборке клона из него самого обновление по умолчанию выключено: в нём могут
+        идти правки кода.
+    #>
+    $hasGit = Test-OctopusGit
+    $linked = $state.Existing -and (Test-OctopusClone -Path $state.Existing)
+    $ui.GitCheck.Content = if ($linked) { 'Сначала получить новую версию кода' } else { 'Связать папку с репозиторием на GitHub' }
+    $ui.GitHint.Text = if (-not $hasGit) { 'На компьютере нет git. Поставь его с git-scm.com, чтобы включить.' }
+    elseif ($linked) { 'Свои коммиты и правки не перезаписываются: если они мешают, обновление остановится.' }
+    else { 'Файлы не изменятся, а новые версии можно будет получать через git.' }
+    if ($state.GitReady) { return }
+    $state.GitReady = $true
+    # Клон обновляется только через git: распаковать поверх него новую версию нельзя
+    $ui.GitCheck.IsEnabled = $hasGit -and -not ($linked -and $HasPackage)
+    $ui.GitCheck.IsChecked = $hasGit -and ($HasPackage -or -not $linked)
 }
 
 function Set-ShortcutChecks {
@@ -254,6 +279,7 @@ function Read-ChildOutput {
             if ($null -eq $line) { $reader.Task = $null; break }
             if ($line -match '^== (.+)$') { $ui.StepText.Text = $Matches[1] }
             elseif ($line -match '^Ошибка: (.+)$' -and -not $run.Error) { $run.Error = $Matches[1] }
+            elseif ($line -match '^\s*внимание: (.+)$') { $run.Warnings += $Matches[1] }
             elseif ($line -match '^Копии и архивы сохранены в (.+)$') { $run.Saved = $Matches[1] }
             # Строки со временем start-octopus.ps1 пишет и в журнал, а его окно читает само
             if (-not $run.LogPath -or $line -notmatch '^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ') { Add-Log -Text "$line`n" }
@@ -311,6 +337,7 @@ function Start-Work {
         Drain     = $DrainTicks
         Error     = ''
         Saved     = ''
+        Warnings  = @()
         CanStop   = [bool]$CanStop
         OnFinish  = $OnFinish
     }
@@ -374,6 +401,7 @@ function Start-Install {
     else {
         $arguments += '-SkipData'
     }
+    if ($ui.GitCheck.IsChecked) { $arguments += '-Git' }
     if (-not $ui.DesktopCheck.IsChecked) { $arguments += '-NoDesktop' }
     if (-not $ui.StartMenuCheck.IsChecked) { $arguments += '-NoStartMenu' }
     if (-not $ui.AutostartCheck.IsChecked) { $arguments += '-NoAutostart' }
@@ -407,7 +435,14 @@ function Complete-Install {
     }
     $folder = if ($ui.StartMenuCheck.IsChecked) { 'Programs' } elseif ($ui.DesktopCheck.IsChecked) { 'Desktop' } else { '' }
     $shortcut = if ($folder) { Join-Path ([Environment]::GetFolderPath($folder)) 'Осьминог.lnk' } else { '' }
-    Show-Done -Title 'Готово' -Text "«Осьминог» установлен в $($ui.FolderBox.Text) и уже работает." -Next 'Открыть «Осьминога»' -Back 'Закрыть' -PinShortcut $shortcut
+    $text = "«Осьминог» установлен в $($ui.FolderBox.Text) и уже работает."
+    if ($Finished.Warnings.Count -gt 0) {
+        $shown = @($Finished.Warnings | Select-Object -First $MaxWarnings)
+        $text += "`n`nОбрати внимание:`n•  " + ($shown -join "`n•  ")
+        $rest = $Finished.Warnings.Count - $shown.Count
+        if ($rest -gt 0) { $text += "`n•  и ещё $rest" }
+    }
+    Show-Done -Title 'Готово' -Text $text -Next 'Открыть «Осьминога»' -Back 'Закрыть' -PinShortcut $shortcut
     $state.OpenOnNext = $true
 }
 
@@ -441,6 +476,7 @@ function Complete-Remove {
     if ($Finished.Saved) { $text += "`n`nКопии и архивы лежат в $($Finished.Saved)." }
     $text += "`n`nЕсли значок закреплён на панели задач, открепи его правой кнопкой мыши."
     $state.Existing = ''
+    $state.GitReady = $false
     $ui.FolderBox.Text = ''
     $ui.BlockList.Children.Clear()
     Set-ShortcutChecks
@@ -616,6 +652,7 @@ try {
     Import-Module (Join-Path $PSScriptRoot 'OctopusSetup.psm1') -Force
     Import-Module (Join-Path $PSScriptRoot 'OctopusDocker.psm1') -Force
     Import-Module (Join-Path $PSScriptRoot 'OctopusBlocks.psm1') -Force
+    Import-Module (Join-Path $PSScriptRoot 'OctopusGit.psm1') -Force
     # Рабочий каталог внутри установки не дал бы её удалить
     Set-Location -LiteralPath $env:SystemRoot
     [Environment]::CurrentDirectory = $env:SystemRoot
@@ -628,6 +665,7 @@ try {
         PinShortcut = ''
         OpenOnNext  = $false
         Retry       = ''
+        GitReady    = $false
     }
     $run = $null
 

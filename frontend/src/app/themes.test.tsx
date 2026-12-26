@@ -1,8 +1,18 @@
 import { screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderApp } from "@/test/renderApp";
-import { NEW_YEAR_THEME_ID, OCTOPUS_THEME_ID, saveThemeChoice, tokenVariable } from "@/theme";
+import {
+  applyChosenTheme,
+  createThemeRegistry,
+  NEW_YEAR_THEME_ID,
+  OCTOPUS_THEME_ID,
+  savePaletteChoice,
+  saveThemeChoice,
+  SYSTEM_PALETTE,
+  tokenVariable,
+} from "@/theme";
 
 const NEW_YEAR_EVE = new Date(2026, 11, 31);
 const SUMMER_DAY = new Date(2026, 6, 1);
@@ -15,7 +25,9 @@ function decoration(name: string): Element | null {
 
 afterEach(() => {
   root.removeAttribute("style");
+  delete root.dataset.colorScheme;
   delete root.dataset.theme;
+  vi.unstubAllGlobals();
 });
 
 describe("темы приложения", () => {
@@ -46,11 +58,12 @@ describe("темы приложения", () => {
     const { user, unmount } = renderApp("/", { now: NEW_YEAR_EVE });
     const sidebar = (await screen.findAllByRole("complementary"))[0] as HTMLElement;
     await user.click(within(sidebar).getByRole("button", { name: "Сменить тему" }));
-    // В меню только темы, отмечена показанная сейчас
-    expect(await screen.findAllByRole("menuitemradio")).toHaveLength(2);
-    expect(screen.getByRole("menuitemradio", { name: "Новогодняя" })).toBeChecked();
+    const themes = await screen.findByRole("group", { name: "Оформление" });
+    expect(within(themes).getAllByRole("menuitemradio")).toHaveLength(2);
+    expect(screen.getByRole("menuitemradio", { name: "Новогоднее" })).toBeChecked();
+    expect(screen.getByRole("menuitemradio", { name: "Как в оформлении" })).toBeChecked();
 
-    await user.click(screen.getByRole("menuitemradio", { name: "Осьминог" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Обычное" }));
     expect(screen.queryByRole("menu")).toBeNull();
     expect(root.dataset.theme).toBe(OCTOPUS_THEME_ID);
     expect(decoration("snowfall")).toBeNull();
@@ -59,6 +72,57 @@ describe("темы приложения", () => {
     renderApp("/", { now: NEW_YEAR_EVE });
     expect(await screen.findByRole("heading", { name: "С чего начнём?" })).toBeInTheDocument();
     expect(root.dataset.theme).toBe(OCTOPUS_THEME_ID);
+  });
+
+  it("цветовая схема меняет цвета, но не украшения, и переживает перезагрузку", async () => {
+    const { user, unmount } = renderApp("/", { now: NEW_YEAR_EVE });
+    const sidebar = (await screen.findAllByRole("complementary"))[0] as HTMLElement;
+    await user.click(within(sidebar).getByRole("button", { name: "Сменить тему" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Светлая" }));
+
+    expect(root.dataset.colorScheme).toBe("light");
+    expect(root.style.getPropertyValue(tokenVariable("panel"))).toBe("#ffffff");
+    expect(root.dataset.theme).toBe(NEW_YEAR_THEME_ID);
+    expect(decoration("garland")).not.toBeNull();
+    unmount();
+    root.removeAttribute("style");
+
+    applyChosenTheme(createThemeRegistry(), root, NEW_YEAR_EVE);
+    expect(root.dataset.colorScheme).toBe("light");
+  });
+
+  it("тёмная схема убирает собственные цвета новогоднего оформления", async () => {
+    savePaletteChoice("dark");
+    renderApp("/", { now: NEW_YEAR_EVE });
+    expect(await screen.findByRole("heading", { name: "С чего начнём?" })).toBeInTheDocument();
+    expect(root.style.getPropertyValue(tokenVariable("accent"))).toBe("");
+    expect(decoration("snowfall")).not.toBeNull();
+  });
+
+  it("схема «Как в системе» следует за системой без перезагрузки", async () => {
+    const listeners = new Set<() => void>();
+    const query = {
+      matches: true,
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    };
+    const other = { ...query, matches: false };
+    vi.stubGlobal("matchMedia", (text: string) => (text.includes("color-scheme") ? query : other));
+    savePaletteChoice(SYSTEM_PALETTE);
+    renderApp("/", { now: SUMMER_DAY });
+    expect(await screen.findByRole("heading", { name: "С чего начнём?" })).toBeInTheDocument();
+    expect(root.dataset.colorScheme).toBe("dark");
+
+    query.matches = false;
+    act(() => listeners.forEach((listener) => listener()));
+    expect(root.dataset.colorScheme).toBe("light");
+  });
+
+  it("вместо исчезнувшей схемы показывает цвета оформления", async () => {
+    savePaletteChoice("sepia");
+    renderApp("/", { now: SUMMER_DAY });
+    expect(await screen.findByRole("heading", { name: "С чего начнём?" })).toBeInTheDocument();
+    expect(root.dataset.colorScheme).toBe("dark");
   });
 
   it("летом можно включить новогоднюю тему вручную", async () => {

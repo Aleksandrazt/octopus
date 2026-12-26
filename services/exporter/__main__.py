@@ -3,7 +3,8 @@
 
 serve запускает HTTP-сервис раздела «Перенос данных». Остальные команды выполняются
 разово: blocks, list, export [--blocks ...], inspect <архив>,
-import <архив> [--blocks ...] [--dry-run] [--allow-partial],
+import <архив> [--blocks ...] [--dry-run] [--allow-partial]
+[--on-conflict keep|newer|archive],
 installer [--archive <архив>] [--allow-dirty]. Вместо имени архива можно указать
 latest — самый новый.
 """
@@ -25,6 +26,7 @@ from services.exporter.config import (
     PASSPHRASE_VARIABLE,
     ExporterSettings,
 )
+from services.exporter.conflicts import ConflictPolicy
 from services.exporter.database import ExchangeError, PostgresExchange
 from services.exporter.installer import GitRepository, InstallerBuilder, InstallerError
 from services.exporter.service import SERVICE_ERRORS, ExportService, ImportReport
@@ -69,13 +71,21 @@ def report(result: ImportReport) -> None:
             logger.info("    внимание: %s", warning)
         for table, counts in block.tables.items():
             logger.info(
-                "    %s: добавлено %d из %d, пропущено %d, из них совпали с записями стенда %d",
+                "    %s: добавлено %d из %d, обновлено %d, пропущено %d, "
+                "совпали с записями стенда %d",
                 table,
                 counts.inserted,
                 counts.offered,
+                counts.updated,
                 counts.skipped,
                 counts.matched,
             )
+            if counts.kept:
+                logger.info(
+                    "    внимание: %s: %d записей стенда отличаются от архива и не изменены",
+                    table,
+                    counts.kept,
+                )
             if counts.ambiguous:
                 logger.info(
                     "    %s: %d строк совпали сразу с несколькими записями стенда и не связаны",
@@ -84,11 +94,17 @@ def report(result: ImportReport) -> None:
                 )
         if block.files:
             logger.info(
-                "    файлы: добавлено %d, уже были %d, конфликтов %d",
+                "    файлы: добавлено %d, заменено %d, уже были %d, конфликтов %d",
                 block.files.copied,
+                block.files.replaced,
                 block.files.identical,
                 len(block.files.conflicts),
             )
+            if block.files.conflicts:
+                logger.info(
+                    "    внимание: файлы: %d отличаются от архива и не заменены",
+                    len(block.files.conflicts),
+                )
             for conflict in block.files.conflicts:
                 logger.info("    оставлен файл стенда, в архиве другой: %s", conflict)
     if result.restart and not result.dry_run:
@@ -154,6 +170,7 @@ def import_archive(
         args.blocks,
         dry_run=args.dry_run,
         allow_partial=args.allow_partial,
+        on_conflict=args.on_conflict,
     )
     report(result)
     if result.failed:
@@ -225,6 +242,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--allow-partial",
         action="store_true",
         help="импортировать, даже если в сборке стенда нет части таблиц или колонок архива",
+    )
+    import_parser.add_argument(
+        "--on-conflict",
+        type=ConflictPolicy,
+        choices=list(ConflictPolicy),
+        default=ConflictPolicy.KEEP,
+        help="запись есть и на стенде, и в архиве: оставить (keep), взять более новую "
+        "(newer) или взять из архива (archive)",
     )
     installer_parser = commands.add_parser("installer", help="собрать установщик")
     installer_parser.add_argument("--archive", help="положить в установщик архив данных")
