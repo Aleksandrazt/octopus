@@ -9,8 +9,10 @@ import type { Column, TemplateField } from "./api";
 import {
   cellKey,
   groupColumn,
+  type KnownName,
   labelWithUnit,
   nameColumn,
+  namesInGroup,
   NO_GROUP,
   rowGroups,
   type RowInput,
@@ -20,7 +22,7 @@ import {
 const NO_ERRORS: Readonly<Record<string, string>> = {};
 
 /** Список без подсказок названий */
-const NO_NAMES: ReadonlyArray<string> = [];
+const NO_NAMES: ReadonlyArray<KnownName> = [];
 
 /** Подпись строки без группы в списке с группами */
 
@@ -149,10 +151,9 @@ export function ListInput({
   /** Текст ошибки по ключу ячейки (cellKey) */
   readonly errors?: Readonly<Record<string, string>>;
   /** Знакомые названия строк, например упражнения из плана и прошлых тренировок */
-  readonly names?: ReadonlyArray<string>;
+  readonly names?: ReadonlyArray<KnownName>;
   readonly onRows: (rows: RowInput[]) => void;
 }) {
-  const namesId = useId();
   const group = groupColumn(field);
   // В списке без групп пустая строка в конце не нужна: новую добавляет кнопка
   const shown = rows.length || group ? rows : [{}];
@@ -186,7 +187,7 @@ export function ListInput({
               rowKeys={keys}
               indices={indices}
               errors={errors}
-              names={names.length ? namesId : undefined}
+              names={namesInGroup(names, name)}
               onCell={changeCell}
               onRemove={remove}
             />
@@ -203,14 +204,6 @@ export function ListInput({
           </section>
         ),
       )}
-      {/* Название выбирается из знакомых или вводится заново */}
-      {names.length ? (
-        <datalist id={namesId}>
-          {names.map((name) => (
-            <option key={name} value={name} />
-          ))}
-        </datalist>
-      ) : null}
       {group ? null : (
         <Button className="w-fit" onClick={() => onRows([...shown, {}])}>
           <Plus className="size-4" />
@@ -273,11 +266,12 @@ function RowsTable({
   readonly rowKeys: ReadonlyArray<string>;
   readonly indices: ReadonlyArray<number>;
   readonly errors: Readonly<Record<string, string>>;
-  /** id подсказок для колонки названия */
-  readonly names: string | undefined;
+  /** Подсказки для колонки названия: знакомые названия этой группы */
+  readonly names: ReadonlyArray<string>;
   readonly onCell: (index: number, column: string, value: string) => void;
   readonly onRemove: (index: number) => void;
 }) {
+  const namesId = useId();
   const columns = (field.columns ?? []).filter(({ id }) => id !== hidden);
   const name = nameColumn(field);
   if (!indices.length) {
@@ -321,7 +315,7 @@ function RowsTable({
                   label={`${column.label}, ${label}`}
                   value={rows[index]?.[column.id] ?? ""}
                   error={errors[cellKey(field.id, index, column.id)]}
-                  list={column.id === name?.id ? names : undefined}
+                  list={names.length && column.id === name?.id ? namesId : undefined}
                   onChange={(value) => onCell(index, column.id, value)}
                 />
               </label>
@@ -336,6 +330,14 @@ function RowsTable({
           </div>
         );
       })}
+      {/* Название выбирается из знакомых или вводится заново */}
+      {names.length ? (
+        <datalist id={namesId}>
+          {names.map((title) => (
+            <option key={title} value={title} />
+          ))}
+        </datalist>
+      ) : null}
     </div>
   );
 }

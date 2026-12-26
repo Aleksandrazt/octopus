@@ -4,6 +4,8 @@ import {
   changeLabel,
   formatValue,
   inputsFromValues,
+  knownNames,
+  namesInGroup,
   parseNumber,
   presetInputs,
   progressSeries,
@@ -201,6 +203,42 @@ describe("план и группы списка", () => {
       { name: "Плечи", indices: [1] },
       { name: "", indices: [0, 3] },
     ]);
+  });
+
+  it("подсказывает названия своей группы, а в конце — без действующей группы", () => {
+    const names = knownNames(workout, [
+      entry("2026-01-01", {
+        ex: [
+          { name: "Выпады", g: "Ноги" },
+          { name: "мёртвый жук ", g: "Ноги" },
+        ],
+      }),
+      entry("2026-01-02", {
+        ex: [{ name: "Берпи" }, { name: "Жим стоя", g: "Плечи" }],
+      }),
+    ]);
+    // «Мёртвый жук» записан в обеих группах, группы «Плечи» в шаблоне нет
+    expect(namesInGroup(names, "Ноги")).toEqual([
+      "Присед",
+      "Мёртвый жук",
+      "Выпады",
+      "Берпи",
+      "Жим стоя",
+    ]);
+    expect(namesInGroup(names, "Пресс")).toEqual(["Мёртвый жук", "Берпи", "Жим стоя"]);
+    // Строкам без группы подходят все названия в исходном порядке
+    expect(namesInGroup(names, "")).toEqual([
+      "Присед",
+      "Мёртвый жук",
+      "Берпи",
+      "Жим стоя",
+      "Выпады",
+    ]);
+  });
+
+  it("подсказывает все названия в списке без групп", () => {
+    const names = knownNames(exercises, [entry("2026-01-01", { ex: [{ name: "Присед" }] })]);
+    expect(namesInGroup(names, "")).toEqual(["Присед"]);
   });
 
   it("не сохраняет строку, где выбрана только группа", () => {
