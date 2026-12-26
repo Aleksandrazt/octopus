@@ -333,27 +333,56 @@ function presetRows(field: TemplateField, previous: ListRow[]): RowInput[] {
   });
 }
 
+/** Знакомое название строки списка и действующие группы шаблона, в которых оно встречалось */
+export interface KnownName {
+  readonly title: string;
+  readonly groups: ReadonlySet<string>;
+}
+
 /**
  * Знакомые названия строк списка, например упражнения тренировки: сначала из плана,
- * затем из прошлых записей от новых к старым. Повторы с другим регистром не дублируются
+ * затем из прошлых записей от новых к старым. Повторы с другим регистром не дублируются,
+ * а их группы объединяются. Группы, убранные из шаблона, не учитываются
  */
-export function knownNames(field: TemplateField, entries: ReadonlyArray<Entry>): string[] {
+export function knownNames(field: TemplateField, entries: ReadonlyArray<Entry>): KnownName[] {
   const name = nameColumn(field);
   if (!name) {
     return [];
   }
+  const group = groupColumn(field);
   const recorded = [...entries].reverse().flatMap((entry) => {
     const rows = entry.values[field.id];
     return Array.isArray(rows) ? rows : [];
   });
-  const names = new Map<string, string>();
+  const names = new Map<string, { readonly title: string; readonly groups: Set<string> }>();
   for (const row of [...(field.preset ?? []), ...recorded]) {
     const title = row[name.id];
-    if (typeof title === "string" && title.trim() && !names.has(nameKey(title))) {
-      names.set(nameKey(title), title.trim());
+    if (typeof title !== "string" || !title.trim()) {
+      continue;
+    }
+    const key = nameKey(title);
+    const known = names.get(key) ?? { title: title.trim(), groups: new Set<string>() };
+    names.set(key, known);
+    const rowGroup = group ? row[group.id] : undefined;
+    if (typeof rowGroup === "string" && group?.options?.includes(rowGroup)) {
+      known.groups.add(rowGroup);
     }
   }
   return [...names.values()];
+}
+
+/**
+ * Названия для подсказок в группе: сначала её собственные, затем те, у которых действующей
+ * группы нет, например добавленные из Telegram. Строкам без группы подходят все названия
+ */
+export function namesInGroup(names: ReadonlyArray<KnownName>, group: string): string[] {
+  const suggested = group
+    ? [
+        ...names.filter(({ groups }) => groups.has(group)),
+        ...names.filter(({ groups }) => !groups.size),
+      ]
+    : names;
+  return suggested.map(({ title }) => title);
 }
 
 /** Значения новой записи: у списков с планом — его строки, остальные поля пусты */

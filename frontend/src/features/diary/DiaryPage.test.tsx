@@ -215,7 +215,8 @@ describe("день дневника", () => {
     await user.click(screen.getByRole("link", { name: "Предыдущий день" }));
     expect(router.state.location.pathname).toBe("/diary/day/2025-12-14");
     await user.click(screen.getByRole("link", { name: "декабрь 2025" }));
-    expect(router.state.location.search).toBe("?month=2025-12");
+    // Страница календаря загружается отдельно: адрес меняется не сразу после нажатия
+    await waitFor(() => expect(router.state.location.search).toBe("?month=2025-12"));
   });
 
   it("создаёт запись в пустой день и сохраняет заметку", async () => {
@@ -1228,7 +1229,7 @@ describe("типы записей", () => {
     });
   });
 
-  it("подсказывает упражнения из плана и прошлых тренировок", async () => {
+  it("подсказывает упражнения своей группы из плана и прошлых тренировок", async () => {
     const planned = structuredClone(SPORT);
     const [exercisesField] = planned.fields;
     if (exercisesField) {
@@ -1248,6 +1249,8 @@ describe("типы записей", () => {
             exercises: [
               { name: "присед ", group: "Ноги", reps: 6 },
               { name: "Скручивания", group: "Пресс", reps: 12 },
+              // Так записывает новое упражнение Telegram: без группы
+              { name: "Берпи", reps: 5 },
             ],
           },
         }),
@@ -1255,15 +1258,22 @@ describe("типы записей", () => {
       [planned, SORENESS],
     );
     resetPlanner([]);
-    renderApp(`/diary/day/2026-12-07?template=${SPORT.id_}`);
+    const { user } = renderApp(`/diary/day/2026-12-07?template=${SPORT.id_}`);
+    const suggestions = (label: string) => {
+      const list = screen.getByLabelText(label).getAttribute("list") ?? "";
+      const options = document.getElementById(list)?.querySelectorAll("option") ?? [];
+      return [...options].map(({ value }) => value);
+    };
 
-    const name = await screen.findByRole("combobox", { name: "Упражнение, Ноги, строка 1" });
-    const suggestions = document.getElementById(name.getAttribute("list") ?? "");
+    await screen.findByLabelText("Упражнение, Ноги, строка 1");
     await waitFor(() =>
-      expect(
-        [...(suggestions?.querySelectorAll("option") ?? [])].map(({ value }) => value),
-      ).toEqual(["Присед", "Скручивания", "Выпады"]),
+      expect(suggestions("Упражнение, Ноги, строка 1")).toEqual(["Присед", "Выпады", "Берпи"]),
     );
+    await user.click(screen.getByRole("button", { name: "Добавить строку: Пресс" }));
+    expect(suggestions("Упражнение, Пресс, строка 1")).toEqual(["Скручивания", "Берпи"]);
+    // В группе без знакомых упражнений чужие не предлагаются
+    await user.click(screen.getByRole("button", { name: "Добавить строку: Спина" }));
+    expect(suggestions("Упражнение, Спина, строка 1")).toEqual(["Берпи"]);
     // Числа подсказок не получают: подсказываются только названия
     expect(screen.getByLabelText("Повторы, Ноги, строка 1")).not.toHaveAttribute("list");
   });
