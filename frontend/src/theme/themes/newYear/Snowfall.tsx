@@ -62,7 +62,7 @@ export function Snowfall() {
         <span
           // Список постоянный: порядок и есть ключ
           key={index}
-          className="new-year-snowflake absolute -top-2 rounded-full bg-white"
+          className="new-year-snowflake absolute -top-2 rounded-full bg-[light-dark(#8fb3d9,#ffffff)]"
           style={flakeStyle(flake)}
         />
       ))}

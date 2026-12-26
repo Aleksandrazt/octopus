@@ -1,9 +1,9 @@
 """
-Слияние файлов раздела из архива с томом стенда без перезаписи
+Слияние файлов раздела из архива с томом стенда
 
 Файл, которого нет на стенде, копируется. Такой же файл пропускается. Файл с тем же
-именем, но другим содержимым остаётся как есть, а его имя попадает в отчёт: импорт
-никогда не меняет и не удаляет данные стенда.
+именем, но другим содержимым по умолчанию остаётся как есть, а его имя попадает в отчёт.
+Заменяет его только overwrite. Файлы стенда импорт никогда не удаляет.
 """
 
 import hashlib
@@ -33,18 +33,21 @@ class FileMergeResult:
     copied: int = 0
     identical: int = 0
     conflicts: tuple[str, ...] = field(default=())
+    replaced: int = 0
 
 
-def merge_tree(source: Path, target: Path, *, owner: int | None, dry_run: bool) -> FileMergeResult:
+def merge_tree(
+    source: Path, target: Path, *, owner: int | None, dry_run: bool, overwrite: bool = False
+) -> FileMergeResult:
     """
-    Скопировать в том раздела файлы архива, которых там нет
+    Скопировать в том раздела файлы архива, которых там нет; overwrite заменяет отличающиеся
 
     Каждый файл пишется во временный «.имя.tmp» рядом и переименовывается целиком,
     поэтому прерванный импорт не оставит обрезанного файла под настоящим именем.
     """
     if not source.is_dir():
         return FileMergeResult()
-    copied = identical = 0
+    copied = identical = replaced = 0
     conflicts: list[str] = []
     root = target.resolve()
     for path in regular_files(source):
@@ -55,13 +58,16 @@ def merge_tree(source: Path, target: Path, *, owner: int | None, dry_run: bool) 
         if destination.exists():
             if _same_content(path, destination):
                 identical += 1
-            else:
+                continue
+            if not overwrite or not destination.is_file():
                 conflicts.append(relative.as_posix())
-            continue
-        copied += 1
+                continue
+            replaced += 1
+        else:
+            copied += 1
         if not dry_run:
             _copy(path, destination, root, owner)
-    return FileMergeResult(copied, identical, tuple(conflicts))
+    return FileMergeResult(copied, identical, tuple(conflicts), replaced)
 
 
 def _same_content(left: Path, right: Path) -> bool:

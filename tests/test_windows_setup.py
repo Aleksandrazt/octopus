@@ -470,3 +470,176 @@ def test_update_keeps_shortcut_choice(setup, installed, registered, expected):
     )
 
     assert result.stdout.strip() == expected, result.stdout + result.stderr
+
+
+# --- связь папки с git
+
+
+def git(root, *args):
+    """
+    Выполнить git в папке и вернуть вывод
+    """
+    result = subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.test", "-C", str(root), *args],
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    )
+    return result.stdout.strip()
+
+
+def commit(root, name, text):
+    """
+    Записать файл и закоммитить его
+    """
+    (root / name).write_bytes(text.encode("utf-8"))
+    git(root, "add", "-A")
+    git(root, "commit", "--quiet", "-m", name)
+
+
+@pytest.fixture
+def released(tmp_path):
+    """
+    Сервер с кодом «Осьминога» и папка, распакованная из установщика этой версии
+    """
+    server = tmp_path / "server"
+    (server / "scripts" / "windows").mkdir(parents=True)
+    git(tmp_path, "init", "--quiet", "--initial-branch=main", str(server))
+    git(server, "config", "core.autocrlf", "false")
+    (server / "scripts" / "windows" / "start-octopus.ps1").write_bytes(b"start\n")
+    (server / ".gitignore").write_bytes(b".env\n*.local\n")
+    commit(server, "docker-compose.yaml", "name: octopus\n")
+    archive = tmp_path / "app.zip"
+    git(
+        server, "-c", "core.autocrlf=true", "archive", "--format=zip", f"--output={archive}", "HEAD"
+    )
+    root = tmp_path / "Мои программы" / "octopus"
+    shutil.unpack_archive(archive, root)
+    (root / ".env").write_text("OCTOPUS_BLOCKS=diary\n", "utf-8")
+    return server, archive, root
+
+
+GIT_MODULE = f"Import-Module '{SCRIPTS / 'OctopusGit.psm1'}'\n"
+CONNECT = (
+    GIT_MODULE
+    + "Save-OctopusCommit -Root $root -Commit (Get-OctopusArchiveCommit -Path $archive)\n"
+    "$r = Connect-OctopusRepository -Root $root -Remote $remote\n"
+    '"$($r.Known) $($r.Changes) $($r.Behind)"'
+)
+
+
+def test_installed_folder_becomes_clean_clone(setup, released):
+    """
+    Папка из установщика становится клоном на своём коммите, файлы и .env не меняются, а
+    новая версия приходит обновлением
+    """
+    server, archive, root = released
+    commit(server, "new.txt", "новое\n")
+    before = (root / "docker-compose.yaml").read_bytes()
+
+    result = setup.run(CONNECT, root=root, archive=archive, remote=server)
+
+    assert result.stdout.strip() == "True 0 1", result.stdout + result.stderr
+    assert (root / "docker-compose.yaml").read_bytes() == before
+    assert git(root, "status", "--porcelain") == ""
+    assert not (root / "new.txt").exists()
+
+    result = setup.run(GIT_MODULE + "Update-OctopusRepository -Root $root", root=root)
+
+    assert result.stdout.strip() == git(server, "rev-parse", "--short", "HEAD")
+    assert (root / "new.txt").exists()
+    assert (root / ".env").read_text("utf-8") == "OCTOPUS_BLOCKS=diary\n"
+
+
+def test_code_unknown_to_server_is_shown_as_changes(setup, released):
+    """
+    Код, которого нет на сервере, не теряется: отличия видны как изменения
+    """
+    server, archive, root = released
+    (root / "docker-compose.yaml").write_bytes(b"name: octopus\r\n# mine\r\n")
+
+    result = setup.run(
+        GIT_MODULE + "$r = Connect-OctopusRepository -Root $root -Remote $remote\n"
+        '"$($r.Known) $($r.Changes)"',
+        root=root,
+        remote=server,
+    )
+
+    assert result.stdout.strip() == "False 1", result.stdout + result.stderr
+    assert b"# mine" in (root / "docker-compose.yaml").read_bytes()
+
+
+def test_failed_connection_leaves_plain_installation(setup, released, tmp_path):
+    """
+    Сервер недоступен: недоделанного .git не остаётся, и установку можно обновлять как раньше
+    """
+    _, archive, root = released
+
+    result = setup.run(CONNECT, root=root, archive=archive, remote=tmp_path / "нет такого")
+
+    assert "Не удалось получить код" in result.stdout, result.stdout + result.stderr
+    assert not (root / ".git").exists()
+    assert (root / "docker-compose.yaml").exists()
+
+
+def test_update_keeps_own_commits_and_edits(setup, released):
+    """
+    Свои правки в тех же файлах останавливают обновление и остаются на месте
+    """
+    server, archive, root = released
+    setup.run(CONNECT, root=root, archive=archive, remote=server)
+    commit(server, "docker-compose.yaml", "name: octopus\n# server\n")
+    (root / "docker-compose.yaml").write_bytes(b"name: octopus\r\n# mine\r\n")
+
+    result = setup.run(GIT_MODULE + "Update-OctopusRepository -Root $root", root=root)
+
+    assert "Код не изменён" in result.stdout, result.stdout + result.stderr
+    assert b"# mine" in (root / "docker-compose.yaml").read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("volumes", "expected"),
+    [(["octopus_postgres_data"], "True"), (["other_postgres_data"], "False")],
+)
+def test_stand_data_is_detected_by_volume(setup, installed, volumes, expected):
+    """
+    Новый стенд отличается от стенда с данными по тому базы
+    """
+    setup.answers({"volume ls": volumes})
+
+    result = setup.run("Test-OctopusHasData -Root $root", root=installed)
+
+    assert result.stdout.strip() == expected, result.stdout + result.stderr
+
+
+def test_setup_window_markup_matches_script():
+    """
+    Скрипты читаются PowerShell 5.1, а окно загружается со всеми элементами, к которым обращается
+    """
+    script = rf"""
+        $ErrorActionPreference = 'Stop'
+        [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+        foreach ($file in Get-ChildItem '{SCRIPTS}' -Include *.ps1, *.psm1 -Recurse) {{
+            $errors = $null
+            $parser = [System.Management.Automation.Language.Parser]
+            [void]$parser::ParseFile($file.FullName, [ref]$null, [ref]$errors)
+            foreach ($item in $errors) {{ "$($file.Name): $($item.Message)" }}
+        }}
+        Add-Type -AssemblyName PresentationFramework
+        $reader = [System.Xml.XmlReader]::Create('{SCRIPTS / "setup-octopus.xaml"}')
+        $window = [System.Windows.Markup.XamlReader]::Load($reader)
+        $text = [System.IO.File]::ReadAllText('{SCRIPTS / "setup-octopus.ps1"}')
+        [regex]::Matches($text, '\$ui\.(\w+)') | ForEach-Object {{ $_.Groups[1].Value }} |
+            Select-Object -Unique | Where-Object {{ -not $window.FindName($_) }} |
+            ForEach-Object {{ "нет элемента $_" }}
+        'готово'
+    """
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-STA", "-Command", script],
+        capture_output=True,
+        encoding="utf-8",
+        timeout=TIMEOUT_SECONDS,
+        check=False,
+    )
+
+    assert result.stdout.split("\n")[0].strip() == "готово", result.stdout + result.stderr

@@ -6,10 +6,17 @@ import { Confirm, Dialog } from "@/components/ui/Dialog";
 import { Field, Input } from "@/components/ui/Field";
 import { InlineNotice } from "@/components/ui/Notice";
 
-import { isActive, type DataBlock, type JobRequest, type Manifest } from "./api";
+import {
+  CONFLICT_POLICIES,
+  type ConflictPolicy,
+  isActive,
+  type DataBlock,
+  type JobRequest,
+  type Manifest,
+} from "./api";
 import { useCreateJob, useJob } from "./hooks";
 import { JobResult } from "./JobResult";
-import { blockTitle } from "./labels";
+import { blockTitle, CONFLICT_POLICY_VIEWS } from "./labels";
 
 interface ImportDialogProps {
   readonly archive: string | null;
@@ -140,6 +147,7 @@ function ImportChoice({
   const available = manifest.blocks.filter((block) => installed.has(block.name));
   const [selected, setSelected] = useState(() => new Set(available.map((block) => block.name)));
   const [allowPartial, setAllowPartial] = useState(false);
+  const [onConflict, setOnConflict] = useState<ConflictPolicy>("newer");
   const submit = (dryRun: boolean) =>
     onSubmit({
       kind: "import",
@@ -148,6 +156,7 @@ function ImportChoice({
       blocks: [...selected],
       dry_run: dryRun,
       allow_partial: allowPartial,
+      on_conflict: onConflict,
     });
 
   return (
@@ -183,6 +192,26 @@ function ImportChoice({
           );
         })}
       </fieldset>
+      <fieldset className="flex flex-col gap-1">
+        <legend className="mb-1 text-xs font-medium text-muted">
+          Если запись есть и здесь, и в архиве, но отличается
+        </legend>
+        {CONFLICT_POLICIES.map((policy) => (
+          <label key={policy} className="flex items-center gap-2 text-sm">
+            <input
+              type="radio"
+              name="on-conflict"
+              checked={onConflict === policy}
+              onChange={() => {
+                onChange();
+                setOnConflict(policy);
+              }}
+            />
+            {CONFLICT_POLICY_VIEWS[policy].label}
+          </label>
+        ))}
+        <p className="text-xs text-faint">{CONFLICT_POLICY_VIEWS[onConflict].hint}</p>
+      </fieldset>
       <label className="flex items-center gap-2 text-sm text-muted">
         <input
           type="checkbox"
@@ -195,8 +224,8 @@ function ImportChoice({
         Разрешить импорт в более старую сборку: недостающие на стенде колонки потеряются
       </label>
       <p className="text-xs text-faint">
-        Импорт только добавляет недостающее: записи и файлы стенда не меняются, повторный импорт
-        ничего не задвоит.
+        Импорт ничего не удаляет, а повторный импорт ничего не задвоит. Отличия, которые не
+        перенеслись, покажет отчёт.
       </p>
       {children}
       <div className="flex justify-end gap-2">
@@ -211,7 +240,7 @@ function ImportChoice({
             </Button>
           }
           title="Импортировать архив?"
-          description={`Данные блоков (${[...selected].map(blockTitle).join(", ")}) добавятся на стенд. Удалить добавленное одной кнопкой не получится.`}
+          description={`Данные блоков (${[...selected].map(blockTitle).join(", ")}) перенесутся на стенд. ${CONFLICT_POLICY_VIEWS[onConflict].hint} Отменить импорт одной кнопкой не получится.`}
           confirmLabel="Импортировать"
           onConfirm={() => submit(false)}
         />

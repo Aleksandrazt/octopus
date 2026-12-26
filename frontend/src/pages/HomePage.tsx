@@ -16,7 +16,7 @@ export function HomePage() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="relative h-24 overflow-hidden border-b md:h-36 border-line bg-[radial-gradient(circle_at_20%_30%,var(--color-cover-a)_0,transparent_45%),radial-gradient(circle_at_80%_20%,var(--color-cover-b)_0,transparent_40%),radial-gradient(circle_at_60%_90%,var(--color-cover-c)_0,transparent_45%)]">
-        <div className="absolute inset-0 bg-[radial-gradient(#ffffff14_1px,transparent_1px)] bg-size-[18px_18px]" />
+        <div className="absolute inset-0 bg-[radial-gradient(color-mix(in_srgb,var(--color-ink)_8%,transparent)_1px,transparent_1px)] bg-size-[18px_18px]" />
         <ThemeDecoration slot="homeCover" />
       </div>
       <div className="mx-auto max-w-6xl px-4 pb-10 md:px-8">

@@ -125,6 +125,9 @@
           <CheckBox x:Name="DesktopCheck" IsChecked="True" Content="На рабочем столе"/>
           <CheckBox x:Name="StartMenuCheck" IsChecked="True" Content="В меню «Пуск»"/>
           <CheckBox x:Name="AutostartCheck" IsChecked="True" Content="Запускать вместе с Windows"/>
+          <TextBlock Style="{StaticResource Section}" Text="Обновления через git"/>
+          <CheckBox x:Name="GitCheck" IsChecked="True"/>
+          <TextBlock x:Name="GitHint" Style="{StaticResource Hint}" Margin="0"/>
           <StackPanel x:Name="DockerPanel" Visibility="Collapsed">
             <TextBlock Style="{StaticResource Section}" Text="Docker Desktop"/>
             <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,4" Text="«Осьминог» работает в Docker Desktop, а на этом компьютере его нет. После его установки понадобится перезагрузка."/>
@@ -158,6 +161,7 @@
             <Button x:Name="ArchiveButton" Grid.Column="1" Content="Выбрать архив…" Margin="8,0,0,0"/>
           </Grid>
           <StackPanel x:Name="PasswordPanel" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource Hint}" Text="Если запись есть и здесь, и в архиве, останется более новая. О записях, которые не перенеслись, окно скажет в конце."/>
             <TextBlock Style="{StaticResource Hint}" Text="Вместе с учётными данными переносится токен бота Telegram. Бот должен работать только на одном компьютере: на втором выключи его переключателем в командном центре или заведи отдельного бота."/>
             <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,4" Text="Пароль архива"/>
             <PasswordBox x:Name="PasswordBox" AutomationProperties.Name="Пароль архива"/>

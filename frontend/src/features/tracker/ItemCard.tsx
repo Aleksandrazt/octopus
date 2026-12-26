@@ -99,18 +99,16 @@ export function ItemCard({ item, shelf, repeated = false, onOpen }: ItemCardProp
         ) : (
           <Icon className="absolute inset-0 m-auto size-10 text-faint transition duration-300 group-hover:scale-110 group-hover:text-muted" />
         )}
-        <span
-          className={cn(
-            "absolute top-2 left-2 rounded-sm px-1.5 py-0.5 text-[11px] backdrop-blur",
-            STATUS_TONES[shown.status],
-          )}
-        >
-          {shelf.statuses[shown.status]}
+        {/* В светлой схеме текст метки тёмный, поэтому на обложке ему нужна светлая подложка */}
+        <span className="absolute top-2 left-2 flex rounded-sm bg-[light-dark(var(--color-panel),transparent)] text-[11px] backdrop-blur">
+          <span className={cn("rounded-sm px-1.5 py-0.5", STATUS_TONES[shown.status])}>
+            {shelf.statuses[shown.status]}
+          </span>
         </span>
         {shown.rating !== null ? (
           <span
             aria-label={`Оценка ${shown.rating} из ${MAX_RATING}`}
-            className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-sm bg-black/70 px-1.5 py-0.5 text-xs font-semibold text-rating"
+            className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-sm bg-[light-dark(var(--color-panel),rgb(0_0_0/70%))] px-1.5 py-0.5 text-xs font-semibold text-rating"
           >
             <Star className="size-3 fill-current" />
             {shown.rating}

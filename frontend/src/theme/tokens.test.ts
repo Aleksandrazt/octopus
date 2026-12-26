@@ -50,7 +50,7 @@ describe("applyTheme", () => {
     applyTheme({ ...theme, id: "day", colorScheme: "light", tokens: { canvas: "#fff" } }, root);
     expect(root.style.getPropertyValue(tokenVariable("canvas"))).toBe("#fff");
     expect(root.style.getPropertyValue(tokenVariable("accent"))).toBe("");
-    expect(root.style.colorScheme).toBe("light");
+    expect(root.dataset.colorScheme).toBe("light");
     expect(root.dataset.theme).toBe("day");
   });
 });

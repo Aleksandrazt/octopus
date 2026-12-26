@@ -8,6 +8,6 @@ export const OCTOPUS_THEME_ID = "octopus";
  */
 export const octopusTheme: ThemeDefinition = {
   id: OCTOPUS_THEME_ID,
-  name: "Осьминог",
+  name: "Обычное",
   colorScheme: "dark",
 };

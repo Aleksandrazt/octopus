@@ -9,11 +9,13 @@
          повреждение при переносе.
       2. Проверяет Docker Desktop и, с согласия, ставит его через winget.
       3. Распаковывает код в папку установки. Если там уже стоит «Осьминог», обновляет
-         код, а .env, данные, копии и архивы остаются.
+         код, а .env, данные, копии и архивы остаются. С ключом -Git связывает папку с
+         репозиторием на GitHub, а уже связанную обновляет через git.
       4. Спрашивает, какие блоки ставить (или берёт их из -Blocks), и записывает выбор в
          .env (OCTOPUS_BLOCKS). Блоки, без которых выбранные не работают, добавляются сами.
       5. Собирает и запускает стенд. Пароли и ключи создаёт secrets-init при первом запуске.
-      6. Импортирует данные из архива экспорта без дублей, если он есть.
+      6. Импортирует данные из архива экспорта без дублей, если он есть. На новом стенде
+         берутся записи архива, а на стенде с данными — более новая версия каждой записи.
       7. Создаёт ярлыки на рабочем столе и в меню «Пуск» и автозапуск.
 
     То же самое в окне делает setup-octopus.ps1: он собирает ответы и запускает этот скрипт.
@@ -37,6 +39,13 @@
 
 .PARAMETER CodeRoot
     Папка с кодом для блока «Разработка» (CODE_ROOT_1).
+
+.PARAMETER Git
+    Связать папку с git, чтобы дальше обновляться через него. Файлы при этом не меняются.
+    Если папка уже связана, код обновляется из git.
+
+.PARAMETER GitRemote
+    Адрес репозитория. По умолчанию — основной репозиторий «Осьминога» на GitHub.
 
 .PARAMETER NoShortcuts
     Не создавать ярлыки.
@@ -70,6 +79,8 @@ param(
     [string]$DataArchive,
     [switch]$SkipData,
     [string]$CodeRoot,
+    [switch]$Git,
+    [string]$GitRemote,
     [switch]$NoShortcuts,
     [switch]$NoDesktop,
     [switch]$NoStartMenu,
@@ -93,6 +104,7 @@ if ($ForWindow) {
 Import-Module (Join-Path $PSScriptRoot 'OctopusSetup.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'OctopusDocker.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'OctopusBlocks.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'OctopusGit.psm1') -Force
 
 $ChecksumsFile = Join-Path $PSScriptRoot 'checksums.sha256'
 $AppArchive = Join-Path $PSScriptRoot 'app.zip'
@@ -171,7 +183,7 @@ function Test-PackageIntegrity {
             $bad += $relative
         }
     }
-    $required = @('app.zip', 'install-octopus.ps1', 'uninstall-octopus.ps1', 'OctopusBlocks.psm1', 'OctopusDocker.psm1', 'OctopusSetup.psm1', 'blocks.json')
+    $required = @('app.zip', 'install-octopus.ps1', 'uninstall-octopus.ps1', 'OctopusBlocks.psm1', 'OctopusDocker.psm1', 'OctopusSetup.psm1', 'OctopusGit.psm1', 'blocks.json')
     $bad += @($required | Where-Object { $listed -notcontains $_ })
     if ($bad.Count -gt 0) {
         throw "Файлы установщика повреждены при переносе или не перечислены в checksums.sha256: $($bad -join ', '). Скачай установщик заново"
@@ -251,14 +263,47 @@ function Expand-Application {
     }
     $existing = Test-OctopusFolder -Path $Target
     if ($existing -and (Test-OctopusClone -Path $Target)) {
-        throw "В $Target лежит клон репозитория. Обновляй его через git, а не установщиком"
+        if ($Git) { return }
+        throw "В $Target лежит клон репозитория. Обновляй его через git: сам или с ключом -Git"
     }
     if ($existing -and -not (Confirm-Action "В $Target уже установлен «Осьминог». Обновить код? .env и данные сохранятся")) {
         throw 'Установка отменена'
     }
     New-Item -ItemType Directory -Force -Path $Target | Out-Null
     Expand-Archive -LiteralPath $AppArchive -DestinationPath $Target -Force
+    Save-OctopusCommit -Root $Target -Commit (Get-OctopusArchiveCommit -Path $AppArchive)
     Write-Host "Код распакован в $Target"
+}
+
+function Sync-Repository {
+    <#
+    .SYNOPSIS
+        Связывает папку с git, а уже связанную обновляет
+
+    .DESCRIPTION
+        «Осьминог» работает и без git, поэтому сбой подключения не прерывает установку.
+        Сбой обновления прерывает: иначе собралась бы старая версия вместо новой.
+    #>
+    param([Parameter(Mandatory)][string]$Target)
+    if (Test-OctopusClone -Path $Target) {
+        Write-Host "Код обновлён до $(Update-OctopusRepository -Root $Target)"
+        return
+    }
+    $remote = if ($GitRemote) { @{ Remote = $GitRemote } } else { @{} }
+    try {
+        $linked = Connect-OctopusRepository -Root $Target @remote
+    }
+    catch {
+        Write-Host "Внимание: папка не связана с git. $($_.Exception.Message)"
+        return
+    }
+    Write-Host "Папка связана с git, коммит $($linked.Commit)"
+    if ($linked.Behind -gt 0) {
+        Write-Host "На сервере есть новее: коммитов $($linked.Behind). Получить их можно обновлением или git pull"
+    }
+    if (-not $linked.Known) {
+        Write-Host 'Внимание: версии из установщика нет в main на GitHub, поэтому git покажет отличия как незакоммиченные изменения'
+    }
 }
 
 function Read-BlockSelection {
@@ -396,7 +441,8 @@ function Import-Data {
         [Parameter(Mandatory)][string]$Root,
         [Parameter(Mandatory)]$Catalog,
         [Parameter(Mandatory)][string[]]$Selected,
-        [Parameter(Mandatory)][string]$Archive
+        [Parameter(Mandatory)][string]$Archive,
+        [Parameter(Mandatory)][string]$OnConflict
     )
     if ($Yes -and -not $env:EXPORT_PASSPHRASE) {
         throw 'Для импорта без вопросов задай пароль архива в переменной EXPORT_PASSPHRASE этого окна'
@@ -407,7 +453,7 @@ function Import-Data {
         return
     }
     Write-Host "Импорт $(Split-Path -Leaf $Archive): $($dataBlocks -join ', '). Введи пароль архива, когда его спросят"
-    & (Join-Path $Root 'scripts\windows\data-octopus.ps1') -Import $Archive -Blocks ($dataBlocks -join ',')
+    & (Join-Path $Root 'scripts\windows\data-octopus.ps1') -Import $Archive -Blocks ($dataBlocks -join ',') -OnConflict $OnConflict
 }
 
 Assert-Environment
@@ -419,21 +465,32 @@ Write-Step 'Код'
 $root = Resolve-InstallDir
 Assert-SingleInstallation -Target $root
 Expand-Application -Target $root
+if ($Git) {
+    Write-Step 'Связь с git'
+    Sync-Repository -Target $root
+}
 Register-OctopusInstallation -Root $root
 $catalog = Get-OctopusBlockCatalog
 Write-Step 'Блоки'
 $selected = Select-Blocks -Root $root -Catalog $catalog
 Write-Host "Ставятся: $($selected -join ', ')"
 Initialize-Settings -Root $root -Selected $selected
+$archive = Find-DataArchive
+$onConflict = 'newer'
+if ($archive) {
+    # Проверять надо до запуска: он сам создаёт базу. На новом стенде есть только стартовые
+    # записи, поэтому спорить с архивом нечему
+    Start-OctopusDockerEngine
+    if (-not (Test-OctopusHasData -Root $root)) { $onConflict = 'archive' }
+}
 Write-Step 'Сборка и запуск стенда'
 & (Join-Path $root 'scripts\windows\start-octopus.ps1') -Build
 if ($LASTEXITCODE -ne 0) {
     throw 'Стенд не запустился, подробности в .local\logs\start-octopus.log'
 }
-$archive = Find-DataArchive
 if ($archive) {
     Write-Step 'Данные'
-    Import-Data -Root $root -Catalog $catalog -Selected $selected -Archive $archive
+    Import-Data -Root $root -Catalog $catalog -Selected $selected -Archive $archive -OnConflict $onConflict
 }
 if (-not $NoShortcuts) {
     Write-Step 'Ярлыки'

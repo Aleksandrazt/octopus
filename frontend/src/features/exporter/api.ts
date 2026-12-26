@@ -53,6 +53,10 @@ const manifestSchema = z.object({
 /** Опись архива: какие блоки и сколько в них строк и файлов */
 export type Manifest = z.output<typeof manifestSchema>;
 
+/** Совпадают с ConflictPolicy в services/exporter/conflicts.py */
+export const CONFLICT_POLICIES = ["newer", "archive", "keep"] as const;
+export type ConflictPolicy = (typeof CONFLICT_POLICIES)[number];
+
 /** Совпадают с BlockStatus в services/exporter/service.py */
 const BLOCK_STATUSES = ["imported", "skipped", "failed"] as const;
 export type BlockStatus = (typeof BLOCK_STATUSES)[number];
@@ -74,6 +78,8 @@ const reportSchema = z.object({
           skipped: z.number().int(),
           matched: z.number().int(),
           ambiguous: z.number().int(),
+          updated: z.number().int(),
+          kept: z.number().int(),
         }),
       ),
       files: z
@@ -81,6 +87,7 @@ const reportSchema = z.object({
           copied: z.number().int(),
           identical: z.number().int(),
           conflicts: z.array(z.string()),
+          replaced: z.number().int(),
         })
         .nullable(),
     }),
@@ -147,6 +154,7 @@ export type JobRequest =
       blocks: string[];
       dry_run: boolean;
       allow_partial: boolean;
+      on_conflict: ConflictPolicy;
     }
   | { kind: "installer"; archive: string | null };
 

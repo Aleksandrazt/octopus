@@ -55,6 +55,14 @@ export interface ThemeDefinition {
   readonly season?: ThemeSeason;
 }
 
+/** Цветовая схема: второй уровень выбора, перекрашивает любое оформление */
+export interface PaletteDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly colorScheme: ColorScheme;
+  readonly tokens: ThemeTokens;
+}
+
 /** Тема со всей цепочкой предков: токены и украшения уже слиты */
 export interface ResolvedTheme {
   readonly id: string;

@@ -148,16 +148,25 @@ function ReportView({
   );
 }
 
+function sumOf<T>(items: ReadonlyArray<T>, count: (item: T) => number): number {
+  return items.reduce((sum, item) => sum + count(item), 0);
+}
+
 /** Итог отчёта одной строкой: сколько записей и файлов добавит или добавил импорт */
 function reportSummary(report: ImportReport): string {
-  const rows = report.blocks
-    .flatMap((block) => block.tables)
-    .reduce((sum, t) => sum + t.inserted, 0);
-  const files = report.blocks.reduce((sum, block) => sum + (block.files?.copied ?? 0), 0);
-  const counts = `записей ${rows}, файлов ${files}`;
+  const tables = report.blocks.flatMap((block) => block.tables);
+  const files = report.blocks.flatMap((block) => block.files ?? []);
+  const added = `записей ${sumOf(tables, (t) => t.inserted)}, файлов ${sumOf(files, (f) => f.copied)}`;
+  const updated = `записей ${sumOf(tables, (t) => t.updated)}, файлов ${sumOf(files, (f) => f.replaced)}`;
+  const kept = sumOf(tables, (t) => t.kept);
+  const conflicts = sumOf(files, (f) => f.conflicts.length);
+  const rest =
+    kept || conflicts
+      ? `Отличаются от архива и ${report.dry_run ? "останутся" : "остались"} как на стенде: записей ${kept}, файлов ${conflicts}`
+      : "Остальное уже есть на стенде";
   return report.dry_run
-    ? `Проверка без изменений: импорт добавит ${counts}. Остальное уже есть на стенде`
-    : `Импорт закончен: добавлено ${counts}. Записи и файлы стенда не изменены`;
+    ? `Проверка без изменений: импорт добавит ${added}, обновит ${updated}. ${rest}`
+    : `Импорт закончен: добавлено ${added}, обновлено ${updated}. ${rest}`;
 }
 
 interface BlockReportItemProps {
@@ -188,16 +197,22 @@ function BlockReportItem({ block, dryRun }: BlockReportItemProps) {
         <p key={table.name} className="text-muted">
           <span className="font-mono text-xs">{table.name}</span>: {added} {table.inserted} из{" "}
           {table.offered}
+          {table.updated ? `, ${dryRun ? "обновится" : "обновлено"} ${table.updated}` : ""}
           {table.skipped
             ? `, пропущено ${table.skipped}: уже есть на стенде или не к чему привязать`
             : ""}
           {table.matched ? `, совпали с записями стенда ${table.matched}` : ""}
+          {table.kept ? (
+            <span className="text-warning">, отличаются и не перенесены {table.kept}</span>
+          ) : null}
           {table.ambiguous ? `, совпали сразу с несколькими и не связаны ${table.ambiguous}` : ""}
         </p>
       ))}
       {block.files ? (
         <p className="text-muted">
-          Файлы: {added} {block.files.copied}, уже были {block.files.identical}
+          Файлы: {added} {block.files.copied}
+          {block.files.replaced ? `, заменено ${block.files.replaced}` : ""}, уже были{" "}
+          {block.files.identical}
           {block.files.conflicts.length
             ? `, оставлены файлы стенда вместо других из архива: ${block.files.conflicts.length}`
             : ""}

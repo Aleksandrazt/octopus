@@ -68,9 +68,18 @@ function report(dryRun: boolean, names: string[]) {
       reasons: [],
       warnings: [],
       tables: [
-        { name: "entries", offered: 120, inserted: 20, skipped: 100, matched: 3, ambiguous: 0 },
+        {
+          name: "entries",
+          offered: 120,
+          inserted: 20,
+          skipped: 93,
+          matched: 3,
+          ambiguous: 0,
+          updated: 7,
+          kept: 2,
+        },
       ],
-      files: { copied: 5, identical: 30, conflicts: [] },
+      files: { copied: 5, identical: 30, conflicts: ["2026/snow.png"], replaced: 0 },
     })),
   };
 }

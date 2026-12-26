@@ -8,8 +8,8 @@
     из переменной EXPORT_PASSPHRASE этого окна или .env, а если его нет — контейнер
     спросит его сам. В файлы скрипт пароль не пишет.
 
-    Импорт только добавляет недостающее: записи и файлы, которые уже есть на стенде,
-    не меняются, поэтому архив можно загружать повторно. Добавленные ключи Credentials
+    Импорт добавляет недостающее, поэтому архив можно загружать повторно. Что делать с
+    записями, которые на стенде уже есть, но отличаются, решает -OnConflict. Добавленные ключи Credentials
     сервис подхватывает сам, перезапуск не нужен.
 
 .PARAMETER Export
@@ -32,6 +32,10 @@
 .PARAMETER DryRun
     При импорте посчитать, что добавится, и ничего не менять.
 
+.PARAMETER OnConflict
+    Запись есть и на стенде, и в архиве, но отличается: keep — оставить стенд (по умолчанию),
+    newer — взять более новую, archive — взять из архива.
+
 .PARAMETER AllowPartial
     Импортировать блок, даже если в сборке стенда нет части его таблиц или колонок.
 #>
@@ -45,7 +49,8 @@ param(
     [Parameter(ParameterSetName = 'Import')]
     [string[]]$Blocks = @(),
     [Parameter(ParameterSetName = 'Import')][switch]$DryRun,
-    [Parameter(ParameterSetName = 'Import')][switch]$AllowPartial
+    [Parameter(ParameterSetName = 'Import')][switch]$AllowPartial,
+    [Parameter(ParameterSetName = 'Import')][ValidateSet('keep', 'newer', 'archive')][string]$OnConflict = 'keep'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -71,7 +76,7 @@ switch ($PSCmdlet.ParameterSetName) {
     }
     'Import' {
         $name = Resolve-OctopusArchiveName -RepoRoot $RepoRoot -Name $Import
-        $arguments = @('import', $name) + (Get-BlockArguments)
+        $arguments = @('import', $name) + (Get-BlockArguments) + @('--on-conflict', $OnConflict)
         if ($DryRun) { $arguments += '--dry-run' }
         if ($AllowPartial) { $arguments += '--allow-partial' }
         Invoke-OctopusExporter -RepoRoot $RepoRoot -Arguments $arguments

@@ -251,6 +251,16 @@ function Get-ProjectRoots {
             '--format', '{{.Label `com.docker.compose.project.working_dir`}}'))
 }
 
+function Test-OctopusHasData {
+    <#
+    .SYNOPSIS
+        Есть ли на компьютере база стенда: у новой установки её ещё нет
+    #>
+    param([Parameter(Mandatory)][string]$Root)
+    $volume = '{0}_postgres_data' -f (Get-OctopusProjectName -Root $Root)
+    return @(Invoke-DockerList -Arguments @('volume', 'ls', '-q')) -contains $volume
+}
+
 function Find-OctopusInstallation {
     <#
     .SYNOPSIS
@@ -625,5 +635,5 @@ function ConvertTo-ProcessArguments {
 }
 
 Export-ModuleMember -Function Test-PathInside, Test-OctopusFolder, Test-OctopusClone, Resolve-OctopusInstallTarget,
-    Find-OctopusInstallation, Register-OctopusInstallation, Get-OctopusShortcutChoice, Get-OctopusUserFolders,
+    Test-OctopusHasData, Find-OctopusInstallation, Register-OctopusInstallation, Get-OctopusShortcutChoice, Get-OctopusUserFolders,
     Uninstall-Octopus, ConvertTo-ProcessArguments
