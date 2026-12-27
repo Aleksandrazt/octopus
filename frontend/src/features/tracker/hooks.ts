@@ -9,6 +9,8 @@ import { errorText } from "@/lib/errors";
 
 import {
   trackerApi,
+  type AddedMaterials,
+  type ChosenMaterials,
   type ItemDraft,
   type ItemFilter,
   type TrackedItem,
@@ -349,6 +351,37 @@ export function useSyncPublicationLinks(enabled: boolean) {
     enabled,
     retry: false,
   });
+}
+
+/** Новое в публикации; сравнивается заново при каждом открытии окна */
+export function usePublicationMaterials(publicationId: string) {
+  return useQuery({
+    // Ключ вне trackerKeys.all: после переноса окно закрывается, сравнивать снова незачем
+    queryKey: ["tracker-publication-materials", publicationId],
+    queryFn: ({ signal }) => trackerApi.publicationMaterials(publicationId, signal),
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+/** Перенести выбранное из публикации в позицию; картинки могли перенестись и до ошибки */
+export function useAddPublicationMaterials(publicationId: string) {
+  return useSectionMutation(
+    (chosen: ChosenMaterials) => trackerApi.addPublicationMaterials(publicationId, chosen),
+    { invalidate: trackerKeys.all, refreshOnError: true, onSuccess: reportAddedMaterials },
+  );
+}
+
+/** Сообщить, сколько перенесено и сколько картинок трекер не принял */
+function reportAddedMaterials({ images, quotes, notes, rejected }: AddedMaterials) {
+  if (images + quotes + notes) {
+    toast.success(`Добавлено в трекер: картинок ${images}, цитат ${quotes}, заметок ${notes}`);
+  } else if (!rejected) {
+    toast.info("Всё отмеченное уже есть в трекере");
+  }
+  if (rejected) {
+    toast.warning(`Не перенесено картинок: ${rejected}. Файл слишком большой или удалён`);
+  }
 }
 
 interface ShownPass {

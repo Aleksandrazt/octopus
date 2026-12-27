@@ -2,6 +2,7 @@ import { ExternalLink, X } from "lucide-react";
 import { useId, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router";
 
+import { Slot } from "@/app/Slot";
 import { Input } from "@/components/ui";
 import { MAX_TAGS, parseTags } from "@/lib/tags";
 
@@ -9,11 +10,21 @@ import type { Publication } from "./api";
 import { usePublicationTags, useUpdatePublication } from "./hooks";
 import { publicationSource, SOURCE_LABELS, SOURCE_LINK_LABELS } from "./sources";
 
-/** Источник публикации и её теги под заголовком */
-export function PublicationMeta({ publication }: { readonly publication: Publication }) {
+interface PublicationMetaProps {
+  readonly publication: Publication;
+  /** Досохранить правки редактора перед обменом с источником */
+  readonly flush: () => Promise<void>;
+}
+
+/** Источник публикации с действиями его раздела и теги под заголовком */
+export function PublicationMeta({ publication, flush }: PublicationMetaProps) {
+  const { id, sourceKey } = publication;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
       <SourceLink publication={publication} />
+      {sourceKey ? (
+        <Slot name="publicationSourceActions" props={{ publicationId: id, sourceKey, flush }} />
+      ) : null}
       <TagsField publication={publication} />
     </div>
   );

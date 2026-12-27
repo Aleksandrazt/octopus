@@ -37,6 +37,15 @@ registerSlotFill(
   "publications",
 );
 
+// Трекер: новое из публикации в позицию, из которой она создана
+registerSlotFill(
+  "publicationSourceActions",
+  lazy(async () => ({
+    default: (await import("@/features/tracker/PublicationSync")).PublicationSyncButton,
+  })),
+  "tracker",
+);
+
 // Telegram: отправка плана дня и позиции трекера, состояние бота у журнала сервиса
 registerSlotFill(
   "plannerDayActions",

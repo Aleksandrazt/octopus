@@ -12,6 +12,7 @@ from uuid import UUID
 from services.common.crud import CrudStore
 from services.common.diary.delivery import DiaryNote, RememberEntry
 from services.common.files import StoredContent
+from services.common.publications.contracts import PublicationMaterials
 from services.tracker.enums import MediaKind, PlaybackState, TitleKind, TrackStatus
 from services.tracker.episodes import EpisodeNumber
 from services.tracker.playback import PlaybackPlan
@@ -26,6 +27,7 @@ from services.tracker.schema.item import (
     QuoteSlot,
     UpdateImage,
     UpdateItem,
+    UpdatePass,
     UpdateQuote,
 )
 from services.tracker.schema.media import MediaSlot, ProbedVideo, UpdateMedia
@@ -481,6 +483,12 @@ class Passes(Protocol):
         """
         ...
 
+    async def update(self, record_id: UUID, record: UpdatePass) -> PassData | None:
+        """
+        Меняет мысли прошлого раза
+        """
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class PassStores:
@@ -489,6 +497,17 @@ class PassStores:
     """
 
     items: Items
+    passes: Passes
+
+
+@dataclass(frozen=True, slots=True)
+class MaterialStores:
+    """
+    Хранилища позиций, цитат и прошлых прохождений одной транзакции
+    """
+
+    items: Items
+    quotes: Quotes
     passes: Passes
 
 
@@ -569,5 +588,25 @@ class PublicationDrafts(Protocol):
     async def existing(self, publication_ids: Sequence[UUID]) -> set[UUID]:
         """
         Возвращает те из заготовок, которые ещё есть
+        """
+        ...
+
+
+class PublicationSource(Protocol):
+    """
+    Чтение материалов публикации, нужное для переноса их в позицию
+
+    Удалённое — PublicationNotFoundError, недоступность — PublicationsUnavailableError.
+    """
+
+    async def materials(self, publication_id: UUID) -> PublicationMaterials:
+        """
+        Возвращает источник, план, картинки и цитаты публикации
+        """
+        ...
+
+    async def illustration_content(self, illustration_id: UUID) -> bytes:
+        """
+        Возвращает файл картинки
         """
         ...

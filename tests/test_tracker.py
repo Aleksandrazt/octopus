@@ -43,7 +43,8 @@ from services.tracker.diary_note import (
 from services.tracker.diary_sync import DiaryWriter
 from services.tracker.enums import TitleKind, TrackStatus
 from services.tracker.livelib import month_of, parse_read_shelf
-from services.tracker.main import app
+from services.tracker.main import app, material_stores
+from services.tracker.material_sync import MaterialSync
 from services.tracker.models.item import TrackedItem
 from services.tracker.post_draft import PLAN_POINTS, POINT_LENGTH, draft_plan
 from services.tracker.publication_sync import PostDrafter
@@ -1317,3 +1318,214 @@ async def test_item_notes(client):
         await client.post("/tracker/items/bulk-delete", json=[item_id])
     gone = await client.patch(f"/tracker/notes/{second.json()['id']}", json={"text": "Нет"})
     assert gone.status_code == 404
+
+
+@pytest.fixture
+async def post_links(client, publications_http, tmp_path):
+    """
+    Подключить к трекеру настоящие Publications: заготовки и перенос материалов обратно
+    """
+    engine = DatabaseEngine(database_url())
+    publications = HttpPublications(publications_http, "http://publications")
+    app.state.post_drafter = PostDrafter(
+        engine,
+        cast(Callable[[AsyncSession], Items], ItemRepository),
+        publications,
+        LocalFileStorage(tmp_path),
+    )
+    app.state.material_sync = MaterialSync(
+        engine, material_stores, publications, app.state.tracker_service
+    )
+    yield
+    app.state.post_drafter = None
+    app.state.material_sync = None
+    await engine.dispose()
+
+
+async def add_research(http: httpx.AsyncClient, publication_id: str, plan: list[str]) -> None:
+    """
+    Дополнить публикацию как при работе над постом: картинка, цитата и пункты плана
+    """
+    url = f"/publications/{publication_id}"
+    await http.post(
+        f"{url}/illustrations",
+        files={"file": ("still.png", png("Находка"), "image/png")},
+        data={"caption": "Находка"},
+    )
+    await http.post(f"{url}/quotes", json={"text": "Новая цитата", "source": "Интервью"})
+    current = (await http.get(url)).json()["plan"]
+    await http.patch(url, json={"plan": [*current, *({"text": text} for text in plan)]})
+
+
+@pytest.mark.anyio
+async def test_publication_materials_return_to_item(
+    client, publications_http, post_links, monkeypatch
+):
+    """
+    Новое из публикации показывается, выбранное попадает в позицию, повтор не даёт дублей
+    """
+    created = await client.post(
+        "/tracker/items",
+        json={"kind": "movie", "title": "Сталкер", "creator": "Тарковский", "comment": "Зона"},
+    )
+    item_id = created.json()["id"]
+    item_url = f"/tracker/items/{item_id}"
+    await client.post(
+        f"{item_url}/images", files={"file": ("cover.png", png("Обложка"), "image/png")}
+    )
+    await client.post(f"{item_url}/quotes", json={"text": "Счастье для всех"})
+    post_id = (await client.post(f"{item_url}/publication-draft")).json()["id"]
+    url = f"/tracker/publications/{post_id}/materials"
+    try:
+        # Перенесённое из самой позиции новым не считается, в том числе сведения в плане
+        downloads: list[UUID] = []
+        download = HttpPublications.illustration_content
+
+        async def counted(self: HttpPublications, illustration_id: UUID) -> bytes:
+            downloads.append(illustration_id)
+            return await download(self, illustration_id)
+
+        monkeypatch.setattr(HttpPublications, "illustration_content", counted)
+        untouched = (await client.get(url)).json()
+        assert downloads == []
+        assert untouched == {
+            "item_id": item_id,
+            "item_title": "Сталкер",
+            "past_pass": None,
+            "images": [],
+            "quotes": [],
+            "notes": [],
+        }
+
+        await add_research(publications_http, post_id, ["Снимали дважды", "зона", "Вступление"])
+        # Файл того же размера, что и обложка, но другой: различает только содержимое
+        await publications_http.post(
+            f"/publications/{post_id}/illustrations",
+            files={"file": ("same-size.png", png("Обложкб"), "image/png")},
+        )
+        fresh = (await client.get(url)).json()
+        assert [image["caption"] for image in fresh["images"]] == ["Находка", None]
+        assert [quote["text"] for quote in fresh["quotes"]] == ["Новая цитата"]
+        assert fresh["notes"] == ["Снимали дважды", "Вступление"]
+
+        chosen = {
+            "images": [fresh["images"][0]["id_"], str(uuid4())],
+            "quotes": [fresh["quotes"][0]["id_"]],
+            "notes": ["Снимали дважды", "Такого в плане нет"],
+        }
+        added = await client.post(url, json=chosen)
+        assert added.status_code == 200
+        assert added.json() == {"images": 1, "quotes": 1, "notes": 1, "rejected": 0}
+        repeated = await client.post(url, json=chosen)
+        assert repeated.json() == {"images": 0, "quotes": 0, "notes": 0, "rejected": 0}
+
+        item = (await client.get(item_url)).json()
+        assert [image["caption"] for image in item["images"]] == [None, "Находка"]
+        assert [(quote["text"], quote["source"]) for quote in item["quotes"]] == [
+            ("Счастье для всех", None),
+            ("Новая цитата", "Интервью"),
+        ]
+        assert item["comment"] == "Зона\nСнимали дважды"
+        left = (await client.get(url)).json()
+        assert (len(left["images"]), left["quotes"], left["notes"]) == (1, [], ["Вступление"])
+    finally:
+        await client.post("/tracker/items/bulk-delete", json=[item_id])
+        await publications_http.post("/publications/bulk-delete", json=[post_id])
+
+
+@pytest.mark.anyio
+async def test_publication_notes_return_to_their_pass(client, publications_http, post_links):
+    """
+    Заметки поста о прошлом разе попадают в мысли того раза, а не нынешнего
+    """
+    created = await client.post(
+        "/tracker/items",
+        json={
+            "kind": "game",
+            "title": "Бесы",
+            "status": "completed",
+            "rating": 7,
+            "platform": "PC",
+        },
+    )
+    item_id = created.json()["id"]
+    post_id = (await client.post(f"/tracker/items/{item_id}/publication-draft")).json()["id"]
+    try:
+        await client.post(f"/tracker/items/{item_id}/restart")
+        await client.patch(
+            f"/tracker/items/{item_id}",
+            json={"rating": 9, "platform": "PS5", "comment": "Общая мысль"},
+        )
+        await add_research(publications_http, post_id, ["Глава с Тихоном", "Общая мысль"])
+        url = f"/tracker/publications/{post_id}/materials"
+        # Оценка и платформа того раза — не новое, а мысль нынешнего раза в тот ещё не записана
+        fresh = (await client.get(url)).json()
+        assert fresh["notes"] == ["Глава с Тихоном", "Общая мысль"]
+        assert fresh["past_pass"] == 1
+        added = await client.post(url, json={"notes": ["Глава с Тихоном"]})
+        assert added.json() == {"images": 0, "quotes": 0, "notes": 1, "rejected": 0}
+        item = (await client.get(f"/tracker/items/{item_id}")).json()
+        assert item["comment"] == "Общая мысль"
+        assert [record["comment"] for record in item["passes"]] == ["Глава с Тихоном"]
+    finally:
+        await client.post("/tracker/items/bulk-delete", json=[item_id])
+        await publications_http.post("/publications/bulk-delete", json=[post_id])
+
+
+@pytest.mark.anyio
+async def test_publication_materials_skip_rejected_image(client, publications_http, post_links):
+    """
+    Картинка больше предела трекера пропускается, остальное переносится
+    """
+    created = await client.post("/tracker/items", json={"kind": "movie", "title": "Зеркало"})
+    item_id = created.json()["id"]
+    post_id = (await client.post(f"/tracker/items/{item_id}/publication-draft")).json()["id"]
+    url = f"/tracker/publications/{post_id}/materials"
+    try:
+        for seed in ("я" * 1024, "Кадр"):
+            await publications_http.post(
+                f"/publications/{post_id}/illustrations",
+                files={"file": ("still.png", png(seed), "image/png")},
+            )
+        images = [image["id_"] for image in (await client.get(url)).json()["images"]]
+        added = await client.post(url, json={"images": images})
+        assert added.json() == {"images": 1, "quotes": 0, "notes": 0, "rejected": 1}
+    finally:
+        await client.post("/tracker/items/bulk-delete", json=[item_id])
+        await publications_http.post("/publications/bulk-delete", json=[post_id])
+
+
+@pytest.mark.anyio
+async def test_publication_materials_errors(client, publications_http, post_links):
+    """
+    Своя публикация, удалённая позиция, нет публикации и нет связи различаются в ответах
+    """
+    own = (await publications_http.post("/publications", json={"title": "Своя"})).json()["id"]
+    orphan = await publications_http.post(
+        "/publications", json={"title": "Сирота", "source_key": f"tracker:{uuid4()}"}
+    )
+    posts = [own, orphan.json()["id"]]
+    engine = DatabaseEngine(database_url())
+    try:
+        for post_id, status in ((posts[0], 409), (posts[1], 404), (str(uuid4()), 404)):
+            url = f"/tracker/publications/{post_id}/materials"
+            assert (await client.get(url)).status_code == status
+            assert (await client.post(url, json={})).status_code == status
+
+        def refuse(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("нет связи", request=request)
+
+        url = f"/tracker/publications/{own}/materials"
+        async with httpx.AsyncClient(transport=httpx.MockTransport(refuse)) as offline:
+            app.state.material_sync = MaterialSync(
+                engine,
+                material_stores,
+                HttpPublications(offline, "http://p"),
+                app.state.tracker_service,
+            )
+            assert (await client.get(url)).status_code == 503
+        app.state.material_sync = None
+        assert (await client.get(url)).status_code == 503
+    finally:
+        await publications_http.post("/publications/bulk-delete", json=posts)
+        await engine.dispose()

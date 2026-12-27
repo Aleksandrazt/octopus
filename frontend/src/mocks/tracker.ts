@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { CREATOR_LABELS } from "@/features/tracker/options";
 
 import { placed } from "./ordering";
-import { createDraftFromTracker, existingPublications } from "./publications";
+import { createDraftFromTracker, existingPublications, publicationItems } from "./publications";
 import { apiUrl } from "./url";
 
 type Kind = "movie" | "series" | "anime" | "cartoon" | "game" | "book" | "playlist";
@@ -225,6 +225,18 @@ export interface MockQuote {
   diary_entry_id: string | null;
   position: number;
   created_at: string;
+}
+
+/** Завершённый раз позиции: снимок её полей, как при «Начать заново» */
+export function mockPass(item: MockItem): MockPass {
+  return {
+    ...(Object.fromEntries(PASS_FIELDS.map((field) => [field, item[field]])) as Pick<
+      MockItem,
+      (typeof PASS_FIELDS)[number]
+    >),
+    id_: crypto.randomUUID(),
+    created_at: new Date(Date.UTC(2026, 0, 1) + item.passes.length * 60_000).toISOString(),
+  };
 }
 
 export function mockImage(caption: string | null = null): MockImage {
@@ -480,6 +492,30 @@ function quoteNotFound() {
   return HttpResponse.json({ detail: "Цитата не найдена" }, { status: 404 });
 }
 
+/** Новое в публикации; кадры поддельного трекера различаются подписями, а не содержимым */
+function newMaterials(publicationId: string) {
+  const publication = publicationItems().find(({ id_ }) => id_ === publicationId);
+  const [, itemId, passNumber = 0] = publication?.source_key?.split(":") ?? [];
+  const item = trackerItems().find(({ id_ }) => id_ === itemId);
+  if (!publication || !item) {
+    return null;
+  }
+  const captions = new Set(item.images.map(({ caption }) => caption));
+  const quotes = new Set(item.quotes.map(({ text }) => text));
+  // Публикация о прошлом разе сравнивается с его мыслями и дополняет их
+  const past = item.passes[Number(passNumber)];
+  const known = new Set(draftPlan({ ...item, comment: past ? past.comment : item.comment }));
+  return {
+    item,
+    past,
+    fresh: {
+      images: publication.illustrations.filter(({ caption }) => !captions.has(caption)),
+      quotes: publication.quotes.filter(({ text }) => !quotes.has(text)),
+      notes: publication.plan.map(({ text }) => text).filter((text) => !known.has(text)),
+    },
+  };
+}
+
 export const trackerHandlers = [
   http.get(url("/features"), () =>
     HttpResponse.json({ diary: diaryConnected, publications: publicationsConnected }),
@@ -501,6 +537,58 @@ export const trackerHandlers = [
     });
     store.set(item.id_, { ...item, publication_id: publicationId });
     return HttpResponse.json({ id: publicationId }, { status: 201 });
+  }),
+  http.get(url("/publications/:id/materials"), ({ params }) => {
+    const found = newMaterials(String(params.id));
+    return found
+      ? HttpResponse.json({
+          item_id: found.item.id_,
+          item_title: found.item.title,
+          past_pass: found.past ? found.item.passes.indexOf(found.past) + 1 : null,
+          ...found.fresh,
+        })
+      : notFound();
+  }),
+  http.post(url("/publications/:id/materials"), async ({ params, request }) => {
+    const found = newMaterials(String(params.id));
+    if (!found) {
+      return notFound();
+    }
+    const { item, past, fresh } = found;
+    const chosen = (await request.json()) as Record<"images" | "quotes" | "notes", string[]>;
+    const images = fresh.images.filter(({ id_ }) => chosen.images.includes(id_));
+    const quotes = fresh.quotes.filter(({ id_ }) => chosen.quotes.includes(id_));
+    const notes = fresh.notes.filter((note) => chosen.notes.includes(note));
+    const comment = [(past ?? item).comment, ...notes].filter(Boolean).join("\n") || null;
+    store.set(item.id_, {
+      ...item,
+      comment: past ? item.comment : comment,
+      passes: item.passes.map((record) => (record === past ? { ...record, comment } : record)),
+      images: [
+        ...item.images,
+        ...images.map(({ caption }, index) => ({
+          ...mockImage(caption),
+          position: item.images.length + index,
+        })),
+      ],
+      quotes: [
+        ...item.quotes,
+        ...quotes.map(({ text, source }, index) => ({
+          id_: crypto.randomUUID(),
+          text,
+          source,
+          diary_entry_id: null,
+          position: item.quotes.length + index,
+          created_at: item.updated_at,
+        })),
+      ],
+    });
+    return HttpResponse.json({
+      images: images.length,
+      quotes: quotes.length,
+      notes: notes.length,
+      rejected: 0,
+    });
   }),
   http.post(url("/publication-links/sync"), () => {
     if (!publicationsConnected) {
@@ -756,14 +844,7 @@ export const trackerHandlers = [
         { status: 409 },
       );
     }
-    const record: MockPass = {
-      ...(Object.fromEntries(PASS_FIELDS.map((field) => [field, item[field]])) as Pick<
-        MockItem,
-        (typeof PASS_FIELDS)[number]
-      >),
-      id_: crypto.randomUUID(),
-      created_at: new Date(Date.UTC(2026, 0, 1) + item.passes.length * 60_000).toISOString(),
-    };
+    const record = mockPass(item);
     store.set(item.id_, {
       ...item,
       status: "in_progress",

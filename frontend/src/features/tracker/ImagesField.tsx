@@ -44,36 +44,43 @@ export function ImagesField({ item, pendingLabel, onAdd }: ImagesFieldProps) {
         {item?.images.length ? (
           <ul className="grid grid-cols-4 gap-2">
             {item.images.map((image, index) => (
-              <li key={image.id} className="group relative aspect-video overflow-hidden rounded-md">
-                <ImageLink
-                  href={imageSrc(image)}
-                  slides={slides}
-                  index={index}
-                  className="size-full"
-                >
-                  <img
-                    src={imageSrc(image)}
-                    alt={image.caption ?? item.title}
-                    className="size-full object-cover"
-                  />
-                </ImageLink>
-                {index === 0 && item.images.length > 1 ? <CoverBadge /> : null}
-                <span className="absolute top-1 right-1 flex gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-                  {index === 0 ? null : (
-                    <MakeCoverButton
-                      disabled={makeCover.isPending}
-                      onClick={() => makeCover.mutate(image.id)}
-                    />
-                  )}
-                  <IconButton
-                    label="Удалить кадр"
-                    size="sm"
-                    className="bg-black/60 text-white"
-                    onClick={() => removeImage.mutate(image.id)}
+              <li key={image.id} className="flex min-w-0 flex-col gap-1">
+                <div className="group relative aspect-video overflow-hidden rounded-md">
+                  <ImageLink
+                    href={imageSrc(image)}
+                    slides={slides}
+                    index={index}
+                    className="size-full"
                   >
-                    <Trash2 className="size-3" />
-                  </IconButton>
-                </span>
+                    <img
+                      src={imageSrc(image)}
+                      alt={image.caption ?? item.title}
+                      className="size-full object-cover"
+                    />
+                  </ImageLink>
+                  {index === 0 && item.images.length > 1 ? <CoverBadge /> : null}
+                  <span className="absolute top-1 right-1 flex gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                    {index === 0 ? null : (
+                      <MakeCoverButton
+                        disabled={makeCover.isPending}
+                        onClick={() => makeCover.mutate(image.id)}
+                      />
+                    )}
+                    <IconButton
+                      label="Удалить кадр"
+                      size="sm"
+                      className="bg-black/60 text-white"
+                      onClick={() => removeImage.mutate(image.id)}
+                    >
+                      <Trash2 className="size-3" />
+                    </IconButton>
+                  </span>
+                </div>
+                {image.caption ? (
+                  <span title={image.caption} className="truncate text-xs text-muted">
+                    {image.caption}
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>

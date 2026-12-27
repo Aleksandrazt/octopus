@@ -300,7 +300,7 @@ function Workspace({ publication }: { readonly publication: Publication }) {
               maxLength={200}
               className="w-full bg-transparent text-2xl font-semibold outline-none placeholder:text-faint"
             />
-            <PublicationMeta publication={publication} />
+            <PublicationMeta publication={publication} flush={flush} />
             {publication.status === "published" ? <PublishedBar publication={publication} /> : null}
             {contents[tab]()}
           </div>

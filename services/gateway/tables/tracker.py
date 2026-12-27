@@ -20,6 +20,8 @@ from services.gateway.service_name import Service
 TRACKER_MEDIA_UPLOAD_SECONDS: Final = 300.0
 # Tracker принимает фильм до 100 ГиБ (MAX_VIDEO_BYTES); запас — на поля multipart-формы
 TRACKER_MEDIA_UPLOAD_BYTES: Final = 101 * 1024**3
+# Tracker по очереди сверяет и переносит картинки публикации: на длинном посте это небыстро
+TRACKER_MATERIALS_SECONDS: Final = 120.0
 
 router = service_router(
     Service.TRACKER,
@@ -45,6 +47,14 @@ router = service_router(
         Route("/tracker/features", GET),
         Route("/tracker/diary-links/sync", POST),
         Route("/tracker/publication-links/sync", POST),
+        *(
+            Route(
+                "/tracker/publications/{publication_id}/materials",
+                method,
+                timeout=lambda: TRACKER_MATERIALS_SECONDS,
+            )
+            for method in (GET, POST)
+        ),
         Route("/tracker/images/{image_id}/content", GET, stream=True),
         Route("/tracker/images/{image_id}", PATCH),
         Route("/tracker/images/{image_id}", DELETE),

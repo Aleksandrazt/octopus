@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { mockItem, resetTracker, trackerItems } from "@/mocks/tracker";
+import { mockItem, mockPass, resetTracker, trackerItems } from "@/mocks/tracker";
 import { delay, http, HttpResponse } from "msw";
 
 import { apiUrl } from "@/mocks/url";
@@ -880,5 +880,154 @@ describe("публикации: источники и теги", () => {
     const noteId = fromNotes.source_key?.split(":")[1];
     await waitFor(() => expect(router.state.location.pathname).toBe("/notes"));
     expect(router.state.location.search).toBe(`?note=${noteId}`);
+  });
+});
+
+describe("публикации: новое в источник", () => {
+  const movie = mockItem({ kind: "movie", title: "Солярис", comment: "Океан" });
+  const quote = {
+    id_: crypto.randomUUID(),
+    text: "Человеку нужен человек",
+    source: "Снаут",
+    position: 0,
+    created_at: "2026-01-01T00:00:00Z",
+  };
+  const post = mockPublication({
+    title: "Солярис",
+    source_key: `tracker:${movie.id_}`,
+    plan: [
+      { text: "Океан", done: true },
+      { text: "Сцена с дорогой", done: false },
+      { text: "Вступление", done: false },
+    ],
+    illustrations: [mockIllustration("Кадр со станции", 0)],
+    quotes: [quote],
+  });
+  const syncName = "Добавить новое в трекер";
+
+  function openPost(publication = post, items = [movie]) {
+    resetPublications([publication]);
+    resetTracker(items);
+    return renderApp(`/publications/${publication.id_}`);
+  }
+
+  const savedItem = () => trackerItems().find(({ id_ }) => id_ === movie.id_);
+
+  it("переносит в позицию только отмеченное", async () => {
+    const { user } = openPost();
+    await user.click(await screen.findByRole("button", { name: syncName }));
+    const dialog = await screen.findByRole("dialog", { name: syncName });
+    // Уже записанное в позиции не предлагается
+    expect(await within(dialog).findByRole("checkbox", { name: "Сцена с дорогой" })).toBeChecked();
+    expect(within(dialog).queryByRole("checkbox", { name: "Океан" })).toBeNull();
+    expect(within(dialog).getByRole("checkbox", { name: "Кадр со станции" })).toBeChecked();
+
+    const group = within(dialog).getByRole("checkbox", { name: "Заметки из плана (2)" });
+    expect(group).toBeChecked();
+    await user.click(within(dialog).getByRole("checkbox", { name: "Вступление" }));
+    expect(group).toBePartiallyChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Добавить (3)" }));
+    await waitFor(() => expect(savedItem()?.comment).toBe("Океан\nСцена с дорогой"));
+    expect(savedItem()?.images.map(({ caption }) => caption)).toEqual(["Кадр со станции"]);
+    expect(savedItem()?.quotes).toMatchObject([{ text: quote.text, source: "Снаут" }]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // Второй раз остаётся только то, от чего отказались
+    await user.click(screen.getByRole("button", { name: syncName }));
+    expect(await screen.findByRole("checkbox", { name: "Вступление" })).toBeChecked();
+    expect(screen.queryByRole("checkbox", { name: "Сцена с дорогой" })).toBeNull();
+  });
+
+  it("снимает и возвращает отметки всей группы", async () => {
+    const { user } = openPost();
+    await user.click(await screen.findByRole("button", { name: syncName }));
+    const notes = await screen.findByRole("checkbox", { name: "Заметки из плана (2)" });
+    await user.click(notes);
+    expect(notes).not.toBePartiallyChecked();
+    expect(screen.getByRole("checkbox", { name: "Вступление" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Добавить (2)" })).toBeEnabled();
+    await user.click(notes);
+    expect(screen.getByRole("checkbox", { name: "Вступление" })).toBeChecked();
+  });
+
+  it("говорит, что пост о прошлом разе, и открывает этот раз по ссылке", async () => {
+    const past = (comment: string) => mockPass({ ...movie, status: "completed", comment });
+    const { user } = openPost({ ...post, source_key: `tracker:${movie.id_}:1` }, [
+      { ...movie, comment: null, passes: [past("Первый"), past("Второй")] },
+    ]);
+    await user.click(await screen.findByRole("button", { name: syncName }));
+    expect(await screen.findByText(/заметки попадут в «Раз 2»/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Добавить (5)" }));
+    await waitFor(() =>
+      expect(savedItem()?.passes.map(({ comment }) => comment)).toEqual([
+        "Первый",
+        "Второй\nОкеан\nСцена с дорогой\nВступление",
+      ]),
+    );
+    expect(savedItem()?.comment).toBeNull();
+
+    await user.click(await screen.findByRole("link", { name: "Открыть в трекере" }));
+    const card = await screen.findByRole("dialog", { name: "Солярис" });
+    expect(within(card).getByRole("button", { name: "Какой раз показать: Раз 2" })).toBeVisible();
+  });
+
+  it("показывает в карточке подпись перенесённой картинки", async () => {
+    const { user } = openPost();
+    await user.click(await screen.findByRole("button", { name: syncName }));
+    await user.click(await screen.findByRole("button", { name: "Добавить (4)" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(screen.getByRole("link", { name: "Открыть в трекере" }));
+    await user.click(await screen.findByRole("tab", { name: "Кадры (1)" }));
+    expect(await screen.findByText("Кадр со станции")).toBeVisible();
+  });
+
+  it("видит правку плана, которая ещё не успела сохраниться", async () => {
+    const { user } = openPost();
+    const button = await screen.findByRole("button", { name: syncName });
+    const point = await screen.findByDisplayValue("Вступление");
+    fireEvent.change(point, { target: { value: "Музыка Артемьева" } });
+    await user.click(button);
+    expect(await screen.findByRole("checkbox", { name: "Музыка Артемьева" })).toBeChecked();
+  });
+
+  it("говорит, что нового нет, и показывает сбой", async () => {
+    const { user } = openPost({ ...post, plan: [], illustrations: [], quotes: [] });
+    await user.click(await screen.findByRole("button", { name: syncName }));
+    expect(await screen.findByText(/Всё из публикации уже есть/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+
+    server.use(
+      http.get(apiUrl("/tracker/publications/:id/materials"), () =>
+        HttpResponse.json({ detail: "Публикации сейчас недоступны" }, { status: 503 }),
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: syncName }));
+    expect(await screen.findByText(/Публикации сейчас недоступны/)).toBeVisible();
+  });
+
+  it("не сообщает об успехе, если трекер не принял ни одной картинки", async () => {
+    const { user } = openPost();
+    let compared = 0;
+    server.use(
+      http.get(apiUrl("/tracker/publications/:id/materials"), () => {
+        compared += 1;
+      }),
+      http.post(apiUrl("/tracker/publications/:id/materials"), () =>
+        HttpResponse.json({ images: 0, quotes: 0, notes: 0, rejected: 1 }),
+      ),
+    );
+    await user.click(await screen.findByRole("button", { name: syncName }));
+    await user.click(await screen.findByRole("button", { name: "Добавить (4)" }));
+    expect(await screen.findByText(/Не перенесено картинок: 1/)).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText(/Добавлено в трекер: картинок 0/)).toBeNull();
+    // Закрытие окна не ждёт повторного сравнения
+    expect(compared).toBe(1);
+  });
+
+  it("не предлагает перенос публикации не из трекера", async () => {
+    openPost(mockPublication({ title: "Мысли", source_key: `notes:${crypto.randomUUID()}` }));
+    expect(await screen.findByRole("link", { name: "Открыть заметку" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: syncName })).toBeNull();
   });
 });

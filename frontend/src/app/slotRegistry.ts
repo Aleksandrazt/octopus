@@ -49,6 +49,13 @@ export interface SlotContracts {
   readonly plannerDayActions: { readonly day: string };
   /** Кнопки в форме позиции трекера */
   readonly trackerItemActions: { readonly itemId: string };
+  /** Кнопки у ссылки на источник публикации; гость сам узнаёт свой источник по ключу */
+  readonly publicationSourceActions: {
+    readonly publicationId: string;
+    readonly sourceKey: string;
+    /** Досохранить правки редактора: гость читает публикацию с сервера */
+    readonly flush: () => Promise<void>;
+  };
   /** Кнопки на странице работы музея */
   readonly museumWorkActions: { readonly picture: SharedPicture };
   /** Вкладка «Перенос данных» командного центра */
@@ -80,6 +87,7 @@ function emptyFills(): SlotFills {
     diaryAchievements: [],
     plannerDayActions: [],
     trackerItemActions: [],
+    publicationSourceActions: [],
     museumWorkActions: [],
     centerTransfer: [],
     centerHeader: [],

@@ -4,8 +4,8 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Callable, Coroutine
-from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, suppress
 from http import HTTPStatus
 from typing import Annotated, Final, cast
 from uuid import UUID
@@ -52,7 +52,10 @@ from services.common.publications.client import (
     PUBLICATIONS_UPLOAD_HTTP_TIMEOUT,
     HttpPublications,
 )
-from services.common.publications.contracts import PublicationsUnavailableError
+from services.common.publications.contracts import (
+    PublicationNotFoundError,
+    PublicationsUnavailableError,
+)
 from services.common.responses import error_response, not_found, ok
 from services.common.schemas.cursor import InvalidCursor
 from services.common.schemas.response import OperationStatus
@@ -60,7 +63,15 @@ from services.common.schemas.schema import CreatedRecord
 from services.common.uploads import read_limited, upload_chunks, upload_error_response
 from services.tracker.achievements import ACHIEVEMENTS
 from services.tracker.config import TrackerConfig
-from services.tracker.contracts import Images, Items, MediaStore, Notes, Passes, Quotes
+from services.tracker.contracts import (
+    Images,
+    Items,
+    MaterialStores,
+    MediaStore,
+    Notes,
+    Passes,
+    Quotes,
+)
 from services.tracker.db.achievement_metrics import METRICS as ACHIEVEMENT_METRICS
 from services.tracker.db.repository import (
     ImageRepository,
@@ -72,6 +83,7 @@ from services.tracker.db.repository import (
 )
 from services.tracker.diary_sync import DiaryWriter, ItemNotCompletedError, QuoteNotFoundError
 from services.tracker.ffmpeg import FfmpegTools
+from services.tracker.material_sync import MaterialSync, NotFromTrackerError
 from services.tracker.media_formats import INLINE_MEDIA_TYPES, media_rules
 from services.tracker.media_service import (
     MediaNotFoundError,
@@ -102,6 +114,7 @@ from services.tracker.schema.item import (
     UpdateItem,
     UpdateQuote,
 )
+from services.tracker.schema.materials import AddedMaterials, ChosenMaterials, ReadMaterials
 from services.tracker.schema.media import AddedImage, AddedMedia, ReadMedia, UpdateMedia
 from services.tracker.service import ItemNotFoundError, NoBooksError, TrackerService
 
@@ -119,6 +132,7 @@ TAG: Final = "Tracker"
 DIARY_DISABLED: Final = "Дневник не подключён к трекеру"
 DIARY_UNAVAILABLE: Final = "Дневник сейчас недоступен, попробуй позже"
 NOT_COMPLETED: Final = "В дневник можно добавить только завершённое"
+PUBLICATION_NOT_FOUND: Final = "Публикация не найдена"
 PUBLICATIONS_DISABLED: Final = "Публикации не подключены к трекеру"
 PUBLICATIONS_UNAVAILABLE: Final = "Публикации сейчас недоступны, попробуй позже"
 
@@ -152,6 +166,18 @@ def background(coroutines: list[Coroutine[None, None, None]]) -> list[asyncio.Ta
     Запустить фоновые задачи сервиса
     """
     return [asyncio.create_task(coroutine) for coroutine in coroutines]
+
+
+def material_stores(session: AsyncSession) -> MaterialStores:
+    """
+    Собрать хранилища для переноса материалов публикации одной транзакцией
+    """
+    # На экземплярах ORM поля Mapped возвращают значения, описанные в контрактах.
+    return MaterialStores(
+        items=cast(Items, ItemRepository(session)),
+        quotes=cast(Quotes, QuoteRepository(session)),
+        passes=cast(Passes, PassRepository(session)),
+    )
 
 
 @asynccontextmanager
@@ -204,6 +230,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     app.state.max_import_bytes = config.max_import_bytes
     app.state.diary_writer = None
     app.state.post_drafter = None
+    app.state.material_sync = None
     async with AsyncExitStack() as stack:
         if config.diary_url:
             http = await stack.enter_async_context(httpx.AsyncClient(timeout=DIARY_HTTP_TIMEOUT))
@@ -222,6 +249,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             )
             publications = HttpPublications(http, config.publications_url)
             app.state.post_drafter = PostDrafter(engine, items_factory, publications, files)
+            app.state.material_sync = MaterialSync(
+                engine, material_stores, publications, app.state.tracker_service
+            )
         # Хеши старых кадров и подготовка видео идут в фоне и не задерживают запуск
         tasks = background([fill_missing_sha256(app.state.tracker_service), preparer.run()])
         try:
@@ -245,6 +275,16 @@ def get_post_drafter(request: Request) -> PostDrafter | None:
     return request.app.state.post_drafter
 
 
+def get_material_sync(request: Request) -> MaterialSync:
+    """
+    Перенос материалов публикации или отказ, если Publications не подключён
+    """
+    sync: MaterialSync | None = request.app.state.material_sync
+    if sync is None:
+        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, PUBLICATIONS_DISABLED)
+    return sync
+
+
 get_tracker_service = state_dependency("tracker_service", TrackerService)
 TrackerDependency = Annotated[TrackerService, Depends(get_tracker_service)]
 QuoteDependency = Annotated[QuoteService, Depends(state_dependency("quote_service", QuoteService))]
@@ -253,6 +293,7 @@ PassDependency = Annotated[PassService, Depends(state_dependency("pass_service",
 MediaDependency = Annotated[MediaService, Depends(state_dependency("media_service", MediaService))]
 DiaryWriterDependency = Annotated[DiaryWriter | None, Depends(get_diary_writer)]
 PostDrafterDependency = Annotated[PostDrafter | None, Depends(get_post_drafter)]
+MaterialSyncDependency = Annotated[MaterialSync, Depends(get_material_sync)]
 get_max_import_bytes = state_dependency("max_import_bytes", int)
 MaxImportBytes = Annotated[int, Depends(get_max_import_bytes)]
 
@@ -260,6 +301,7 @@ items = APIRouter(prefix=ITEMS_PREFIX, tags=[TAG])
 images = APIRouter(prefix="/tracker/images", tags=[TAG])
 media = APIRouter(prefix="/tracker/media", tags=[TAG])
 quotes = APIRouter(prefix="/tracker/quotes", tags=[TAG])
+publications = APIRouter(prefix="/tracker/publications", tags=[TAG])
 notes = APIRouter(prefix="/tracker/notes", tags=[TAG])
 overview = APIRouter(prefix="/tracker", tags=[TAG])
 
@@ -594,12 +636,48 @@ async def restart_item(item_id: UUID, service: PassDependency) -> CreatedRecord:
     return CreatedRecord(id=pass_id)
 
 
+@contextmanager
+def publication_errors() -> Generator[None]:
+    """
+    Перевести ожидаемые сбои переноса материалов публикации в ответы API
+    """
+    try:
+        yield
+    except PublicationNotFoundError:
+        raise not_found(PUBLICATION_NOT_FOUND) from None
+    except ItemNotFoundError:
+        raise not_found(ITEM_NOT_FOUND) from None
+    except PublicationsUnavailableError:
+        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, PUBLICATIONS_UNAVAILABLE) from None
+
+
+@publications.get("/{publication_id}/materials")
+async def new_materials(publication_id: UUID, sync: MaterialSyncDependency) -> ReadMaterials:
+    """
+    Показать картинки, цитаты и пункты плана публикации, которых нет у её позиции
+    """
+    with publication_errors():
+        return ReadMaterials.model_validate(await sync.missing(publication_id))
+
+
+@publications.post("/{publication_id}/materials")
+async def add_materials(
+    publication_id: UUID, chosen: ChosenMaterials, sync: MaterialSyncDependency
+) -> AddedMaterials:
+    """
+    Перенести выбранные материалы публикации в её позицию; повтор ничего не дублирует
+    """
+    with publication_errors():
+        return AddedMaterials.model_validate(await sync.add(publication_id, chosen))
+
+
 app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
 app.add_exception_handler(UploadError, upload_error_response)
 app.add_exception_handler(NoBooksError, error_response(HTTPStatus.UNPROCESSABLE_ENTITY))
 app.add_exception_handler(ItemNotFinishedError, error_response(HTTPStatus.CONFLICT))
+app.add_exception_handler(NotFromTrackerError, error_response(HTTPStatus.CONFLICT))
 handle_unavailable_database(app)
 install_monitoring(app, Service.TRACKER)
 app.include_router(health_router(Service.TRACKER))
@@ -619,4 +697,5 @@ app.include_router(images)
 app.include_router(media)
 app.include_router(quotes)
 app.include_router(notes)
+app.include_router(publications)
 app.include_router(overview)
