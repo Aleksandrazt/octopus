@@ -241,6 +241,14 @@ class PassSlot(PassFields):
     item_id: UUID
 
 
+class UpdatePass(BaseModel):
+    """
+    Изменение мыслей прошлого прохождения
+    """
+
+    comment: str | None
+
+
 class ReadItem(BaseObject):
     """
     Позиция трекера с кадрами, файлами, цитатами и прошлыми прохождениями

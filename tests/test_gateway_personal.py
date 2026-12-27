@@ -118,6 +118,8 @@ def upstream_response(status: int, body: bytes, headers: dict[str, str]) -> http
         ("POST", f"/tracker/items/{RECORD}/diary-entry", "tracker.test"),
         ("POST", f"/tracker/items/{RECORD}/publication-draft", "tracker.test"),
         ("POST", "/tracker/publication-links/sync", "tracker.test"),
+        ("GET", f"/tracker/publications/{RECORD}/materials", "tracker.test"),
+        ("POST", f"/tracker/publications/{RECORD}/materials", "tracker.test"),
         ("GET", f"/diary/photos/{RECORD}/content", "diary.test"),
         ("DELETE", f"/diary/photos/{RECORD}", "diary.test"),
         ("GET", "/diary/calendar", "diary.test"),
@@ -369,3 +371,23 @@ async def test_gateway_waits_for_tracker_media_probe(gateway_client):  # noqa: F
         )
     assert response.status_code == 201
     assert seen == {"body": b"movie", "name": "S01E01.mkv", "timeout": 300.0}
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_gateway_waits_for_publication_materials(gateway_client, method):  # noqa: F811
+    """
+    Ждать сверки и переноса картинок публикации дольше обычного запроса
+    """
+    seen = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        """
+        Сохранить бюджет ожидания ответа
+        """
+        seen["timeout"] = request.extensions["timeout"]["read"]
+        return upstream_response(200, b"{}", {"content-type": "application/json"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as upstream:
+        app.state.dependencies = GatewayDependencies(upstream, app.state.dependencies.urls)
+        await gateway_client.request(method, f"/tracker/publications/{RECORD}/materials")
+    assert seen == {"timeout": 120.0}

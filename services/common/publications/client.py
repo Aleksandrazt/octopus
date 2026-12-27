@@ -8,10 +8,13 @@ from typing import Any, Final
 from uuid import UUID
 
 import httpx
+from pydantic import ValidationError
 
 from services.common.files import StoredContent
 from services.common.publications.contracts import (
     IllustrationRejectedError,
+    PublicationMaterials,
+    PublicationNotFoundError,
     PublicationsUnavailableError,
     QuoteRejectedError,
 )
@@ -42,7 +45,8 @@ ILLUSTRATION_REJECTIONS: Final = frozenset(
 
 class HttpPublications(ServiceClient):
     """
-    Создаёт заготовки публикаций, переносит в них картинки и цитаты и сверяет, какие есть
+    Создаёт заготовки публикаций, переносит в них картинки и цитаты, читает их материалы
+    и сверяет, какие есть
     """
 
     service_name = "Publications"
@@ -117,6 +121,34 @@ class HttpPublications(ServiceClient):
             return {UUID(publication_id) for publication_id in response.json()}
         except (ValueError, TypeError, AttributeError):
             raise self._malformed() from None
+
+    async def materials(self, publication_id: UUID) -> PublicationMaterials:
+        """
+        Прочитать источник, план, картинки и цитаты публикации
+
+        Удалённая публикация — PublicationNotFoundError.
+        """
+        response = await self._found(f"{PUBLICATIONS_PATH}/{publication_id}", publication_id)
+        try:
+            return PublicationMaterials.model_validate_json(response.content)
+        except ValidationError:
+            raise self._malformed() from None
+
+    async def illustration_content(self, illustration_id: UUID) -> bytes:
+        """
+        Скачать файл картинки; удалённая картинка — PublicationNotFoundError
+        """
+        path = f"{PUBLICATIONS_PATH}/illustrations/{illustration_id}/content"
+        return (await self._found(path, illustration_id)).content
+
+    async def _found(self, path: str, record_id: UUID) -> httpx.Response:
+        """
+        Прочитать запись Publications, отличив её отсутствие от недоступности сервиса
+        """
+        response = await self._send("GET", path, expected={HTTPStatus.NOT_FOUND})
+        if response.status_code == HTTPStatus.NOT_FOUND:
+            raise PublicationNotFoundError(record_id)
+        return response
 
     def _created_id(self, response: httpx.Response) -> UUID:
         """

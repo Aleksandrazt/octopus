@@ -7,6 +7,7 @@ import { EditItemDialog } from "./ItemForm";
 import { shelfOf, type ShelfId } from "./options";
 
 interface LinkedItemProps {
+  /** Источник публикации без «tracker:»: UUID позиции и, у повтора, номер раза — «<id>:1» */
   readonly id: string;
   /** Открытая полка; позиция с другой полки переключает на свою */
   readonly shelfId: ShelfId;
@@ -16,10 +17,13 @@ interface LinkedItemProps {
 
 /**
  * Позиция, открытая по ссылке ?item= из другого раздела, например из публикации: окно
- * правки, а пока она грузится или если её уже нет — окно с пояснением
+ * правки, а пока она грузится или если её уже нет — окно с пояснением. Если раз, о котором
+ * публикация, уже прошлый, окно открывается на нём
  */
 export function LinkedItem({ id, shelfId, onShelf, onClose }: LinkedItemProps) {
-  const { data: item, isPending, isError, error } = useItem(id);
+  // Ключ собирает item_source в publication_sync.py: первый раз — без номера
+  const [itemId = id, passNumber = 0] = id.split(":");
+  const { data: item, isPending, isError, error } = useItem(itemId);
   const close = (open: boolean) => !open && onClose();
   const itemShelf = item ? shelfOf(item.kind).id : null;
   // Ссылка не знает полку позиции: за окном правки должна быть её полка, а не полка по умолчанию
@@ -40,5 +44,13 @@ export function LinkedItem({ id, shelfId, onShelf, onClose }: LinkedItemProps) {
       </Dialog>
     );
   }
-  return <EditItemDialog shelf={shelfOf(item.kind)} item={item} open onOpenChange={close} />;
+  return (
+    <EditItemDialog
+      shelf={shelfOf(item.kind)}
+      item={item}
+      open
+      onOpenChange={close}
+      initialPassId={item.passes[Number(passNumber)]?.id}
+    />
+  );
 }

@@ -37,6 +37,7 @@ from services.tracker.schema.item import (
     QuoteSlot,
     UpdateImage,
     UpdateItem,
+    UpdatePass,
     UpdateQuote,
 )
 from services.tracker.schema.media import MediaSlot, UpdateMedia
@@ -390,7 +391,7 @@ class NoteRepository(Repository[TrackedNote, UUID, NoteSlot, NoteBody, BaseModel
     table = TrackedNote
 
 
-class PassRepository(Repository[TrackedPass, UUID, PassSlot, BaseModel, BaseModel]):
+class PassRepository(Repository[TrackedPass, UUID, PassSlot, UpdatePass, BaseModel]):
     """
     Репозиторий прошлых прохождений позиций
     """

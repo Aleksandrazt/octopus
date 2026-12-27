@@ -287,6 +287,54 @@ const itemSchema = z
 
 export type TrackedItem = z.output<typeof itemSchema>;
 
+/** Материалы публикации, которых нет у позиции: ReadMaterials в schema/materials.py */
+const materialsSchema = z
+  .object({
+    item_id: z.uuid(),
+    item_title: z.string(),
+    past_pass: z.number().int().nullable(),
+    images: z.array(
+      z
+        .object({ id_: z.uuid(), caption: z.string().nullable(), content_url: z.string() })
+        .transform(({ id_, caption, content_url }) => ({
+          id: id_,
+          caption,
+          contentUrl: content_url,
+        })),
+    ),
+    quotes: z.array(
+      z
+        .object({ id_: z.uuid(), text: z.string(), source: z.string().nullable() })
+        .transform(({ id_, ...rest }) => ({ ...rest, id: id_ })),
+    ),
+    notes: z.array(z.string()),
+  })
+  .transform(({ item_id, item_title, past_pass, ...rest }) => ({
+    ...rest,
+    /** Номер прошлого раза с единицы, если публикация о нём */
+    pastPass: past_pass,
+    itemId: item_id,
+    itemTitle: item_title,
+  }));
+
+export type PublicationMaterials = z.output<typeof materialsSchema>;
+
+/** Выбранное для переноса: картинки и цитаты по UUID, заметки — по тексту */
+export interface ChosenMaterials {
+  readonly images: ReadonlyArray<string>;
+  readonly quotes: ReadonlyArray<string>;
+  readonly notes: ReadonlyArray<string>;
+}
+
+const addedMaterialsSchema = z.object({
+  images: z.number().int(),
+  quotes: z.number().int(),
+  notes: z.number().int(),
+  rejected: z.number().int(),
+});
+
+export type AddedMaterials = z.output<typeof addedMaterialsSchema>;
+
 const importResultSchema = z.object({
   created: z.number().int(),
   skipped: z.number().int(),
@@ -486,6 +534,24 @@ class TrackerApi extends CrudClient<TrackedItem, ItemDraft> {
       forgottenSchema,
     );
     return cleared;
+  }
+
+  /** Картинки, цитаты и пункты плана публикации, которых ещё нет у её позиции */
+  publicationMaterials(publicationId: string, signal?: AbortSignal): Promise<PublicationMaterials> {
+    return this.client.get(
+      `${BASE_PATH}/publications/${publicationId}/materials`,
+      materialsSchema,
+      { signal },
+    );
+  }
+
+  /** Перенести выбранное из публикации в её позицию; повтор ничего не дублирует */
+  addPublicationMaterials(publicationId: string, chosen: ChosenMaterials): Promise<AddedMaterials> {
+    return this.client.post(
+      `${BASE_PATH}/publications/${publicationId}/materials`,
+      addedMaterialsSchema,
+      { body: chosen },
+    );
   }
 
   addQuote(itemId: string, quote: QuoteDraft): Promise<string> {

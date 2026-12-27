@@ -6,9 +6,16 @@ from collections.abc import Sequence
 from typing import Protocol
 from uuid import UUID
 
+from pydantic import BaseModel, Field
+
 __all__ = [
     "ExistingPublications",
     "IllustrationRejectedError",
+    "PublicationImage",
+    "PublicationMaterials",
+    "PublicationNotFoundError",
+    "PublicationPoint",
+    "PublicationQuote",
     "PublicationsUnavailableError",
     "QuoteRejectedError",
 ]
@@ -30,6 +37,55 @@ class QuoteRejectedError(Exception):
     """
     Publications не принял цитату: например, она длиннее его лимита
     """
+
+
+class PublicationNotFoundError(LookupError):
+    """
+    Публикации или её картинки в Publications нет
+    """
+
+
+class PublicationImage(BaseModel):
+    """
+    Картинка публикации: описание и адрес файла
+    """
+
+    id_: UUID
+    content_type: str
+    size: int
+    caption: str | None
+    content_url: str
+    # Publications до этого поля его не отдаёт
+    source_key: str | None = None
+
+
+class PublicationQuote(BaseModel):
+    """
+    Цитата публикации
+    """
+
+    id_: UUID
+    text: str
+    source: str | None
+
+
+class PublicationPoint(BaseModel):
+    """
+    Пункт плана публикации
+    """
+
+    text: str
+
+
+class PublicationMaterials(BaseModel):
+    """
+    Материалы публикации, которые можно вернуть в её источник
+    """
+
+    source_key: str | None
+    plan: list[PublicationPoint] = Field(default_factory=list)
+    illustrations: list[PublicationImage]
+    quotes: list[PublicationQuote]
 
 
 class ExistingPublications(Protocol):

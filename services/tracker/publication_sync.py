@@ -4,6 +4,7 @@
 
 import logging
 from collections.abc import Callable
+from typing import Final
 from uuid import UUID
 
 from services.common.db.transactions import Transactions
@@ -21,6 +22,9 @@ from services.tracker.service import ItemNotFoundError
 
 logger = logging.getLogger(__name__)
 
+# Начало ключа источника у заготовок о позициях трекера
+ITEM_SOURCE_PREFIX: Final = "tracker"
+
 
 def item_source(item_id: UUID, pass_number: int = 0) -> str:
     """
@@ -29,7 +33,8 @@ def item_source(item_id: UUID, pass_number: int = 0) -> str:
     Первый раз — tracker:<id>, как до появления повторов; повтор номер N получает
     tracker:<id>:N, поэтому у каждого раза своя заготовка, а прежние не трогаются.
     """
-    return f"tracker:{item_id}:{pass_number}" if pass_number else f"tracker:{item_id}"
+    key = f"{ITEM_SOURCE_PREFIX}:{item_id}"
+    return f"{key}:{pass_number}" if pass_number else key
 
 
 def quote_source(quote_id: UUID) -> str:

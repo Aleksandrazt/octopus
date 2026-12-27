@@ -201,6 +201,7 @@ class ReadIllustration(BaseObject):
     content_type: str
     size: int
     caption: str | None
+    source_key: str | None
     position: int
     created_at: datetime
 
