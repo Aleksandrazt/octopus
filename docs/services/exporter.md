@@ -46,7 +46,7 @@
 | `wishlist` | `wishlist` | — |
 | `notes` | `notes` | — |
 | `museum` | `museum` | `museum_files` |
-| `care` | `care` | — |
+| `care` | `care` | `care_files` |
 | `roadmap` | `roadmap` | `roadmap_files` |
 
 Блок установлен, если его сервис хотя бы раз применил миграции. Новый блок — запись в `BLOCKS`

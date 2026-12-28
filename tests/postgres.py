@@ -10,7 +10,9 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
 
+from services.common.db.admin import AdminSettings
 from services.common.db.config import database_url
+from services.exporter.database import PostgresExchange
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,3 +34,18 @@ def migrate_service(service: str, schema: str) -> None:
         command.check(config)
     finally:
         engine.dispose()
+
+
+def postgres_exchange() -> PostgresExchange:
+    """
+    Перенос строк между стендами поверх тестовой базы из DB_*
+    """
+    return PostgresExchange(
+        AdminSettings(
+            host=environ["DB_HOST"],
+            port=int(environ.get("DB_PORT", "5432")),
+            database=environ["DB_NAME"],
+            user=environ["DB_USER"],
+            password=environ["DB_PASSWORD"],
+        )
+    )

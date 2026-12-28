@@ -119,7 +119,8 @@ class TaskImage(Base):
     __table_args__ = (
         CheckConstraint("size > 0", name="ck_task_images_size_positive"),
         CheckConstraint("position >= 0", name="ck_task_images_position_not_negative"),
-        Index("uq_task_images_task_position", "task_id", "position", unique=True),
+        # Место не уникально: перенос данных принял бы разные скриншоты двух стендов за один
+        Index("ix_task_images_task_position", "task_id", "position"),
         {"schema": SCHEMA},
     )
 

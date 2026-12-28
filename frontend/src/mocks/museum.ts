@@ -245,7 +245,7 @@ const ok = () => HttpResponse.json({ status: "ok" });
 const notFound = (detail = "Работа не найдена") => HttpResponse.json({ detail }, { status: 404 });
 
 /** Цвет заглушки изображения по его UUID, чтобы работы в режиме mock различались */
-function placeholderSvg(id: string): string {
+export function placeholderSvg(id: string): string {
   const hue = parseInt(id.slice(0, 6), 16) % 360;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 70% 55%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360} 60% 25%)"/></linearGradient></defs><rect width="400" height="500" fill="url(#g)"/></svg>`;
 }

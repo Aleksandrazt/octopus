@@ -1,8 +1,9 @@
 """
 Проверки раздела «Здоровье и уход»: правило расписания приёма, схемы, расписание ухода
-за кожей, средства, лекарства с отметками о приёме и рецепты
+за кожей, средства, лекарства с отметками о приёме, рецепты и назначения врача
 """
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import date, time
 from uuid import uuid4
@@ -15,14 +16,19 @@ from sqlalchemy import create_engine, text
 from services.care.dosing import due_on, due_times
 from services.care.main import app
 from services.care.schema.medicine import CreateMedicine, MarkIntake, UpdateMedicine
+from services.care.schema.prescription import CreatePrescription, UpdatePrescription
 from services.care.schema.recipe import CreateRecipe
 from services.common.db.config import database_url
-from tests.postgres import migrate_service
+from tests.postgres import migrate_service, postgres_exchange
 
 CARE = "/care"
 MEDICINES = f"{CARE}/medicines"
 RECIPES = f"{CARE}/recipes"
 PRODUCTS = f"{CARE}/skin/products"
+PRESCRIPTIONS = f"{CARE}/prescriptions"
+PRESCRIPTION_IMAGES = f"{CARE}/prescription-images"
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
+JPEG = b"\xff\xd8\xff\xe0" + b"\0" * 32
 # 18 декабря 2026 года — пятница
 FRIDAY = date(2026, 12, 18)
 SATURDAY = date(2026, 12, 19)
@@ -114,6 +120,19 @@ def test_recipe_rejects_blank_step_and_ingredient():
         CreateRecipe(title="Сырники", ingredients=[{"name": "", "amount": "1"}])
 
 
+def test_prescription_needs_title_and_date():
+    """
+    Назначению нужны повод и дата, а при изменении их нельзя стереть
+    """
+    with pytest.raises(ValidationError):
+        CreatePrescription(title=" ", issued_on=FRIDAY)
+    with pytest.raises(ValidationError):
+        CreatePrescription(title="Ангина")
+    with pytest.raises(ValidationError):
+        UpdatePrescription(issued_on=None)
+    assert UpdatePrescription(doctor=None).model_fields_set == {"doctor"}
+
+
 @pytest.fixture(scope="module")
 def migrated_postgres():
     """
@@ -125,7 +144,7 @@ def migrated_postgres():
 @pytest.fixture
 def empty_care(migrated_postgres):
     """
-    Очистить раздел: расписание, средства, лекарства и рецепты
+    Очистить раздел: расписание, средства, лекарства, рецепты и назначения
     """
     engine = create_engine(database_url())
     try:
@@ -133,7 +152,8 @@ def empty_care(migrated_postgres):
             connection.execute(
                 text(
                     "TRUNCATE care.intakes, care.medicines, care.skin_steps,"
-                    " care.skin_products, care.recipes"
+                    " care.skin_products, care.recipes, care.prescription_images,"
+                    " care.prescriptions"
                 )
             )
     finally:
@@ -141,7 +161,18 @@ def empty_care(migrated_postgres):
 
 
 @pytest.fixture
-async def client(empty_care):
+def files_dir(tmp_path, monkeypatch):
+    """
+    Отдельный каталог фотографий и маленький предел размера файла
+    """
+    folder = tmp_path / "care"
+    monkeypatch.setenv("FILES_DIR", str(folder))
+    monkeypatch.setenv("MAX_IMAGE_BYTES", "1024")
+    return folder
+
+
+@pytest.fixture
+async def client(empty_care, files_dir):
     """
     Запустить приложение Care с реальной базой
     """
@@ -341,3 +372,176 @@ async def test_products_filter_in_use(client):
     await create(client, PRODUCTS, title="Старый тоник", in_use=False)
     listed = await client.get(PRODUCTS, params={"in_use": "true", "sort_by": "title"})
     assert [item["title"] for item in listed.json()["items"]] == ["Bioderma"]
+
+
+async def upload_photo(
+    client: httpx.AsyncClient, prescription_id: str, content: bytes = PNG
+) -> httpx.Response:
+    """
+    Загрузить фотографию назначения
+    """
+    return await client.post(
+        f"{PRESCRIPTIONS}/{prescription_id}/images", files={"file": ("paper.png", content)}
+    )
+
+
+@pytest.mark.anyio
+async def test_prescriptions_listed_from_latest_and_found_by_text(client):
+    """
+    Свежие назначения идут первыми по страницам, поиск смотрит повод, врача и текст
+    """
+    for title, issued_on, doctor, instructions in (
+        ("Гастрит", "2025-03-01", "Гастроэнтеролог", "Диета"),
+        ("Ангина", "2026-11-20", "Терапевт", "Полоскать горло"),
+        ("Мигрень", "2026-02-10", None, None),
+    ):
+        await create(
+            client,
+            PRESCRIPTIONS,
+            title=title,
+            issued_on=issued_on,
+            doctor=doctor,
+            instructions=instructions,
+        )
+    query = {"sort_by": "issued_on", "direction": "desc", "limit": 2}
+    first = (await client.get(PRESCRIPTIONS, params=query)).json()
+    rest = await client.get(PRESCRIPTIONS, params=query | {"cursor": first["next_cursor"]})
+    titles = [item["title"] for item in first["items"] + rest.json()["items"]]
+    assert titles == ["Ангина", "Мигрень", "Гастрит"]
+
+    for search, title in (("анг", "Ангина"), ("гастроэнт", "Гастрит"), ("горло", "Ангина")):
+        found = await client.get(PRESCRIPTIONS, params={"search": search})
+        assert [item["title"] for item in found.json()["items"]] == [title]
+
+
+@pytest.mark.anyio
+async def test_prescription_patch_keeps_other_fields(client):
+    """
+    Изменение сохраняет непереданные поля и стирает переданный null
+    """
+    record = await create(
+        client, PRESCRIPTIONS, title="Ангина", issued_on="2026-11-20", doctor="Терапевт"
+    )
+    path = f"{PRESCRIPTIONS}/{record}"
+    response = await client.patch(path, json={"instructions": "Полоскать", "doctor": None})
+    assert response.status_code == 200, response.text
+    read = (await client.get(path)).json()
+    assert (read["title"], read["issued_on"]) == ("Ангина", "2026-11-20")
+    assert (read["doctor"], read["instructions"]) == (None, "Полоскать")
+    missing = await client.patch(f"{PRESCRIPTIONS}/{uuid4()}", json={"title": "x"})
+    assert missing.status_code == 404
+
+
+@pytest.mark.anyio
+async def test_prescription_photos_keep_order_and_are_deleted_with_files(client, files_dir):
+    """
+    Фотографии идут в порядке загрузки, а их файлы удаляются вместе с записями
+    """
+    record = await create(client, PRESCRIPTIONS, title="Ангина", issued_on="2026-11-20")
+    first, second, third = [
+        (await upload_photo(client, record, content)).json()["id"] for content in (PNG, JPEG, PNG)
+    ]
+    path = f"{PRESCRIPTIONS}/{record}"
+    images = (await client.get(path)).json()["images"]
+    assert [image["id_"] for image in images] == [first, second, third]
+
+    content = await client.get(f"{PRESCRIPTION_IMAGES}/{second}/content")
+    assert (content.content, content.headers["content-type"]) == (JPEG, "image/jpeg")
+
+    assert (await client.delete(f"{PRESCRIPTION_IMAGES}/{first}")).status_code == 200
+    assert (await client.delete(f"{PRESCRIPTION_IMAGES}/{first}")).status_code == 404
+    assert (await client.get(f"{PRESCRIPTION_IMAGES}/{first}/content")).status_code == 404
+    assert sorted(file.name for file in files_dir.iterdir()) == sorted([second, third])
+
+    deleted = await client.post(f"{PRESCRIPTIONS}/bulk-delete", json=[record])
+    assert deleted.json() == {"deleted": 1}
+    assert (await client.get(path)).status_code == 404
+    assert list(files_dir.iterdir()) == []
+
+
+@pytest.mark.anyio
+async def test_prescription_photo_rejects_bad_files_and_missing_record(client, files_dir):
+    """
+    Не картинка, слишком большой файл и чужое назначение не оставляют файлов
+    """
+    record = await create(client, PRESCRIPTIONS, title="Ангина", issued_on="2026-11-20")
+    assert (await upload_photo(client, record, b"not an image at all")).status_code == 415
+    assert (await upload_photo(client, record, PNG + b"\0" * 1024)).status_code == 413
+    assert (await upload_photo(client, str(uuid4()))).status_code == 404
+    assert list(files_dir.iterdir()) == []
+    assert (await client.get(f"{PRESCRIPTIONS}/{record}")).json()["images"] == []
+
+
+@pytest.mark.anyio
+async def test_import_keeps_photos_added_on_both_stands(client, tmp_path):
+    """
+    Фото, добавленные к одному назначению на двух стендах, после переноса остаются оба
+    """
+    record = await create(client, PRESCRIPTIONS, title="Ангина", issued_on="2026-11-20")
+    archived = (await upload_photo(client, record)).json()["id"]
+    exchange = postgres_exchange()
+
+    def path(name: str):
+        """
+        Файл выгруженной таблицы
+        """
+        return tmp_path / f"{name}.csv"
+
+    exported = exchange.export({"care": "care"}, lambda _, name: path(name))["care"]
+    await client.delete(f"{PRESCRIPTION_IMAGES}/{archived}")
+    local = (await upload_photo(client, record)).json()["id"]
+
+    plan = exchange.plan("care", exported.tables, allow_partial=False)
+    exchange.merge("care", plan, path, {}, dry_run=False)
+
+    images = (await client.get(f"{PRESCRIPTIONS}/{record}")).json()["images"]
+    assert {image["id_"] for image in images} == {archived, local}
+
+
+async def wait_for_blocked_query(connection) -> None:
+    """
+    Дождаться, пока другой запрос к базе встанет в очередь за блокировкой
+    """
+    blocked = text(
+        "SELECT count(*) FROM pg_stat_activity"
+        " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    async with asyncio.timeout(10):
+        while not connection.scalar(blocked):
+            await asyncio.sleep(0.02)
+
+
+@pytest.mark.anyio
+async def test_delete_waits_for_photo_being_saved(client, files_dir):
+    """
+    Фото, которое записывается одновременно с удалением назначения, не оставляет файла
+    """
+    record = await create(client, PRESCRIPTIONS, title="Ангина", issued_on="2026-11-20")
+    image_id = str(uuid4())
+    engine = create_engine(database_url())
+    try:
+        with engine.connect() as upload, engine.connect() as watcher:
+            watcher.execution_options(isolation_level="AUTOCOMMIT")
+            # Загрузка держит блокировку назначения, как PrescriptionService.add_image
+            upload.execute(
+                text("SELECT id FROM care.prescriptions WHERE id = :id FOR UPDATE"), {"id": record}
+            )
+            deleting = asyncio.create_task(
+                client.post(f"{PRESCRIPTIONS}/bulk-delete", json=[record])
+            )
+            await wait_for_blocked_query(watcher)
+            (files_dir / image_id).write_bytes(PNG)
+            upload.execute(
+                text(
+                    "INSERT INTO care.prescription_images"
+                    " (id, prescription_id, content_type, size, position)"
+                    " VALUES (:id, :owner, 'image/png', 40, 0)"
+                ),
+                {"id": image_id, "owner": record},
+            )
+            upload.commit()
+            response = await deleting
+    finally:
+        engine.dispose()
+    assert response.json() == {"deleted": 1}
+    assert list(files_dir.iterdir()) == []

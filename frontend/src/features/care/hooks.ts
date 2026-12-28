@@ -1,13 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 
 import { useSectionMutation } from "@/api/mutations";
 import { planInbox, planKeys } from "@/api/planner";
+import { useCursorList } from "@/api/useCursorList";
+import { errorText } from "@/lib/errors";
 
 import {
   careApi,
   type CarePeriod,
   type IntakeMark,
   type MedicineDraft,
+  type PrescriptionDraft,
   type ProductDraft,
   type Recipe,
   type RecipeDraft,
@@ -22,6 +26,8 @@ const careKeys = {
   medicines: () => [...careKeys.all, "medicines"] as const,
   recipes: (search: string) => [...careKeys.all, "recipes", search] as const,
   recipe: (id: string) => [...careKeys.all, "recipe", id] as const,
+  prescriptions: (search: string) => [...careKeys.all, "prescriptions", search] as const,
+  prescription: (id: string) => [...careKeys.all, "prescription", id] as const,
 };
 
 export function useSchedule() {
@@ -63,6 +69,19 @@ export function useRecipe(id: string) {
   return useQuery({
     queryKey: careKeys.recipe(id),
     queryFn: ({ signal }) => careApi.recipes.get(id, signal),
+  });
+}
+
+export function usePrescriptions(search: string) {
+  return useCursorList(careKeys.prescriptions(search), (cursor, signal) =>
+    careApi.prescriptions.list(search, cursor, signal),
+  );
+}
+
+export function usePrescription(id: string) {
+  return useQuery({
+    queryKey: careKeys.prescription(id),
+    queryFn: ({ signal }) => careApi.prescriptions.get(id, signal),
   });
 }
 
@@ -133,6 +152,49 @@ export function useDeleteRecipe() {
   return useSectionMutation((id: string) => careApi.recipes.remove(id), {
     invalidate: [...careKeys.all, "recipes"],
   });
+}
+
+/**
+ * Загрузить фотографии по порядку. Отклонённый файл не прерывает остальные: назначение уже
+ * сохранено, и повторное сохранение создало бы его второй раз
+ */
+async function uploadPhotos(id: string, files: ReadonlyArray<File>): Promise<void> {
+  for (const file of files) {
+    try {
+      await careApi.prescriptions.addImage(id, file);
+    } catch (error) {
+      toast.error(`${file.name}: ${errorText(error, "фото не загрузилось")}`);
+    }
+  }
+}
+
+interface PrescriptionSaving extends Saving<PrescriptionDraft> {
+  readonly files: ReadonlyArray<File>;
+}
+
+/** Сохранить назначение и загрузить выбранные фотографии */
+export function useSavePrescription() {
+  const save = saveTo<PrescriptionDraft>(careApi.prescriptions);
+  return useCareMutation(async ({ files, ...saving }: PrescriptionSaving) => {
+    const id = await save(saving);
+    await uploadPhotos(id, files);
+    return id;
+  });
+}
+
+export function useDeletePrescription() {
+  // Страница удалённого назначения ещё открыта до перехода: перечитываем только списки
+  return useSectionMutation((id: string) => careApi.prescriptions.remove(id), {
+    invalidate: [...careKeys.all, "prescriptions"],
+  });
+}
+
+export function useAddPrescriptionPhotos(id: string) {
+  return useCareMutation((files: ReadonlyArray<File>) => uploadPhotos(id, files));
+}
+
+export function useDeletePrescriptionPhoto() {
+  return useCareMutation((imageId: string) => careApi.prescriptions.removeImage(imageId));
 }
 
 /** Длина названия дела в плане дня: длиннее планировщик не примет */

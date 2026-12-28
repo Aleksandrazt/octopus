@@ -35,7 +35,7 @@
 | Заметки и публикации | `/notes`, `/publications` | notes, publications |
 | Дневник | `/diary`, `/diary/day/:date`, `/diary/photos`, `/diary/progress` | diary |
 | Личный музей | `/museum`, `/museum/works/:id`, `/museum/halls` | museum |
-| Здоровье и уход | `/care`, `/care/skin`, `/care/medicines`, `/care/recipes` | care |
+| Здоровье и уход | `/care`, `/care/skin`, `/care/medicines`, `/care/prescriptions`, `/care/recipes` | care |
 | Фото и видео | `/media/:tool?` | — |
 | Трекер | `/tracker/:shelfId?` | tracker |
 | Покупки | `/wishlist` | wishlist |

@@ -1,5 +1,5 @@
 """
-Описание таблиц ухода за кожей, приёма лекарств и рецептов
+Описание таблиц ухода за кожей, приёма лекарств, рецептов и назначений врача
 """
 
 from datetime import date, datetime, time
@@ -24,7 +24,7 @@ from sqlalchemy import (
 )
 from sqlalchemy import text as sql_text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from services.care.enums import CarePeriod, MedicineKind
 from services.common.db.types import pg_enum
@@ -33,6 +33,8 @@ SCHEMA: Final = "care"
 TITLE_LENGTH: Final = 200
 PURPOSE_LENGTH: Final = 100
 DOSE_LENGTH: Final = 200
+DOCTOR_LENGTH: Final = 200
+CONTENT_TYPE_LENGTH: Final = 50
 
 
 class Base(DeclarativeBase):
@@ -180,3 +182,51 @@ class Recipe(Timestamped, Base):
     )
     # Шаги инструкции по порядку
     steps: Mapped[list[str]] = mapped_column(JSONB, server_default=sql_text("'[]'::jsonb"))
+
+
+class Prescription(Timestamped, Base):
+    """
+    Назначение врача: что лечить, кто и когда назначил и что делать
+    """
+
+    __tablename__ = "prescriptions"
+    __table_args__ = (
+        CheckConstraint("length(trim(title)) > 0", name="ck_prescriptions_title_not_blank"),
+        {"schema": SCHEMA},
+    )
+
+    id_: Mapped[UUID] = uuid_key()
+    title: Mapped[str] = mapped_column(String(TITLE_LENGTH))
+    doctor: Mapped[str | None] = mapped_column(String(DOCTOR_LENGTH))
+    issued_on: Mapped[date] = mapped_column(Date)
+    instructions: Mapped[str | None] = mapped_column(Text)
+    # Фотографии нужны при каждом чтении назначения, поэтому загружаются вместе с ним
+    images: Mapped[list["PrescriptionImage"]] = relationship(
+        lazy="selectin",
+        order_by=lambda: (PrescriptionImage.position, PrescriptionImage.created_at),
+        passive_deletes=True,
+    )
+
+
+class PrescriptionImage(Base):
+    """
+    Фотография бумажного назначения; файл хранится по UUID фотографии
+    """
+
+    __tablename__ = "prescription_images"
+    __table_args__ = (
+        CheckConstraint("size > 0", name="ck_prescription_images_size_positive"),
+        CheckConstraint("position >= 0", name="ck_prescription_images_position_not_negative"),
+        # Место не уникально: перенос данных принял бы разные фото двух стендов за одно
+        Index("ix_prescription_images_position", "prescription_id", "position"),
+        {"schema": SCHEMA},
+    )
+
+    id_: Mapped[UUID] = mapped_column("id", Uuid, primary_key=True)
+    prescription_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey(f"{SCHEMA}.prescriptions.id", ondelete="CASCADE")
+    )
+    content_type: Mapped[str] = mapped_column(String(CONTENT_TYPE_LENGTH))
+    size: Mapped[int] = mapped_column(Integer)
+    position: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

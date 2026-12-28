@@ -280,7 +280,8 @@ services:
             - apps
             - database
 
-    # Здоровье и уход: расписание ухода за кожей, лекарства и витамины с отметками, рецепты
+    # Здоровье и уход: расписание ухода за кожей, лекарства и витамины с отметками, рецепты,
+    # назначения врача с фотографиями в томе care_files
     care:
         <<: *python-service
         build:
@@ -298,6 +299,7 @@ services:
             DB_USER: care
             DB_PASSWORD_FILE: /run/octopus/secrets/care_db_password
         volumes:
+            - care_files:/var/lib/octopus/files
             - secrets-care:/run/octopus/secrets:ro
         depends_on: *postgres-dependency
         networks:
@@ -703,6 +705,7 @@ services:
             - tracker_files:/var/lib/octopus/volumes/tracker
             - publication_files:/var/lib/octopus/volumes/publications
             - museum_files:/var/lib/octopus/volumes/museum
+            - care_files:/var/lib/octopus/volumes/care
             - roadmap_files:/var/lib/octopus/volumes/roadmap
         depends_on:
             postgres:
@@ -743,6 +746,7 @@ services:
             - tracker_files:/var/lib/octopus/volumes/tracker
             - publication_files:/var/lib/octopus/volumes/publications
             - museum_files:/var/lib/octopus/volumes/museum
+            - care_files:/var/lib/octopus/volumes/care
             - roadmap_files:/var/lib/octopus/volumes/roadmap
             # Код для сборки установщика: только чтение, в установщик идёт git archive HEAD.
             # Нужна вся рабочая копия, а не только .git: git status проверяет, что в ней нет
@@ -846,6 +850,7 @@ volumes:
     tracker_media:
     publication_files:
     museum_files:
+    care_files:
     roadmap_files:
     telegram_state:
 

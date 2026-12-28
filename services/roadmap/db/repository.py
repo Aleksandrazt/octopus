@@ -184,7 +184,7 @@ class ImageRepository(Repository[TaskImage, UUID, ImageSlot, BaseModel, BaseMode
             select(TaskImage)
             .join(Task, Task.id_ == TaskImage.task_id)
             .where(in_project(project_id))
-            .order_by(TaskImage.task_id, TaskImage.position)
+            .order_by(TaskImage.task_id, TaskImage.position, TaskImage.created_at)
         )
         return list(await self._session.scalars(statement))
 
@@ -193,7 +193,9 @@ class ImageRepository(Repository[TaskImage, UUID, ImageSlot, BaseModel, BaseMode
         Скриншоты одной записи по порядку
         """
         statement = (
-            select(TaskImage).where(TaskImage.task_id == task_id).order_by(TaskImage.position)
+            select(TaskImage)
+            .where(TaskImage.task_id == task_id)
+            .order_by(TaskImage.position, TaskImage.created_at)
         )
         return list(await self._session.scalars(statement))
 

@@ -37,6 +37,7 @@ MIGRATIONS = [
         "care.recipes",
         ["DROP TYPE care.medicine_kind", "DROP TYPE care.care_period"],
     ),
+    ("care", "0003_prescriptions", "care.prescription_images", []),
     (
         "tracker",
         "0005_item_quotes",
