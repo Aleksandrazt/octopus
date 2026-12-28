@@ -63,7 +63,7 @@ Git, перезапись `.env`, восстановление копии) тр�
 | [publications](services/publications.md) | FastAPI | Заготовки постов |
 | [diary](services/diary.md) | FastAPI | Дневник с фото и видео |
 | [museum](services/museum.md) | FastAPI | Личный музей |
-| [care](services/care.md) | FastAPI | Уход, лекарства, рецепты |
+| [care](services/care.md) | FastAPI | Уход, лекарства, рецепты, назначения врача |
 | [tracker](services/tracker.md) | FastAPI, ffmpeg | Трекер и медиатека |
 | [wishlist](services/wishlist.md) | FastAPI | Покупки |
 | [roadmap](services/roadmap.md) | FastAPI | Планы и баги «Осьминога» и других проектов |
@@ -144,7 +144,7 @@ telegram-watch ──► tracker (файлы)
   Alembic (история в `<схема>.alembic_version`). Внешних ключей между схемами нет: связи —
   идентификаторы и API. Позже сервис можно вынести в отдельную базу без смены контракта.
 - Файлы разделов лежат в томах: `diary_files`, `tracker_files`, `publication_files`,
-  `museum_files`, `roadmap_files`; видео и книги трекера — в `tracker_media` или папке хоста
+  `museum_files`, `care_files`, `roadmap_files`; видео и книги трекера — в `tracker_media` или папке хоста
   `TRACKER_MEDIA_DIR`. База хранит метаданные. Файл пишется до метаданных и удаляется при
   неудачной транзакции, файлы удалённых записей стираются после подтверждения транзакции: при сбое
   может остаться файл без метаданных, но не метаданные без файла.

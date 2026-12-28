@@ -182,6 +182,18 @@ export const routes: RouteObject[] = [
             }),
           },
           {
+            path: "care/prescriptions",
+            lazy: async () => ({
+              Component: (await import("@/features/care/PrescriptionsPage")).PrescriptionsPage,
+            }),
+          },
+          {
+            path: "care/prescriptions/:prescriptionId",
+            lazy: async () => ({
+              Component: (await import("@/features/care/PrescriptionPage")).PrescriptionPage,
+            }),
+          },
+          {
             path: "care/recipes",
             lazy: async () => ({
               Component: (await import("@/features/care/RecipesPage")).RecipesPage,

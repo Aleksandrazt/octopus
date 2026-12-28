@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 
+import { placeholderSvg } from "./museum";
 import { apiUrl } from "./url";
 
 /** Форматы совпадают с моделями ответа services/care/schema */
@@ -52,11 +53,23 @@ interface MockRecipe {
   updated_at: string;
 }
 
+interface MockPrescription {
+  id_: string;
+  title: string;
+  doctor: string | null;
+  issued_on: string;
+  instructions: string | null;
+  images: { id_: string; content_type: string; size: number }[];
+  created_at: string;
+  updated_at: string;
+}
+
 const PERIODS = ["morning", "evening"] as const;
 const STAMP = "2026-12-01T09:00:00+00:00";
 const ACCENT = "*";
 
 export const DEMO_RECIPE_ID = "0c0c0000-0000-4000-8000-000000000001";
+export const DEMO_PRESCRIPTION_ID = "0c0c0000-0000-4000-8000-000000000002";
 
 const MORNING = ["Bioderma", "тоник", "дневной Synergetic", "Nivea SPF 30"];
 const EVENING = ["Bioderma", "тоник", "ночной Synergetic"];
@@ -135,6 +148,25 @@ export function mockRecipe(fields: Partial<MockRecipe> & Pick<MockRecipe, "title
   };
 }
 
+function mockPhoto(): MockPrescription["images"][number] {
+  return { id_: crypto.randomUUID(), content_type: "image/jpeg", size: 1024 };
+}
+
+export function mockPrescription(
+  fields: Partial<MockPrescription> & Pick<MockPrescription, "title">,
+): MockPrescription {
+  return {
+    id_: crypto.randomUUID(),
+    doctor: null,
+    issued_on: "2026-12-01",
+    instructions: null,
+    images: [],
+    created_at: STAMP,
+    updated_at: STAMP,
+    ...fields,
+  };
+}
+
 function mockProduct(fields: Partial<MockProduct> & Pick<MockProduct, "title">): MockProduct {
   return {
     id_: crypto.randomUUID(),
@@ -152,6 +184,7 @@ interface CareData {
   readonly products?: MockProduct[];
   readonly medicines?: MockMedicine[];
   readonly recipes?: MockRecipe[];
+  readonly prescriptions?: MockPrescription[];
 }
 
 function demoData(): Required<CareData> {
@@ -184,6 +217,16 @@ function demoData(): Required<CareData> {
         steps: ["Смешать творог с яйцом и мукой", "Сформировать сырники", "Обжарить по 3 минуты"],
       }),
     ],
+    prescriptions: [
+      mockPrescription({
+        id_: DEMO_PRESCRIPTION_ID,
+        title: "Ангина",
+        doctor: "Терапевт, районная поликлиника",
+        issued_on: "2026-11-20",
+        instructions: "Полоскать горло 4 раза в день\nБольше пить\nПовторный приём через неделю",
+        images: [mockPhoto()],
+      }),
+    ],
   };
 }
 
@@ -191,6 +234,7 @@ let week: MockSlot[] = [];
 const products = new Map<string, MockProduct>();
 const medicines = new Map<string, MockMedicine>();
 const recipes = new Map<string, MockRecipe>();
+const prescriptions = new Map<string, MockPrescription>();
 /** Отметки о приёме по ключу «лекарство|день|время» */
 const intakes = new Map<string, string>();
 
@@ -206,6 +250,7 @@ export function resetCare(data: CareData = {}): void {
   fill(products, data.products ?? demo.products);
   fill(medicines, data.medicines ?? demo.medicines);
   fill(recipes, data.recipes ?? demo.recipes);
+  fill(prescriptions, data.prescriptions ?? demo.prescriptions);
   intakes.clear();
 }
 
@@ -213,6 +258,10 @@ resetCare();
 
 export function careRecipes(): MockRecipe[] {
   return [...recipes.values()];
+}
+
+export function carePrescriptions(): MockPrescription[] {
+  return [...prescriptions.values()];
 }
 
 export function careMedicines(): MockMedicine[] {
@@ -259,6 +308,15 @@ function byTitle<T extends { title: string }>(items: Iterable<T>): T[] {
   return [...items].sort((a, b) => a.title.localeCompare(b.title, "ru"));
 }
 
+/** Свежие назначения первыми, как при сортировке issued_on по убыванию */
+function byIssueDate(items: Iterable<MockPrescription>): MockPrescription[] {
+  return [...items].sort((a, b) => b.issued_on.localeCompare(a.issued_on));
+}
+
+function photoOwner(imageId: unknown): MockPrescription | undefined {
+  return carePrescriptions().find(({ images }) => images.some(({ id_ }) => id_ === imageId));
+}
+
 const url = (path: string) => apiUrl(`/care${path}`);
 const notFound = (detail: string) => HttpResponse.json({ detail }, { status: 404 });
 
@@ -269,11 +327,12 @@ function crudHandlers<T extends { id_: string; title: string; updated_at: string
   create: (body: Partial<T> & { title: string }) => T,
   matches: (item: T, params: URLSearchParams) => boolean,
   missing: string,
+  order: (items: Iterable<T>) => T[] = byTitle,
 ) {
   return [
     http.get(url(path), ({ request }) => {
       const params = new URL(request.url).searchParams;
-      const items = byTitle(store.values()).filter((item) => matches(item, params));
+      const items = order(store.values()).filter((item) => matches(item, params));
       return HttpResponse.json({ items, next_cursor: null });
     }),
     http.post(url(path), async ({ request }) => {
@@ -378,4 +437,39 @@ export const careHandlers = [
     (item, params) => textMatches(params, item.title, item.description, item.ingredients),
     "Рецепт не найден",
   ),
+  ...crudHandlers(
+    "/prescriptions",
+    prescriptions,
+    (body) => mockPrescription(body),
+    (item, params) => textMatches(params, item.title, item.doctor, item.instructions),
+    "Назначение не найдено",
+    byIssueDate,
+  ),
+  http.post(url("/prescriptions/:id/images"), ({ params }) => {
+    const item = prescriptions.get(String(params.id));
+    if (!item) {
+      return notFound("Назначение не найдено");
+    }
+    const photo = mockPhoto();
+    prescriptions.set(item.id_, { ...item, images: [...item.images, photo] });
+    return HttpResponse.json({ id: photo.id_ }, { status: 201 });
+  }),
+  http.get(
+    url("/prescription-images/:id/content"),
+    ({ params }) =>
+      new HttpResponse(placeholderSvg(String(params.id)), {
+        headers: { "Content-Type": "image/svg+xml" },
+      }),
+  ),
+  http.delete(url("/prescription-images/:id"), ({ params }) => {
+    const owner = photoOwner(params.id);
+    if (!owner) {
+      return notFound("Фотография не найдена");
+    }
+    prescriptions.set(owner.id_, {
+      ...owner,
+      images: owner.images.filter(({ id_ }) => id_ !== params.id),
+    });
+    return HttpResponse.json({ status: "ok" });
+  }),
 ];

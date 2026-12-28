@@ -127,7 +127,8 @@ export const SECTIONS = {
   care: {
     id: "care",
     title: "Здоровье и уход",
-    description: "Уход за кожей по дням недели, витамины и лекарства с отметками, рецепты",
+    description:
+      "Уход за кожей по дням недели, витамины и лекарства с отметками, назначения врача, рецепты",
     icon: HeartPulse,
     tone: "from-section-care to-section-care-deep",
     glow: "shadow-section-care-deep/30",

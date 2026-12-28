@@ -1,21 +1,40 @@
 """
-Операции с расписанием ухода, средствами, лекарствами, отметками и рецептами в PostgreSQL
+Операции с расписанием ухода, средствами, лекарствами, отметками, рецептами и назначениями
+врача в PostgreSQL
 """
 
 from collections.abc import Sequence
 from datetime import date, time
+from typing import cast as typing_cast
 from typing import override
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy import Select, String, cast, delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.care.contracts import PrescriptionImages, Prescriptions, PrescriptionStores
 from services.care.enums import CarePeriod
-from services.care.models.care import Intake, Medicine, Recipe, SkinProduct, SkinStep
+from services.care.models.care import (
+    Intake,
+    Medicine,
+    Prescription,
+    PrescriptionImage,
+    Recipe,
+    SkinProduct,
+    SkinStep,
+)
 from services.care.schema.medicine import CreateMedicine, MedicineFilter, UpdateMedicine
+from services.care.schema.prescription import (
+    CreatePrescription,
+    ImageSlot,
+    PrescriptionFilter,
+    UpdatePrescription,
+)
 from services.care.schema.recipe import CreateRecipe, RecipeFilter, UpdateRecipe
 from services.care.schema.skin import CreateProduct, ProductFilter, StepInput, UpdateProduct
+from services.common.db.ordering import PositionedMixin
 from services.common.db.repository import Repository
 from services.common.db.search import contains_text
 
@@ -185,3 +204,72 @@ class RecipeRepository(Repository[Recipe, UUID, CreateRecipe, UpdateRecipe, Reci
             )
             statement = statement.where(contains_text(columns, filters.search))
         return statement
+
+
+class PrescriptionRepository(
+    Repository[Prescription, UUID, CreatePrescription, UpdatePrescription, PrescriptionFilter]
+):
+    """
+    Репозиторий назначений врача
+    """
+
+    table = Prescription
+
+    async def lock(self, prescription_ids: Sequence[UUID]) -> None:
+        """
+        Заблокировать назначения до конца транзакции
+
+        Порядок по id не даёт двум одновременным удалениям заблокировать друг друга.
+        """
+        await self._session.execute(
+            select(Prescription.id_)
+            .where(Prescription.id_.in_(prescription_ids))
+            .order_by(Prescription.id_)
+            .with_for_update()
+        )
+
+    async def image_ids(self, prescription_ids: Sequence[UUID]) -> list[UUID]:
+        """
+        Фотографии указанных назначений
+        """
+        if not prescription_ids:
+            return []
+        statement = select(PrescriptionImage.id_).where(
+            PrescriptionImage.prescription_id.in_(prescription_ids)
+        )
+        return list(await self._session.scalars(statement))
+
+    @override
+    def _apply_filters(
+        self, statement: Select[Prescription], filters: PrescriptionFilter
+    ) -> Select[Prescription]:
+        """
+        Найти назначения по поводу, врачу и тексту
+        """
+        if filters.search is not None:
+            columns = (self.table.title, self.table.doctor, self.table.instructions)
+            statement = statement.where(contains_text(columns, filters.search))
+        return statement
+
+
+class PrescriptionImageRepository(
+    PositionedMixin, Repository[PrescriptionImage, UUID, ImageSlot, BaseModel, BaseModel]
+):
+    """
+    Репозиторий метаданных фотографий назначения
+    """
+
+    table = PrescriptionImage
+    owner = "prescription_id"
+    owner_key = Prescription.id_
+
+
+def prescription_stores(session: AsyncSession) -> PrescriptionStores:
+    """
+    Собрать репозитории назначений одной транзакции
+    """
+    # На экземплярах ORM поля Mapped возвращают значения, описанные в контрактах
+    return PrescriptionStores(
+        prescriptions=typing_cast(Prescriptions, PrescriptionRepository(session)),
+        images=typing_cast(PrescriptionImages, PrescriptionImageRepository(session)),
+    )

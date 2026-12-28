@@ -1,7 +1,8 @@
 import { z } from "zod";
 
+import { createdRecordSchema, type CursorPage, operationStatusSchema } from "@/api/common";
 import { CrudClient } from "@/api/crud";
-import { gateway } from "@/api/gateway";
+import { API_BASE_URL, gateway } from "@/api/gateway";
 import type { HttpClient, Query } from "@/api/http";
 
 /** Совпадают с CarePeriod и MedicineKind в services/care/enums.py */
@@ -118,6 +119,19 @@ const recipeSchema = z
 
 export type Recipe = z.output<typeof recipeSchema>;
 
+const prescriptionSchema = z
+  .object({
+    id_: z.uuid(),
+    title: z.string(),
+    doctor: z.string().nullable(),
+    issued_on: z.iso.date(),
+    instructions: z.string().nullable(),
+    images: z.array(z.object({ id_: z.uuid() }).transform(({ id_ }) => ({ id: id_ }))),
+  })
+  .transform(({ id_, issued_on, ...rest }) => ({ ...rest, id: id_, issuedOn: issued_on }));
+
+export type Prescription = z.output<typeof prescriptionSchema>;
+
 export interface StepDraft {
   readonly title: string;
   readonly accent: boolean;
@@ -153,6 +167,14 @@ export interface RecipeDraft {
   readonly steps?: ReadonlyArray<string>;
 }
 
+/** Поля назначения врача; null очищает поле */
+export interface PrescriptionDraft {
+  readonly title?: string;
+  readonly doctor?: string | null;
+  readonly issuedOn?: string;
+  readonly instructions?: string | null;
+}
+
 export interface IntakeMark {
   readonly medicineId: string;
   readonly day: string;
@@ -161,6 +183,7 @@ export interface IntakeMark {
 }
 
 const BASE_PATH = "/care";
+const PRESCRIPTION_IMAGES_PATH = `${BASE_PATH}/prescription-images`;
 // Средств, лекарств и рецептов немного: список читается одной страницей
 const LIST_LIMIT = 100;
 
@@ -170,6 +193,7 @@ const FIELD_NAMES: Readonly<Record<string, string>> = {
   startsOn: "starts_on",
   endsOn: "ends_on",
   cookMinutes: "cook_minutes",
+  issuedOn: "issued_on",
 };
 
 /** Тело запроса в именах API: пропущенные поля не отправляются */
@@ -193,16 +217,55 @@ class Collection<T, D extends object> extends CrudClient<T, D, D> {
   }
 }
 
+/** Назначения копятся годами, поэтому читаются страницами: свежие первыми */
+class PrescriptionsClient extends CrudClient<Prescription, PrescriptionDraft, PrescriptionDraft> {
+  list(
+    search: string,
+    cursor: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<CursorPage<Prescription>> {
+    return this.page(
+      { sort_by: "issued_on", direction: "desc", search: search || undefined, cursor },
+      signal,
+    );
+  }
+
+  addImage(id: string, file: File): Promise<string> {
+    const form = new FormData();
+    form.append("file", file);
+    return this.client.post(`${this.itemPath(id)}/images`, createdRecordSchema, { body: form });
+  }
+
+  removeImage(imageId: string): Promise<void> {
+    return this.client.delete(`${PRESCRIPTION_IMAGES_PATH}/${imageId}`, operationStatusSchema);
+  }
+
+  protected override toPayload(fields: PrescriptionDraft): Record<string, unknown> {
+    return toPayload(fields);
+  }
+}
+
+/** Адрес файла фотографии назначения */
+export function prescriptionImageSrc(imageId: string): string {
+  return `${API_BASE_URL}${PRESCRIPTION_IMAGES_PATH}/${imageId}/content`;
+}
+
 /** Клиент маршрутов /care в Gateway */
 class CareApi {
   readonly products: Collection<Product, ProductDraft>;
   readonly medicines: Collection<Medicine, MedicineDraft>;
   readonly recipes: Collection<Recipe, RecipeDraft>;
+  readonly prescriptions: PrescriptionsClient;
 
   constructor(private readonly client: HttpClient) {
     this.products = new Collection(client, `${BASE_PATH}/skin/products`, productSchema);
     this.medicines = new Collection(client, `${BASE_PATH}/medicines`, medicineSchema);
     this.recipes = new Collection(client, `${BASE_PATH}/recipes`, recipeSchema);
+    this.prescriptions = new PrescriptionsClient(
+      client,
+      `${BASE_PATH}/prescriptions`,
+      prescriptionSchema,
+    );
   }
 
   schedule(signal?: AbortSignal): Promise<CareSlot[]> {

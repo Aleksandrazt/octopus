@@ -1,4 +1,4 @@
-import { CalendarHeart, ChefHat, Pill, Sparkles } from "lucide-react";
+import { CalendarHeart, ChefHat, Pill, Sparkles, Stethoscope } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -14,6 +14,7 @@ const TABS = [
   { to: "/care", label: "Сегодня", icon: CalendarHeart, end: true },
   { to: "/care/skin", label: "Уход за кожей", icon: Sparkles, end: false },
   { to: "/care/medicines", label: "Лекарства", icon: Pill, end: false },
+  { to: "/care/prescriptions", label: "Назначения", icon: Stethoscope, end: false },
   { to: "/care/recipes", label: "Рецепты", icon: ChefHat, end: false },
 ] as const satisfies ReadonlyArray<HeaderTab>;
 

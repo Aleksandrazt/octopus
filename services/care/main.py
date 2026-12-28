@@ -1,5 +1,6 @@
 """
-Здоровье и уход: расписание ухода за кожей, средства, лекарства с отметками о приёме и рецепты
+Здоровье и уход: расписание ухода за кожей, средства, лекарства с отметками о приёме,
+рецепты и назначения врача
 """
 
 from collections.abc import AsyncGenerator, Callable, Sequence
@@ -14,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.care.achievements import ACHIEVEMENTS
+from services.care.config import CareConfig
 from services.care.contracts import Intakes, Medicines, Products, Recipes, SkinSteps
 from services.care.db.achievement_metrics import METRICS as ACHIEVEMENT_METRICS
 from services.care.db.repository import (
@@ -22,8 +24,11 @@ from services.care.db.repository import (
     ProductRepository,
     RecipeRepository,
     SkinStepRepository,
+    prescription_stores,
 )
 from services.care.enums import CarePeriod
+from services.care.prescription_routes import PRESCRIPTION_NOT_FOUND, prescription_router
+from services.care.prescription_service import PrescriptionNotFoundError, PrescriptionService
 from services.care.schema.day import CareDay
 from services.care.schema.medicine import (
     CreateMedicine,
@@ -70,10 +75,12 @@ from services.common.db.engine import DatabaseEngine
 from services.common.db.errors import handle_unavailable_database, integrity_error_response
 from services.common.dependencies import state_dependency
 from services.common.errors import bad_request_response
+from services.common.files import LocalFileStorage, UploadError
 from services.common.health import health_router
 from services.common.monitoring import install_monitoring
-from services.common.responses import not_found
+from services.common.responses import error_response, not_found
 from services.common.schemas.cursor import InvalidCursor
+from services.common.uploads import upload_error_response
 
 PRODUCT_NOT_FOUND: Final = "Средство не найдено"
 MEDICINE_NOT_FOUND: Final = "Лекарство не найдено"
@@ -87,6 +94,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
     Собрать сервисы раздела и освободить пул соединений при остановке
     """
+    config = CareConfig.from_env()
     engine = DatabaseEngine(database_url())
     provide_board(app, AchievementBoard(engine, ACHIEVEMENTS, ACHIEVEMENT_METRICS))
     # На экземплярах ORM поля Mapped возвращают значения, описанные в контрактах Care.
@@ -103,6 +111,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     )
     app.state.recipe_service = RecipeService(
         engine, cast(Callable[[AsyncSession], Recipes], RecipeRepository)
+    )
+    app.state.prescription_service = PrescriptionService(
+        engine, prescription_stores, LocalFileStorage(config.files_dir), config.max_image_bytes
     )
     try:
         yield
@@ -204,11 +215,16 @@ async def mark_intake(
 app = FastAPI(lifespan=lifespan)
 app.add_exception_handler(InvalidCursor, bad_request_response)
 app.add_exception_handler(IntegrityError, integrity_error_response)
+app.add_exception_handler(UploadError, upload_error_response)
+app.add_exception_handler(
+    PrescriptionNotFoundError, error_response(HTTPStatus.NOT_FOUND, PRESCRIPTION_NOT_FOUND)
+)
 handle_unavailable_database(app)
 install_monitoring(app, Service.CARE)
 app.include_router(health_router(Service.CARE))
 app.include_router(achievements_router())
 app.include_router(router)
+app.include_router(prescription_router(PREFIX, TAG))
 app.include_router(
     crud_router(
         f"{PREFIX}/skin/products",

@@ -1,7 +1,7 @@
 # Care — здоровье и уход
 
 Недельное расписание ухода за кожей и средства, лекарства, витамины и добавки с расписанием и
-отметками о приёме, рецепты. Раздел Web UI «Здоровье и уход», в боте — `/care` и `/recipes`.
+отметками о приёме, рецепты блюд и назначения врача с фото бумаги. Раздел Web UI «Здоровье и уход», в боте — `/care` и `/recipes`.
 
 ## Место в стенде
 
@@ -10,8 +10,8 @@
 | Код | `services/care` |
 | Сервис Compose | `care`, порт 8000 внутри сети |
 | Сети | `apps`, `database` |
-| Тома | `secrets-care` |
-| Данные | Схема `care`: `skin_steps`, `skin_products`, `medicines`, `intakes`, `recipes` |
+| Тома | `care_files` (фото назначений, входит в копию и экспорт), `secrets-care` |
+| Данные | Схема `care`: `skin_steps`, `skin_products`, `medicines`, `intakes`, `recipes`, `prescriptions`, `prescription_images` |
 | Вызывают | Gateway, Planner (рецепты в подсказках), Telegram |
 | Вызывает | — |
 
@@ -26,6 +26,9 @@
 | `GET /care/days/{YYYY-MM-DD}` | Уход этого дня недели и положенные приёмы `{medicine_id, title, kind, dose, time, taken, taken_at}` |
 | `PUT /care/medicines/{id}/intakes` | Отметка приёма `{"day", "time", "taken"}` |
 | `GET`, `POST /care/recipes`; `GET`, `PATCH /care/recipes/{id}`; `POST .../bulk-delete` | Рецепты: `title`, `description`, `servings`, `cook_minutes`, `ingredients` `[{name, amount}]`, `steps`; `search` ищет и по продуктам |
+| `GET`, `POST /care/prescriptions`; `GET`, `PATCH /care/prescriptions/{id}`; `POST .../bulk-delete` | Назначения врача: `title` (что лечим), `issued_on` (дата приёма), `doctor`, `instructions`, `images`; `search` ищет по поводу, врачу и тексту, `sort_by=issued_on` — по дате |
+| `POST /care/prescriptions/{id}/images` | Фото в конец назначения: multipart `file` (JPEG, PNG, GIF, WebP) |
+| `GET /care/prescription-images/{id}/content`, `DELETE /care/prescription-images/{id}` | Файл фото, удаление |
 
 ## Правила
 
@@ -40,10 +43,14 @@
   пусты.
 - Продукты и шаги рецепта хранятся в JSONB. Planner хранит у дела id рецепта; сам Care о плане
   дня не знает.
+- Фото назначения больше `MAX_IMAGE_BYTES` получает `413`, другой тип — `415`, файл не остаётся.
+  Вместе с назначением удаляются и файлы его фото.
 
 ## Настройки
 
-Только подключение к базе.
+| Переменная | По умолчанию | Смысл |
+| --- | --- | --- |
+| `MAX_IMAGE_BYTES` | 20 МиБ | Предел одного фото назначения |
 
 ## Тесты
 

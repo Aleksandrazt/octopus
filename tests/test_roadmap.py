@@ -14,7 +14,6 @@ from alembic import command
 from alembic.config import Config
 from pydantic import ValidationError
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import IntegrityError
 
 from services.common.db.config import database_url
 from services.roadmap.enums import Area, TaskKind
@@ -22,7 +21,7 @@ from services.roadmap.export import render_markdown
 from services.roadmap.main import app
 from services.roadmap.schema import CreateTask, UpdateTask
 from services.roadmap.service import build_roadmap
-from tests.postgres import migrate_service
+from tests.postgres import migrate_service, postgres_exchange
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -261,10 +260,25 @@ def test_migration_moves_items_into_areas(migrated_postgres):
     ]
 
 
+def image_positions() -> list[tuple[str, int]]:
+    """
+    Скриншоты в базе и их места по порядку
+    """
+    engine = create_engine(database_url())
+    try:
+        with engine.connect() as connection:
+            rows = connection.execute(
+                text("SELECT id::text, position FROM roadmap.task_images ORDER BY position, id")
+            )
+            return [(image_id, position) for image_id, position in rows]
+    finally:
+        engine.dispose()
+
+
 def test_migration_renumbers_repeated_image_positions(migrated_postgres):
     """
-    Повторы мест скриншотов одной записи перенумеровываются по порядку добавления,
-    после чего одинаковое место у записи занять нельзя
+    Повторы мест скриншотов одной записи перенумеровываются по порядку добавления:
+    и при обновлении со старой сборки, и при откате последней миграции
     """
     config = Config(str(ROOT / "services/roadmap/alembic.ini"))
     task = "00000000-0000-0000-0000-000000000201"
@@ -282,25 +296,17 @@ def test_migration_renumbers_repeated_image_positions(migrated_postgres):
             f"('00000000-0000-0000-0000-000000000303', '{task}', 'image/png', 1, 2,"
             " '2026-12-01T10:02:00Z')",
         )
+        command.upgrade(config, "head")
+        upgraded = image_positions()
+        # После переноса с другого стенда два скриншота могут занимать одно место
+        execute("UPDATE roadmap.task_images SET position = 1 WHERE position = 2")
+        command.downgrade(config, "0005_projects")
+        downgraded = image_positions()
     finally:
         command.upgrade(config, "head")
-    engine = create_engine(database_url())
-    try:
-        with engine.connect() as connection:
-            rows = connection.execute(
-                text("SELECT id::text, position FROM roadmap.task_images ORDER BY position")
-            ).all()
-        with pytest.raises(IntegrityError), engine.begin() as connection:
-            connection.execute(
-                text(
-                    "INSERT INTO roadmap.task_images (id, task_id, content_type, size, position)"
-                    f" VALUES (gen_random_uuid(), '{task}', 'image/png', 1, 0)"
-                )
-            )
-    finally:
-        engine.dispose()
         execute("TRUNCATE roadmap.tasks CASCADE")
-    assert [tuple(row) for row in rows] == [
+    assert upgraded == downgraded
+    assert upgraded == [
         ("00000000-0000-0000-0000-000000000301", 0),
         ("00000000-0000-0000-0000-000000000302", 1),
         ("00000000-0000-0000-0000-000000000303", 2),
@@ -371,6 +377,32 @@ async def test_new_screenshot_after_deleting_first_takes_free_place(client):
             assert sorted(positions) == [1, 2, 3]
     finally:
         engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_import_keeps_screenshots_added_on_both_stands(client, tmp_path):
+    """
+    Скриншоты, добавленные к одной записи на двух стендах, после переноса остаются оба
+    """
+    bug = await add(client, "notes", "Баг", kind="bug")
+    archived = (await attach(client, bug)).json()["id"]
+    exchange = postgres_exchange()
+
+    def path(name: str) -> Path:
+        """
+        Файл выгруженной таблицы
+        """
+        return tmp_path / f"{name}.csv"
+
+    exported = exchange.export({"roadmap": "roadmap"}, lambda _, name: path(name))["roadmap"]
+    await client.delete(f"/roadmap/images/{archived}")
+    local = (await attach(client, bug)).json()["id"]
+
+    plan = exchange.plan("roadmap", exported.tables, allow_partial=False)
+    exchange.merge("roadmap", plan, path, {}, dry_run=False)
+
+    # Место у обоих одно, поэтому первым идёт добавленный раньше
+    assert await images_of(client, bug) == [archived, local]
 
 
 @pytest.mark.anyio
