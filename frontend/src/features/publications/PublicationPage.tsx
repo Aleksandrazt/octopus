@@ -158,6 +158,32 @@ function Workspace({ publication }: { readonly publication: Publication }) {
   const dirty = titleSave.dirty || textSave.dirty || planSave.dirty;
   useLeaveWarning(dirty || failed);
 
+  /** Прочитать публикацию с сервера мимо кэша */
+  const readFresh = useCallback(
+    () =>
+      queryClient.fetchQuery({
+        queryKey: publicationKeys.detail(publication.id),
+        queryFn: ({ signal }) => publicationsApi.get(publication.id, signal),
+        staleTime: 0,
+      }),
+    [queryClient, publication.id],
+  );
+
+  /** План с сервера: свой список в редакторе иначе затёр бы новые пункты при сохранении */
+  const acceptPlan = (fresh: Publication) => {
+    if (!samePlan(fresh.plan, savablePlan(plan))) {
+      const freshPlan = editablePlan(fresh.plan);
+      planSave.accept(freshPlan);
+      setPlan(freshPlan);
+    }
+  };
+
+  /** Источник дополнил публикацию: картинки, цитаты и план берутся с сервера */
+  const refresh = async () => {
+    acceptPlan(await readFresh());
+    await queryClient.invalidateQueries({ queryKey: publicationKeys.lists() });
+  };
+
   /**
    * Действие, которое меняет текст на сервере (возврат версии): редактор
    * закрыт для ввода, пока оно идёт, а потом показывает текст с сервера
@@ -169,18 +195,14 @@ function Workspace({ publication }: { readonly publication: Publication }) {
       try {
         await flush();
         await action();
-        const fresh = await queryClient.fetchQuery({
-          queryKey: publicationKeys.detail(publication.id),
-          queryFn: ({ signal }) => publicationsApi.get(publication.id, signal),
-          staleTime: 0,
-        });
+        const fresh = await readFresh();
         textSave.accept(fresh.text);
         setText(fresh.text);
       } finally {
         setTextLocked(false);
       }
     },
-    [flush, queryClient, publication.id, textSave],
+    [flush, readFresh, textSave],
   );
 
   useReturnRefresh(publication.id, {
@@ -196,11 +218,7 @@ function Workspace({ publication }: { readonly publication: Publication }) {
         textSave.accept(fresh.text);
         setText(fresh.text);
       }
-      if (!samePlan(fresh.plan, savablePlan(plan))) {
-        const freshPlan = editablePlan(fresh.plan);
-        planSave.accept(freshPlan);
-        setPlan(freshPlan);
-      }
+      acceptPlan(fresh);
     },
   });
 
@@ -300,7 +318,7 @@ function Workspace({ publication }: { readonly publication: Publication }) {
               maxLength={200}
               className="w-full bg-transparent text-2xl font-semibold outline-none placeholder:text-faint"
             />
-            <PublicationMeta publication={publication} flush={flush} />
+            <PublicationMeta publication={publication} flush={flush} refresh={refresh} />
             {publication.status === "published" ? <PublishedBar publication={publication} /> : null}
             {contents[tab]()}
           </div>

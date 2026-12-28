@@ -92,9 +92,9 @@ class ItemSource:
 
 
 @dataclass(frozen=True, slots=True)
-class MissingMaterials:
+class MissingMaterials[Image, Quote]:
     """
-    Материалы публикации, которых ещё нет у позиции
+    Материалы одной стороны, которых ещё нет у другой: публикации или позиции
 
     past_pass — номер прошлого раза с единицы, если публикация о нём, а не о нынешнем.
     """
@@ -102,15 +102,15 @@ class MissingMaterials:
     item_id: UUID
     item_title: str
     past_pass: int | None
-    images: list[PublicationImage]
-    quotes: list[PublicationQuote]
+    images: list[Image]
+    quotes: list[Quote]
     notes: list[str]
 
 
 @dataclass(frozen=True, slots=True)
 class AddedCounts:
     """
-    Сколько перенесено в позицию и сколько картинок не принято
+    Сколько перенесено и сколько не принято
     """
 
     images: int
@@ -148,7 +148,9 @@ class MaterialSync[Session]:
         self._publications = publications
         self._images = images
 
-    async def missing(self, publication_id: UUID) -> MissingMaterials:
+    async def missing(
+        self, publication_id: UUID
+    ) -> MissingMaterials[PublicationImage, PublicationQuote]:
         """
         Найти материалы публикации, которых нет у позиции
         """

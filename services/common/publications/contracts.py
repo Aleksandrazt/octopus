@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 __all__ = [
     "ExistingPublications",
     "IllustrationRejectedError",
+    "PlanPointRejectedError",
     "PublicationImage",
     "PublicationMaterials",
     "PublicationNotFoundError",
@@ -36,6 +37,12 @@ class IllustrationRejectedError(Exception):
 class QuoteRejectedError(Exception):
     """
     Publications не принял цитату: например, она длиннее его лимита
+    """
+
+
+class PlanPointRejectedError(Exception):
+    """
+    Publications не принял пункт плана: например, план уже полон
     """
 
 

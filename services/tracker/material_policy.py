@@ -1,12 +1,12 @@
 """
-Каких материалов публикации ещё нет у позиции трекера
+Каких материалов публикации нет у позиции трекера и каких материалов позиции нет в публикации
 """
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 
 from services.common.publications.contracts import PublicationPoint, PublicationQuote
-from services.tracker.contracts import ItemData, PassData
+from services.tracker.contracts import ItemData, PassData, QuoteData
 from services.tracker.diary_sync import finished_item
 from services.tracker.post_draft import POINT_LENGTH, clipped, draft_plan
 
@@ -69,6 +69,25 @@ def missing_notes(
     ]
     known = [*draft_plan(described), *lines]
     return [one_line(point.text) for point in unseen(plan, lambda point: point.text, known)]
+
+
+def unpublished_quotes(
+    quotes: Sequence[QuoteData], published: Sequence[PublicationQuote]
+) -> list[QuoteData]:
+    """
+    Цитаты позиции, текста которых нет в публикации
+    """
+    return unseen(quotes, lambda quote: quote.text, (quote.text for quote in published))
+
+
+def unpublished_notes(record: ItemData | PassData, plan: Sequence[PublicationPoint]) -> list[str]:
+    """
+    Строки мыслей о позиции, которых нет в плане публикации
+
+    record — раз, о котором публикация. Строка обрезается так же, как при создании заготовки.
+    """
+    lines = [clipped(line.strip(), POINT_LENGTH) for line in (record.comment or "").splitlines()]
+    return unseen(lines, lambda line: line, (point.text for point in plan))
 
 
 def with_notes(comment: str | None, notes: Sequence[str]) -> str:

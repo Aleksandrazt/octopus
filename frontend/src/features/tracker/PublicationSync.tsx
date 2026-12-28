@@ -6,25 +6,28 @@ import type { SlotContracts } from "@/app/slotRegistry";
 import { Button, Dialog, InlineNotice, LoadingNote } from "@/components/ui";
 import { ignoreHandled } from "@/lib/promises";
 
-import type { ChosenMaterials, PublicationMaterials } from "./api";
+import type { ChosenMaterials, SyncMaterials } from "./api";
 import {
-  useAddPublicationMaterials,
-  usePublicationMaterials,
+  materialsCount,
+  useAddSyncMaterials,
   usePublicationsConnected,
+  useSyncMaterials,
+  type SyncChoice,
 } from "./hooks";
 
 /** Начало ключа источника у публикаций из трекера: item_source в publication_sync.py */
 const TRACKER_SOURCE = "tracker:";
-const TITLE = "Добавить новое в трекер";
+const TITLE = "Синхронизировать с трекером";
 
 /**
- * Кнопка у публикации, созданной из позиции: выбранные картинки, цитаты и пункты плана,
- * добавленные за время работы над постом, дополняют карточку трекера
+ * Кнопка у публикации, созданной из позиции: картинки, цитаты и заметки, которых нет
+ * в карточке трекера или в самой публикации, переносятся по выбору в обе стороны
  */
 export function PublicationSyncButton({
   publicationId,
   sourceKey,
   flush,
+  refresh,
 }: SlotContracts["publicationSourceActions"]) {
   const connected = usePublicationsConnected();
   const [open, setOpen] = useState(false);
@@ -42,80 +45,151 @@ export function PublicationSyncButton({
         <RefreshCw className="size-3.5" />
         {TITLE}
       </Button>
-      {open ? <SyncDialog publicationId={publicationId} onClose={() => setOpen(false)} /> : null}
+      {open ? (
+        <SyncDialog
+          publicationId={publicationId}
+          refresh={refresh}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
     </>
   );
 }
 
-/** Куда попадёт отмеченное; у прошлого раза свои заметки, а кадры и цитаты у позиции общие */
-function describeTarget({ itemTitle, pastPass, notes }: PublicationMaterials) {
+/** Что будет с отмеченным; у прошлого раза свои заметки, а кадры и цитаты у позиции общие */
+function describeSync({ itemTitle, pastPass, notes }: SyncMaterials) {
   const pass =
     pastPass !== null && notes.length
       ? ` Пост о прошлом разе, поэтому заметки попадут в «Раз ${pastPass}».`
       : "";
-  return `Отмеченное дополнит «${itemTitle}».${pass} То, что там уже есть, не изменится`;
+  return `Отмеченное дополнит «${itemTitle}» и публикацию.${pass} То, что там уже есть, не изменится`;
 }
 
 interface SyncDialogProps {
   readonly publicationId: string;
+  /** Показать в редакторе то, что добавилось в публикацию */
+  readonly refresh: () => Promise<void>;
   readonly onClose: () => void;
 }
 
-function SyncDialog({ publicationId, onClose }: SyncDialogProps) {
-  const { data, isPending, isError, error } = usePublicationMaterials(publicationId);
+function SyncDialog({ publicationId, refresh, onClose }: SyncDialogProps) {
+  const { data, isPending, isError, error } = useSyncMaterials(publicationId);
   return (
     <Dialog
       open
       onOpenChange={(next) => !next && onClose()}
       title={TITLE}
-      description={data ? describeTarget(data) : undefined}
+      description={data ? describeSync(data.tracker) : undefined}
     >
       {isPending ? <LoadingNote /> : null}
       {isError ? (
         <InlineNotice>Не удалось сравнить с трекером: {error.message}</InlineNotice>
       ) : null}
       {data ? (
-        <MaterialsForm publicationId={publicationId} materials={data} onClose={onClose} />
+        <SyncForm
+          publicationId={publicationId}
+          refresh={refresh}
+          missing={data}
+          onClose={onClose}
+        />
       ) : null}
     </Dialog>
   );
 }
 
-interface MaterialsFormProps extends SyncDialogProps {
-  readonly materials: PublicationMaterials;
+interface SyncFormProps extends SyncDialogProps {
+  /** Чего нет в трекере и чего нет в публикации */
+  readonly missing: Readonly<Record<keyof SyncChoice, SyncMaterials>>;
 }
 
-function MaterialsForm({ publicationId, materials, onClose }: MaterialsFormProps) {
-  const add = useAddPublicationMaterials(publicationId);
-  const { images, quotes, notes } = materials;
-  // Храним снятые отметки: по умолчанию переносится всё новое
-  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
-  const picked = (keys: ReadonlyArray<string>) => keys.filter((key) => !skipped.has(key));
-  const chosen: ChosenMaterials = {
-    images: picked(images.map(({ id }) => id)),
-    quotes: picked(quotes.map(({ id }) => id)),
-    notes: picked(notes),
+/** Ключи записей: картинки и цитаты по UUID, заметки по тексту */
+function materialKeys({ images, quotes, notes }: SyncMaterials): ChosenMaterials {
+  return { images: images.map(({ id }) => id), quotes: quotes.map(({ id }) => id), notes };
+}
+
+function pickMaterials(materials: SyncMaterials, picked: ReadonlySet<string>): ChosenMaterials {
+  const { images, quotes, notes } = materialKeys(materials);
+  const chosen = (keys: ReadonlyArray<string>) => keys.filter((key) => picked.has(key));
+  return { images: chosen(images), quotes: chosen(quotes), notes: chosen(notes) };
+}
+
+function SyncForm({ publicationId, refresh, missing, onClose }: SyncFormProps) {
+  const add = useAddSyncMaterials(publicationId, refresh);
+  // В трекер по умолчанию идёт всё новое. В публикацию — только отмеченное руками: среди
+  // недостающего есть и то, что автор убрал из поста намеренно
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => {
+    const { images, quotes, notes } = materialKeys(missing.tracker);
+    return new Set([...images, ...quotes, ...notes]);
+  });
+  const choice: SyncChoice = {
+    tracker: pickMaterials(missing.tracker, picked),
+    publication: pickMaterials(missing.publication, picked),
   };
-  const count = chosen.images.length + chosen.quotes.length + chosen.notes.length;
+  const count = materialsCount(choice.tracker) + materialsCount(choice.publication);
   const toggle = (keys: ReadonlyArray<string>, checked: boolean) =>
-    setSkipped((current) => {
+    setPicked((current) => {
       const next = new Set(current);
-      keys.forEach((key) => (checked ? next.delete(key) : next.add(key)));
+      keys.forEach((key) => (checked ? next.add(key) : next.delete(key)));
       return next;
     });
 
-  if (!images.length && !quotes.length && !notes.length) {
-    return <p className="text-sm text-muted">Всё из публикации уже есть в карточке трекера.</p>;
+  if (
+    !materialsCount(materialKeys(missing.tracker)) &&
+    !materialsCount(materialKeys(missing.publication))
+  ) {
+    return <p className="text-sm text-muted">В публикации и карточке трекера всё одинаково.</p>;
   }
-  const group = { skipped, onToggle: toggle };
+  const side = { picked, onToggle: toggle };
   return (
     <form
-      className="flex flex-col gap-5"
+      className="flex flex-col gap-6"
       onSubmit={(event) => {
         event.preventDefault();
-        add.mutate(chosen, { onSuccess: onClose });
+        add.mutate(choice, { onSuccess: onClose });
       }}
     >
+      <SyncSide
+        {...side}
+        title="В трекер"
+        notesTitle="Заметки из плана"
+        materials={missing.tracker}
+      />
+      <SyncSide
+        {...side}
+        title="В публикацию"
+        hint="Есть в карточке, но не в посте. Отметь, что добавить"
+        notesTitle="Заметки из карточки"
+        materials={missing.publication}
+      />
+      <div className="flex justify-end gap-2">
+        <Button onClick={onClose}>Отмена</Button>
+        <Button type="submit" variant="primary" disabled={!count || add.isPending}>
+          {add.isPending ? "Добавляю…" : `Добавить (${count})`}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+interface SyncSideProps extends Pick<MaterialGroupProps, "picked" | "onToggle"> {
+  readonly title: string;
+  readonly hint?: string;
+  readonly notesTitle: string;
+  readonly materials: SyncMaterials;
+}
+
+/** Новое для одной стороны; когда переносить нечего, её нет */
+function SyncSide({ title, hint, notesTitle, materials, ...group }: SyncSideProps) {
+  const { images, quotes, notes } = materials;
+  if (!materialsCount(materialKeys(materials))) {
+    return null;
+  }
+  return (
+    <section aria-label={title} className="flex flex-col gap-4">
+      <div>
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {hint ? <p className="text-xs text-faint">{hint}</p> : null}
+      </div>
       <MaterialGroup
         {...group}
         title="Картинки"
@@ -149,36 +223,30 @@ function MaterialsForm({ publicationId, materials, onClose }: MaterialsFormProps
       />
       <MaterialGroup
         {...group}
-        title="Заметки из плана"
+        title={notesTitle}
         rows={notes.map((note) => ({
           key: note,
           content: <span className="min-w-0 break-words">{note}</span>,
         }))}
       />
-      <div className="flex justify-end gap-2">
-        <Button onClick={onClose}>Отмена</Button>
-        <Button type="submit" variant="primary" disabled={!count || add.isPending}>
-          {add.isPending ? "Добавляю…" : `Добавить (${count})`}
-        </Button>
-      </div>
-    </form>
+    </section>
   );
 }
 
 interface MaterialGroupProps {
   readonly title: string;
   readonly rows: ReadonlyArray<{ readonly key: string; readonly content: ReactNode }>;
-  readonly skipped: ReadonlySet<string>;
+  readonly picked: ReadonlySet<string>;
   readonly onToggle: (keys: ReadonlyArray<string>, checked: boolean) => void;
 }
 
 /** Новое одного вида: отметка у каждой записи и общая у заголовка; без записей группы нет */
-function MaterialGroup({ title, rows, skipped, onToggle }: MaterialGroupProps) {
+function MaterialGroup({ title, rows, picked, onToggle }: MaterialGroupProps) {
   if (!rows.length) {
     return null;
   }
   const keys = rows.map(({ key }) => key);
-  const left = keys.filter((key) => !skipped.has(key)).length;
+  const left = keys.filter((key) => picked.has(key)).length;
   const all = left === keys.length;
   return (
     <section aria-label={title} className="flex flex-col gap-1">
@@ -201,7 +269,7 @@ function MaterialGroup({ title, rows, skipped, onToggle }: MaterialGroupProps) {
               <input
                 type="checkbox"
                 className="shrink-0"
-                checked={!skipped.has(key)}
+                checked={picked.has(key)}
                 onChange={(event) => onToggle([key], event.target.checked)}
               />
               {content}

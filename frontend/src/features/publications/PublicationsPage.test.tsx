@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { mockItem, mockPass, resetTracker, trackerItems } from "@/mocks/tracker";
+import { mockImage, mockItem, mockPass, resetTracker, trackerItems } from "@/mocks/tracker";
 import { delay, http, HttpResponse } from "msw";
 
 import { apiUrl } from "@/mocks/url";
@@ -883,7 +883,7 @@ describe("публикации: источники и теги", () => {
   });
 });
 
-describe("публикации: новое в источник", () => {
+describe("публикации: синхронизация с источником", () => {
   const movie = mockItem({ kind: "movie", title: "Солярис", comment: "Океан" });
   const quote = {
     id_: crypto.randomUUID(),
@@ -903,7 +903,7 @@ describe("публикации: новое в источник", () => {
     illustrations: [mockIllustration("Кадр со станции", 0)],
     quotes: [quote],
   });
-  const syncName = "Добавить новое в трекер";
+  const syncName = "Синхронизировать с трекером";
 
   function openPost(publication = post, items = [movie]) {
     resetPublications([publication]);
@@ -991,9 +991,14 @@ describe("публикации: новое в источник", () => {
   });
 
   it("говорит, что нового нет, и показывает сбой", async () => {
-    const { user } = openPost({ ...post, plan: [], illustrations: [], quotes: [] });
+    const { user } = openPost({
+      ...post,
+      plan: [{ text: "Океан", done: false }],
+      illustrations: [],
+      quotes: [],
+    });
     await user.click(await screen.findByRole("button", { name: syncName }));
-    expect(await screen.findByText(/Всё из публикации уже есть/)).toBeVisible();
+    expect(await screen.findByText(/всё одинаково/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Закрыть" }));
 
     server.use(
@@ -1023,6 +1028,32 @@ describe("публикации: новое в источник", () => {
     expect(screen.queryByText(/Добавлено в трекер: картинок 0/)).toBeNull();
     // Закрытие окна не ждёт повторного сравнения
     expect(compared).toBe(1);
+  });
+
+  it("возвращает в пост пропавшую картинку и заметку, не теряя их при правке плана", async () => {
+    const { user } = openPost({ ...post, illustrations: [], quotes: [] }, [
+      { ...movie, comment: "Океан\nПро Хари", images: [mockImage("Орест и эринии")] },
+    ]);
+    await user.click(await screen.findByRole("button", { name: syncName }));
+    const side = await screen.findByRole("region", { name: "В публикацию" });
+    // Убранное из поста само обратно не возвращается: его отмечают руками
+    const picture = within(side).getByRole("checkbox", { name: "Орест и эринии" });
+    expect(picture).not.toBeChecked();
+    await user.click(picture);
+    await user.click(within(side).getByRole("checkbox", { name: "Про Хари" }));
+    await user.click(screen.getByRole("button", { name: "Добавить (4)" }));
+
+    expect(await screen.findByText(/Добавлено в публикацию: картинок 1/)).toBeVisible();
+    expect(await screen.findByRole("link", { name: "Картинки (1)" })).toBeVisible();
+    const added = await screen.findByDisplayValue("Про Хари");
+    fireEvent.change(added, { target: { value: "Про Хари и Криса" } });
+    const savedPlan = () => publicationItems()[0]?.plan.map(({ text }) => text);
+    await waitFor(
+      () =>
+        expect(savedPlan()).toEqual(["Океан", "Сцена с дорогой", "Вступление", "Про Хари и Криса"]),
+      { timeout: 3000 },
+    );
+    expect(savedItem()?.comment).toBe("Океан\nПро Хари\nСцена с дорогой\nВступление");
   });
 
   it("не предлагает перенос публикации не из трекера", async () => {

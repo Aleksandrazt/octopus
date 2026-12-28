@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from services.common.files import StoredContent
 from services.common.publications.contracts import (
     IllustrationRejectedError,
+    PlanPointRejectedError,
     PublicationMaterials,
     PublicationNotFoundError,
     PublicationsUnavailableError,
@@ -42,11 +43,14 @@ ILLUSTRATION_REJECTIONS: Final = frozenset(
     }
 )
 
+# Ответы на пункт плана, которые не означают недоступность сервиса: план полон, пункт не принят
+PLAN_POINT_REJECTIONS: Final = frozenset({HTTPStatus.CONFLICT, HTTPStatus.UNPROCESSABLE_ENTITY})
+
 
 class HttpPublications(ServiceClient):
     """
-    Создаёт заготовки публикаций, переносит в них картинки и цитаты, читает их материалы
-    и сверяет, какие есть
+    Создаёт заготовки публикаций, переносит в них картинки, цитаты и пункты плана, читает
+    их материалы и сверяет, какие есть
     """
 
     service_name = "Publications"
@@ -107,6 +111,19 @@ class HttpPublications(ServiceClient):
         )
         if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
             raise QuoteRejectedError(publication_id)
+
+    async def add_plan_point(self, publication_id: UUID, text: str) -> None:
+        """
+        Дописать пункт в конец плана; отклонённый пункт — PlanPointRejectedError
+        """
+        response = await self._send(
+            "POST",
+            f"{PUBLICATIONS_PATH}/{publication_id}/plan",
+            json={"text": text},
+            expected=PLAN_POINT_REJECTIONS,
+        )
+        if response.status_code in PLAN_POINT_REJECTIONS:
+            raise PlanPointRejectedError(publication_id)
 
     async def existing(self, publication_ids: Sequence[UUID]) -> set[UUID]:
         """

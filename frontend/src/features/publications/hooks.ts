@@ -16,7 +16,9 @@ import {
 
 export const publicationKeys = {
   all: ["publications"] as const,
-  list: (filter: PublicationFilter) => [...publicationKeys.all, "list", filter] as const,
+  /** Списки публикаций всех вкладок */
+  lists: () => [...publicationKeys.all, "list"] as const,
+  list: (filter: PublicationFilter) => [...publicationKeys.lists(), filter] as const,
   detail: (id: string) => [...publicationKeys.all, "detail", id] as const,
   versions: (id: string) => [...publicationKeys.all, "versions", id] as const,
   features: () => [...publicationKeys.all, "features"] as const,
@@ -62,9 +64,6 @@ export function usePublicationsDiaryConnected(): boolean {
   return query.data?.diary ?? false;
 }
 
-/** Списки публикаций всех вкладок */
-const listsKey = () => [...publicationKeys.all, "list"] as const;
-
 export function useCreatePublication() {
   return useSectionMutation(
     (kind: PublicationKind) => publicationsApi.create({ title: null, text: "", kind }),
@@ -90,8 +89,8 @@ export function useUpdatePublication(id: string) {
   return useSectionMutation((changes: PublicationChanges) => publicationsApi.update(id, changes), {
     invalidate: (changes) =>
       changesDetail(changes)
-        ? several(publicationKeys.detail(id), listsKey(), publicationKeys.tags())
-        : listsKey(),
+        ? several(publicationKeys.detail(id), publicationKeys.lists(), publicationKeys.tags())
+        : publicationKeys.lists(),
   });
 }
 
@@ -123,7 +122,7 @@ export function useAddToDiary(id: string) {
 }
 
 /** Публикация со всем, что к ней прикреплено, и списки */
-const detailRefresh = (id: string) => several(publicationKeys.detail(id), listsKey());
+const detailRefresh = (id: string) => several(publicationKeys.detail(id), publicationKeys.lists());
 
 export function useAddIllustrations(publicationId: string) {
   return useSectionMutation(
@@ -183,7 +182,7 @@ export function useRemoveQuote(publicationId: string) {
 
 /** Текст, версии и списки: после возврата версии текст меняется на сервере */
 const textRefresh = (id: string) =>
-  several(publicationKeys.detail(id), publicationKeys.versions(id), listsKey());
+  several(publicationKeys.detail(id), publicationKeys.versions(id), publicationKeys.lists());
 
 export function useSaveVersion(id: string) {
   return useSectionMutation(() => publicationsApi.saveVersion(id), {

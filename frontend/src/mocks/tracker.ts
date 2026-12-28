@@ -3,7 +3,12 @@ import { http, HttpResponse } from "msw";
 import { CREATOR_LABELS } from "@/features/tracker/options";
 
 import { placed } from "./ordering";
-import { createDraftFromTracker, existingPublications, publicationItems } from "./publications";
+import {
+  createDraftFromTracker,
+  existingPublications,
+  extendFromTracker,
+  publicationItems,
+} from "./publications";
 import { apiUrl } from "./url";
 
 type Kind = "movie" | "series" | "anime" | "cartoon" | "game" | "book" | "playlist";
@@ -492,7 +497,7 @@ function quoteNotFound() {
   return HttpResponse.json({ detail: "Цитата не найдена" }, { status: 404 });
 }
 
-/** Новое в публикации; кадры поддельного трекера различаются подписями, а не содержимым */
+/** Новое в публикации и в позиции; кадры поддельного трекера различаются подписями, а не содержимым */
 function newMaterials(publicationId: string) {
   const publication = publicationItems().find(({ id_ }) => id_ === publicationId);
   const [, itemId, passNumber = 0] = publication?.source_key?.split(":") ?? [];
@@ -505,9 +510,21 @@ function newMaterials(publicationId: string) {
   // Публикация о прошлом разе сравнивается с его мыслями и дополняет их
   const past = item.passes[Number(passNumber)];
   const known = new Set(draftPlan({ ...item, comment: past ? past.comment : item.comment }));
+  const published = {
+    captions: new Set(publication.illustrations.map(({ caption }) => caption)),
+    quotes: new Set(publication.quotes.map(({ text }) => text)),
+    plan: new Set(publication.plan.map(({ text }) => text)),
+  };
   return {
     item,
     past,
+    unpublished: {
+      images: item.images.filter(({ caption }) => !published.captions.has(caption)),
+      quotes: item.quotes.filter(({ text }) => !published.quotes.has(text)),
+      notes: ((past ?? item).comment ?? "")
+        .split("\n")
+        .filter((line) => line && !published.plan.has(line)),
+    },
     fresh: {
       images: publication.illustrations.filter(({ caption }) => !captions.has(caption)),
       quotes: publication.quotes.filter(({ text }) => !quotes.has(text)),
@@ -538,16 +555,35 @@ export const trackerHandlers = [
     store.set(item.id_, { ...item, publication_id: publicationId });
     return HttpResponse.json({ id: publicationId }, { status: 201 });
   }),
-  http.get(url("/publications/:id/materials"), ({ params }) => {
+  ...(["materials", "item-materials"] as const).map((side) =>
+    http.get(url(`/publications/:id/${side}`), ({ params }) => {
+      const found = newMaterials(String(params.id));
+      return found
+        ? HttpResponse.json({
+            item_id: found.item.id_,
+            item_title: found.item.title,
+            past_pass: found.past ? found.item.passes.indexOf(found.past) + 1 : null,
+            ...(side === "materials" ? found.fresh : found.unpublished),
+          })
+        : notFound();
+    }),
+  ),
+  http.post(url("/publications/:id/item-materials"), async ({ params, request }) => {
     const found = newMaterials(String(params.id));
-    return found
-      ? HttpResponse.json({
-          item_id: found.item.id_,
-          item_title: found.item.title,
-          past_pass: found.past ? found.item.passes.indexOf(found.past) + 1 : null,
-          ...found.fresh,
-        })
-      : notFound();
+    if (!found) {
+      return notFound();
+    }
+    const chosen = (await request.json()) as Record<"images" | "quotes" | "notes", string[]>;
+    const images = found.unpublished.images.filter(({ id_ }) => chosen.images.includes(id_));
+    const quotes = found.unpublished.quotes.filter(({ id_ }) => chosen.quotes.includes(id_));
+    const notes = found.unpublished.notes.filter((note) => chosen.notes.includes(note));
+    extendFromTracker(String(params.id), { images, quotes, notes });
+    return HttpResponse.json({
+      images: images.length,
+      quotes: quotes.length,
+      notes: notes.length,
+      rejected: 0,
+    });
   }),
   http.post(url("/publications/:id/materials"), async ({ params, request }) => {
     const found = newMaterials(String(params.id));
