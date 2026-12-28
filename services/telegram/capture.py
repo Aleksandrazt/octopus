@@ -41,6 +41,7 @@ class Destination(StrEnum):
     BUG = "bg"
     ARTWORK = "ar"
     POST = "ps"
+    PRESCRIPTION = "rx"
 
 
 # Первое слово, по которому запись сразу уходит в раздел: «Фильм Дюна, посоветовала Маша»
@@ -77,6 +78,8 @@ FIRST_WORDS: Final[Mapping[str, Destination]] = {
     "картина": Destination.ARTWORK,
     "картину": Destination.ARTWORK,
     "музей": Destination.ARTWORK,
+    "назначение": Destination.PRESCRIPTION,
+    "предписание": Destination.PRESCRIPTION,
     "пост": Destination.POST,
     "публикация": Destination.POST,
 }

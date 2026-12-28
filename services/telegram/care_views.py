@@ -1,5 +1,5 @@
 """
-Здоровье и уход в боте: день ухода с отметками приёма, список рецептов и карточка рецепта
+Здоровье и уход в боте: день ухода с отметками приёма, рецепты и назначения врача
 """
 
 from collections.abc import Mapping, Sequence
@@ -8,7 +8,9 @@ from itertools import batched
 from typing import Any, Final
 
 from services.telegram.callbacks import Action, pack_day, pack_id
+from services.telegram.capture import TITLE_END, TITLE_LIMIT, Capture, Destination
 from services.telegram.contracts import Button, Place, Reply
+from services.telegram.section_views import ask_button
 from services.telegram.text import MESSAGE_LIMIT, bold, fit, html
 from services.telegram.views import DONE_MARK, OPEN_MARK, button, day_title
 
@@ -21,6 +23,16 @@ PLAN_BUTTON: Final = "📅 В план на сегодня"
 NO_DOSES: Final = "Приёмов по расписанию нет"
 NO_STEPS: Final = "шагов нет"
 NO_RECIPES: Final = "Рецептов пока нет: добавь их в приложении."
+PRESCRIPTIONS_BUTTON: Final = "🩺 Назначения"
+ADD_PRESCRIPTION_BUTTON: Final = "➕ 🩺 Назначение"
+# Столько назначений помещается кнопками в одно сообщение
+PRESCRIPTIONS_LIMIT: Final = 50
+PRESCRIPTIONS_CUT: Final = f"Показаны последние {PRESCRIPTIONS_LIMIT}, остальные — в приложении."
+PRESCRIPTION_FORMAT: Final = "«Ангина» или «Ангина, как лечиться»"
+NO_PRESCRIPTIONS: Final = "Назначений пока нет: пришли фото бумажки от врача."
+NO_INSTRUCTIONS: Final = "Текст не записан."
+# Дозировки нельзя обрезать молча: человек должен видеть, что показано не всё
+TEXT_CUT: Final = "\n\n⚠️ Текст показан не целиком, полностью он есть в приложении."
 
 
 def pack_time(value: time) -> str:
@@ -120,7 +132,12 @@ def care_day_reply(care: Mapping[str, Any], day: date) -> Reply:
             button("▶️", Action.CARE, pack_day(day + timedelta(days=1))),
         ]
     )
-    buttons.append([button(RECIPES_BUTTON, Action.RECIPES)])
+    buttons.append(
+        [
+            button(RECIPES_BUTTON, Action.RECIPES),
+            button(PRESCRIPTIONS_BUTTON, Action.PRESCRIPTIONS),
+        ]
+    )
     return Reply(fit("\n".join(lines), MESSAGE_LIMIT), buttons)
 
 
@@ -175,3 +192,68 @@ def recipe_reply(recipe: Mapping[str, Any], can_plan: bool) -> Reply:
     if can_plan:
         row.insert(0, button(PLAN_BUTTON, Action.RECIPE_PLAN, pack_id(recipe["id_"])))
     return Reply(fit("\n".join(lines), MESSAGE_LIMIT), [row])
+
+
+def short_day(value: str) -> str:
+    """
+    Дата «ДД.ММ.ГГГГ» из ISO-даты
+    """
+    return date.fromisoformat(value).strftime("%d.%m.%Y")
+
+
+def prescription_fields(text: str, issued_on: date) -> dict[str, Any]:
+    """
+    Поля нового назначения: повод — до первой запятой, тире или строки, остальное — как лечиться
+
+    Если повод не поместился в название, текст целиком остаётся в инструкции.
+    """
+    capture = Capture.parse(text)
+    cut = len(TITLE_END.split(capture.text, 1)[0].strip()) > TITLE_LIMIT
+    return {
+        "title": capture.title,
+        "issued_on": issued_on.isoformat(),
+        "instructions": capture.text if cut else capture.details,
+    }
+
+
+def prescriptions_reply(prescriptions: Sequence[Mapping[str, Any]], can_add: bool) -> Reply:
+    """
+    Назначения врача кнопками, свежие сверху
+    """
+    buttons = [
+        [
+            button(
+                f"{short_day(item['issued_on'])} · {item['title']}",
+                Action.PRESCRIPTION,
+                pack_id(item["id_"]),
+            )
+        ]
+        for item in prescriptions
+    ]
+    if can_add:
+        buttons.append([ask_button(ADD_PRESCRIPTION_BUTTON, Destination.PRESCRIPTION.value)])
+    lines = [bold(PRESCRIPTIONS_BUTTON), ""]
+    if len(prescriptions) >= PRESCRIPTIONS_LIMIT:
+        lines.append(PRESCRIPTIONS_CUT)
+    lines.append("Выбери назначение:" if prescriptions else NO_PRESCRIPTIONS)
+    return Reply("\n".join(lines), buttons)
+
+
+def prescription_reply(prescription: Mapping[str, Any]) -> Reply:
+    """
+    Карточка назначения: повод, дата, врач и как лечиться
+    """
+    facts = [f"📅 {short_day(prescription['issued_on'])}"]
+    if doctor := prescription.get("doctor"):
+        facts.append(f"👩‍⚕️ {html(doctor)}")
+    text = "\n".join(
+        [
+            bold(f"🩺 {prescription['title']}"),
+            " · ".join(facts),
+            "",
+            html(prescription.get("instructions") or NO_INSTRUCTIONS),
+        ]
+    )
+    if len(text) > MESSAGE_LIMIT:
+        text = fit(text, MESSAGE_LIMIT - len(TEXT_CUT)) + TEXT_CUT
+    return Reply(text, [[button(PRESCRIPTIONS_BUTTON, Action.PRESCRIPTIONS)]])

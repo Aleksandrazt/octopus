@@ -58,8 +58,8 @@ class SinkKind(StrEnum):
     DIARY = "diary"
     # Кадры позиции трекера
     FRAME = "frame"
-    # Изображения работы музея, созданной первым файлом
-    ARTWORK = "artwork"
+    # Фото записи раздела с фотографиями, созданной первым файлом
+    PHOTOS = "photos"
     # Картинки публикации
     ILLUSTRATION = "illustration"
     # Файлы без цели ждут, пока пользователь выберет, куда их положить
@@ -71,11 +71,12 @@ class SinkKind(StrEnum):
 @dataclass(frozen=True, slots=True)
 class AlbumSink:
     """
-    Цель альбома: вид и запись, к которой добавляются файлы
+    Цель альбома: вид, запись, к которой добавляются файлы, и код раздела с фотографиями
     """
 
     kind: SinkKind
     record_id: str = ""
+    section: str = ""
 
 
 class Albums:

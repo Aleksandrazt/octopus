@@ -1,11 +1,12 @@
 """
-Здоровье и уход в боте: день ухода с отметками приёмов и рецепты
+Здоровье и уход в боте: день ухода с отметками приёмов, рецепты и назначения врача
 """
 
 from collections.abc import Mapping, Sequence
 from typing import Final, override
 
 from services.telegram.callbacks import Action, Callback, unpack_day, unpack_id
+from services.telegram.capture import Destination
 from services.telegram.care_screens import RECIPE_GONE, CareScreens
 from services.telegram.contracts import Reply
 from services.telegram.plugins.base import (
@@ -26,7 +27,7 @@ UNMARKED: Final = "Отметка снята"
 @section_plugin
 class CarePlugin(SectionPlugin):
     """
-    Уход за кожей, лекарства и рецепты
+    Уход за кожей, лекарства, рецепты и назначения врача
     """
 
     key = SectionKey.CARE
@@ -39,16 +40,27 @@ class CarePlugin(SectionPlugin):
         super().__init__(context)
         sections = context.sections
         self._screens = CareScreens(
-            sections.care, sections.planner, context.today, context.zone.key
+            context.messenger,
+            sections.care,
+            sections.planner,
+            context.today,
+            context.zone.key,
+            Destination.PRESCRIPTION in context.destinations,
         )
 
     @override
     def commands(self) -> Sequence[CommandRoute]:
         """
-        День ухода и рецепты
+        День ухода, назначения врача и рецепты
         """
         return (
             CommandRoute("care", "Уход за кожей и лекарства на сегодня с отметками", 90, self._day),
+            CommandRoute(
+                "prescriptions",
+                "Назначения врача: как лечиться и фото бумажки",
+                95,
+                self._prescriptions,
+            ),
             CommandRoute(
                 "recipes", "Рецепты: продукты, шаги и «В план на сегодня»", 100, self._recipes
             ),
@@ -57,7 +69,7 @@ class CarePlugin(SectionPlugin):
     @override
     def buttons(self) -> Mapping[Action, ButtonRoute]:
         """
-        Дни ухода, отметка приёма и рецепты
+        Дни ухода, отметка приёма, рецепты и назначения врача
         """
         return {
             Action.CARE: ButtonRoute("день ухода", self._show_day),
@@ -65,6 +77,8 @@ class CarePlugin(SectionPlugin):
             Action.RECIPES: ButtonRoute("рецепты", self._show_recipes),
             Action.RECIPE: ButtonRoute("рецепт", self._show_recipe),
             Action.RECIPE_PLAN: ButtonRoute("рецепт в план дня", self._plan_recipe),
+            Action.PRESCRIPTIONS: ButtonRoute("назначения врача", self._show_prescriptions),
+            Action.PRESCRIPTION: ButtonRoute("назначение врача", self._show_prescription),
         }
 
     async def _day(self, request: Request, argument: str) -> Reply:
@@ -78,6 +92,28 @@ class CarePlugin(SectionPlugin):
         Рецепты кнопками
         """
         return await self._screens.recipes()
+
+    async def _prescriptions(self, request: Request, argument: str) -> Reply:
+        """
+        Назначения врача кнопками
+        """
+        return await self._screens.prescriptions()
+
+    async def _show_prescriptions(self, request: Request, callback: Callback) -> None:
+        """
+        Прислать назначения врача кнопками
+        """
+        reply = await self._screens.prescriptions()
+        await self._context.messenger.send(request.token, request.chat_id, reply)
+
+    async def _show_prescription(self, request: Request, callback: Callback) -> str | None:
+        """
+        Прислать назначение с фотографиями
+        """
+        prescription_id = unpack_id(callback.arg(0))
+        return await self._screens.open_prescription(
+            request.token, request.chat_id, prescription_id
+        )
 
     async def _show_day(self, request: Request, callback: Callback) -> None:
         """

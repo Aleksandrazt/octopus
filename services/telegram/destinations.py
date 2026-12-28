@@ -1,17 +1,20 @@
 """
 Разделы, куда бот кладёт быструю запись: трекер, заметки, покупки, дневник, план дня, планы,
-личный музей и заготовки постов
+личный музей, заготовки постов и назначения врача
 """
 
+from abc import abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Final
+from typing import Any, Final, override
 
 from services.common.post_html import html_to_text, text_to_html
 from services.telegram.callbacks import Action, pack_day, unpack_day
 from services.telegram.capture import Capture, Destination
+from services.telegram.care_views import PRESCRIPTION_FORMAT, prescription_fields
 from services.telegram.contracts import (
+    Care,
     DestinationHandler,
     Diary,
     Museum,
@@ -25,7 +28,7 @@ from services.telegram.contracts import (
     Tracker,
     Wishlist,
 )
-from services.telegram.museum_views import artwork_fields
+from services.telegram.museum_views import TITLE_PROMPT, artwork_fields
 from services.telegram.notes_views import hashtags, note_heading
 from services.telegram.sections import SectionKey, Sections, require
 from services.telegram.text import short
@@ -56,6 +59,70 @@ class BaseDestination:
         Место выбирать не нужно
         """
         return ()
+
+
+class PhotoDestination(BaseDestination):
+    """
+    Раздел, где запись — это текст с фотографиями; альбом ложится в одну запись
+
+    Наследник задаёт подписи, поля записи из текста и запросы к своему разделу.
+    """
+
+    # Кнопка для фото, присланного без цели: подпись и действие
+    photo_button: str
+    photo_action: Action
+    # Что прислать после «➕», просьба назвать запись и отказы
+    media_prompt: str
+    title_prompt: str
+    no_video: str
+    gone: str
+
+    @abstractmethod
+    def fields(self, text: str) -> dict[str, Any]:
+        """
+        Поля новой записи из текста; название лежит в title
+        """
+
+    @abstractmethod
+    async def create(self, fields: Mapping[str, Any]) -> str:
+        """
+        Создать запись и вернуть её id
+        """
+
+    @abstractmethod
+    async def add_photo(self, record_id: str, content: bytes, content_type: str) -> bool:
+        """
+        Добавить фото в конец записи; False, если записи нет
+        """
+
+    @abstractmethod
+    async def remove(self, record_id: str) -> bool:
+        """
+        Удалить запись вместе с фото
+        """
+
+    async def save(self, text: str, place_id: str | None = None) -> Saved:
+        """
+        Создать запись без фото
+        """
+        return await self.save_photos(text, ())
+
+    async def save_photos(self, text: str, photos: Sequence[tuple[bytes, str]]) -> Saved:
+        """
+        Создать запись из текста с фото по порядку
+
+        Если фото не легло, запись удаляется: повторная отправка создаст её заново
+        и не оставит пустой копии.
+        """
+        fields = self.fields(text)
+        record_id = await self.create(fields)
+        try:
+            for content, content_type in photos:
+                await self.add_photo(record_id, content, content_type)
+        except SectionUnavailableError:
+            await self.remove(record_id)
+            raise
+        return Saved(record_id, fields["title"])
 
 
 class TrackerDestination(BaseDestination):
@@ -308,7 +375,7 @@ class RoadmapDestination:
         return await self._roadmap.delete(record_id)
 
 
-class MuseumDestination(BaseDestination):
+class MuseumDestination(PhotoDestination):
     """
     Работа в личном музее: «Название, автор, где увидела, заметка»
     """
@@ -316,6 +383,14 @@ class MuseumDestination(BaseDestination):
     label = "🖼 Музей"
     target = "в личный музей"
     open_action = Action.ARTWORK
+    photo_button = "🖼 В музей"
+    photo_action = Action.PHOTO_MUSEUM
+    media_prompt = (
+        "фото или альбом с подписью «Название, автор, где увидела, заметка» или только текст"
+    )
+    title_prompt = TITLE_PROMPT
+    no_video = "В музей кладутся только фото: пришли фото работы или нажми «✖️ Отмена»"
+    gone = "Работы больше нет в музее: пришли фото ещё раз"
 
     def __init__(self, museum: Museum) -> None:
         """
@@ -323,11 +398,26 @@ class MuseumDestination(BaseDestination):
         """
         self._museum = museum
 
-    async def save(self, text: str, place_id: str | None = None) -> Saved:
+    @override
+    def fields(self, text: str) -> dict[str, Any]:
         """
-        Добавить работу без изображения
+        Название, автор, место, заметка и теги
         """
-        return await create_artwork(self._museum, text, ())
+        return artwork_fields(text)
+
+    @override
+    async def create(self, fields: Mapping[str, Any]) -> str:
+        """
+        Добавить работу
+        """
+        return await self._museum.create(fields)
+
+    @override
+    async def add_photo(self, record_id: str, content: bytes, content_type: str) -> bool:
+        """
+        Добавить изображение; первое становится обложкой
+        """
+        return await self._museum.add_image(record_id, content, content_type)
 
     async def text_of(self, record_id: str, context: Sequence[str] = ()) -> str | None:
         """
@@ -338,11 +428,72 @@ class MuseumDestination(BaseDestination):
             return None
         return ", ".join(str(work[key]) for key in ("title", "author", "seen_at") if work.get(key))
 
+    @override
     async def remove(self, record_id: str) -> bool:
         """
         Удалить работу вместе с изображениями
         """
         return await self._museum.delete(record_id)
+
+
+class PrescriptionDestination(PhotoDestination):
+    """
+    Назначение врача за сегодня: «Ангина, как лечиться» и фото бумажки
+    """
+
+    label = "🩺 Назначение"
+    target = "в назначения врача"
+    open_action = Action.PRESCRIPTION
+    photo_button = "🩺 В назначения врача"
+    photo_action = Action.PHOTO_PRESCRIPTION
+    media_prompt = f"фото или альбом с подписью {PRESCRIPTION_FORMAT} или только текст"
+    title_prompt = f"Что лечим? Напиши {PRESCRIPTION_FORMAT}."
+    no_video = "В назначения кладутся только фото: пришли фото бумажки или нажми «✖️ Отмена»"
+    gone = "Назначения больше нет: пришли фото ещё раз"
+
+    def __init__(self, care: Care, today: Callable[[], date]) -> None:
+        """
+        Запомнить раздел и источник сегодняшней даты
+        """
+        self._care = care
+        self._today = today
+
+    @override
+    def fields(self, text: str) -> dict[str, Any]:
+        """
+        Повод, сегодняшняя дата приёма и как лечиться
+        """
+        return prescription_fields(text, self._today())
+
+    @override
+    async def create(self, fields: Mapping[str, Any]) -> str:
+        """
+        Добавить назначение
+        """
+        return await self._care.add_prescription(fields)
+
+    @override
+    async def add_photo(self, record_id: str, content: bytes, content_type: str) -> bool:
+        """
+        Добавить фото бумажки
+        """
+        return await self._care.add_prescription_image(record_id, content, content_type)
+
+    async def text_of(self, record_id: str, context: Sequence[str] = ()) -> str | None:
+        """
+        Повод и как лечиться
+        """
+        prescription = await self._care.prescription(record_id)
+        if prescription is None:
+            return None
+        return joined(prescription["title"], prescription.get("instructions"))
+
+    @override
+    async def remove(self, record_id: str) -> bool:
+        """
+        Удалить назначение вместе с фото
+        """
+        return await self._care.delete_prescription(record_id)
 
 
 class PublicationDestination(BaseDestination):
@@ -381,24 +532,6 @@ class PublicationDestination(BaseDestination):
         Удалить заготовку
         """
         return await self._publications.delete(record_id)
-
-
-async def create_artwork(museum: Museum, text: str, images: Sequence[tuple[bytes, str]]) -> Saved:
-    """
-    Работа из текста с изображениями по порядку: первое станет обложкой
-
-    Если изображение не легло, работа удаляется: повторная отправка создаст её заново
-    и не оставит пустой копии.
-    """
-    fields = artwork_fields(text)
-    work_id = await museum.create(fields)
-    try:
-        for content, content_type in images:
-            await museum.add_image(work_id, content, content_type)
-    except SectionUnavailableError:
-        await museum.delete(work_id)
-        raise
-    return Saved(work_id, fields["title"])
 
 
 def joined(title: object, details: object) -> str:
@@ -524,6 +657,15 @@ def museum_destinations(scope: DestinationScope) -> Mapping[Destination, Destina
     """
     museum = require(scope.sections.museum, SectionKey.MUSEUM)
     return {Destination.ARTWORK: MuseumDestination(museum)}
+
+
+@destination_factory(SectionKey.CARE)
+def care_destinations(scope: DestinationScope) -> Mapping[Destination, DestinationHandler]:
+    """
+    Назначение врача
+    """
+    care = require(scope.sections.care, SectionKey.CARE)
+    return {Destination.PRESCRIPTION: PrescriptionDestination(care, scope.today)}
 
 
 @destination_factory(SectionKey.PUBLICATIONS)

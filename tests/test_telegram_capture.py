@@ -251,7 +251,7 @@ class FakeMuseum:
 @dataclass
 class FakeCare:
     """
-    Здоровье и уход в памяти: один день ухода, приёмы по времени и рецепты
+    Здоровье и уход в памяти: один день ухода, приёмы по времени, рецепты и назначения
     """
 
     skin: list = field(
@@ -265,6 +265,8 @@ class FakeCare:
     )
     doses: list = field(default_factory=list)
     cookbook: dict = field(default_factory=dict)
+    orders: dict = field(default_factory=dict)
+    failing_upload: bool = False
     days: list = field(default_factory=list)
 
     async def day(self, day):
@@ -283,6 +285,37 @@ class FakeCare:
 
     async def recipe(self, recipe_id):
         return self.cookbook.get(recipe_id)
+
+    async def prescriptions(self, limit):
+        ordered = sorted(self.orders.values(), key=lambda o: o["issued_on"], reverse=True)
+        return ordered[:limit]
+
+    async def prescription(self, prescription_id):
+        return self.orders.get(prescription_id)
+
+    async def add_prescription(self, fields):
+        prescription_id = str(uuid4())
+        self.orders[prescription_id] = {"id_": prescription_id, "images": [], **fields}
+        return prescription_id
+
+    async def add_prescription_image(self, prescription_id, content, content_type):
+        if self.failing_upload:
+            raise SectionUnavailableError("Здоровье и уход недоступен")
+        if prescription_id not in self.orders:
+            return False
+        image = {"id_": str(uuid4()), "content": content}
+        self.orders[prescription_id]["images"].append(image)
+        return True
+
+    async def prescription_image(self, image_id):
+        for order in self.orders.values():
+            for image in order["images"]:
+                if image["id_"] == image_id:
+                    return image["content"], "image/jpeg"
+        raise SectionUnavailableError("Нет фото")
+
+    async def delete_prescription(self, prescription_id):
+        return self.orders.pop(prescription_id, None) is not None
 
 
 @dataclass
@@ -429,6 +462,7 @@ async def test_plain_text_waits_in_inbox_and_buttons_move_it_to_sections():
         "🧭 План развития",
         "🐞 Баг",
         "🖼 Музей",
+        "🩺 Назначение",
         "✍️ Пост",
         "📝 Оставить заметкой",
     ]

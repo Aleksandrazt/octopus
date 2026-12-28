@@ -1,6 +1,6 @@
 """
 Проверки раздела «Здоровье и уход» в боте: день ухода, отметка приёма, рецепты, рецепт
-в план дня и клиент сервиса Care
+в план дня, назначения врача и клиент сервиса Care
 """
 
 import json
@@ -12,9 +12,18 @@ import pytest
 
 from services.telegram.callbacks import Action, Callback, pack_day
 from services.telegram.care_client import HttpCare
-from services.telegram.care_views import pack_time, unpack_time
+from services.telegram.care_screens import PHOTO_LIMIT
+from services.telegram.care_views import (
+    TEXT_CUT,
+    pack_time,
+    prescription_fields,
+    prescription_reply,
+    unpack_time,
+)
+from services.telegram.text import MESSAGE_LIMIT
 from tests.test_telegram import SETTINGS, TODAY, button_with, message, press, section_client
 from tests.test_telegram_capture import World, labels
+from tests.test_telegram_museum import photo, video
 
 pytestmark = pytest.mark.anyio
 
@@ -69,6 +78,7 @@ async def test_care_screen_shows_skin_steps_and_doses():
         "🔄",
         "▶️",
         "🍳 Рецепты",
+        "🩺 Назначения",
     ]
 
 
@@ -173,3 +183,169 @@ async def test_care_client_requests():
     assert (method, path) == ("PUT", f"/care/medicines/{OMEGA}/intakes")
     assert json.loads(body) == {"day": "2026-12-18", "time": "09:00:00", "taken": True}
     assert "sort_by=title" in seen[3][2]
+
+
+def test_prescription_text_becomes_reason_and_instructions():
+    """
+    Повод — до первой запятой или строки, остальное — как лечиться; длинный текст не теряется
+    """
+    fields = prescription_fields("Ангина\nАмоксициллин, 7 дней", TODAY)
+    assert fields == {
+        "title": "Ангина",
+        "issued_on": TODAY.isoformat(),
+        "instructions": "Амоксициллин, 7 дней",
+    }
+    assert prescription_fields("Ангина", TODAY)["instructions"] is None
+    for text in ("слово " * 60, "слово " * 60 + ", дважды в день"):
+        long = prescription_fields(text, TODAY)
+        assert len(long["title"]) <= 200
+        assert long["instructions"] == text.strip()
+
+
+def test_long_prescription_says_it_is_cut():
+    """
+    Назначение длиннее сообщения Telegram не обрезается молча
+    """
+    card = {"id_": OMEGA, "title": "Ангина", "issued_on": "2026-12-20"}
+    whole = prescription_reply(card | {"instructions": "По 2 дозы <утром>", "doctor": "ЛОР"})
+    assert whole.text == ("<b>🩺 Ангина</b>\n📅 20.12.2026 · 👩‍⚕️ ЛОР\n\nПо 2 дозы &lt;утром&gt;")
+    cut = prescription_reply(card | {"instructions": "По 2 дозы утром\n" * 400})
+    assert len(cut.text) <= MESSAGE_LIMIT and cut.text.endswith(TEXT_CUT)
+
+
+async def test_prescriptions_list_and_card_with_photos():
+    """
+    «🩺 Назначения» показывает свежие сверху, карточка присылает текст и все фото
+    """
+    world = World()
+    service, messenger = world.bot()
+    await service.handle(SETTINGS, message("/prescriptions"))
+    empty = messenger.sent[-1][1]
+    assert "Назначений пока нет" in empty.text and labels(empty) == ["➕ 🩺 Назначение"]
+
+    await world.care.add_prescription({"title": "Гастрит", "issued_on": "2025-02-01"})
+    fresh = await world.care.add_prescription(
+        {"title": "Ангина", "issued_on": "2026-11-20", "instructions": "Полоскать"}
+    )
+    for content in (b"front", b"back", b"x" * (PHOTO_LIMIT + 1)):
+        await world.care.add_prescription_image(fresh, content, "image/jpeg")
+    await service.handle(SETTINGS, message("/care"))
+    await service.handle(SETTINGS, press(button_with(messenger.sent[-1][1], "🩺").data))
+    listing = messenger.sent[-1][1]
+    assert labels(listing) == ["20.11.2026 · Ангина", "01.02.2025 · Гастрит", "➕ 🩺 Назначение"]
+
+    await service.handle(SETTINGS, press(button_with(listing, "20.11").data))
+    assert "Полоскать" in messenger.sent[-1][1].text
+    assert [shown.content for shown in messenger.photos[-1][1]] == [b"front", b"back"]
+    # Фото тяжелее предела Telegram приходит файлом
+    assert len(messenger.files) == 1
+
+    gone = Callback(Action.PRESCRIPTION, ("AAAAAAAAAAAAAAAAAAAAAA",)).pack()
+    await service.handle(SETTINGS, press(gone))
+    assert messenger.answers[-1] == "Этого назначения больше нет"
+
+
+async def test_album_with_caption_becomes_one_prescription():
+    """
+    «➕ Назначение» и альбом с подписью создают одно назначение за сегодня; «Не туда» его убирает
+    """
+    world = World()
+    service, messenger = world.bot()
+    await service.handle(SETTINGS, message("/prescriptions"))
+    await service.handle(SETTINGS, press(button_with(messenger.sent[-1][1], "➕").data))
+    assert "фото или альбом с подписью" in messenger.sent[-1][1].text
+    await service.handle(SETTINGS, photo("a-1", "Ангина, полоскать горло", group="album"))
+    await service.handle(SETTINGS, photo("a-2", group="album"))
+    await service.handle(SETTINGS, video("a-3", group="album"))
+    (order,) = world.care.orders.values()
+    assert (order["title"], order["instructions"]) == ("Ангина", "полоскать горло")
+    assert order["issued_on"] == TODAY.isoformat()
+    assert [image["content"] for image in order["images"]] == [b"photo:a-1", b"photo:a-2"]
+    assert world.museum.works == {}
+    saved = messenger.sent[-1][1]
+    assert "Добавлено в назначения врача" in saved.text
+
+    await service.handle(SETTINGS, press(button_with(saved, "Открыть").data))
+    assert messenger.sent[-1][1].text.startswith("<b>🩺 Ангина</b>")
+    await service.handle(SETTINGS, press(button_with(saved, "↩️").data))
+    assert world.care.orders == {}
+    assert "Ангина, полоскать горло" in messenger.edited[-1][1].text
+
+
+async def test_bare_photos_ask_what_is_treated():
+    """
+    Фото без кнопки и подписи: выбор «В назначения врача», затем вопрос, что лечим
+    """
+    world = World()
+    service, messenger = world.bot()
+    await service.handle(SETTINGS, photo("b-1", group="g"))
+    await service.handle(SETTINGS, photo("b-2", group="g"))
+    where = messenger.sent[-1][1]
+    await service.handle(SETTINGS, press(button_with(where, "🩺").data))
+    assert messenger.edited[-1][1].text.startswith("✍️ Что лечим?")
+    await service.handle(SETTINGS, photo("b-3", group="g"))
+    await service.handle(SETTINGS, message("Бронхит"))
+    (order,) = world.care.orders.values()
+    assert order["title"] == "Бронхит"
+    contents = [image["content"] for image in order["images"]]
+    assert contents == [b"photo:b-1", b"photo:b-2", b"photo:b-3"]
+
+
+async def test_text_prescription_video_refusal_and_failed_upload():
+    """
+    «Назначение …» создаёт запись без фото, видео не принимается, сбой загрузки не
+    оставляет пустого назначения
+    """
+    world = World()
+    service, messenger = world.bot()
+    await service.handle(SETTINGS, message("Назначение Гастрит, диета"))
+    (order,) = world.care.orders.values()
+    assert (order["title"], order["instructions"]) == ("Гастрит", "диета")
+
+    await service.handle(SETTINGS, message("/prescriptions"))
+    add = button_with(messenger.sent[-1][1], "➕").data
+    await service.handle(SETTINGS, press(add))
+    await service.handle(SETTINGS, video("v-1"))
+    assert messenger.sent[-1][1].text.startswith("В назначения кладутся только фото")
+
+    world.care.failing_upload = True
+    await service.handle(SETTINGS, press(add))
+    await service.handle(SETTINGS, photo("c-1", "Ангина"))
+    assert messenger.sent[-1][1].text == "⚠️ Здоровье и уход недоступен"
+    assert list(world.care.orders.values()) == [order]
+
+
+async def test_prescription_client_requests():
+    """
+    Клиент Care: назначения свежие сверху, создание, фото и удаление
+    """
+    seen = []
+    record = {"id_": OMEGA, "title": "Ангина", "issued_on": "2026-11-20", "images": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        path = request.url.path
+        if path.endswith("/content"):
+            return httpx.Response(200, content=b"scan", headers={"content-type": "image/png"})
+        if path.endswith("/images"):
+            return httpx.Response(404 if SYRNIKI in path else 201, json={"id": SYRNIKI})
+        if path.endswith("/bulk-delete"):
+            return httpx.Response(200, json={"deleted": 1})
+        if request.method == "POST":
+            return httpx.Response(201, json={"id": OMEGA})
+        if path == "/care/prescriptions":
+            return httpx.Response(200, json={"items": [record], "next_cursor": None})
+        return httpx.Response(200, json=record)
+
+    care, http = section_client(handler, HttpCare)
+    async with http:
+        assert [item["title"] for item in await care.prescriptions(50)] == ["Ангина"]
+        assert (await care.prescription(OMEGA))["issued_on"] == "2026-11-20"
+        assert await care.add_prescription({"title": "Ангина"}) == OMEGA
+        assert await care.add_prescription_image(OMEGA, b"scan", "image/png") is True
+        assert await care.add_prescription_image(SYRNIKI, b"scan", "image/png") is False
+        assert await care.prescription_image(SYRNIKI) == (b"scan", "image/png")
+        assert await care.delete_prescription(OMEGA) is True
+    assert dict(seen[0].url.params) == {"sort_by": "issued_on", "direction": "desc", "limit": "50"}
+    assert b'filename="telegram.png"' in seen[3].content
+    assert json.loads(seen[-1].content) == [OMEGA]
