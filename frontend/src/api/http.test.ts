@@ -97,6 +97,14 @@ describe("HttpClient", () => {
     expect(error).toMatchObject({ status, message, retryable: true });
   });
 
+  it("объясняет отказ nginx принять слишком большой файл", async () => {
+    server.use(http.post(echoUrl, () => new HttpResponse("<html>413</html>", { status: 413 })));
+
+    await expect(client.post("/echo", anySchema, { body: new FormData() })).rejects.toThrow(
+      "Файл слишком большой для загрузки",
+    );
+  });
+
   it("предпочитает detail от Gateway запасному тексту", async () => {
     server.use(
       http.get(echoUrl, () => HttpResponse.json({ detail: "Сервис недоступен" }, { status: 502 })),

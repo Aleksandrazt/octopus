@@ -141,8 +141,9 @@ const detailSchema = z.object({
   code: z.string().optional(),
 });
 
-/** Тексты для ответов без detail: так отвечает прокси Vite, если Gateway не запущен */
+/** Тексты для ответов без detail: так отвечают nginx и прокси Vite, не дойдя до Gateway */
 const STATUS_FALLBACKS: Readonly<Record<number, string>> = {
+  413: "Файл слишком большой для загрузки. Уменьши его и попробуй ещё раз",
   502: GATEWAY_UNREACHABLE,
   503: "Сервис временно недоступен",
   504: "Истекло время ожидания ответа",

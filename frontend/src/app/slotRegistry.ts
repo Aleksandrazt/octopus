@@ -55,6 +55,8 @@ export interface SlotContracts {
     readonly sourceKey: string;
     /** Досохранить правки редактора: гость читает публикацию с сервера */
     readonly flush: () => Promise<void>;
+    /** Показать в редакторе то, что гость добавил в публикацию на сервере */
+    readonly refresh: () => Promise<void>;
   };
   /** Кнопки на странице работы музея */
   readonly museumWorkActions: { readonly picture: SharedPicture };

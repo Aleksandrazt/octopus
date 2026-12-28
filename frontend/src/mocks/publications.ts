@@ -210,6 +210,40 @@ export function createDraftFromTracker({
   return publication.id_;
 }
 
+interface TrackerAddition {
+  readonly images: ReadonlyArray<{ readonly caption: string | null }>;
+  readonly quotes: ReadonlyArray<{ readonly text: string; readonly source: string | null }>;
+  readonly notes: ReadonlyArray<string>;
+}
+
+/** Дополнить публикацию материалами позиции: они идут в конец */
+export function extendFromTracker(id: string, { images, quotes, notes }: TrackerAddition) {
+  const publication = store.get(id);
+  if (!publication) {
+    return;
+  }
+  const { illustrations } = publication;
+  touch(publication, {
+    plan: [...publication.plan, ...notes.map((text) => ({ text, done: false }))],
+    illustrations: [
+      ...illustrations,
+      ...images.map(({ caption }, index) =>
+        mockIllustration(caption, illustrations.length + index),
+      ),
+    ],
+    quotes: [
+      ...publication.quotes,
+      ...quotes.map(({ text, source }, index) => ({
+        id_: crypto.randomUUID(),
+        text,
+        source,
+        position: publication.quotes.length + index,
+        created_at: nextTimestamp(),
+      })),
+    ],
+  });
+}
+
 function touch(publication: MockPublication, changes: Partial<MockPublication>) {
   const next = { ...publication, ...changes, updated_at: nextTimestamp() };
   store.set(publication.id_, next);

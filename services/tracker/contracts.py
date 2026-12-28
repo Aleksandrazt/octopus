@@ -610,3 +610,33 @@ class PublicationSource(Protocol):
         Возвращает файл картинки
         """
         ...
+
+
+class PublicationTarget(PublicationSource, Protocol):
+    """
+    Дополнение публикации материалами позиции
+
+    Отказ — IllustrationRejectedError, QuoteRejectedError и PlanPointRejectedError.
+    """
+
+    async def add_illustration(
+        self, publication_id: UUID, content: StoredContent, caption: str | None, source_key: str
+    ) -> None:
+        """
+        Добавляет картинку в альбом публикации
+        """
+        ...
+
+    async def add_quote(
+        self, publication_id: UUID, text: str, source: str | None, source_key: str
+    ) -> None:
+        """
+        Добавляет цитату в публикацию
+        """
+        ...
+
+    async def add_plan_point(self, publication_id: UUID, text: str) -> None:
+        """
+        Дописывает пункт в конец плана
+        """
+        ...

@@ -287,7 +287,7 @@ const itemSchema = z
 
 export type TrackedItem = z.output<typeof itemSchema>;
 
-/** Материалы публикации, которых нет у позиции: ReadMaterials в schema/materials.py */
+/** Материалы одной стороны, которых нет у другой: ReadMaterials в schema/materials.py */
 const materialsSchema = z
   .object({
     item_id: z.uuid(),
@@ -317,7 +317,11 @@ const materialsSchema = z
     itemTitle: item_title,
   }));
 
-export type PublicationMaterials = z.output<typeof materialsSchema>;
+export type SyncMaterials = z.output<typeof materialsSchema>;
+
+/** Куда переносится новое: путь ресурса трекера с тем, чего там нет */
+const SYNC_PATHS = { tracker: "materials", publication: "item-materials" } as const;
+export type SyncTarget = keyof typeof SYNC_PATHS;
 
 /** Выбранное для переноса: картинки и цитаты по UUID, заметки — по тексту */
 export interface ChosenMaterials {
@@ -536,19 +540,27 @@ class TrackerApi extends CrudClient<TrackedItem, ItemDraft> {
     return cleared;
   }
 
-  /** Картинки, цитаты и пункты плана публикации, которых ещё нет у её позиции */
-  publicationMaterials(publicationId: string, signal?: AbortSignal): Promise<PublicationMaterials> {
+  /** Картинки, цитаты и заметки, которых нет на стороне target, но есть на другой */
+  missingMaterials(
+    publicationId: string,
+    target: SyncTarget,
+    signal?: AbortSignal,
+  ): Promise<SyncMaterials> {
     return this.client.get(
-      `${BASE_PATH}/publications/${publicationId}/materials`,
+      `${BASE_PATH}/publications/${publicationId}/${SYNC_PATHS[target]}`,
       materialsSchema,
       { signal },
     );
   }
 
-  /** Перенести выбранное из публикации в её позицию; повтор ничего не дублирует */
-  addPublicationMaterials(publicationId: string, chosen: ChosenMaterials): Promise<AddedMaterials> {
+  /** Перенести выбранное на сторону target; повтор ничего не дублирует */
+  addMaterials(
+    publicationId: string,
+    target: SyncTarget,
+    chosen: ChosenMaterials,
+  ): Promise<AddedMaterials> {
     return this.client.post(
-      `${BASE_PATH}/publications/${publicationId}/materials`,
+      `${BASE_PATH}/publications/${publicationId}/${SYNC_PATHS[target]}`,
       addedMaterialsSchema,
       { body: chosen },
     );

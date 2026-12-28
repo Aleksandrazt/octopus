@@ -17,6 +17,7 @@ import {
   type ItemSort,
   type MediaChanges,
   type QuoteDraft,
+  type SyncTarget,
   type TitleKind,
   type TrackedMedia,
   type TrackedPass,
@@ -353,34 +354,85 @@ export function useSyncPublicationLinks(enabled: boolean) {
   });
 }
 
-/** Новое в публикации; сравнивается заново при каждом открытии окна */
-export function usePublicationMaterials(publicationId: string) {
+/** Чего нет в трекере и чего нет в публикации; сравнивается заново при каждом открытии окна */
+export function useSyncMaterials(publicationId: string) {
   return useQuery({
     // Ключ вне trackerKeys.all: после переноса окно закрывается, сравнивать снова незачем
     queryKey: ["tracker-publication-materials", publicationId],
-    queryFn: ({ signal }) => trackerApi.publicationMaterials(publicationId, signal),
+    queryFn: async ({ signal }) => {
+      const [tracker, publication] = await Promise.all([
+        trackerApi.missingMaterials(publicationId, "tracker", signal),
+        trackerApi.missingMaterials(publicationId, "publication", signal),
+      ]);
+      return { tracker, publication };
+    },
     staleTime: 0,
     gcTime: 0,
   });
 }
 
-/** Перенести выбранное из публикации в позицию; картинки могли перенестись и до ошибки */
-export function useAddPublicationMaterials(publicationId: string) {
+/** Отмеченное для каждой стороны */
+export type SyncChoice = Readonly<Record<SyncTarget, ChosenMaterials>>;
+
+/**
+ * Перенести отмеченное в обе стороны. Часть могла перенестись и до ошибки, поэтому
+ * refresh перечитывает публикацию в редакторе в любом случае
+ */
+export function useAddSyncMaterials(publicationId: string, refresh: () => Promise<void>) {
+  const send = async (target: SyncTarget, chosen: ChosenMaterials) => {
+    if (materialsCount(chosen)) {
+      reportAddedMaterials(target, await trackerApi.addMaterials(publicationId, target, chosen));
+    }
+  };
   return useSectionMutation(
-    (chosen: ChosenMaterials) => trackerApi.addPublicationMaterials(publicationId, chosen),
-    { invalidate: trackerKeys.all, refreshOnError: true, onSuccess: reportAddedMaterials },
+    async (choice: SyncChoice) => {
+      await send("tracker", choice.tracker);
+      if (!materialsCount(choice.publication)) {
+        return;
+      }
+      try {
+        await send("publication", choice.publication);
+      } finally {
+        await refresh();
+      }
+    },
+    { invalidate: trackerKeys.all, refreshOnError: true },
   );
 }
 
-/** Сообщить, сколько перенесено и сколько картинок трекер не принял */
-function reportAddedMaterials({ images, quotes, notes, rejected }: AddedMaterials) {
+/** Сколько всего картинок, цитат и заметок */
+export function materialsCount({ images, quotes, notes }: ChosenMaterials): number {
+  return images.length + quotes.length + notes.length;
+}
+
+const SYNC_REPORTS = {
+  tracker: {
+    added: "Добавлено в трекер",
+    known: "Всё отмеченное уже есть в трекере",
+    rejected: (count: number) =>
+      `Не перенесено картинок: ${count}. Файл слишком большой или удалён`,
+  },
+  publication: {
+    added: "Добавлено в публикацию",
+    known: "Всё отмеченное уже есть в публикации",
+    rejected: (count: number) =>
+      `Не перенесено в публикацию: ${count}. Файл слишком большой или удалён либо план полон`,
+  },
+} as const satisfies Record<SyncTarget, unknown>;
+
+/** Сообщить, сколько перенесено и сколько другая сторона не приняла */
+function reportAddedMaterials(
+  target: SyncTarget,
+  { images, quotes, notes, rejected }: AddedMaterials,
+) {
+  const report = SYNC_REPORTS[target];
   if (images + quotes + notes) {
-    toast.success(`Добавлено в трекер: картинок ${images}, цитат ${quotes}, заметок ${notes}`);
+    toast.success(`${report.added}: картинок ${images}, цитат ${quotes}, заметок ${notes}`);
   } else if (!rejected) {
-    toast.info("Всё отмеченное уже есть в трекере");
+    toast.info(report.known);
   }
   if (rejected) {
-    toast.warning(`Не перенесено картинок: ${rejected}. Файл слишком большой или удалён`);
+    toast.warning(report.rejected(rejected));
   }
 }
 

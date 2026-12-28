@@ -1,5 +1,5 @@
 """
-Контракты переноса материалов публикации в позицию трекера
+Контракты переноса материалов между публикацией и её позицией трекера
 """
 
 from typing import Annotated, Final
@@ -14,7 +14,7 @@ MAX_FILES: Final = 1000
 
 class MaterialImage(BaseModel):
     """
-    Картинка публикации, которой нет у позиции
+    Картинка одной стороны, которой нет у другой
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -26,7 +26,7 @@ class MaterialImage(BaseModel):
 
 class MaterialQuote(BaseModel):
     """
-    Цитата публикации, которой нет у позиции
+    Цитата одной стороны, которой нет у другой
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -38,9 +38,10 @@ class MaterialQuote(BaseModel):
 
 class ReadMaterials(BaseModel):
     """
-    Материалы публикации, которых ещё нет у её позиции трекера
+    Материалы публикации, которых ещё нет у её позиции трекера, или наоборот
 
-    past_pass — номер прошлого раза с единицы: заметки попадут в него, а не в нынешний.
+    past_pass — номер прошлого раза с единицы: публикация обменивается заметками с ним,
+    а не с нынешним.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -55,7 +56,7 @@ class ReadMaterials(BaseModel):
 
 class ChosenMaterials(BaseModel):
     """
-    Что перенести: картинки и цитаты по UUID, пункты плана — по тексту
+    Что перенести: картинки и цитаты по UUID, заметки — по тексту
     """
 
     images: Annotated[list[UUID], Field(max_length=MAX_FILES)] = []
@@ -65,7 +66,7 @@ class ChosenMaterials(BaseModel):
 
 class AddedMaterials(BaseModel):
     """
-    Сколько добавлено в позицию и сколько картинок трекер не принял
+    Сколько добавлено и сколько другая сторона не приняла
     """
 
     model_config = ConfigDict(from_attributes=True)

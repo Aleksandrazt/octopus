@@ -17,7 +17,7 @@
 | Сети | `apps`, `database` |
 | Тома | `publication_files` (картинки), `secrets-publications` |
 | Данные | Схема `publications`: `publications` (с тегами), `illustrations`, `quotes`, `text_versions`, `reviews` (устарела) |
-| Вызывают | Gateway, Tracker (заготовки и чтение материалов), Notes, Planner, Telegram; Web UI музея |
+| Вызывают | Gateway, Tracker (заготовки и обмен материалами), Notes, Planner, Telegram; Web UI музея |
 | Вызывает | Diary (необязательно) |
 
 ## API
@@ -71,7 +71,7 @@
 | Переменная | По умолчанию | Назначение |
 | --- | --- | --- |
 | `DIARY_URL` | `http://diary:8000` | Связь с дневником; пусто — выключена |
-| `MAX_ILLUSTRATION_BYTES` | 10 МиБ | Предел картинки |
+| `MAX_ILLUSTRATION_BYTES` | 20 МиБ | Предел картинки; не меньше `MAX_IMAGE_BYTES` трекера, иначе его большие кадры не попадут в заготовку |
 | `FILES_DIR` | `/var/lib/octopus/files` | Каталог файлов |
 
 ## Тесты

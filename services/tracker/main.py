@@ -83,6 +83,7 @@ from services.tracker.db.repository import (
 )
 from services.tracker.diary_sync import DiaryWriter, ItemNotCompletedError, QuoteNotFoundError
 from services.tracker.ffmpeg import FfmpegTools
+from services.tracker.material_delivery import MaterialDelivery
 from services.tracker.material_sync import MaterialSync, NotFromTrackerError
 from services.tracker.media_formats import INLINE_MEDIA_TYPES, media_rules
 from services.tracker.media_service import (
@@ -231,6 +232,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     app.state.diary_writer = None
     app.state.post_drafter = None
     app.state.material_sync = None
+    app.state.material_delivery = None
     async with AsyncExitStack() as stack:
         if config.diary_url:
             http = await stack.enter_async_context(httpx.AsyncClient(timeout=DIARY_HTTP_TIMEOUT))
@@ -251,6 +253,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             app.state.post_drafter = PostDrafter(engine, items_factory, publications, files)
             app.state.material_sync = MaterialSync(
                 engine, material_stores, publications, app.state.tracker_service
+            )
+            app.state.material_delivery = MaterialDelivery(
+                engine, material_stores, publications, files
             )
         # Хеши старых кадров и подготовка видео идут в фоне и не задерживают запуск
         tasks = background([fill_missing_sha256(app.state.tracker_service), preparer.run()])
@@ -285,6 +290,16 @@ def get_material_sync(request: Request) -> MaterialSync:
     return sync
 
 
+def get_material_delivery(request: Request) -> MaterialDelivery:
+    """
+    Дополнение публикации из позиции или отказ, если Publications не подключён
+    """
+    delivery: MaterialDelivery | None = request.app.state.material_delivery
+    if delivery is None:
+        raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, PUBLICATIONS_DISABLED)
+    return delivery
+
+
 get_tracker_service = state_dependency("tracker_service", TrackerService)
 TrackerDependency = Annotated[TrackerService, Depends(get_tracker_service)]
 QuoteDependency = Annotated[QuoteService, Depends(state_dependency("quote_service", QuoteService))]
@@ -294,6 +309,7 @@ MediaDependency = Annotated[MediaService, Depends(state_dependency("media_servic
 DiaryWriterDependency = Annotated[DiaryWriter | None, Depends(get_diary_writer)]
 PostDrafterDependency = Annotated[PostDrafter | None, Depends(get_post_drafter)]
 MaterialSyncDependency = Annotated[MaterialSync, Depends(get_material_sync)]
+MaterialDeliveryDependency = Annotated[MaterialDelivery, Depends(get_material_delivery)]
 get_max_import_bytes = state_dependency("max_import_bytes", int)
 MaxImportBytes = Annotated[int, Depends(get_max_import_bytes)]
 
@@ -669,6 +685,28 @@ async def add_materials(
     """
     with publication_errors():
         return AddedMaterials.model_validate(await sync.add(publication_id, chosen))
+
+
+@publications.get("/{publication_id}/item-materials")
+async def unpublished_materials(
+    publication_id: UUID, delivery: MaterialDeliveryDependency
+) -> ReadMaterials:
+    """
+    Показать кадры, цитаты и заметки позиции, которых нет в её публикации
+    """
+    with publication_errors():
+        return ReadMaterials.model_validate(await delivery.missing(publication_id))
+
+
+@publications.post("/{publication_id}/item-materials")
+async def publish_materials(
+    publication_id: UUID, chosen: ChosenMaterials, delivery: MaterialDeliveryDependency
+) -> AddedMaterials:
+    """
+    Перенести выбранные материалы позиции в публикацию; повтор ничего не дублирует
+    """
+    with publication_errors():
+        return AddedMaterials.model_validate(await delivery.add(publication_id, chosen))
 
 
 app = FastAPI(lifespan=lifespan)

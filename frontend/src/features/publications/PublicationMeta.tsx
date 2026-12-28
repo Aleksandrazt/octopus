@@ -14,16 +14,21 @@ interface PublicationMetaProps {
   readonly publication: Publication;
   /** Досохранить правки редактора перед обменом с источником */
   readonly flush: () => Promise<void>;
+  /** Перечитать публикацию после того, как источник её дополнил */
+  readonly refresh: () => Promise<void>;
 }
 
 /** Источник публикации с действиями его раздела и теги под заголовком */
-export function PublicationMeta({ publication, flush }: PublicationMetaProps) {
+export function PublicationMeta({ publication, flush, refresh }: PublicationMetaProps) {
   const { id, sourceKey } = publication;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
       <SourceLink publication={publication} />
       {sourceKey ? (
-        <Slot name="publicationSourceActions" props={{ publicationId: id, sourceKey, flush }} />
+        <Slot
+          name="publicationSourceActions"
+          props={{ publicationId: id, sourceKey, flush, refresh }}
+        />
       ) : null}
       <TagsField publication={publication} />
     </div>

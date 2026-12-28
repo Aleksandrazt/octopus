@@ -49,10 +49,11 @@ router = service_router(
         Route("/tracker/publication-links/sync", POST),
         *(
             Route(
-                "/tracker/publications/{publication_id}/materials",
+                f"/tracker/publications/{{publication_id}}/{materials}",
                 method,
                 timeout=lambda: TRACKER_MATERIALS_SECONDS,
             )
+            for materials in ("materials", "item-materials")
             for method in (GET, POST)
         ),
         Route("/tracker/images/{image_id}/content", GET, stream=True),
