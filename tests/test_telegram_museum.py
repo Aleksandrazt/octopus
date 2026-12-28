@@ -155,7 +155,12 @@ async def test_photo_without_caption_asks_title_and_bare_photo_goes_to_museum():
     await service.handle(SETTINGS, photo("b-1", group="g"))
     await service.handle(SETTINGS, photo("b-2", group="g"))
     where = messenger.sent[-1][1]
-    assert labels(where) == ["📔 В дневник за сегодня", "🖼 В музей", "✖️ Отмена"]
+    assert labels(where) == [
+        "📔 В дневник за сегодня",
+        "🖼 В музей",
+        "🩺 В назначения врача",
+        "✖️ Отмена",
+    ]
     await service.handle(SETTINGS, press(button_with(where, "🖼").data))
     assert messenger.edited[-1][1].text.startswith("✍️ Как называется работа?")
     await service.handle(SETTINGS, message("Подсолнухи, Ван Гог"))

@@ -40,6 +40,7 @@ EMPTY_MUSEUM: Final = (
 )
 NO_HALLS: Final = "Залов пока нет: создай зал в приложении, и работу можно будет повесить."
 FORMAT_HINT: Final = "«Название, автор, где увидела, заметка»; #слова станут тегами"
+TITLE_PROMPT: Final = f"Как называется работа? Напиши {FORMAT_HINT}."
 
 
 def artwork_fields(text: str) -> dict[str, Any]:
@@ -152,10 +153,3 @@ def text_card(work: Mapping[str, Any], add: bool) -> Reply:
     Карточка работы без изображения
     """
     return Reply(f"🖼 {artwork_caption(work)}", artwork_buttons(work, add))
-
-
-def title_prompt() -> str:
-    """
-    Просьба назвать работу для фото без подписи
-    """
-    return f"Как называется работа? Напиши {FORMAT_HINT}."

@@ -66,15 +66,15 @@ HELP_INTRO: Final = (
     bold("Осьминог"),
     "Кнопки под полем ввода — это разделы. Открой раздел и нажми «➕ …» внизу:"
     " следующее сообщение уйдёт именно туда. В карточке трекера так добавляются"
-    " цитата, мысль и кадр, в карточке публикации — картинка и цитата, в дневник и музей"
-    " можно прислать фото с подписью.",
+    " цитата, мысль и кадр, в карточке публикации — картинка и цитата, в дневник, музей"
+    " и назначения врача можно прислать фото с подписью.",
     "Можно и без разделов: напиши или надиктуй что угодно, запись сохранится во"
     " «Входящие», а кнопки под ней разложат её по разделам. Если раздел не тот,"
     " «↩️ Не туда» вернёт запись к выбору.",
     "Начни с ключевого слова, и запись сразу уйдёт в раздел: <i>Фильм Дюна, посоветовала"
     " Маша</i>, <i>Книга …</i>, <i>Сериал …</i>, <i>Купить …</i>, <i>Идея …</i>,"
     " <i>Цель …</i>, <i>Дневник …</i>, <i>Дело …</i>, <i>План …</i>, <i>Картина …</i>,"
-    " <i>Пост …</i>, <i>Баг …</i>."
+    " <i>Назначение …</i>, <i>Пост …</i>, <i>Баг …</i>."
     " До первой запятой — название, дальше — комментарий, #слова становятся тегами.",
     "В зале нажми «🏋 Зал»: придёт список упражнений. Пришли номер упражнения, потом"
     " числа <i>вес повторы подходы</i>, например <i>40 10 3</i>. Подходы соберутся"
@@ -91,7 +91,13 @@ FILED: Final = "Готово"
 CANCELLED: Final = "Отменено"
 # Кнопки, после которых бот продолжает ждать ввод; остальные сбрасывают ожидание
 KEEPS_WAITING: Final = frozenset(
-    {Action.ASK, Action.CANCEL, Action.PHOTO_DIARY, Action.PHOTO_MUSEUM}
+    {
+        Action.ASK,
+        Action.CANCEL,
+        Action.PHOTO_DIARY,
+        Action.PHOTO_MUSEUM,
+        Action.PHOTO_PRESCRIPTION,
+    }
 )
 VOICE_HINT: Final = (
     "🎙 Голосовые я не слышу — мне нужен текст. Включи расшифровку при записи"
@@ -244,7 +250,12 @@ class BotService:
             Action.ASK: ButtonRoute("добавить", self._ask),
             Action.CANCEL: ButtonRoute("отмена", self._cancel),
             Action.PHOTO_DIARY: ButtonRoute("фото в дневник", self._photo_to_diary),
-            Action.PHOTO_MUSEUM: ButtonRoute("фото в музей", self._photo_to_museum),
+            Action.PHOTO_MUSEUM: ButtonRoute(
+                "фото в музей", partial(self._photo_to, Destination.ARTWORK)
+            ),
+            Action.PHOTO_PRESCRIPTION: ButtonRoute(
+                "фото в назначения", partial(self._photo_to, Destination.PRESCRIPTION)
+            ),
         }
 
     async def _on_text(self, request: Request) -> None:
@@ -396,11 +407,11 @@ class BotService:
         reply = await self._flow.photo_to_diary(request.token, request.chat_id)
         await self._messenger.edit(request.token, request.incoming.chat, reply)
 
-    async def _photo_to_museum(self, request: Request, callback: Callback) -> None:
+    async def _photo_to(self, key: Destination, request: Request, callback: Callback) -> None:
         """
-        Положить в музей фото, присланное без цели
+        Положить в раздел с фотографиями фото, присланное без цели
         """
-        reply = await self._flow.photo_to_museum(request.token, request.chat_id)
+        reply = await self._flow.photo_to(request.token, request.chat_id, key)
         await self._messenger.edit(request.token, request.incoming.chat, reply)
 
     def _captures(self, text: str) -> bool:

@@ -24,6 +24,7 @@ from services.telegram.models import (
     DayPlan,
     DiaryEntry,
     Note,
+    Prescription,
     Publication,
     Purchase,
     Recipe,
@@ -707,6 +708,44 @@ class Care(Protocol):
     async def recipe(self, recipe_id: str) -> Recipe | None:
         """
         Рецепт с продуктами и шагами или None, если его нет
+        """
+        ...
+
+    async def prescriptions(self, limit: int) -> list[Prescription]:
+        """
+        Последние назначения врача, свежие сверху
+        """
+        ...
+
+    async def prescription(self, prescription_id: str) -> Prescription | None:
+        """
+        Назначение с фотографиями или None, если его нет
+        """
+        ...
+
+    async def add_prescription(self, fields: Mapping[str, Any]) -> str:
+        """
+        Добавить назначение и вернуть его id
+        """
+        ...
+
+    async def add_prescription_image(
+        self, prescription_id: str, content: bytes, content_type: str
+    ) -> bool:
+        """
+        Добавить фотографию в конец назначения; False, если назначения нет
+        """
+        ...
+
+    async def prescription_image(self, image_id: str) -> tuple[bytes, str]:
+        """
+        Содержимое фотографии и её тип
+        """
+        ...
+
+    async def delete_prescription(self, prescription_id: str) -> bool:
+        """
+        Удалить назначение вместе с фотографиями; False, если его нет
         """
         ...
 

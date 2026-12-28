@@ -265,6 +265,29 @@ class Recipe(TypedDict):
 
 
 @with_config(KEEP_EXTRA)
+class PrescriptionImage(TypedDict):
+    """
+    Фотография назначения врача
+    """
+
+    id_: str
+
+
+@with_config(KEEP_EXTRA)
+class Prescription(TypedDict):
+    """
+    Назначение врача с фотографиями по порядку
+    """
+
+    id_: str
+    title: str
+    issued_on: str
+    doctor: NotRequired[str | None]
+    instructions: NotRequired[str | None]
+    images: NotRequired[list[PrescriptionImage] | None]
+
+
+@with_config(KEEP_EXTRA)
 class Publication(TypedDict):
     """
     Заготовка или публикация в работе
@@ -356,6 +379,8 @@ PICKED_ARTWORK: Final = TypeAdapter(PickedArtwork)
 TITLED_LIST: Final = TypeAdapter(list[Titled])
 CARE_DAY: Final = TypeAdapter(CareDay)
 RECIPE: Final = TypeAdapter(Recipe)
+PRESCRIPTION: Final = TypeAdapter(Prescription)
+PRESCRIPTIONS: Final = TypeAdapter(list[Prescription])
 PUBLICATION: Final = TypeAdapter(Publication)
 PUBLICATIONS: Final = TypeAdapter(list[Publication])
 ROADMAP_BOARD: Final = TypeAdapter(RoadmapBoard)
