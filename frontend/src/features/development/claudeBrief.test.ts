@@ -119,6 +119,27 @@ describe("текст задачи для Claude", () => {
     expect(brief).toContain(`12:05\n\n${names}\n`);
   });
 
+  it("убирает собачек из данных Битрикс24, но не из своих указаний", () => {
+    const brief = buildClaudeBrief(
+      input({
+        task: {
+          ...task,
+          title: "@Сайт: отчёт",
+          description: "[USER=5]Анна[/USER], почта anna@example.com[code]npm i @scope/pkg[/code]",
+        },
+        comments: [comment({ text: "[USER=1]Иван[/USER] глянь @src/report.ts" })],
+        instructions: "Начни с @src/export.ts",
+      }),
+    );
+
+    expect(brief).toContain("# Задача #101: Сайт: отчёт\n");
+    expect(brief).toContain(
+      "## Описание\n\nАнна, почта anna@example.com\n```\nnpm i @scope/pkg\n```\n",
+    );
+    expect(brief).toContain("12:05\n\nИван глянь src/report.ts\n");
+    expect(brief).toContain("## Указания\n\nНачни с @src/export.ts\n");
+  });
+
   it("подписывает неизвестный статус его номером", () => {
     expect(buildClaudeBrief(input({ task: { ...task, status: 42 } }))).toContain("- Статус: 42");
   });

@@ -3,6 +3,7 @@ import { ru } from "date-fns/locale/ru";
 
 import type { BitrixTask, Project, TaskComment } from "./api";
 import { bbCodeToMarkdown } from "./bbcode";
+import { cleanForClaude } from "./claudeText";
 import { PRIORITY_LABELS, STATUS_LABELS } from "./options";
 
 /** Что пользователь выбрал в карточке задачи для передачи в Claude */
@@ -41,7 +42,7 @@ function commentBlock(comment: TaskComment): string {
   // Сами файлы в текст не вставить: Claude видит, что они были, по именам
   const files = comment.files.map((file) => `[Файл: ${file.name}]`);
   const body = [bbCodeToMarkdown(comment.text), ...files].filter(Boolean).join("\n");
-  return `### ${heading}\n\n${body}`;
+  return cleanForClaude(`### ${heading}\n\n${body}`);
 }
 
 function hasDescription({ task, includeDescription }: ClaudeBriefInput): boolean {
@@ -53,15 +54,23 @@ export function hasBriefContent(input: ClaudeBriefInput): boolean {
   return hasDescription(input) || input.comments.length > 0 || Boolean(input.instructions.trim());
 }
 
-/** Собирает один Markdown-текст задачи, который вставляется в чат с Claude */
+/**
+ * Собирает один Markdown-текст задачи, который вставляется в чат с Claude. Данные Битрикс24
+ * очищаются от служебных символов; репозиторий и свои указания остаются как есть, чтобы
+ * в указаниях можно было намеренно сослаться на файл через @.
+ */
 export function buildClaudeBrief(input: ClaudeBriefInput): string {
   const { task, project, comments } = input;
   const facts = taskFacts(task);
   const instructions = input.instructions.trim();
   const parts = [
-    [`# Задача #${task.id}: ${task.title}`, ...(facts.length ? ["", ...facts] : [])].join("\n"),
+    cleanForClaude(
+      [`# Задача #${task.id}: ${task.title}`, ...(facts.length ? ["", ...facts] : [])].join("\n"),
+    ),
     project ? section("Репозиторий", `${project.name} — \`${project.localPath}\``) : null,
-    hasDescription(input) ? section("Описание", bbCodeToMarkdown(task.description)) : null,
+    hasDescription(input)
+      ? section("Описание", cleanForClaude(bbCodeToMarkdown(task.description)))
+      : null,
     comments.length ? section("Комментарии", comments.map(commentBlock).join("\n\n")) : null,
     instructions ? section("Указания", instructions) : null,
   ];
