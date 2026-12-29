@@ -17,16 +17,16 @@ from services.tracker.models.item import TrackedItem, TrackedQuote
 COMPLETED: Final = TrackedItem.status == TrackStatus.COMPLETED
 
 
-def _completed(kind: TitleKind) -> MetricQuery:
+def _completed(*kinds: TitleKind) -> MetricQuery:
     """
-    Число завершённых позиций одного вида
+    Число завершённых позиций указанных видов
     """
-    return count_rows(TrackedItem, COMPLETED, TrackedItem.kind == kind)
+    return count_rows(TrackedItem, COMPLETED, TrackedItem.kind.in_(kinds))
 
 
 METRICS: Final[MetricQueries] = {
     Metric.COMPLETED: count_rows(TrackedItem, COMPLETED),
-    Metric.BOOKS: _completed(TitleKind.BOOK),
+    Metric.BOOKS: _completed(TitleKind.BOOK, TitleKind.AUDIOBOOK),
     Metric.MOVIES: _completed(TitleKind.MOVIE),
     Metric.SERIES: _completed(TitleKind.SERIES),
     Metric.GAMES: _completed(TitleKind.GAME),

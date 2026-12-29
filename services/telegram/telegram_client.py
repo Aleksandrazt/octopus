@@ -37,8 +37,20 @@ VOICE_KEYS: Final = ("voice", "audio", "video_note")
 OTHER_RECEIVER: Final = "other getUpdates request"
 # Повторная правка тем же текстом — не ошибка: пользователь нажал кнопку дважды
 NOT_MODIFIED: Final = "message is not modified"
-# Метод Bot API и поле файла: видео со встроенным проигрывателем или документ
-UPLOAD_METHODS: Final = {True: ("sendVideo", "video"), False: ("sendDocument", "document")}
+
+
+def upload_request(upload: Upload) -> tuple[str, str, dict[str, str]]:
+    """
+    Метод Bot API, поле файла и свои параметры: видео и аудио играют прямо в чате
+    """
+    if upload.video:
+        return "sendVideo", "video", {"supports_streaming": "true"}
+    if (audio := upload.audio) is not None:
+        fields = {"title": audio.title, "performer": audio.performer}
+        if audio.duration is not None:
+            fields["duration"] = str(audio.duration)
+        return "sendAudio", "audio", fields
+    return "sendDocument", "document", {}
 
 
 def keyboard(reply: Reply) -> dict[str, str]:
@@ -204,12 +216,11 @@ class TelegramBotApi:
 
     async def send_file(self, token: str, chat_id: int, upload: Upload) -> None:
         """
-        Отправить видео с перемоткой в Telegram или файл документом
+        Отправить видео или аудио с проигрывателем Telegram либо файл документом
         """
-        method, field_name = UPLOAD_METHODS[upload.video]
-        data = {"chat_id": str(chat_id), "parse_mode": PARSE_MODE}
-        if upload.video:
-            data["supports_streaming"] = "true"
+        method, field_name, fields = upload_request(upload)
+        data = {"chat_id": str(chat_id), "parse_mode": PARSE_MODE} | fields
+        data |= keyboard(Reply("", upload.buttons))
         if upload.caption:
             data["caption"] = fit(upload.caption, CAPTION_LIMIT)
         files = {field_name: (upload.file_name, upload.file, upload.content_type)}

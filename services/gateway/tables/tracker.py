@@ -39,6 +39,7 @@ router = service_router(
         ),
         Route("/tracker/media/{media_id}", PATCH),
         Route("/tracker/media/{media_id}", DELETE),
+        Route("/tracker/media/{media_id}/listened", POST),
         Route("/tracker/media/{media_id}/content", GET, stream=True),
         Route("/tracker/media/{media_id}/stream", GET, stream=True),
         Route("/tracker/media/{media_id}/subtitles/{stream}", GET, stream=True),

@@ -35,7 +35,7 @@ describe("трекер: файлы позиции", () => {
     await user.click(await screen.findByRole("button", { name: "Изменить: Фрирен" }));
     const dialog = await screen.findByRole("dialog", { name: "Фрирен" });
     await user.upload(
-      within(dialog).getByLabelText("Прикрепить фильм, серии или книгу"),
+      within(dialog).getByLabelText("Прикрепить фильм, серии, аудиокнигу или книгу"),
       new File(["mkv"], "Frieren.S01E06.mkv", { type: "video/x-matroska" }),
     );
 
@@ -62,7 +62,7 @@ describe("трекер: файлы позиции", () => {
     await user.click(await screen.findByRole("button", { name: "Изменить: Фрирен" }));
     const dialog = await screen.findByRole("dialog", { name: "Фрирен" });
     await user.upload(
-      within(dialog).getByLabelText("Прикрепить фильм, серии или книгу"),
+      within(dialog).getByLabelText("Прикрепить фильм, серии, аудиокнигу или книгу"),
       new File(["mp4"], "Frieren.S01E01.mp4", { type: "video/mp4" }),
     );
     expect(await screen.findByText(/уже прикреплён к этой позиции/)).toBeInTheDocument();
@@ -178,5 +178,135 @@ describe("трекер: правка и просмотр файлов", () => {
     const player = await screen.findByRole("dialog", { name: "Фрирен" });
     await user.selectOptions(within(player).getByLabelText("Серия"), preparing.id_);
     expect(within(player).getByText(/Готовлю видео к просмотру/)).toBeVisible();
+  });
+});
+
+describe("трекер: аудиокниги", () => {
+  const audiobook = () => trackerItems()[0];
+
+  function showBook(fields: Partial<Parameters<typeof mockItem>[0]> = {}) {
+    resetTracker([mockItem({ kind: "audiobook", title: "Дюна", ...fields })]);
+    return renderApp("/tracker/books?status=all");
+  }
+
+  it("загружает файлы по порядку имён и ставит закладку в списке", async () => {
+    const user = userEvent.setup();
+    showBook();
+    await user.click(await screen.findByRole("button", { name: "Изменить: Дюна" }));
+    const dialog = await screen.findByRole("dialog", { name: "Дюна" });
+    const files = ["10.mp3", "2.mp3", "1_02.mp3", "1_01.mp3"];
+    await user.upload(
+      within(dialog).getByLabelText("Прикрепить фильм, серии, аудиокнигу или книгу"),
+      files.map((name) => new File([name], name, { type: "audio/mpeg" })),
+    );
+    await waitFor(() => expect(audiobook()?.media).toHaveLength(4));
+    expect(audiobook()?.media.map((media) => media.file_name)).toEqual([
+      "1_01.mp3",
+      "1_02.mp3",
+      "2.mp3",
+      "10.mp3",
+    ]);
+    expect(await within(dialog).findByLabelText("Фрагмент главы: 1_02.mp3")).toHaveValue("2");
+
+    await user.click(within(dialog).getByRole("button", { name: "Дослушала досюда: 1_02.mp3" }));
+    await waitFor(() => expect(within(dialog).getAllByLabelText("Прослушано")).toHaveLength(2));
+    expect(audiobook()).toMatchObject({ status: "in_progress", progress: 1 });
+  });
+
+  it("слушает с закладки, а дослушанную главу отмечает и включает следующую", async () => {
+    const user = userEvent.setup();
+    const media = ["1.mp3", "2.mp3", "3.mp3"].map((name) => mockMedia(name));
+    const [first, second, third] = media;
+    showBook({
+      media,
+      status: "in_progress",
+      progress: 1,
+      last_listened_id: first?.id_ ?? null,
+      next_listen_id: second?.id_ ?? null,
+    });
+    expect(await screen.findByText("глава 1")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Слушать: Дюна" }));
+    const player = await screen.findByRole("dialog", { name: "Дюна" });
+    const audio = () => player.querySelector("audio");
+    expect(audio()?.getAttribute("src")).toContain(`/tracker/media/${second?.id_}/content`);
+    expect(within(player).getByLabelText("Глава")).toHaveDisplayValue("Глава 2 · 2.mp3");
+
+    const playing = audio();
+    if (playing) fireEvent.ended(playing);
+    expect(audio()?.getAttribute("src")).toContain(third?.id_);
+    await waitFor(() => expect(audiobook()?.last_listened_id).toBe(second?.id_));
+
+    await user.click(within(player).getByRole("button", { name: "Дослушала досюда" }));
+    expect(await within(player).findByRole("button", { name: "Закладка здесь" })).toBeDisabled();
+    expect(audiobook()?.progress).toBe(3);
+  });
+
+  it("переслушанная ранняя глава не сбивает закладку", async () => {
+    const user = userEvent.setup();
+    const media = ["1.mp3", "2.mp3", "3.mp3"].map((name) => mockMedia(name));
+    const [first, second, third] = media;
+    showBook({
+      media,
+      status: "in_progress",
+      progress: 2,
+      last_listened_id: second?.id_ ?? null,
+      next_listen_id: third?.id_ ?? null,
+    });
+    await user.click(await screen.findByRole("button", { name: "Слушать: Дюна" }));
+    const player = await screen.findByRole("dialog", { name: "Дюна" });
+    const end = () => {
+      const audio = player.querySelector("audio");
+      if (audio) fireEvent.ended(audio);
+    };
+    await user.selectOptions(within(player).getByLabelText("Глава"), first?.id_ ?? "");
+    end();
+    // Включилась следующая глава, а закладка осталась на месте; дальше неё — сдвинулась
+    expect(within(player).getByLabelText("Глава")).toHaveValue(second?.id_);
+    end();
+    expect(within(player).getByLabelText("Глава")).toHaveValue(third?.id_);
+    expect(audiobook()?.last_listened_id).toBe(second?.id_);
+    end();
+    await waitFor(() => expect(audiobook()?.last_listened_id).toBe(third?.id_));
+  });
+
+  it("закладка обновляет главу в «Сведениях» и не мешает правке других полей", async () => {
+    const user = userEvent.setup();
+    showBook({ media: ["1.mp3", "2.mp3"].map((name) => mockMedia(name)) });
+    await user.click(await screen.findByRole("button", { name: "Изменить: Дюна" }));
+    const dialog = await screen.findByRole("dialog", { name: "Дюна" });
+    // Правка автора ещё не сохранена, когда ставится закладка
+    await user.type(within(dialog).getByLabelText("Автор"), "Герберт");
+    await user.click(within(dialog).getByRole("button", { name: "Дослушала досюда: 1.mp3" }));
+    expect(await within(dialog).findByLabelText("Глава")).toHaveValue("1");
+    expect(within(dialog).getByLabelText("Статус")).toHaveValue("in_progress");
+    expect(within(dialog).getByLabelText("Автор")).toHaveValue("Герберт");
+
+    await user.click(within(dialog).getByRole("button", { name: "Дослушала досюда: 2.mp3" }));
+    await waitFor(() => expect(within(dialog).getByLabelText("Глава")).toHaveValue("2"));
+    await waitFor(() => expect(audiobook()?.creator).toBe("Герберт"), { timeout: 3000 });
+    expect(audiobook()).toMatchObject({ status: "in_progress", progress: 2 });
+
+    // Глава, исправленная руками, сохраняется как обычно
+    await user.clear(within(dialog).getByLabelText("Глава"));
+    await user.type(within(dialog).getByLabelText("Глава"), "1");
+    await waitFor(() => expect(audiobook()?.progress).toBe(1), { timeout: 3000 });
+    expect(within(dialog).getByLabelText("Глава")).toHaveValue("1");
+  });
+
+  it("у сериала открывает серию, а не саундтрек", async () => {
+    const sound = { ...mockMedia("Тема.mp3"), episode: null };
+    const episode = mockMedia("Тьма.S01E01.mp4");
+    resetTracker([mockItem({ kind: "series", title: "Тьма", media: [sound, episode] })]);
+    renderApp("/tracker/shows?status=all");
+    expect(await screen.findByRole("button", { name: "Смотреть: Тьма" })).toBeInTheDocument();
+  });
+
+  it("у бумажной книги с аудио подсказывает сменить вид вместо закладки", async () => {
+    const user = userEvent.setup();
+    showBook({ kind: "book", media: [mockMedia("1.mp3")] });
+    await user.click(await screen.findByRole("button", { name: "Изменить: Дюна" }));
+    const dialog = await screen.findByRole("dialog", { name: "Дюна" });
+    expect(within(dialog).getByText(/смени вид позиции на «Аудиокнига»/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /^Дослушала/ })).not.toBeInTheDocument();
   });
 });

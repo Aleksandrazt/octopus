@@ -1,21 +1,35 @@
-import { ChevronLeft, ChevronRight, Download, LoaderCircle } from "lucide-react";
+import { BookmarkCheck, ChevronLeft, ChevronRight, Download, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 
-import { IconButton } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Select } from "@/components/ui/Field";
 import { buttonClassName } from "@/components/ui/styles";
 
 import { mediaSrc, subtitleSrc, type TrackedItem, type TrackedMedia } from "./api";
-import { useUpdateMedia } from "./hooks";
+import { useMarkListened, useUpdateMedia } from "./hooks";
 import {
+  advancesBookmark,
   audioLabel,
+  canBookmark,
+  isAudio,
   isOpenable,
   isReadable,
   isWatchable,
   mediaTitle,
   subtitleLabel,
 } from "./media";
+
+const EPISODE_WORDS = {
+  name: "Серия",
+  previous: "Предыдущая серия",
+  next: "Следующая серия",
+} as const;
+const CHAPTER_WORDS = {
+  name: "Глава",
+  previous: "Предыдущая глава",
+  next: "Следующая глава",
+} as const;
 
 interface MediaPlayerProps {
   readonly item: TrackedItem;
@@ -26,7 +40,8 @@ interface MediaPlayerProps {
 /**
  * Просмотр прямо в трекере: видео со звуковой дорожкой и субтитрами по умолчанию,
  * PDF — во встроенной читалке. Серии переключаются кнопками и списком, после конца
- * серии сразу включается следующая
+ * серии сразу включается следующая. Дослушанная глава аудиокниги двигает закладку
+ * вперёд
  */
 export function MediaPlayer({ item, startId, onClose }: MediaPlayerProps) {
   const playlist = item.media.filter(
@@ -41,6 +56,18 @@ export function MediaPlayer({ item, startId, onClose }: MediaPlayerProps) {
   const previous = playlist[index - 1];
   const next = playlist[index + 1];
 
+  const markListened = useMarkListened();
+  const word = current && isAudio(current) ? CHAPTER_WORDS : EPISODE_WORDS;
+  const bookmarkable = current !== undefined && canBookmark(item, current);
+  const finish = () => {
+    if (current && advancesBookmark(item, current)) {
+      markListened.mutate(current.id);
+    }
+    if (next) {
+      setCurrentId(next.id);
+    }
+  };
+
   return (
     <Dialog
       open
@@ -52,19 +79,19 @@ export function MediaPlayer({ item, startId, onClose }: MediaPlayerProps) {
     >
       {current ? (
         <div className="flex flex-col gap-3">
-          <Viewer key={current.id} media={current} onEnded={() => next && setCurrentId(next.id)} />
+          <Viewer key={current.id} media={current} onEnded={finish} />
           <div className="flex flex-wrap items-center gap-2">
             {playlist.length > 1 ? (
               <>
                 <IconButton
-                  label="Предыдущая серия"
+                  label={word.previous}
                   disabled={!previous}
                   onClick={() => previous && setCurrentId(previous.id)}
                 >
                   <ChevronLeft className="size-4" />
                 </IconButton>
                 <Select
-                  aria-label="Серия"
+                  aria-label={word.name}
                   className="w-auto max-w-xs"
                   value={current.id}
                   onChange={(event) => setCurrentId(event.target.value)}
@@ -76,7 +103,7 @@ export function MediaPlayer({ item, startId, onClose }: MediaPlayerProps) {
                   ))}
                 </Select>
                 <IconButton
-                  label="Следующая серия"
+                  label={word.next}
                   disabled={!next}
                   onClick={() => next && setCurrentId(next.id)}
                 >
@@ -84,7 +111,18 @@ export function MediaPlayer({ item, startId, onClose }: MediaPlayerProps) {
                 </IconButton>
               </>
             ) : null}
-            {current.audioTracks.length > 1 ? <AudioSwitch media={current} /> : null}
+            {bookmarkable ? (
+              <Button
+                disabled={markListened.isPending || item.lastListenedId === current.id}
+                onClick={() => markListened.mutate(current.id)}
+              >
+                <BookmarkCheck className="size-4" />
+                {item.lastListenedId === current.id ? "Закладка здесь" : "Дослушала досюда"}
+              </Button>
+            ) : null}
+            {!isAudio(current) && current.audioTracks.length > 1 ? (
+              <AudioSwitch media={current} />
+            ) : null}
             <a
               href={mediaSrc(current.contentUrl)}
               download={current.fileName}
@@ -114,6 +152,20 @@ function Viewer({ media, onEnded }: ViewerProps) {
         title={media.fileName}
         src={mediaSrc(media.contentUrl)}
         className="h-[75vh] w-full rounded-lg border border-line bg-white"
+      />
+    );
+  }
+  if (isAudio(media)) {
+    return (
+      // Субтитров у аудиокниги нет: текст — сама книга
+      <audio
+        controls
+        autoPlay
+        preload="metadata"
+        aria-label={mediaTitle(media)}
+        src={mediaSrc(media.contentUrl)}
+        onEnded={onEnded}
+        className="w-full"
       />
     );
   }

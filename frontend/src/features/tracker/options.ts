@@ -71,7 +71,7 @@ export const SHELVES: Readonly<Record<ShelfId, TrackerShelf>> = {
     id: "books",
     title: "Книги",
     icon: BookOpen,
-    kinds: ["book"],
+    kinds: ["book", "audiobook"],
     statuses: {
       planned: "Хочу прочитать",
       in_progress: "Читаю",
@@ -107,6 +107,7 @@ export const KIND_LABELS: Readonly<Record<TitleKind, string>> = {
   game: "Игра",
   book: "Книга",
   playlist: "Плейлист",
+  audiobook: "Аудиокнига",
 };
 
 /** Подпись автора в форме и карточке по виду позиции */
@@ -118,6 +119,7 @@ export const CREATOR_LABELS: Readonly<Record<TitleKind, string>> = {
   game: "Разработчик",
   book: "Автор",
   playlist: "Канал",
+  audiobook: "Автор",
 };
 
 /** Виды, у которых автор той же роли: режиссёры фильмов подсказываются и для сериалов */
@@ -143,6 +145,17 @@ export const GAME_PLATFORMS: ReadonlyArray<string> = [
 /** Виды с сериями: у них есть сезон, серия и кнопка «+1 серия» */
 export const EPISODIC_KINDS: ReadonlySet<TitleKind> = new Set(["series", "anime", "cartoon"]);
 
+/** Виды, у которых аудиофайлы — главы. Совпадают с CHAPTER_KINDS в services/tracker/enums.py */
+export const CHAPTER_KINDS: ReadonlySet<TitleKind> = new Set(["book", "audiobook"]);
+
+/** Виды, у которых прогресс уточняется сезоном или томом, и подпись этого поля */
+export const SEASON_LABELS: Partial<Readonly<Record<TitleKind, string>>> = {
+  series: "Сезон",
+  anime: "Сезон",
+  cartoon: "Сезон",
+  audiobook: "Том",
+};
+
 /** Подписи прогресса: серии у сериалов, страницы у книг */
 export const PROGRESS_LABELS: Partial<
   Readonly<Record<TitleKind, { readonly current: string; readonly total: string }>>
@@ -152,6 +165,7 @@ export const PROGRESS_LABELS: Partial<
   cartoon: { current: "Серия", total: "Всего серий" },
   book: { current: "Страница", total: "Всего страниц" },
   playlist: { current: "Ролик", total: "Всего роликов" },
+  audiobook: { current: "Глава", total: "Всего глав" },
 };
 
 /** Кнопка «+1» на карточке того, что сейчас смотришь: следующая серия или ролик */
@@ -160,6 +174,7 @@ export const NEXT_STEP_LABELS: Partial<Readonly<Record<TitleKind, string>>> = {
   anime: "+1 серия",
   cartoon: "+1 серия",
   playlist: "+1 ролик",
+  audiobook: "+1 глава",
 };
 
 /** Завершённое или брошенное: у него есть дата окончания, его можно начать заново */
@@ -176,6 +191,7 @@ export const RESTART_LABELS: Readonly<Record<TitleKind, string>> = {
   game: "Переиграть",
   book: "Перечитать",
   playlist: "Пересмотреть",
+  audiobook: "Переслушать",
 };
 
 export const STATUS_TONES: Readonly<Record<TrackStatus, string>> = {
@@ -243,6 +259,9 @@ export function progressText(
   const of = total ? ` из ${total}` : "";
   if (kind === "book") {
     return `стр. ${progress}${of}`;
+  }
+  if (kind === "audiobook") {
+    return `${season ? `том ${season} · ` : ""}глава ${progress}${of}`;
   }
   if (kind === "playlist") {
     const left = total && total > progress ? ` · осталось ${total - progress}` : "";

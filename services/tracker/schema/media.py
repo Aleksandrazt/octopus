@@ -1,5 +1,5 @@
 """
-Контракты файлов позиций: видео с дорожками и субтитрами, книги и документы
+Контракты файлов позиций: видео с дорожками и субтитрами, аудио, книги и документы
 """
 
 from datetime import datetime
@@ -25,7 +25,8 @@ TEXT_SUBTITLE_CODECS: Final = frozenset(
 FILE_NAME_LENGTH: Final = 255
 
 MediaTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-Number = Annotated[int, Field(ge=0, le=100_000)]
+MAX_NUMBER: Final = 100_000
+Number = Annotated[int, Field(ge=0, le=MAX_NUMBER)]
 
 
 def media_url(media_id: UUID, tail: str) -> str:
@@ -78,15 +79,26 @@ class VideoStream(BaseModel):
     codec: str | None = None
 
 
+class AudioTags(BaseModel):
+    """
+    Теги аудиофайла, по которым узнаётся глава: название, номер дорожки и диска
+    """
+
+    title: str | None = None
+    track: int | None = None
+    disc: int | None = None
+
+
 class ProbedVideo(BaseModel):
     """
-    Что ffprobe нашёл в видео: длительность, видеопоток, звук и субтитры
+    Что ffprobe нашёл в видео или аудио: длительность, видеопоток, звук, субтитры и теги
     """
 
     duration: float | None = None
     video: VideoStream | None = None
     audio: list[AudioTrack] = Field(default_factory=list)
     subtitles: list[SubtitleTrack] = Field(default_factory=list)
+    tags: AudioTags = Field(default_factory=AudioTags)
 
     def default_audio(self) -> int | None:
         """
@@ -118,6 +130,7 @@ class MediaSlot(BaseModel):
     file_name: str
     season: int | None
     episode: int | None
+    part: int | None
     duration: float | None
     probe: ProbedVideo | None
     main_audio: int | None
@@ -130,12 +143,15 @@ class UpdateMedia(BaseModel):
     """
     Правка файла: название, номер сезона и серии, основная дорожка и субтитры
 
+    У аудиокниги season — том, episode — глава, а part — фрагмент главы из нескольких файлов.
+
     default_subtitle=null выключает субтитры по умолчанию.
     """
 
     title: MediaTitle | None | MISSING = MISSING
     season: Number | None | MISSING = MISSING
     episode: Number | None | MISSING = MISSING
+    part: Number | None | MISSING = MISSING
     main_audio: int | MISSING = MISSING
     default_subtitle: int | None | MISSING = MISSING
 
@@ -154,6 +170,7 @@ class ReadMedia(BaseObject):
     title: str | None
     season: int | None
     episode: int | None
+    part: int | None
     duration: float | None
     main_audio: int | None
     default_subtitle: int | None
@@ -161,6 +178,7 @@ class ReadMedia(BaseObject):
     playback_error: str | None
     created_at: datetime
     probe: ProbedVideo | None = Field(default=None, exclude=True)
+    listened_at: datetime | None = Field(default=None, exclude=True)
 
     @computed_field
     @property

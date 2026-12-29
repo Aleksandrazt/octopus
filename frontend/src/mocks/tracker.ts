@@ -11,7 +11,7 @@ import {
 } from "./publications";
 import { apiUrl } from "./url";
 
-type Kind = "movie" | "series" | "anime" | "cartoon" | "game" | "book" | "playlist";
+type Kind = "movie" | "series" | "anime" | "cartoon" | "game" | "book" | "playlist" | "audiobook";
 type Status = "planned" | "in_progress" | "completed" | "dropped";
 
 /** Изображение в формате ReadImage из services/tracker/schema/item.py */
@@ -28,13 +28,14 @@ export interface MockImage {
 /** Файл позиции в формате ReadMedia из services/tracker/schema/media.py */
 interface MockMedia {
   id_: string;
-  kind: "video" | "document";
+  kind: "video" | "document" | "audio";
   content_type: string;
   size: number;
   file_name: string;
   title: string | null;
   season: number | null;
   episode: number | null;
+  part: number | null;
   duration: number | null;
   main_audio: number | null;
   default_subtitle: number | null;
@@ -64,6 +65,8 @@ interface MockMedia {
 }
 
 const MOCK_EPISODE = /s(\d{1,2})e(\d{1,4})/i;
+/** «01_02.mp3» — глава и фрагмент; остальные разметки проверяют тесты сервиса */
+const MOCK_CHAPTER = /^(\d{1,3})(?:_(\d{1,3}))?/;
 
 function mockContentType(video: boolean, matroska: boolean): string {
   if (!video) {
@@ -78,6 +81,9 @@ function mockContentType(video: boolean, matroska: boolean): string {
  */
 export function mockMedia(fileName: string, size = 1024): MockMedia {
   const id = crypto.randomUUID();
+  if (fileName.toLowerCase().endsWith(".mp3")) {
+    return mockAudio(fileName, size);
+  }
   const video = !fileName.toLowerCase().endsWith(".pdf");
   const matroska = fileName.toLowerCase().endsWith(".mkv");
   const match = MOCK_EPISODE.exec(fileName);
@@ -91,6 +97,7 @@ export function mockMedia(fileName: string, size = 1024): MockMedia {
     title: null,
     season: match ? Number(match[1]) : null,
     episode: match ? Number(match[2]) : null,
+    part: null,
     duration: video ? 2700 : null,
     main_audio: matroska ? 1 : null,
     default_subtitle: null,
@@ -122,6 +129,20 @@ export function mockMedia(fileName: string, size = 1024): MockMedia {
   };
 }
 
+/** Аудиофайл главы: номер берётся из начала имени */
+function mockAudio(fileName: string, size: number): MockMedia {
+  const [, chapter, part] = MOCK_CHAPTER.exec(fileName) ?? [];
+  return {
+    ...mockMedia("audio.pdf", size),
+    kind: "audio",
+    content_type: "audio/mpeg",
+    file_name: fileName,
+    episode: chapter ? Number(chapter) : null,
+    part: part ? Number(part) : null,
+    duration: 600,
+  };
+}
+
 /** Позиция в формате ReadItem из services/tracker/schema/item.py */
 interface MockItem {
   id_: string;
@@ -146,6 +167,8 @@ interface MockItem {
   imported: boolean;
   images: MockImage[];
   media: MockMedia[];
+  last_listened_id: string | null;
+  next_listen_id: string | null;
   quotes: MockQuote[];
   notes: MockNote[];
   passes: MockPass[];
@@ -183,6 +206,8 @@ export function mockItem(fields: Partial<MockItem> & Pick<MockItem, "title" | "k
     imported: false,
     images: [],
     media: [],
+    last_listened_id: null,
+    next_listen_id: null,
     quotes: [],
     notes: [],
     passes: [],
@@ -489,7 +514,10 @@ function mediaOwner(mediaId: string): MockItem | undefined {
 function sortMedia(media: MockMedia[]): MockMedia[] {
   const rank = (value: number | null) => value ?? -1;
   return [...media].sort(
-    (a, b) => rank(a.season) - rank(b.season) || rank(a.episode) - rank(b.episode),
+    (a, b) =>
+      rank(a.season) - rank(b.season) ||
+      rank(a.episode) - rank(b.episode) ||
+      rank(a.part) - rank(b.part),
   );
 }
 
@@ -758,6 +786,21 @@ export const trackerHandlers = [
     );
     store.set(owner.id_, { ...owner, media: sortMedia(media) });
     return HttpResponse.json(media.find((entry) => entry.id_ === params.id));
+  }),
+  http.post(url("/media/:id/listened"), ({ params }) => {
+    const owner = mediaOwner(String(params.id));
+    if (!owner) {
+      return HttpResponse.json({ detail: "Файл не найден" }, { status: 404 });
+    }
+    const index = owner.media.findIndex((media) => media.id_ === params.id);
+    store.set(owner.id_, {
+      ...owner,
+      status: owner.status === "planned" ? "in_progress" : owner.status,
+      progress: owner.media[index]?.episode ?? null,
+      last_listened_id: String(params.id),
+      next_listen_id: owner.media[index + 1]?.id_ ?? null,
+    });
+    return HttpResponse.json({ status: "ok" });
   }),
   http.delete(url("/media/:id"), ({ params }) => {
     const owner = mediaOwner(String(params.id));

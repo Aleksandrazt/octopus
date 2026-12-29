@@ -5,6 +5,7 @@ import {
   ExternalLink,
   FilePen,
   FilePlus2,
+  Headphones,
   MonitorPlay,
   Pencil,
   Play,
@@ -33,7 +34,7 @@ import {
   useShownPass,
   useUpdateItem,
 } from "./hooks";
-import { startMedia } from "./media";
+import { OPEN_VERBS, startMedia } from "./media";
 import type { ItemWindow } from "./OpenedItem";
 import { PassSelect } from "./PassSelect";
 import {
@@ -95,7 +96,7 @@ export function ItemCard({ item, shelf, repeated = false, onOpen }: ItemCardProp
         className="relative aspect-video overflow-hidden bg-raised focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none focus-visible:ring-inset"
       >
         {cover ? (
-          <CoverImage src={imageSrc(cover)} portrait={item.kind === "book"} />
+          <CoverImage src={imageSrc(cover)} portrait={shelf.id === "books"} />
         ) : (
           <Icon className="absolute inset-0 m-auto size-10 text-faint transition duration-300 group-hover:scale-110 group-hover:text-muted" />
         )}
@@ -166,11 +167,15 @@ export function ItemCard({ item, shelf, repeated = false, onOpen }: ItemCardProp
           ) : null}
           {firstMedia ? (
             <IconButton
-              label={`${firstMedia.kind === "video" ? "Смотреть" : "Читать"}: ${item.title}`}
+              label={`${OPEN_VERBS[firstMedia.kind]}: ${item.title}`}
               className="hover:text-success"
               onClick={() => onOpen({ kind: "watch", mediaId: firstMedia.id })}
             >
-              <MonitorPlay className="size-4" />
+              {firstMedia.kind === "audio" ? (
+                <Headphones className="size-4" />
+              ) : (
+                <MonitorPlay className="size-4" />
+              )}
             </IconButton>
           ) : null}
           {nextStep ? (

@@ -1,20 +1,32 @@
-import { AudioLines, Download, FilePlus2, Play, Trash2 } from "lucide-react";
+import { AudioLines, BookmarkCheck, Check, Download, FilePlus2, Play, Trash2 } from "lucide-react";
 import { useCallback, useState, type KeyboardEvent } from "react";
 
 import { IconButton } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Field";
 import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
+import { cn } from "@/lib/cn";
 
 import { mediaSrc, type MediaChanges, type TrackedItem, type TrackedMedia } from "./api";
 import {
   hasTrackChoice,
+  useMarkListened,
   useMediaUploads,
   useRemoveMedia,
   useUpdateMedia,
   type MediaUpload,
 } from "./hooks";
-import { formatDuration, formatSize, isOpenable, MEDIA_ACCEPT, showsNumbers } from "./media";
+import {
+  canBookmark,
+  formatDuration,
+  formatSize,
+  heardIds,
+  isAudio,
+  isOpenable,
+  MEDIA_ACCEPT,
+  OPEN_VERBS,
+  showsNumbers,
+} from "./media";
 import { MediaPlayer } from "./MediaPlayer";
 import { DASHED_UPLOAD } from "./options";
 import { TrackDialog } from "./TrackDialog";
@@ -22,8 +34,8 @@ import { TrackDialog } from "./TrackDialog";
 const NUMBER_PATTERN = /^\d{0,5}$/;
 
 /**
- * Фильмы, серии и книги позиции: загрузка с ходом, номера серий, которые можно поправить
- * руками, выбор основной дорожки и субтитров, просмотр и скачивание
+ * Фильмы, серии, аудиокниги и книги позиции: загрузка с ходом, номера серий и глав,
+ * которые можно поправить руками, выбор основной дорожки и субтитров, просмотр и скачивание
  */
 export function MediaFiles({ item }: { readonly item: TrackedItem }) {
   const [choosing, setChoosing] = useState<string[]>([]);
@@ -34,6 +46,8 @@ export function MediaFiles({ item }: { readonly item: TrackedItem }) {
   );
   const { uploads, upload } = useMediaUploads(item.id, askTracks);
   const numbered = showsNumbers(item.kind, item.media);
+  const heard = heardIds(item);
+  const hasAudio = item.media.some(isAudio);
   // Окно дорожек открывается по очереди для каждого загруженного видео с выбором
   const choosingMedia = item.media.find((media) => media.id === choosing[0]);
 
@@ -50,7 +64,9 @@ export function MediaFiles({ item }: { readonly item: TrackedItem }) {
                 <MediaRow
                   key={media.id}
                   media={media}
-                  numbered={numbered}
+                  numbered={numbered || isAudio(media)}
+                  heard={heard.has(media.id)}
+                  bookmarkable={canBookmark(item, media)}
                   onWatch={() => setWatching(media.id)}
                   onTracks={() => setChoosing((current) => [...current, media.id])}
                 />
@@ -58,10 +74,15 @@ export function MediaFiles({ item }: { readonly item: TrackedItem }) {
             </ul>
           ) : (
             <p className="text-xs text-faint">
-              Прикрепи фильм, серии или книгу, чтобы смотреть и читать прямо здесь. Номера серий
-              возьмутся из имён файлов — их можно поправить.
+              Прикрепи фильм, серии, аудиокнигу или книгу, чтобы смотреть, слушать и читать прямо
+              здесь. Номера серий и глав возьмутся из имён файлов — их можно поправить.
             </p>
           )}
+          {hasAudio && item.kind === "book" ? (
+            <p className="text-xs text-faint">
+              Чтобы отмечать, до какой главы дослушала, смени вид позиции на «Аудиокнига».
+            </p>
+          ) : null}
           {uploads.map((entry) => (
             <UploadProgress key={entry.key} upload={entry} />
           ))}
@@ -72,7 +93,7 @@ export function MediaFiles({ item }: { readonly item: TrackedItem }) {
               type="file"
               accept={MEDIA_ACCEPT}
               multiple
-              aria-label="Прикрепить фильм, серии или книгу"
+              aria-label="Прикрепить фильм, серии, аудиокнигу или книгу"
               className="sr-only"
               onChange={(event) => {
                 void upload([...(event.target.files ?? [])]);
@@ -122,13 +143,18 @@ const STATE_LABELS: Readonly<Record<TrackedMedia["playback"], string | null>> = 
 interface MediaRowProps {
   readonly media: TrackedMedia;
   readonly numbered: boolean;
+  /** Прослушан: стоит до закладки или на ней */
+  readonly heard: boolean;
+  readonly bookmarkable: boolean;
   readonly onWatch: () => void;
   readonly onTracks: () => void;
 }
 
-function MediaRow({ media, numbered, onWatch, onTracks }: MediaRowProps) {
+function MediaRow({ media, numbered, heard, bookmarkable, onWatch, onTracks }: MediaRowProps) {
   const update = useUpdateMedia();
   const remove = useRemoveMedia();
+  const markListened = useMarkListened();
+  const audio = isAudio(media);
   const save = (changes: MediaChanges) => update.mutate({ id: media.id, ...changes });
   const state = media.kind === "video" ? STATE_LABELS[media.playback] : null;
   const name = media.title ?? media.fileName;
@@ -138,40 +164,72 @@ function MediaRow({ media, numbered, onWatch, onTracks }: MediaRowProps) {
       {numbered ? (
         <div className="flex items-center gap-1">
           <NumberInput
-            label={`Сезон: ${name}`}
-            placeholder="С"
+            label={`${audio ? "Том" : "Сезон"}: ${name}`}
+            placeholder={audio ? "Т" : "С"}
             value={media.season}
             onSave={(season) => save({ season })}
           />
           <NumberInput
-            label={`Серия: ${name}`}
-            placeholder="№"
+            label={`${audio ? "Глава" : "Серия"}: ${name}`}
+            placeholder={audio ? "Гл" : "№"}
             value={media.episode}
             onSave={(episode) => save({ episode })}
           />
+          {audio ? (
+            <NumberInput
+              label={`Фрагмент главы: ${name}`}
+              placeholder="Фр"
+              value={media.part}
+              onSave={(part) => save({ part })}
+            />
+          ) : null}
         </div>
       ) : null}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TitleInput media={media} onSave={(title) => save({ title })} />
-        <span className="truncate text-[11px] text-faint" title={media.playbackError ?? undefined}>
-          {[
-            media.title ? media.fileName : null,
-            formatSize(media.size),
-            formatDuration(media.duration),
-            state,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
+      {/* На телефоне рядом с номерами имени не хватает места: оно встаёт строкой выше */}
+      <div
+        className={cn(
+          "flex min-w-0 grow items-center gap-2 sm:basis-0",
+          numbered ? "order-first basis-full sm:order-none" : "basis-0",
+        )}
+      >
+        {heard ? (
+          <Check aria-label="Прослушано" className="size-3.5 shrink-0 text-success" />
+        ) : null}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TitleInput media={media} onSave={(title) => save({ title })} />
+          <span
+            className="truncate text-[11px] text-faint"
+            title={media.playbackError ?? undefined}
+          >
+            {[
+              media.title ? media.fileName : null,
+              formatSize(media.size),
+              formatDuration(media.duration),
+              state,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        </div>
       </div>
-      <div className="flex items-center">
+      <div className="ml-auto flex items-center">
         {isOpenable(media) ? (
           <IconButton
-            label={`${media.kind === "video" ? "Смотреть" : "Читать"}: ${name}`}
+            label={`${OPEN_VERBS[media.kind]}: ${name}`}
             className="hover:text-success"
             onClick={onWatch}
           >
             <Play className="size-4" />
+          </IconButton>
+        ) : null}
+        {bookmarkable ? (
+          <IconButton
+            label={`Дослушала досюда: ${name}`}
+            disabled={markListened.isPending}
+            className="hover:text-success"
+            onClick={() => markListened.mutate(media.id)}
+          >
+            <BookmarkCheck className="size-4" />
           </IconButton>
         ) : null}
         {hasTrackChoice(media) ? (

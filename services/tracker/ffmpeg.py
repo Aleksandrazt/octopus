@@ -1,8 +1,8 @@
 """
-Чтение дорожек видео и перепаковка через ffprobe и ffmpeg
+Чтение дорожек видео и аудио и перепаковка через ffprobe и ffmpeg
 
 Входной файл загружен пользователем, поэтому ffmpeg читает его только с диска и только
-демультиплексорами поддерживаемых видео, а зависший процесс снимается по таймауту.
+демультиплексорами поддерживаемых форматов, а зависший процесс снимается по таймауту.
 """
 
 import asyncio
@@ -15,16 +15,24 @@ from pathlib import Path
 from typing import Any, Final
 
 from services.tracker.playback import PlaybackPlan
-from services.tracker.schema.media import AudioTrack, ProbedVideo, SubtitleTrack, VideoStream
+from services.tracker.schema.media import (
+    MAX_NUMBER,
+    AudioTags,
+    AudioTrack,
+    ProbedVideo,
+    SubtitleTrack,
+    VideoStream,
+)
 
 # Сколько байт сообщения об ошибке ffmpeg сохранять: конец вывода объясняет причину
 ERROR_TAIL_CHARS: Final = 500
 # Перекодирование для браузера: быстрее и с совместимым профилем, качество близко к исходному
 X264_ARGS: Final = ("-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p")
 AAC_ARGS: Final = ("-c:a", "aac", "-b:a", "192k", "-ac", "2")
-# Демультиплексоры форматов из media_formats: MP4 и MOV, MKV и WebM, AVI, MPEG-TS.
+# Демультиплексоры форматов из media_formats: MP4, MOV и M4A, MKV и WebM, AVI,
+# MPEG-TS, MP3, AAC, OGG, FLAC и WAV.
 # Плейлисты HLS, concat и сетевые протоколы для загруженного файла недоступны
-DEMUXERS: Final = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts"
+DEMUXERS: Final = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mp3,aac,ogg,flac,wav"
 INPUT_ARGS: Final = ("-protocol_whitelist", "file", "-format_whitelist", DEMUXERS)
 DEFAULT_PROBE_SECONDS: Final = 120
 # Перекодирование длинного фильма на слабом процессоре занимает часы
@@ -52,6 +60,35 @@ def _flag(stream: Mapping[str, Any], name: str) -> bool:
     Признак потока из disposition: основной, принудительный, обложка
     """
     return bool(stream.get("disposition", {}).get(name))
+
+
+def _leading_int(value: str | None) -> int | None:
+    """
+    Номер из тега вида «5» или «5/20»; остальное и слишком большие числа — None
+    """
+    number = (value or "").partition("/")[0].strip()
+    if not number.isdecimal() or len(number) > len(str(MAX_NUMBER)):
+        return None
+    return parsed if (parsed := int(number)) <= MAX_NUMBER else None
+
+
+def parse_tags(report: Mapping[str, Any]) -> AudioTags:
+    """
+    Название, номер дорожки и диска; OGG хранит теги у потока, остальные — у файла
+
+    Имена тегов сравниваются без учёта регистра: во FLAC они бывают прописными.
+    """
+    sources = [*report.get("streams", []), report.get("format", {})]
+    tags = {
+        name.casefold(): str(value)
+        for source in sources
+        for name, value in source.get("tags", {}).items()
+    }
+    return AudioTags(
+        title=tags.get("title"),
+        track=_leading_int(tags.get("track")),
+        disc=_leading_int(tags.get("disc")),
+    )
 
 
 def parse_probe(report: Mapping[str, Any]) -> ProbedVideo:
@@ -90,6 +127,7 @@ def parse_probe(report: Mapping[str, Any]) -> ProbedVideo:
             )
             for stream in by_type["subtitle"]
         ],
+        tags=parse_tags(report),
     )
 
 

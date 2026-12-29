@@ -10,11 +10,11 @@ import type { FormValues } from "./itemValues";
 import { NotesField } from "./NotesField";
 import {
   CREATOR_LABELS,
-  EPISODIC_KINDS,
   GAME_PLATFORMS,
   isFinished,
   KIND_LABELS,
   PROGRESS_LABELS,
+  SEASON_LABELS,
   sameCreatorKinds,
   type TrackerShelf,
 } from "./options";
@@ -40,6 +40,7 @@ export function ItemFields({ shelf, form, images, withNotes = true }: ItemFields
   const status = useWatch({ control, name: "status" });
   const platform = useWatch({ control, name: "platform" });
   const progressLabels = PROGRESS_LABELS[kind];
+  const seasonLabel = SEASON_LABELS[kind];
   const finished = isFinished(status);
   // У того, что ещё не начато, нет ни прогресса, ни даты начала
   const started = status !== "planned";
@@ -134,8 +135,8 @@ export function ItemFields({ shelf, form, images, withNotes = true }: ItemFields
       </div>
       {progressLabels && started ? (
         <div className="grid grid-cols-3 gap-3">
-          {EPISODIC_KINDS.has(kind) ? (
-            <Field label="Сезон" error={errors.season?.message}>
+          {seasonLabel ? (
+            <Field label={seasonLabel} error={errors.season?.message}>
               {(props) => <Input {...props} {...register("season")} inputMode="numeric" />}
             </Field>
           ) : null}

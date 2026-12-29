@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 
@@ -89,7 +89,8 @@ export function CreateItemDialog({ shelf, open, onOpenChange }: DialogProps) {
           url={url.trim() || null}
         />
         <p className="text-xs text-faint">
-          Фильм, серии или книгу можно прикрепить после добавления — в окне правки позиции.
+          Фильм, серии, аудиокнигу или книгу можно прикрепить после добавления — в окне правки
+          позиции.
         </p>
         <div className="flex justify-end gap-2">
           <Button onClick={() => onOpenChange(false)}>Отмена</Button>
@@ -114,6 +115,12 @@ async function uploadImages(itemId: string, files: ReadonlyArray<File>): Promise
   }
   return failed;
 }
+
+/**
+ * Поля, которые меняет не только форма: закладка аудиокниги двигает главу и том и
+ * переводит «Хочу» в процесс с датой начала
+ */
+const SERVER_FIELDS = ["status", "season", "progress", "startedAt"] as const;
 
 /** Правка в виде строки: автосохранение сравнивает значения через === */
 const draftKey = (draft: ItemDraft) => JSON.stringify(draft);
@@ -163,6 +170,35 @@ export function EditItemDialog({
   );
   const autosave = useAutosave(validKey, initialKey, save);
   useLeaveWarning(autosave.dirty || autosave.failed);
+
+  // Закладка на вкладке «Файлы» меняет позицию мимо формы: показать новые значения и
+  // считать их сохранёнными. Поле, которое сейчас правят, остаётся за пользователем
+  const seen = useRef(toFormValues(item));
+  const { accept } = autosave;
+  useEffect(() => {
+    const server = toFormValues(item);
+    const changed = SERVER_FIELDS.filter((field) => server[field] !== seen.current[field]);
+    // С ошибкой в полях сохраняется прежнее верное состояние, поэтому ждём исправления
+    if (!changed.length || key === null) {
+      return;
+    }
+    seen.current = server;
+    const baseline = JSON.parse(sent.current) as ItemDraft;
+    const edited = JSON.parse(key) as ItemDraft;
+    const fresh = toDraft(server);
+    const untouched = changed.filter((field) => edited[field] === baseline[field]);
+    if (!untouched.length) {
+      return;
+    }
+    sent.current = draftKey({
+      ...baseline,
+      ...Object.fromEntries(untouched.map((field) => [field, fresh[field]])),
+    });
+    accept(sent.current);
+    for (const field of untouched) {
+      form.setValue(field, server[field]);
+    }
+  }, [item, key, form, accept]);
 
   // Вставка из буфера работает на любой вкладке окна, поэтому о новых кадрах говорим явно
   const addFrames = (files: File[]) =>

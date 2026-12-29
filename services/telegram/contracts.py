@@ -132,9 +132,22 @@ class Photo:
 
 
 @dataclass(frozen=True, slots=True)
+class AudioInfo:
+    """
+    Что проигрыватель Telegram показывает у аудио: название, исполнитель и длительность
+    """
+
+    title: str
+    performer: str
+    duration: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Upload:
     """
-    Файл для отправки документом или видео; содержимое уже лежит во временном файле
+    Файл для отправки документом, видео или аудио; содержимое уже лежит во временном файле
+
+    buttons — кнопки под сообщением с файлом.
     """
 
     file: IO[bytes] = field(repr=False)
@@ -142,6 +155,8 @@ class Upload:
     content_type: str
     video: bool = False
     caption: str | None = None
+    audio: AudioInfo | None = None
+    buttons: Sequence[Sequence[Button]] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,7 +257,7 @@ class Messenger(Protocol):
 
     async def send_file(self, token: str, chat_id: int, upload: Upload) -> None:
         """
-        Отправить файл документом или видео
+        Отправить файл документом, видео или аудио
         """
         ...
 
@@ -331,6 +346,12 @@ class Tracker(Protocol):
         """
         ...
 
+    async def mark_listened(self, media_id: str) -> bool:
+        """
+        Поставить закладку аудиокниги на файл; False, если файла нет
+        """
+        ...
+
     async def add(self, fields: Mapping[str, Any]) -> str:
         """
         Добавить позицию и вернуть её id
@@ -391,7 +412,9 @@ class WatchLinkIssuer(Protocol):
     Выдача подписанных ссылок на просмотр файлов, которые не пролезают в Telegram
     """
 
-    def issue(self, base_url: str, media_id: str, title: str, video: bool) -> WatchLink:
+    def issue(
+        self, base_url: str, media_id: str, title: str, video: bool, audio: bool = False
+    ) -> WatchLink:
         """
         Ссылка на страницу просмотра со сроком действия
         """

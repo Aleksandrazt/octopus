@@ -22,6 +22,7 @@ import {
   type TrackedMedia,
   type TrackedPass,
 } from "./api";
+import { byFileName } from "./media";
 
 /** Как часто перечитывать список, пока видео готовится к просмотру */
 const PREPARING_REFRESH_MS = 3000;
@@ -178,15 +179,16 @@ export interface MediaUpload {
 }
 
 /**
- * Загрузка фильмов, серий и книг по одному с ходом загрузки. Для каждого нового видео
- * с выбором дорожек вызывается onTracks: там выбирают основную дорожку и субтитры
+ * Загрузка фильмов, серий, аудиокниг и книг по одному с ходом загрузки. Файлы уходят по
+ * порядку имён: файл без номера в имени становится следующей серией или главой.
+ * Для каждого нового видео с выбором дорожек вызывается onTracks: там выбирают основную дорожку и субтитры
  */
 export function useMediaUploads(itemId: string, onTracks: (media: TrackedMedia) => void) {
   const invalidate = useInvalidateTracker();
   const [uploads, setUploads] = useState<MediaUpload[]>([]);
   const upload = useCallback(
     async (files: ReadonlyArray<File>) => {
-      const queued = files.map((file, index) => ({
+      const queued = files.toSorted(byFileName).map((file, index) => ({
         file,
         key: `${Date.now()}-${index}-${file.name}`,
       }));
@@ -230,6 +232,13 @@ export function useUpdateMedia() {
       trackerApi.updateMedia(id, changes),
     { invalidate: trackerKeys.all },
   );
+}
+
+/** Закладка аудиокниги: меняет прогресс позиции, поэтому перечитывается весь раздел */
+export function useMarkListened() {
+  return useSectionMutation((id: string) => trackerApi.markListened(id), {
+    invalidate: trackerKeys.all,
+  });
 }
 
 export function useRemoveMedia() {

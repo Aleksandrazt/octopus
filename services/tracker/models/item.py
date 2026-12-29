@@ -10,6 +10,7 @@ from sqlalchemy import (
     ARRAY,
     BigInteger,
     CheckConstraint,
+    ColumnElement,
     Computed,
     Date,
     DateTime,
@@ -21,6 +22,7 @@ from sqlalchemy import (
     String,
     Text,
     Uuid,
+    case,
     func,
     text,
 )
@@ -46,6 +48,19 @@ CONTENT_TYPE_LENGTH: Final = 50
 SHA256_LENGTH: Final = 64
 # Позиции без даты окончания при сортировке по ней идут первыми по возрастанию
 NO_FINISH_DATE: Final = "0001-01-01"
+# До скольких знаков дополняются числа в имени файла, чтобы «2» шло раньше «10»
+SORTED_DIGITS: Final = 8
+
+
+def natural_order(name: ColumnElement[str]) -> ColumnElement[str]:
+    """
+    Ключ сортировки имени файла, в котором «2» идёт раньше «10»
+
+    Каждое число дополняется нулями слева до SORTED_DIGITS знаков.
+    """
+    zeros = "0" * SORTED_DIGITS
+    padded = func.regexp_replace(func.lower(name), r"(\d+)", rf"{zeros}\1", "g")
+    return func.regexp_replace(padded, rf"\d*(\d{{{SORTED_DIGITS}}})", r"\1", "g")
 
 
 class Base(DeclarativeBase):
@@ -56,7 +71,7 @@ class Base(DeclarativeBase):
 
 class TrackedItem(Base):
     """
-    Фильм, сериал, аниме, мультфильм, игра или книга со статусом, оценкой и заметками
+    Фильм, сериал, аниме, мультфильм, игра, книга или аудиокнига со статусом, оценкой и заметками
     """
 
     __tablename__ = "items"
@@ -94,7 +109,8 @@ class TrackedItem(Base):
         ARRAY(String(GENRE_LENGTH)), server_default=text("'{}'")
     )
     platform: Mapped[str | None] = mapped_column(String(PLATFORM_LENGTH))
-    # Сезон, серия и число серий у сериалов; страница и число страниц у книг
+    # Сезон, серия и число серий у сериалов; том, глава и число глав у аудиокниг;
+    # страница и число страниц у книг
     season: Mapped[int | None] = mapped_column(Integer)
     progress: Mapped[int | None] = mapped_column(Integer)
     progress_total: Mapped[int | None] = mapped_column(Integer)
@@ -144,12 +160,15 @@ class TrackedItem(Base):
         order_by=lambda: [TrackedPass.created_at, TrackedPass.id_],
         passive_deletes=True,
     )
-    # Без номера — первыми (фильм, трейлер), затем по сезону и серии, затем по загрузке
+    # Без номера — первыми (фильм, трейлер), затем по сезону, серии и фрагменту главы,
+    # затем аудио — по имени файла, остальное — по загрузке
     media: Mapped[list["TrackedMedia"]] = relationship(
         lazy="selectin",
         order_by=lambda: [
             TrackedMedia.season.asc().nulls_first(),
             TrackedMedia.episode.asc().nulls_first(),
+            TrackedMedia.part.asc().nulls_first(),
+            case((TrackedMedia.kind == MediaKind.AUDIO, natural_order(TrackedMedia.file_name))),
             TrackedMedia.created_at,
             TrackedMedia.id_,
         ],
@@ -186,7 +205,7 @@ class TrackedImage(Base):
 
 class TrackedMedia(Base):
     """
-    Файл позиции: фильм, серия или книга; содержимое хранится по UUID файла
+    Файл позиции: фильм, серия, глава аудиокниги или книга; содержимое хранится по UUID файла
 
     У видео сохраняются звуковые дорожки и субтитры, найденные ffprobe, выбранная
     основная дорожка и субтитры по умолчанию. Сезон и серия подставляются из имени
@@ -200,6 +219,7 @@ class TrackedMedia(Base):
             "coalesce(season, 0) >= 0 AND coalesce(episode, 0) >= 0",
             name="ck_media_files_numbers_not_negative",
         ),
+        CheckConstraint("coalesce(part, 0) >= 0", name="ck_media_files_part_not_negative"),
         Index("ix_media_files_item_id", "item_id"),
         Index("ix_media_files_sha256", "sha256"),
         Index("ix_media_files_playback", "playback"),
@@ -218,6 +238,10 @@ class TrackedMedia(Base):
     title: Mapped[str | None] = mapped_column(String(MEDIA_TITLE_LENGTH))
     season: Mapped[int | None] = mapped_column(Integer)
     episode: Mapped[int | None] = mapped_column(Integer)
+    # Фрагмент главы аудиокниги, если она разбита на несколько файлов
+    part: Mapped[int | None] = mapped_column(Integer)
+    # Когда файл отметили последним прослушанным; закладка — самая поздняя отметка позиции
+    listened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     duration: Mapped[float | None] = mapped_column(Double)
     # Описание дорожек от ffprobe: AudioTrack и SubtitleTrack из schema/media.py
     probe: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

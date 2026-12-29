@@ -44,6 +44,7 @@ class WatchGrant:
     video: bool
     title: str
     expires_at: datetime
+    audio: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +74,7 @@ class WatchTokens:
             {
                 "m": grant.media_id,
                 "v": grant.video,
+                "a": grant.audio,
                 "t": grant.title,
                 "e": int(grant.expires_at.timestamp()),
             },
@@ -99,6 +101,8 @@ class WatchTokens:
                 video=bool(data["v"]),
                 title=str(data["t"]),
                 expires_at=datetime.fromtimestamp(int(data["e"]), UTC),
+                # Ссылки, выданные до появления аудио, этого признака не несут
+                audio=bool(data.get("a")),
             )
         except (ValueError, KeyError, TypeError):
             return None
@@ -123,10 +127,12 @@ class WatchLinks:
         self._tokens = tokens
         self._lifetime = lifetime
 
-    def issue(self, base_url: str, media_id: str, title: str, video: bool) -> WatchLink:
+    def issue(
+        self, base_url: str, media_id: str, title: str, video: bool, audio: bool = False
+    ) -> WatchLink:
         """
         Ссылка на просмотр или скачивание файла по адресу, с которого её откроет телефон
         """
         expires_at = self._tokens.now() + self._lifetime
-        token = self._tokens.sign(WatchGrant(media_id, video, title, expires_at))
+        token = self._tokens.sign(WatchGrant(media_id, video, title, expires_at, audio))
         return WatchLink(f"{base_url.rstrip('/')}/watch/{token}", expires_at)

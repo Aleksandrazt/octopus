@@ -531,6 +531,13 @@ TRACKER_ITEMS = {
         {"id_": "b1", "kind": "book", "title": "Дюна", "progress": 120, "progress_total": 600},
         {"id_": "s1", "kind": "series", "title": "Тьма", "progress": 4, "progress_total": None},
         {"id_": "g1", "kind": "game", "title": "Hades", "progress": None},
+        {
+            "id_": "a1",
+            "kind": "audiobook",
+            "title": "Пикник",
+            "progress": 3,
+            "progress_total": 12,
+        },
     ],
     "planned": [
         {"id_": "m1", "kind": "movie", "title": "Солярис", "creator": "Андрей Тарковский"},
@@ -569,6 +576,7 @@ async def test_suggestions_from_tracker_and_publications():
     groups = {group.key: group for group in result.groups}
     assert list(groups) == [
         "reading",
+        "listening",
         "watching",
         "playing",
         "wanted",
@@ -579,6 +587,8 @@ async def test_suggestions_from_tracker_and_publications():
     assert book.title == "Почитать «Дюна»" and book.hint == "стр. 120 из 600"
     assert book.source == "tracker" and book.source_ref == "b1"
     assert groups["watching"].items[0].hint == "серия 4"
+    listening = groups["listening"].items[0]
+    assert (listening.title, listening.hint) == ("Послушать «Пикник»", "глава 3 из 12")
     assert groups["playing"].items[0].title == "Поиграть в «Hades»"
     # Одинаковые названия в «Хочу» различаются автором; пустой автор пометку не даёт
     assert [(item.title, item.hint) for item in groups["wanted"].items] == [

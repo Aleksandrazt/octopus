@@ -72,12 +72,13 @@ async def test_tracker_screen_adds_items_of_each_kind():
     service, messenger = world.bot()
     await service.handle(SETTINGS, message("🎬 Трекер"))
     screen = messenger.sent[-1][1]
-    assert labels(screen)[-6:] == [
+    assert labels(screen)[-7:] == [
         "➕ 🎬 Фильм",
         "➕ 📺 Сериал",
         "➕ 🍥 Аниме",
         "➕ 🧸 Мультфильм",
         "➕ 📚 Книга",
+        "➕ 🎧 Аудиокнига",
         "➕ 🎮 Игра",
     ]
     await service.handle(SETTINGS, press(button_with(screen, "➕ 📚").data))

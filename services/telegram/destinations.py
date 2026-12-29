@@ -549,6 +549,7 @@ TRACKER_KINDS: Final[Mapping[Destination, tuple[str, str]]] = {
     Destination.ANIME: ("anime", "🍥 Аниме"),
     Destination.CARTOON: ("cartoon", "🧸 Мультфильм"),
     Destination.BOOK: ("book", "📚 Книга"),
+    Destination.AUDIOBOOK: ("audiobook", "🎧 Аудиокнига"),
     Destination.GAME: ("game", "🎮 Игра"),
 }
 

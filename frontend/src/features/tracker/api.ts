@@ -16,6 +16,7 @@ export const TITLE_KINDS = [
   "game",
   "book",
   "playlist",
+  "audiobook",
 ] as const;
 export type TitleKind = (typeof TITLE_KINDS)[number];
 
@@ -52,7 +53,7 @@ const addedImageSchema = z.object({ id: z.uuid(), duplicate: z.boolean().default
 type AddedImage = z.output<typeof addedImageSchema>;
 
 /** Совпадают с MediaKind и PlaybackState в services/tracker/enums.py */
-const MEDIA_KINDS = ["video", "document"] as const;
+const MEDIA_KINDS = ["video", "document", "audio"] as const;
 const PLAYBACK_STATES = ["ready", "preparing", "failed"] as const;
 
 const audioTrackSchema = z.object({
@@ -88,6 +89,8 @@ const mediaFields = {
   title: z.string().nullable(),
   season: z.number().int().nullable(),
   episode: z.number().int().nullable(),
+  /** Фрагмент главы аудиокниги, если глава разбита на несколько файлов */
+  part: z.number().int().nullable(),
   duration: z.number().nullable(),
   main_audio: z.number().int().nullable(),
   default_subtitle: z.number().int().nullable(),
@@ -134,7 +137,7 @@ function toMedia({
 
 const mediaSchema = z.object(mediaFields).transform(toMedia);
 
-/** Фильм, серия или книга, прикреплённые к позиции */
+/** Фильм, серия, глава аудиокниги или книга, прикреплённые к позиции */
 export type TrackedMedia = z.output<typeof mediaSchema>;
 
 const addedMediaSchema = z
@@ -148,6 +151,7 @@ export interface MediaChanges {
   readonly title?: string | null;
   readonly season?: number | null;
   readonly episode?: number | null;
+  readonly part?: number | null;
   readonly mainAudio?: number;
   readonly defaultSubtitle?: number | null;
 }
@@ -156,6 +160,7 @@ const MEDIA_FIELDS: Readonly<Record<keyof MediaChanges, string>> = {
   title: "title",
   season: "season",
   episode: "episode",
+  part: "part",
   mainAudio: "main_audio",
   defaultSubtitle: "default_subtitle",
 };
@@ -253,6 +258,9 @@ const itemSchema = z
     imported: z.boolean(),
     images: z.array(imageSchema),
     media: z.array(mediaSchema),
+    /** Закладка аудиокниги: последний прослушанный файл и следующий за ним */
+    last_listened_id: z.uuid().nullable(),
+    next_listen_id: z.uuid().nullable(),
     quotes: z.array(quoteSchema),
     notes: z.array(noteSchema),
     passes: z.array(passSchema),
@@ -268,6 +276,8 @@ const itemSchema = z
       finished_at,
       diary_entry_id,
       publication_id,
+      last_listened_id,
+      next_listen_id,
       created_at,
       updated_at,
       ...rest
@@ -280,6 +290,8 @@ const itemSchema = z
       finishedAt: finished_at,
       diaryEntryId: diary_entry_id,
       publicationId: publication_id,
+      lastListenedId: last_listened_id,
+      nextListenId: next_listen_id,
       createdAt: new Date(created_at),
       updatedAt: new Date(updated_at),
     }),
@@ -504,6 +516,11 @@ class TrackerApi extends CrudClient<TrackedItem, ItemDraft> {
       ),
     );
     return this.client.patch(`${BASE_PATH}/media/${id}`, mediaSchema, { body });
+  }
+
+  /** Поставить закладку аудиокниги: файл прослушан последним, его глава — прогресс */
+  markListened(id: string): Promise<void> {
+    return this.client.post(`${BASE_PATH}/media/${id}/listened`, operationStatusSchema);
   }
 
   removeMedia(id: string): Promise<void> {

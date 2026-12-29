@@ -3,16 +3,26 @@
 """
 
 import io
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
-from services.telegram.contracts import FileTooLargeError, Photo, Tracker, Upload
+from services.telegram.audiobook_views import AUDIO_KIND, chapter_label
+from services.telegram.contracts import (
+    AudioInfo,
+    Button,
+    FileTooLargeError,
+    Photo,
+    Tracker,
+    Upload,
+)
 from services.telegram.text import html
 
 # Bot API принимает от бота файлы до 50 МБ
 UPLOAD_LIMIT: Final = 50 * 1024 * 1024
 PHOTOS_LIMIT: Final = 30
 PHONE_VIDEO_TYPE: Final = "video/mp4"
+# Остальной звук sendAudio не принимает: он уходит документом
+PHONE_AUDIO_TYPES: Final = frozenset({"audio/mpeg", "audio/mp4"})
 VIDEO_KIND: Final = "video"
 READY_PLAYBACK: Final = "ready"
 TOO_LARGE: Final = (
@@ -41,7 +51,23 @@ def find_media(item: Mapping[str, Any], media_id: str) -> Mapping[str, Any] | No
     return next((media for media in item.get("media") or [] if media["id_"] == media_id), None)
 
 
-async def media_upload(tracker: Tracker, media: Mapping[str, Any], caption: str) -> Upload:
+def audio_info(item: Mapping[str, Any], media: Mapping[str, Any]) -> AudioInfo:
+    """
+    Подпись главы в проигрывателе Telegram: глава и название книги вместо тегов файла
+    """
+    duration = media.get("duration")
+    return AudioInfo(
+        chapter_label(media), item["title"], None if duration is None else round(duration)
+    )
+
+
+async def media_upload(
+    tracker: Tracker,
+    item: Mapping[str, Any],
+    media: Mapping[str, Any],
+    caption: str,
+    buttons: Sequence[Sequence[Button]] = (),
+) -> Upload:
     """
     Скачать файл позиции в память, не больше лимита Telegram
 
@@ -61,10 +87,13 @@ async def media_upload(tracker: Tracker, media: Mapping[str, Any], caption: str)
             buffer.write(chunk)
         content_type = download.content_type
     buffer.seek(0)
+    playable_audio = media.get("kind") == AUDIO_KIND and content_type in PHONE_AUDIO_TYPES
     return Upload(
         file=buffer,
         file_name=media.get("file_name") or "file",
         content_type=content_type,
         video=content_type == PHONE_VIDEO_TYPE,
         caption=caption,
+        audio=audio_info(item, media) if playable_audio else None,
+        buttons=buttons,
     )
