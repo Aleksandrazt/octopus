@@ -206,7 +206,8 @@ describe("рабочий план недели", () => {
   it("открывается вкладкой «План» в «Разработке» и листает недели", async () => {
     const { user, router } = renderApp("/development/tasks");
     await user.click(await screen.findByRole("link", { name: "План" }));
-    expect(router.state.location.pathname).toBe("/development/plan");
+    // Раздел грузится отдельным файлом: адрес меняется только после его загрузки
+    await waitFor(() => expect(router.state.location.pathname).toBe("/development/plan"));
 
     dragTo(await card("Просроченная"), await section(THURSDAY));
     await waitFor(() => expect(developmentTaskDays().get(1)).toBe("2026-12-17"));
