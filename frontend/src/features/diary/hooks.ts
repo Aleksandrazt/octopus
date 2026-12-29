@@ -120,6 +120,12 @@ const DIARY_CHANGED = {
   predicate: (query: Query) => query.queryKey[1] !== "random",
 };
 
+/** Перечитать дневник после правки, которую сделал другой раздел */
+export function useRefreshDiary(): () => Promise<void> {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries(DIARY_CHANGED);
+}
+
 /** День после даты записи в формате YYYY-MM-DD */
 function nextDay(date: string): string | null {
   const day = parseIsoDate(date);

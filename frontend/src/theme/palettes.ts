@@ -11,6 +11,7 @@ const LIGHT_SECTIONS = {
   "section-notes": "#a16207",
   "section-diary": "#be123c",
   "section-museum": "#92400e",
+  "section-moodboards": "#7e22ce",
   "section-care": "#be185d",
   "section-media": "#475569",
   "section-tracker": "#4f46e5",

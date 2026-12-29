@@ -83,7 +83,12 @@ describe("встраивания разделов", () => {
     for (const name of [
       "diaryCalendarAside",
       "diaryAchievements",
+      "diaryMoodboards",
       "museumWorkActions",
+      "diaryTaggedPhotosActions",
+      "trackerItemGallery",
+      "moodboardTrackerLink",
+      "moodboardTrackerPicker",
       "plannerDayActions",
       "trackerItemActions",
       "centerServiceLog",

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { SECTION_IDS } from "../src/app/sections";
+import { SECTION_LIST } from "../src/app/sections";
 
 test.describe("меню входа", () => {
   test("показывает разделы и состояние Gateway", async ({ page }) => {
@@ -9,7 +9,9 @@ test.describe("меню входа", () => {
     await expect(page.getByRole("heading", { name: "С чего начнём?" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Сервисы: Gateway подключён" })).toBeVisible();
     // Карточка на каждый раздел из реестра: новый раздел не требует править тест
-    await expect(page.getByRole("main").getByRole("link")).toHaveCount(SECTION_IDS.length);
+    await expect(page.getByRole("main").getByRole("link")).toHaveCount(
+      SECTION_LIST.filter((section) => !section.tabOf).length,
+    );
   });
 
   test("открывает раздел из бокового меню", async ({ page }) => {

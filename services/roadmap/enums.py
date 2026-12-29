@@ -29,6 +29,7 @@ class Area(StrEnum):
     PUBLICATIONS = "publications"
     DIARY = "diary"
     MUSEUM = "museum"
+    MOODBOARDS = "moodboards"
     CARE = "care"
     MEDIA = "media"
     TRACKER = "tracker"
@@ -47,6 +48,7 @@ AREA_TITLES: Final[Mapping[Area, str]] = {
     Area.PUBLICATIONS: "Публикации",
     Area.DIARY: "Дневник",
     Area.MUSEUM: "Личный музей",
+    Area.MOODBOARDS: "Мудборды",
     Area.CARE: "Здоровье и уход",
     Area.MEDIA: "Фото и видео",
     Area.TRACKER: "Трекер",

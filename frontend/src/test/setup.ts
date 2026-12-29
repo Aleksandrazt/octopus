@@ -11,6 +11,7 @@ import { resetCare } from "@/mocks/care";
 import { resetDevelopment, resetDevelopmentWorkspace } from "@/mocks/development";
 import { resetDiary } from "@/mocks/diary";
 import { resetExporter } from "@/mocks/exporter";
+import { resetMoodboards } from "@/mocks/moodboards";
 import { resetMuseum } from "@/mocks/museum";
 import { resetNotes } from "@/mocks/notes";
 import { resetPlanner } from "@/mocks/planner";
@@ -51,6 +52,7 @@ afterEach(() => {
   resetPlanner([]);
   resetNotes([], []);
   resetMuseum([]);
+  resetMoodboards([]);
   resetCare();
   resetRoadmap();
   resetTelegram();

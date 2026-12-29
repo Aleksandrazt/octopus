@@ -49,7 +49,7 @@ Invoke-RestMethod -Method Post http://127.0.0.1:8000/roadmap/tasks -ContentType 
 
 - Вид `kind`: `plan` или `bug`. Текст — до 2000 символов.
 - Сервисы `area`: `general`, `center`, `development`, `planner`, `notes`, `publications`,
-  `diary`, `museum`, `care`, `media`, `tracker`, `wishlist`, `credentials`, `telegram`,
+  `diary`, `museum`, `moodboards`, `care`, `media`, `tracker`, `wishlist`, `credentials`, `telegram`,
   `exporter`. Колонка строковая, названия — в `AREA_TITLES` (`enums.py`), поэтому новый сервис
   не требует миграции.
 - У записи «Осьминога» `project_id` пуст. У записи проекта `area` — `general` или UUID части без

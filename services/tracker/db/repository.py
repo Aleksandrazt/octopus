@@ -172,8 +172,10 @@ class ItemRepository(Repository[TrackedItem, UUID, CreateItem, UpdateItem, ItemF
         self, statement: Select[TrackedItem], filters: ItemFilter
     ) -> Select[TrackedItem]:
         """
-        Добавить фильтры по видам, статусам, жанру, автору и тексту
+        Добавить фильтры по UUID, видам, статусам, жанру, автору и тексту
         """
+        if filters.ids:
+            statement = statement.where(self.table.id_.in_(filters.ids))
         if filters.kind:
             statement = statement.where(self.table.kind.in_(filters.kind))
         if filters.status:

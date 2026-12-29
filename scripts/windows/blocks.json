@@ -58,6 +58,12 @@
             "data": ["museum"],
             "requires": []
         },
+        "moodboards": {
+            "title": "Мудборды: картинки по темам в папках, связь с трекером",
+            "services": ["moodboards"],
+            "data": ["moodboards"],
+            "requires": []
+        },
         "care": {
             "title": "Здоровье и уход: уход за кожей, лекарства и витамины, назначения врача, рецепты",
             "services": ["care"],

@@ -37,6 +37,8 @@ MAX_RATING: Final = 10
 DEFAULT_TOP_THRESHOLD: Final = 3
 DEFAULT_TOP_LIMIT: Final = 20
 MAX_TOP_LIMIT: Final = 100
+# Столько позиций помещается в одну страницу списка
+MAX_IDS_PER_LIST: Final = 100
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 QuoteText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
@@ -129,6 +131,7 @@ class ItemFilter(BaseModel):
     Фильтры списка позиций
     """
 
+    ids: Annotated[list[UUID], Field(max_length=MAX_IDS_PER_LIST)] | None = None
     kind: list[TitleKind] | None = None
     status: list[TrackStatus] | None = None
     genre: Genre | None = None

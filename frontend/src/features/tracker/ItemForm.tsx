@@ -282,11 +282,14 @@ export function EditItemDialog({
               id: "images",
               label: tabLabel("Кадры", item.images.length),
               content: (
-                <ImagesField
-                  item={item}
-                  pendingLabel={addImages.isPending ? "Загружаю…" : undefined}
-                  onAdd={addFrames}
-                />
+                <div className="flex flex-col gap-6">
+                  <ImagesField
+                    item={item}
+                    pendingLabel={addImages.isPending ? "Загружаю…" : undefined}
+                    onAdd={addFrames}
+                  />
+                  <Slot name="trackerItemGallery" props={{ itemId: item.id, title: item.title }} />
+                </div>
               ),
             },
             {

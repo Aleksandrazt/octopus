@@ -25,6 +25,7 @@ const AREAS = [
   { area: "publications", title: "Публикации" },
   { area: "diary", title: "Дневник" },
   { area: "museum", title: "Личный музей" },
+  { area: "moodboards", title: "Мудборды" },
   { area: "care", title: "Здоровье и уход" },
   { area: "media", title: "Фото и видео" },
   { area: "tracker", title: "Трекер" },

@@ -39,6 +39,7 @@
 | `diary.py` | `/diary/...` |
 | `exporter.py` | `/exporter/...` |
 | `museum.py` | `/museum/...` |
+| `moodboards.py` | `/moodboards/...` |
 | `notes.py` | `/notes/...` |
 | `planner.py` | `/planner/...` |
 | `publications.py` | `/publications/...` |

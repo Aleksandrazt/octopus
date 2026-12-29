@@ -27,6 +27,7 @@ Python-сервисы написаны на FastAPI, слушают порт 800
 | [Publications](publications.md) | Заметки и публикации | Заготовки постов, картинки, цитаты, версии | `publications` | `publication_files` |
 | [Diary](diary.md) | Дневник | Записи с фото и видео, типы записей, воспоминания | `diary` | `diary_files` |
 | [Museum](museum.md) | Личный музей | Работы, изображения, залы, работа дня | `museum` | `museum_files` |
+| [Moodboards](moodboards.md) | Мудборды | Картинки по темам, папки, порядок, связь с трекером | `moodboards` | `moodboards_files` |
 | [Care](care.md) | Здоровье и уход | Уход за кожей, лекарства с отметками, рецепты, назначения врача | `care` | `care_files` |
 | [Tracker](tracker.md) | Трекер | Фильмы, сериалы, игры, книги, аудиокниги, видео и проигрыватель | `tracker` | `tracker_files`, `tracker_media` |
 | [Wishlist](wishlist.md) | Покупки | Список желаний с ценами и приоритетами | `wishlist` | — |

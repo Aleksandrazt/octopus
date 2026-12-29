@@ -41,7 +41,9 @@ describe("меню входа", () => {
     expect(await gatewayButton("Gateway недоступен")).toBeInTheDocument();
     expect(screen.getByTestId("services-alert")).toHaveClass("bg-danger");
     // Разделы, которые работают целиком в браузере, от Gateway не зависят
-    const dependent = SECTION_LIST.filter((section) => section.services.length > 0);
+    const dependent = SECTION_LIST.filter(
+      (section) => section.services.length > 0 && !section.tabOf,
+    );
     expect(await screen.findAllByText("нет связи")).toHaveLength(dependent.length);
   });
 
