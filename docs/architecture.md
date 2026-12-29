@@ -98,7 +98,8 @@ web ──► gateway ──► все прикладные сервисы, work
                     └► credentials (пользовательский API, токен Gateway)
 
 planner ──► tracker, publications, roadmap, notes, care (подсказки); credentials (appleid); iCloud
-telegram ──► planner, tracker, notes, wishlist, diary, roadmap, museum, care, publications;
+telegram ──► planner, tracker, notes, wishlist, diary, roadmap, museum, moodboards, care,
+             publications;
              credentials (токен, пользователи); Bot API
 tracker ──► diary (записи), publications (заготовки)
 notes ──► publications (заготовки)

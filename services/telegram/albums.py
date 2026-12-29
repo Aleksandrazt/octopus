@@ -62,6 +62,8 @@ class SinkKind(StrEnum):
     PHOTOS = "photos"
     # Картинки публикации
     ILLUSTRATION = "illustration"
+    # Мудборды одной папки: каждое фото альбома — отдельный мудборд
+    MOODBOARD = "moodboard"
     # Файлы без цели ждут, пока пользователь выберет, куда их положить
     STASH = "stash"
     # Бот ждал текст: остальные файлы молча пропускаются
@@ -71,12 +73,14 @@ class SinkKind(StrEnum):
 @dataclass(frozen=True, slots=True)
 class AlbumSink:
     """
-    Цель альбома: вид, запись, к которой добавляются файлы, и код раздела с фотографиями
+    Цель альбома: вид, запись или папка, куда добавляются файлы, код раздела с фотографиями
+    и название для файлов без своей подписи
     """
 
     kind: SinkKind
     record_id: str = ""
     section: str = ""
+    title: str = ""
 
 
 class Albums:

@@ -35,6 +35,7 @@ from services.telegram.contracts import (
 from services.telegram.destinations import joined
 from services.telegram.inputs import InputFlow
 from services.telegram.journal import BotJournal, EventKind
+from services.telegram.moodboard_views import unpack_folder
 from services.telegram.notes_views import hashtags, note_reply
 from services.telegram.pending import PendingInputs, Target
 from services.telegram.plugins import PLUGINS
@@ -66,8 +67,8 @@ HELP_INTRO: Final = (
     bold("Осьминог"),
     "Кнопки под полем ввода — это разделы. Открой раздел и нажми «➕ …» внизу:"
     " следующее сообщение уйдёт именно туда. В карточке трекера так добавляются"
-    " цитата, мысль и кадр, в карточке публикации — картинка и цитата, в дневник, музей"
-    " и назначения врача можно прислать фото с подписью.",
+    " цитата, мысль и кадр, в карточке публикации — картинка и цитата, в дневник, музей,"
+    " мудборды и назначения врача можно прислать фото с подписью.",
     "Можно и без разделов: напиши или надиктуй что угодно, запись сохранится во"
     " «Входящие», а кнопки под ней разложат её по разделам. Если раздел не тот,"
     " «↩️ Не туда» вернёт запись к выбору.",
@@ -97,6 +98,8 @@ KEEPS_WAITING: Final = frozenset(
         Action.PHOTO_DIARY,
         Action.PHOTO_MUSEUM,
         Action.PHOTO_PRESCRIPTION,
+        Action.PHOTO_MOODBOARD,
+        Action.MOODBOARD_SAVE,
     }
 )
 VOICE_HINT: Final = (
@@ -256,6 +259,8 @@ class BotService:
             Action.PHOTO_PRESCRIPTION: ButtonRoute(
                 "фото в назначения", partial(self._photo_to, Destination.PRESCRIPTION)
             ),
+            Action.PHOTO_MOODBOARD: ButtonRoute("фото в мудборды", self._choose_moodboard_folder),
+            Action.MOODBOARD_SAVE: ButtonRoute("папка мудбордов", self._photo_to_moodboards),
         }
 
     async def _on_text(self, request: Request) -> None:
@@ -412,6 +417,21 @@ class BotService:
         Положить в раздел с фотографиями фото, присланное без цели
         """
         reply = await self._flow.photo_to(request.token, request.chat_id, key)
+        await self._messenger.edit(request.token, request.incoming.chat, reply)
+
+    async def _choose_moodboard_folder(self, request: Request, callback: Callback) -> None:
+        """
+        Спросить, в какую папку мудбордов положить фото, присланное без цели
+        """
+        reply = await self._flow.choose_moodboard_folder(request.token, request.chat_id)
+        await self._messenger.edit(request.token, request.incoming.chat, reply)
+
+    async def _photo_to_moodboards(self, request: Request, callback: Callback) -> None:
+        """
+        Положить фото, присланное без цели, в выбранную папку мудбордов
+        """
+        folder_id = unpack_folder(callback.arg(0))
+        reply = await self._flow.photo_to_moodboards(request.token, request.chat_id, folder_id)
         await self._messenger.edit(request.token, request.incoming.chat, reply)
 
     def _captures(self, text: str) -> bool:

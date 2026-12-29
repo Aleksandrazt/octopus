@@ -7,6 +7,8 @@ from typing import Final
 # Сколько Bot API разрешает боту скачать
 DOWNLOAD_LIMIT: Final = 20 * 1024 * 1024
 DEFAULT_TYPE: Final = "image/jpeg"
+# Картинку тяжелее Bot API не принимает как фото, её можно отправить только файлом
+PHOTO_LIMIT: Final = 10 * 1024 * 1024
 # Тип файла по расширению пути в Telegram
 TYPES: Final = {
     "jpg": "image/jpeg",
@@ -21,6 +23,7 @@ EXTENSIONS: Final = {
     "image/jpeg": "jpg",
     "image/png": "png",
     "image/webp": "webp",
+    "image/gif": "gif",
     "video/mp4": "mp4",
     "video/quicktime": "mov",
     "video/webm": "webm",

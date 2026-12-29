@@ -194,6 +194,58 @@ class PickedArtwork(TypedDict, total=False):
 
 
 @with_config(KEEP_EXTRA)
+class MoodboardFolder(TypedDict):
+    """
+    Папка мудбордов с числом картинок
+    """
+
+    id_: str
+    title: str
+    boards: int
+
+
+@with_config(KEEP_EXTRA)
+class MoodboardOverview(TypedDict):
+    """
+    Папки по порядку и число мудбордов без папки
+    """
+
+    unfiled: int
+    folders: list[MoodboardFolder]
+
+
+@with_config(KEEP_EXTRA)
+class Moodboard(TypedDict):
+    """
+    Мудборд: картинка с названием
+    """
+
+    id_: str
+    title: str
+    notes: NotRequired[str | None]
+
+
+@with_config(KEEP_EXTRA)
+class MoodboardPage(TypedDict):
+    """
+    Страница мудбордов и курсор следующей
+    """
+
+    items: list[Moodboard]
+    next_cursor: NotRequired[str | None]
+
+
+@with_config(KEEP_EXTRA)
+class AddedBoard(TypedDict):
+    """
+    Ответ на добавление мудборда
+    """
+
+    id: str
+    duplicate: NotRequired[bool]
+
+
+@with_config(KEEP_EXTRA)
 class Titled(TypedDict):
     """
     Запись, которую бот показывает кнопкой: зал музея или рецепт
@@ -376,6 +428,9 @@ TEMPLATE_ENTRIES: Final = TypeAdapter(list[TemplateEntry])
 DIARY_TEMPLATES: Final = TypeAdapter(list[DiaryTemplate])
 ARTWORK: Final = TypeAdapter(Artwork)
 PICKED_ARTWORK: Final = TypeAdapter(PickedArtwork)
+MOODBOARD_OVERVIEW: Final = TypeAdapter(MoodboardOverview)
+MOODBOARD_PAGE: Final = TypeAdapter(MoodboardPage)
+ADDED_MOODBOARD: Final = TypeAdapter(AddedBoard)
 TITLED_LIST: Final = TypeAdapter(list[Titled])
 CARE_DAY: Final = TypeAdapter(CareDay)
 RECIPE: Final = TypeAdapter(Recipe)

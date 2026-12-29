@@ -1,7 +1,8 @@
 """
 Добавление из разделов: кнопка «Добавить» начинает ожидание, следующее сообщение
 кладётся в выбранную цель — раздел, заметку, цитату, мысль или кадр позиции, работу
-музея, назначение врача, картинку или цитату публикации; альбом ложится в одну цель целиком
+музея, назначение врача, картинку или цитату публикации, папку мудбордов;
+альбом ложится в одну цель целиком
 """
 
 from collections.abc import Callable, Mapping
@@ -36,6 +37,13 @@ from services.telegram.contracts import (
     Tracker,
 )
 from services.telegram.destinations import PhotoDestination
+from services.telegram.moodboard_inputs import MOODBOARDS_NO_VIDEO, MoodboardInputs
+from services.telegram.moodboard_views import (
+    FOLDER_GONE,
+    PHOTO_BUTTON,
+    skipped_videos,
+    unpack_folder,
+)
 from services.telegram.notes_views import hashtags, note_reply
 from services.telegram.pending import Expect, Pending, PendingInputs, Target
 from services.telegram.publication_views import publication_title, split_quote
@@ -63,8 +71,9 @@ ENTRY_GONE: Final = "Записи дневника больше нет: приш
 WANT_TEXT: Final = "Жду текст: напиши его или нажми «✖️ Отмена»"
 PHOTO_WHERE: Final = "📷 Куда положить фото?"
 PHOTO_NOWHERE: Final = (
-    "📷 Фото можно добавить кадром в карточке трекера («➕ Кадр»), работой в музей или"
-    " назначением врача, а фото и видео — записью дневника. Альбом ложится в одно место целиком."
+    "📷 Фото можно добавить кадром в карточке трекера («➕ Кадр»), работой в музей,"
+    " мудбордом или назначением врача, а фото и видео — записью дневника."
+    " Альбом ложится в одно место целиком."
 )
 DIARY_PHOTO_BUTTON: Final = "📔 В дневник за сегодня"
 DIARY_PROMPT: Final = "текст, фото, видео или альбом с подписью"
@@ -116,6 +125,7 @@ class InputFlow:
         self._today = today
         self._sections = sections
         self._albums = Albums()
+        self._moodboards = MoodboardInputs(messenger, sections.moodboards)
         # Текст к публикации: цитата или заметка-пункт плана
         self._post_text_adders = {
             Target.POST_QUOTE: self._add_post_quote,
@@ -143,6 +153,8 @@ class InputFlow:
             return await self._ask_item(chat_id, Target(target), unpack_id(callback.arg(1)))
         if target in POST_TARGETS:
             return await self._ask_post(chat_id, Target(target), unpack_id(callback.arg(1)))
+        if target == Target.MOODBOARD:
+            return await self._ask_moodboard(chat_id, callback.arg(1))
         if target == Target.NOTE:
             self._notes()
             self._inputs.expect(chat_id, Pending(Target.NOTE))
@@ -215,6 +227,16 @@ class InputFlow:
         }
         return prompt_reply(prompts[target])
 
+    async def _ask_moodboard(self, chat_id: int, packed_folder: str) -> Reply:
+        """
+        Ждать фото для папки мудбордов
+        """
+        prompt = await self._moodboards.prompt(unpack_folder(packed_folder))
+        if prompt is None:
+            raise SectionUnavailableError(FOLDER_GONE)
+        self._inputs.expect(chat_id, Pending(Target.MOODBOARD, (packed_folder,), Expect.PHOTO))
+        return prompt
+
     async def cancel(self, chat_id: int) -> Reply:
         """
         Перестать ждать ввод
@@ -286,6 +308,39 @@ class InputFlow:
         files = stashed(group, packed)
         return await self._photo_media(token, chat_id, key, files, caption or None)
 
+    async def choose_moodboard_folder(self, token: str, chat_id: int) -> Reply:
+        """
+        Спросить папку мудбордов для фото без цели; если папок нет — положить их без папки
+        """
+        pending = self._inputs.current(chat_id)
+        if pending is None or pending.target != Target.PHOTO:
+            return Reply(PHOTO_GONE)
+        return await self._moodboards.choice() or await self.photo_to_moodboards(
+            token, chat_id, None
+        )
+
+    async def photo_to_moodboards(self, token: str, chat_id: int, folder_id: str | None) -> Reply:
+        """
+        Положить фото без цели в папку мудбордов
+
+        Фото забываются только после сохранения: при сбое ту же кнопку можно нажать снова.
+        """
+        pending = self._inputs.current(chat_id)
+        if pending is None or pending.target != Target.PHOTO:
+            return Reply(PHOTO_GONE)
+        caption, group, *packed = pending.args
+        files = stashed(group, packed)
+        photos = [item for item in files if not item.video]
+        if not photos:
+            return Reply(MOODBOARDS_NO_VIDEO)
+        reply, sink = await self._moodboards.save(token, photos, caption or None, folder_id)
+        if sink is not None:
+            if skipped := len(files) - len(photos):
+                reply = replace(reply, text=f"{reply.text}\n{skipped_videos(skipped)}")
+            self._inputs.clear(chat_id)
+            self._albums.remember(chat_id, replace(photos[0], group=group or None), sink)
+        return reply
+
     def handler(self, code: str) -> tuple[Destination, DestinationHandler]:
         """
         Раздел по коду; неизвестный код — устаревшая кнопка, ненастроенный — отказ
@@ -338,6 +393,18 @@ class InputFlow:
             sink = AlbumSink(SinkKind.ILLUSTRATION, publication_id)
             self._albums.remember(chat_id, media, sink)
             return await self._add_illustration(token, publication_id, media)
+        if pending.target == Target.MOODBOARD:
+            if media.video:
+                return Reply(MOODBOARDS_NO_VIDEO)
+            folder_id = unpack_folder(pending.args[0])
+            reply, sink = await self._moodboards.save(token, [media], media.caption, folder_id)
+            if sink is None:
+                # Папку удалили: фото ждёт выбора другой
+                self._stash(chat_id, media)
+                return reply
+            self._inputs.clear(chat_id)
+            self._albums.remember(chat_id, media, sink)
+            return reply
         if pending.target == Target.FRAME:
             if media.video:
                 return Reply(FRAME_NO_VIDEO)
@@ -364,6 +431,9 @@ class InputFlow:
             for handler in self._destinations.values()
             if isinstance(handler, PhotoDestination)
         ]
+        if self._moodboards.connected:
+            data = Callback(Action.PHOTO_MOODBOARD).pack()
+            buttons.append([Button(PHOTO_BUTTON, data)])
         if Destination.DIARY in self._destinations:
             buttons.insert(0, [Button(DIARY_PHOTO_BUTTON, Callback(Action.PHOTO_DIARY).pack())])
         if not buttons:
@@ -385,6 +455,7 @@ class InputFlow:
             SinkKind.FRAME: self._more_frame,
             SinkKind.PHOTOS: self._more_photos,
             SinkKind.ILLUSTRATION: self._more_illustration,
+            SinkKind.MOODBOARD: self._more_moodboards,
             SinkKind.STASH: self._more_stash,
             SinkKind.SKIP: self._more_skip,
         }
@@ -459,6 +530,14 @@ class InputFlow:
         ):
             return Reply(POST_GONE)
         return None
+
+    async def _more_moodboards(
+        self, token: str, chat_id: int, sink: AlbumSink, media: MediaInput
+    ) -> Reply | None:
+        """
+        Положить фото альбома отдельным мудбордом в ту же папку
+        """
+        return await self._moodboards.more(token, sink, media)
 
     async def _more_skip(
         self, token: str, chat_id: int, sink: AlbumSink, media: MediaInput

@@ -23,6 +23,8 @@ from services.telegram.models import (
     CareDay,
     DayPlan,
     DiaryEntry,
+    Moodboard,
+    MoodboardOverview,
     Note,
     Prescription,
     Publication,
@@ -701,6 +703,54 @@ class Museum(Protocol):
     async def delete(self, work_id: str) -> bool:
         """
         Удалить работу; False, если её нет
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class AddedMoodboard:
+    """
+    Новый мудборд или уже имеющийся с такой же картинкой
+    """
+
+    board_id: str
+    duplicate: bool = False
+
+
+class Moodboards(Protocol):
+    """
+    Мудборды глазами бота; folder_id None — мудборды без папки
+    """
+
+    async def overview(self) -> MoodboardOverview:
+        """
+        Папки по порядку и число мудбордов без папки
+        """
+        ...
+
+    async def boards(self, folder_id: str | None, skip: int, limit: int) -> list[Moodboard]:
+        """
+        Мудборды папки по порядку, начиная с номера skip
+        """
+        ...
+
+    async def image(self, board_id: str) -> tuple[bytes, str]:
+        """
+        Картинка мудборда и её тип
+        """
+        ...
+
+    async def add(
+        self, title: str, notes: str, folder_id: str | None, content: bytes, content_type: str
+    ) -> AddedMoodboard | None:
+        """
+        Добавить мудборд в конец папки; None, если папки нет
+        """
+        ...
+
+    async def delete(self, board_id: str) -> bool:
+        """
+        Удалить мудборд; False, если его нет
         """
         ...
 

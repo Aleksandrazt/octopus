@@ -5,6 +5,7 @@
 from services.telegram.plugins import (
     care,
     diary,
+    moodboards,
     museum,
     notes,
     planner,
@@ -20,6 +21,7 @@ __all__ = [
     "PLUGINS",
     "care",
     "diary",
+    "moodboards",
     "museum",
     "notes",
     "planner",

@@ -17,15 +17,13 @@ from services.telegram.care_views import (
     unpack_time,
 )
 from services.telegram.contracts import Care, Messenger, Photo, Planner, Reply, Upload
-from services.telegram.files import upload_name
+from services.telegram.files import PHOTO_LIMIT, upload_name
 from services.telegram.sections import SectionKey, require
 from services.telegram.text import short
 
 DOSE_GONE: Final = "Этого приёма больше нет в расписании"
 RECIPE_GONE: Final = "Этого рецепта больше нет"
 PRESCRIPTION_GONE: Final = "Этого назначения больше нет"
-# Картинку тяжелее Bot API не принимает как фото, её можно отправить только файлом
-PHOTO_LIMIT: Final = 10 * 1024 * 1024
 PLANNED: Final = "Добавлено в план на сегодня"
 ALREADY_PLANNED: Final = "Уже в плане на сегодня"
 RECIPE_SOURCE: Final = "recipe"
