@@ -19,7 +19,7 @@ async function photoFile(photo: DiaryPhoto): Promise<File> {
   if (!response.ok) {
     throw new Error("не удалось взять фото из дневника");
   }
-  return new File([await response.blob()], photo.id, { type: photo.contentType });
+  return new File([await response.arrayBuffer()], photo.id, { type: photo.contentType });
 }
 
 /** Название из подписи; подпись дневника бывает длиннее, чем название мудборда */
