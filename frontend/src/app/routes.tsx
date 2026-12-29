@@ -8,6 +8,7 @@ import { NotFoundPage } from "@/pages/NotFoundPage";
 import { AppShell } from "./AppShell";
 import { MovedToTab } from "./MovedToTab";
 import { RequireServices } from "./RequireServices";
+import { RouteError } from "./RouteError";
 import { RouteFallback } from "./RouteFallback";
 // Встраивания между разделами регистрируются вместе с маршрутами: их видят и приложение, и тесты
 import "./extensions";
@@ -17,7 +18,12 @@ import "./extensions";
  * объясняет, что раздел не установлен
  */
 function requires(services: ReadonlyArray<ServiceName>, children: RouteObject[]): RouteObject {
-  return { element: <RequireServices services={services} />, children };
+  return {
+    element: <RequireServices services={services} />,
+    // Сбой раздела виден на его месте, меню остаётся рабочим
+    errorElement: <RouteError />,
+    children,
+  };
 }
 
 /** Маршруты приложения; новый раздел — ещё один маршрут с lazy под requires своих сервисов */
@@ -26,6 +32,7 @@ export const routes: RouteObject[] = [
     element: <AppShell />,
     // Пока при первом открытии грузится чанк раздела, видна заглушка, а не пустой экран
     hydrateFallbackElement: <RouteFallback />,
+    errorElement: <RouteError />,
     children: [
       { index: true, element: <HomePage /> },
       // Витрина библиотеки компонентов: в меню её нет, открывается по адресу /kit
@@ -243,6 +250,7 @@ export const routes: RouteObject[] = [
       },
       requires(
         ["tracker"],
+        errorElement: <RouteError />,
         [
           {
             path: "tracker/:shelfId?",
@@ -311,6 +319,7 @@ export const routes: RouteObject[] = [
       },
       // Прежние разделы теперь вкладки командного центра
       { path: "roadmap", element: <Navigate replace to="/center/plans" /> },
+        errorElement: <RouteError />,
       { path: "telegram", element: <Navigate replace to="/center/logs?service=telegram" /> },
       { path: "exporter", element: <Navigate replace to="/center/transfer" /> },
       // Убранный раздел «Сценарии» возвращает в меню
