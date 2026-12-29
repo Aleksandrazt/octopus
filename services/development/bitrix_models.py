@@ -14,6 +14,8 @@ from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, field_val
 UNNAMED_FILE: Final = "файл"
 # Вид файла чата Битрикс24, который можно показать картинкой
 IMAGE_FILE_TYPE: Final = "image"
+# Системный вид колонки личного плана, куда попадают новые задачи
+NEW_STAGE_TYPE: Final = "NEW"
 
 
 def _empty_as_none(value: Any) -> Any:
@@ -91,6 +93,26 @@ class BitrixGroup(BaseModel):
     name: str = Field(validation_alias="GROUP_NAME")
     # Роль sonet_group; в ответ API не попадает
     role: str = Field("", validation_alias="ROLE", exclude=True)
+
+
+class PlanStage(BaseModel):
+    """
+    Колонка личного плана («Мой план») владельца вебхука
+    """
+
+    id: int = Field(gt=0, validation_alias="ID")
+    title: str = Field("", validation_alias="TITLE")
+    sort: int = Field(0, validation_alias="SORT")
+    # В колонке с этим признаком Битрикс24 сам держит ещё не разложенные задачи
+    unplanned: bool = Field(False, validation_alias="SYSTEM_TYPE")
+
+    @field_validator("unplanned", mode="before")
+    @classmethod
+    def new_stage(cls, value: Any) -> bool:
+        """
+        Узнаёт колонку новых задач по её системному виду
+        """
+        return value == NEW_STAGE_TYPE
 
 
 class BitrixFile(BaseModel):

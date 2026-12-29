@@ -65,6 +65,12 @@ export const routes: RouteObject[] = [
           // Убранные «Запуски» ведут к задачам: оттуда текст копируется в Claude
           { path: "development/runs/*", element: <Navigate replace to="/development/tasks" /> },
           {
+            path: "development/plan/:date?",
+            lazy: async () => ({
+              Component: (await import("@/features/development/PlanPage")).PlanPage,
+            }),
+          },
+          {
             path: "development/git/:projectId?",
             lazy: async () => ({
               Component: (await import("@/features/development/GitPage")).GitPage,
@@ -244,13 +250,13 @@ export const routes: RouteObject[] = [
       ),
       {
         path: "media/:tool?",
+        errorElement: <RouteError />,
         lazy: async () => ({
           Component: (await import("@/features/media/MediaPage")).MediaPage,
         }),
       },
       requires(
         ["tracker"],
-        errorElement: <RouteError />,
         [
           {
             path: "tracker/:shelfId?",
@@ -313,13 +319,13 @@ export const routes: RouteObject[] = [
       ),
       {
         path: "center/:tab?",
+        errorElement: <RouteError />,
         lazy: async () => ({
           Component: (await import("@/features/center/CenterPage")).CenterPage,
         }),
       },
       // Прежние разделы теперь вкладки командного центра
       { path: "roadmap", element: <Navigate replace to="/center/plans" /> },
-        errorElement: <RouteError />,
       { path: "telegram", element: <Navigate replace to="/center/logs?service=telegram" /> },
       { path: "exporter", element: <Navigate replace to="/center/transfer" /> },
       // Убранный раздел «Сценарии» возвращает в меню

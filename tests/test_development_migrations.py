@@ -18,6 +18,12 @@ CONFIG_PATH = Path(__file__).resolve().parents[1] / "services/development/alembi
         (command.upgrade, "head", "CREATE TABLE development.projects"),
         (command.upgrade, "head", "CREATE TABLE development.project_bitrix_groups"),
         (command.upgrade, "head", "CREATE TABLE development.task_marks"),
+        (command.upgrade, "head", "CREATE TABLE development.task_days"),
+        (
+            command.downgrade,
+            "0004_task_days:0003_task_marks",
+            "DROP TABLE development.task_days",
+        ),
         (command.downgrade, "0001_create_projects:base", "DROP TABLE development.projects"),
         (
             command.downgrade,

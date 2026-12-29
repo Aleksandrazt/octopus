@@ -61,6 +61,17 @@ export function shiftDay(date: Date, amount: number): Date {
   return addDays(date, amount);
 }
 
+/** Неделя дня: начало понедельника и конец воскресенья */
+export function weekRange(date: Date): { readonly start: Date; readonly end: Date } {
+  return { start: startOfWeek(date, WEEK), end: endOfWeek(date, WEEK) };
+}
+
+/** Неделя дня для заголовка: «28 декабря – 3 января» */
+export function formatWeek(date: Date): string {
+  const { start, end } = weekRange(date);
+  return [start, end].map((day) => format(day, "d MMMM", { locale: ru })).join(" – ");
+}
+
 /** Тот же день год назад; 29 февраля превращается в 28-е */
 export function yearAgo(date: Date): Date {
   return subYears(date, 1);

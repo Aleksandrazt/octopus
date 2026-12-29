@@ -64,6 +64,8 @@ export interface SlotContracts {
   };
   /** Кнопки в шапке дня плана */
   readonly plannerDayActions: { readonly day: string };
+  /** Рабочий план на неделю дня day; без гостя у плана дня нет переключателя */
+  readonly plannerWorkWeek: { readonly day: string };
   /** Кнопки в форме позиции трекера */
   readonly trackerItemActions: { readonly itemId: string };
   /** Картинки других разделов под кадрами позиции трекера */
@@ -116,6 +118,7 @@ function emptyFills(): SlotFills {
     diaryMoodboards: [],
     diaryTaggedPhotosActions: [],
     plannerDayActions: [],
+    plannerWorkWeek: [],
     trackerItemActions: [],
     trackerItemGallery: [],
     moodboardTrackerLink: [],

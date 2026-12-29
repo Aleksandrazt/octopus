@@ -17,6 +17,8 @@ interface TaskRowProps {
   readonly showStatus: boolean;
   readonly showGroup: boolean;
   readonly linked: boolean;
+  /** Исполнитель, если это не владелец вебхука */
+  readonly assignee?: string;
 }
 
 export function TaskRow({
@@ -28,6 +30,7 @@ export function TaskRow({
   showStatus,
   showGroup,
   linked,
+  assignee,
 }: TaskRowProps) {
   const high = (task.priority ?? 0) >= HIGH_PRIORITY;
   return (
@@ -60,6 +63,7 @@ export function TaskRow({
             {task.groupName}
           </span>
         ) : null}
+        {assignee ? <span>Исполнитель: {assignee}</span> : null}
         {task.tags.map((tag) => (
           <span key={tag} className="rounded bg-raised px-1.5 text-[11px] text-muted">
             {tag}

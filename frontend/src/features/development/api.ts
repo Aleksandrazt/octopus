@@ -64,6 +64,24 @@ const boardSchema = z.object({
 
 export type TaskBoard = z.output<typeof boardSchema>;
 
+const planSchema = z
+  .object({
+    owner_id: z.number().int(),
+    stages: z.array(
+      z.object({
+        id: z.number().int(),
+        title: z.string(),
+        unplanned: z.boolean(),
+        items: z.array(taskSchema),
+      }),
+    ),
+    truncated: z.boolean(),
+  })
+  .transform(({ owner_id, ...plan }) => ({ ...plan, ownerId: owner_id }));
+
+/** «Мой план» Битрикс24: колонки с незавершёнными задачами, где владелец вебхука участвует */
+export type TaskPlan = z.output<typeof planSchema>;
+
 const fileSchema = z
   .object({ id: z.number().int(), name: z.string(), is_image: z.boolean() })
   .transform((file) => ({ id: file.id, name: file.name, isImage: file.is_image }));
@@ -169,6 +187,13 @@ const taskMarksSchema = z
 /** Очередь задачи по её номеру; задачи без отметки в словаре нет */
 export type TaskMarks = ReadonlyMap<number, TaskQueue>;
 
+const taskDaysSchema = z
+  .object({ items: z.array(z.object({ task_id: z.number().int(), day: z.iso.date() })) })
+  .transform(({ items }) => new Map(items.map(({ task_id, day }) => [task_id, day] as const)));
+
+/** Свой день работы над задачей (YYYY-MM-DD) по её номеру */
+export type TaskDays = ReadonlyMap<number, string>;
+
 /** Клиент маршрутов Битрикс24, и проектов в Gateway */
 class DevelopmentApi {
   constructor(private readonly client: HttpClient) {}
@@ -192,6 +217,10 @@ class DevelopmentApi {
     return this.client.get(`/bitrix/tasks/${id}/comments`, commentsSchema, { signal });
   }
 
+  plan(signal?: AbortSignal): Promise<TaskPlan> {
+    return this.client.get("/bitrix/plan", planSchema, { signal });
+  }
+
   bitrixGroups(signal?: AbortSignal): Promise<ReadonlyArray<BitrixRef>> {
     return this.client.get("/bitrix/groups", groupsSchema, { signal });
   }
@@ -206,6 +235,18 @@ class DevelopmentApi {
     return queue === null
       ? this.client.delete(path, operationStatusSchema)
       : this.client.put(path, operationStatusSchema, { body: { queue } });
+  }
+
+  taskDays(signal?: AbortSignal): Promise<TaskDays> {
+    return this.client.get("/task-days", taskDaysSchema, { signal });
+  }
+
+  /** Ставит задачу на день или убирает из раскладки при null; в Битрикс24 не уходит */
+  setTaskDay(taskId: number, day: string | null): Promise<void> {
+    const path = `/task-days/${taskId}`;
+    return day === null
+      ? this.client.delete(path, operationStatusSchema)
+      : this.client.put(path, operationStatusSchema, { body: { day } });
   }
 }
 

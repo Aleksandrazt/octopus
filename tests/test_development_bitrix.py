@@ -126,6 +126,13 @@ MISSING_TASK_RESULTS: dict[int, object] = {15: [], 16: {"task": False}}
 
 # Смещения страниц, на которых поддельный Битрикс24 отвечает превышением лимита запросов
 RATE_LIMITED_STARTS: set[int] = set()
+# Колонки личного плана, на которых он отвечает так же
+RATE_LIMITED_STAGES: set[int] = set()
+# Битрикс24 отдаёт колонки словарём, порядок задаёт SORT
+PLAN_STAGES = {
+    "435": {"ID": "435", "TITLE": "Сделаю на неделе", "SORT": "200", "SYSTEM_TYPE": None},
+    "433": {"ID": "433", "TITLE": "Не спланированы", "SORT": "100", "SYSTEM_TYPE": "NEW"},
+}
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 100_000
 
 
@@ -156,6 +163,7 @@ async def board_gateway(monkeypatch):
     """
     requests = []
     RATE_LIMITED_STARTS.clear()
+    RATE_LIMITED_STAGES.clear()
     CHAT_SCOPE_MISSING_FLAG.clear()
     tasks = [
         {
@@ -241,6 +249,13 @@ async def board_gateway(monkeypatch):
                 return httpx.Response(400, json={"error": "FILE_NOT_FOUND"})
             url = f"{WEBHOOK}download/?token={token}"
             return httpx.Response(200, json={"result": {"downloadUrl": url}})
+        if method == "task.stages.get":
+            return httpx.Response(200, json={"result": PLAN_STAGES})
+        if method == "tasks.task.list" and "STAGES_ID" in payload["filter"]:
+            if payload["filter"]["STAGES_ID"] in RATE_LIMITED_STAGES:
+                return httpx.Response(503, json={"error": "QUERY_LIMIT_EXCEEDED"})
+            planned = tasks[2:] if payload["filter"]["STAGES_ID"] == 435 else tasks[:2]
+            return httpx.Response(200, json={"result": {"tasks": planned}})
         if method == "tasks.task.list":
             start = payload["start"]
             if start in RATE_LIMITED_STARTS:
@@ -337,6 +352,36 @@ async def test_bitrix_board_filters_sorting_and_groups(board_gateway):
     assert payload["order"] == {"PRIORITY": "desc", "ID": "asc"}
     assert {"GROUP_ID", "PRIORITY", "TAGS"} <= set(payload["select"])
     assert [request[1]["start"] for request in requests] == [0, 2]
+
+
+async def test_bitrix_plan_lists_stages_with_open_tasks(board_gateway):
+    """
+    План собирает колонки по порядку и читает незавершённые задачи, где владелец участвует
+    """
+    client, requests = board_gateway
+
+    response = await client.get("/bitrix/plan")
+
+    assert response.status_code == 200, response.text
+    plan = response.json()
+    assert plan["owner_id"] == 19 and plan["truncated"] is False
+    assert [
+        (stage["title"], stage["unplanned"], [task["id"] for task in stage["items"]])
+        for stage in plan["stages"]
+    ] == [("Не спланированы", True, [1, 2]), ("Сделаю на неделе", False, [3])]
+    assert requests[0] == ("task.stages.get", {"entityId": 0})
+    assert {request[1]["filter"]["STAGES_ID"] for request in requests[1:]} == {433, 435}
+    assert requests[1][1]["filter"] == {"STAGES_ID": 433, "MEMBER": 19, "!STATUS": 5}
+
+
+async def test_bitrix_plan_reports_failed_stage(board_gateway):
+    """
+    Сбой колонки виден ошибкой: неполный план не выдаётся за полный
+    """
+    client, _ = board_gateway
+    RATE_LIMITED_STAGES.add(435)
+
+    assert (await client.get("/bitrix/plan")).status_code == 503
 
 
 async def test_bitrix_list_filters_project_and_rejects_bad_status(board_gateway):

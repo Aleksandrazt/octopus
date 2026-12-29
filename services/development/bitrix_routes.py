@@ -15,14 +15,17 @@ from services.development.schema.bitrix import (
     BitrixCommentList,
     BitrixGroupList,
     BitrixGroupSummary,
+    BitrixPlanStage,
     BitrixTask,
     BitrixTaskBoard,
     BitrixTaskPage,
+    BitrixTaskPlan,
     TaskQuery,
 )
 
 router = APIRouter(prefix="/bitrix/tasks", tags=["Bitrix24"])
 groups_router = APIRouter(prefix="/bitrix/groups", tags=["Bitrix24"])
+plan_router = APIRouter(prefix="/bitrix/plan", tags=["Bitrix24"])
 files_router = APIRouter(prefix="/bitrix/files", tags=["Bitrix24"])
 
 get_bitrix = state_dependency("bitrix_service", BitrixService)
@@ -72,6 +75,27 @@ async def task_comments(task_id: TaskId, bitrix: BitrixDependency) -> BitrixComm
     Возвращает комментарии выбранной задачи
     """
     return BitrixCommentList(items=await bitrix.comments(task_id))
+
+
+@plan_router.get("")
+async def task_plan(bitrix: BitrixDependency) -> BitrixTaskPlan:
+    """
+    Возвращает личный план владельца вебхука по колонкам
+    """
+    plan = await bitrix.plan()
+    return BitrixTaskPlan(
+        owner_id=plan.owner_id,
+        stages=[
+            BitrixPlanStage(
+                id=column.stage.id,
+                title=column.stage.title,
+                unplanned=column.stage.unplanned,
+                items=column.items,
+            )
+            for column in plan.columns
+        ],
+        truncated=plan.truncated,
+    )
 
 
 @files_router.get("/{file_id}/content")

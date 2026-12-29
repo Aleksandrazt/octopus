@@ -27,6 +27,7 @@ from services.development.bitrix_models import (
     BitrixGroup,
     BitrixTask,
     FileContent,
+    PlanStage,
     TaskPage,
 )
 from services.development.config import BITRIX_WEBHOOK_SECRET
@@ -75,6 +76,10 @@ FILE_NOT_FOUND_MESSAGE: Final = "Файл Битрикс24 не найден и�
 FILE_REJECTED: Final = "Битрикс24 не отдал файл"
 UNAVAILABLE: Final = "Битрикс24 недоступен"
 TIMED_OUT: Final = "Истекло время ожидания Битрикс24"
+PLAN_STAGES_METHOD: Final = "task.stages.get"
+# Вместо номера проекта: колонки личного плана, а не доски проекта
+PERSONAL_PLAN_ID: Final = 0
+COMPLETED_STATUS: Final = 5
 USER_GROUPS_METHOD: Final = "sonet_group.user.groups"
 ROLE_FILTERS: Final = {
     TaskRole.RESPONSIBLE: "RESPONSIBLE_ID",
@@ -154,21 +159,62 @@ class BitrixClient:
         Запрашивает страницу задач владельца вебхука с фильтрами и сортировкой
         """
         webhook = await self.webhook()
+        filters = _task_filter(query, _webhook_owner_id(webhook))
+        return await self._task_page(webhook, filters, _task_order(query), query.start)
+
+    async def owner_id(self) -> int:
+        """
+        Возвращает ID пользователя Битрикс24, от имени которого читаются задачи
+        """
+        return _webhook_owner_id(await self.webhook())
+
+    async def plan_stages(self) -> list[PlanStage]:
+        """
+        Читает колонки личного плана владельца вебхука
+        """
+        data = await self.call(
+            await self.webhook(), PLAN_STAGES_METHOD, {"entityId": PERSONAL_PLAN_ID}
+        )
+        try:
+            result = data["result"] or []
+            items = result.values() if isinstance(result, dict) else result
+            return [PlanStage.model_validate(item) for item in items]
+        except (KeyError, TypeError, ValidationError):
+            raise IntegrationRejected("Битрикс24 вернул некорректный личный план") from None
+
+    async def plan_page(self, stage_id: int, start: int) -> TaskPage:
+        """
+        Запрашивает страницу незавершённых задач колонки личного плана по сроку
+        """
+        webhook = await self.webhook()
+        # STAGES_ID — колонка личного плана; похожее поле STAGE_ID относится к доске проекта
+        filters = {
+            "STAGES_ID": stage_id,
+            "MEMBER": _webhook_owner_id(webhook),
+            "!STATUS": COMPLETED_STATUS,
+        }
+        return await self._task_page(webhook, filters, {"DEADLINE": "asc", "ID": "asc"}, start)
+
+    async def _task_page(
+        self,
+        webhook: httpx.URL,
+        filters: Mapping[str, object],
+        order: Mapping[str, str],
+        start: int,
+    ) -> TaskPage:
+        """
+        Запрашивает страницу tasks.task.list и проверяет смещение следующей
+        """
         data = await self.call(
             webhook,
             TASK_LIST_METHOD,
-            {
-                "filter": _task_filter(query, _webhook_owner_id(webhook)),
-                "order": _task_order(query),
-                "select": FIELDS,
-                "start": query.start,
-            },
+            {"filter": filters, "order": order, "select": FIELDS, "start": start},
         )
         try:
             page = _TaskList(items=data["result"]["tasks"], next_start=data.get("next"))
         except (KeyError, TypeError, ValidationError):
             raise IntegrationRejected("Битрикс24 вернул некорректный список задач") from None
-        if page.next_start is not None and page.next_start <= query.start:
+        if page.next_start is not None and page.next_start <= start:
             raise IntegrationRejected("Битрикс24 вернул некорректное смещение страницы")
         return TaskPage(items=page.items, next_start=page.next_start)
 

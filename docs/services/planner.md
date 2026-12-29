@@ -32,6 +32,12 @@ Credentials для запуска не нужен: при его недосту�
 | `GET`, `PATCH`, `DELETE /planner/routines/{id}` | Чтение, изменение и удаление регулярного дела |
 | `GET`, `POST /planner/templates`, `DELETE /planner/templates/{id}` | Заготовки «Мои»: `title`, `notes`, `start_time`, `end_time` |
 
+## Рабочий план
+
+Переключатель «Личный / Рабочий» в Web UI показывает неделю задач Битрикс24. Её целиком отдаёт
+[Development](development.md) через слот интерфейса `plannerWorkWeek`: Planner о задачах не знает, а
+без Development переключателя нет.
+
 ## Подсказки
 
 | Группа | Источник | Что предлагается |

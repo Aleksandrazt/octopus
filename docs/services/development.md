@@ -12,7 +12,7 @@
 | Сервис Compose | `development`, порт 8000 внутри сети |
 | Сети | `apps`, `secrets-access`, `tasks`, `database`, `development-outside` (выход в Битрикс24) |
 | Тома | `secrets-development` (пароль роли, токен Credentials) |
-| Данные | Схема `development`: `projects`, `project_bitrix_groups`, `task_marks` |
+| Данные | Схема `development`: `projects`, `project_bitrix_groups`, `task_marks`, `task_days` |
 | Вызывают | Gateway, Execution Worker (`GET /projects/{id}`) |
 | Вызывает | Credentials (`bitrix.webhook_url`), REST Битрикс24 |
 
@@ -41,8 +41,11 @@
 | `GET /bitrix/tasks/{id}/comments` | Комментарии по порядку публикации; `files` — вложения из чата задачи: `id`, `name`, `is_image` |
 | `GET /bitrix/files/{id}/content` | Содержимое вложения потоком: изображение (тип по сигнатуре) открывается в браузере, остальное скачивается |
 | `GET /bitrix/groups` | Проекты, где владелец вебхука участник, модератор или владелец |
+| `GET /bitrix/plan` | «Мой план» Битрикс24: `owner_id`, `stages` (`id`, `title`, `unplanned`, `items`) и `truncated`. В колонках незавершённые задачи, где владелец вебхука участвует, до 200 в каждой |
 | `GET /task-marks` | Своя очередь задач |
 | `PUT`, `DELETE /task-marks/{task_id}` | Поставить метку `now`, `next` или `paused`; снять метку. Оба запроса идемпотентны |
+| `GET /task-days` | Своя раскладка задач по дням |
+| `PUT`, `DELETE /task-days/{task_id}` | Поставить задачу на день `{"day": "2026-12-16"}`; убрать из раскладки. Оба запроса идемпотентны |
 
 Задачи выбираются по роли владельца вебхука. Комментарии задач нового формата лежат в чате задачи
 и читаются через `im.dialog.messages.get` без системных сообщений (до 500); без права `im` маршрут
@@ -61,7 +64,7 @@
   `CREDENTIALS_URL`, недоступном Credentials или без записи — `BITRIX_WEBHOOK_URL`. Адрес должен
   быть HTTPS вида `/rest/<пользователь>/<токен>`. Без вебхука маршруты `/bitrix/*` отвечают `503` с
   `code: "bitrix_not_configured"`.
-- Метки очереди хранятся только в Осьминоге, в Битрикс24 ничего не пишется.
+- Метки очереди и дни задач хранятся только в Осьминоге, в Битрикс24 ничего не пишется.
 - `HTTP-обработчик → ProjectService → ProjectRepository`: сервис открывает транзакцию и получает
   репозиторий через фабрику; типовые CRUD-операции и курсор — в `services/common/crud.py`.
 
@@ -72,6 +75,10 @@
 | `CREDENTIALS_URL` | `http://credentials:8000` | Источник вебхука; пусто — не обращаться |
 | `CREDENTIALS_TOKEN`, `CREDENTIALS_TOKEN_FILE` | файл из тома | Токен Development в Credentials |
 | `BITRIX_WEBHOOK_URL` | — | Запасной адрес вебхука |
+
+## Связанные разборы
+
+[Интеграция с bitrix-flow](../bitrix-flow.md): почему задачи читаются своим вебхуком.
 
 ## Тесты
 

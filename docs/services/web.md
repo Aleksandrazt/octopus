@@ -25,14 +25,14 @@
 - Заголовки безопасности (`nginx/security-headers.conf`): CSP с `self`, `nosniff`,
   `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`.
 - `/assets/` кешируется на год, `index.html` — без кеша.
-
 - После пересборки чанков прежней сборки нет. Если вкладка открыта со старой, при переходе в
   раздел страница один раз перезагружается сама; если не помогло, показывает ошибку с кнопкой.
+
 ## Разделы и адреса
 
 | Пункт меню | Адрес | Сервисы |
 | --- | --- | --- |
-| Разработка | `/development/tasks`, `/git`, `/env`, `/repos` | development |
+| Разработка | `/development/tasks`, `/plan`, `/git`, `/env`, `/repos` | development |
 | Проекты | `/projects`, `/projects/:id/plans`, `/projects/:id/bugs` | roadmap |
 | План дня | `/planner/:date?` | planner |
 | Заметки и публикации | `/notes`, `/publications` | notes, publications |

@@ -90,6 +90,7 @@ describe("встраивания разделов", () => {
       "moodboardTrackerLink",
       "moodboardTrackerPicker",
       "plannerDayActions",
+      "plannerWorkWeek",
       "trackerItemActions",
       "centerServiceLog",
       "centerTransfer",

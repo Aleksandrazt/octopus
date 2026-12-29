@@ -132,6 +132,9 @@ async def test_gateway_dependency_responses(gateway_client, failure, error):
         ("GET", "/task-marks", None, 200),
         ("PUT", "/task-marks/1412", {"queue": "now"}, 200),
         ("DELETE", "/task-marks/1412", None, 200),
+        ("GET", "/task-days", None, 200),
+        ("PUT", "/task-days/1412", {"day": "2026-12-16"}, 200),
+        ("DELETE", "/task-days/1412", None, 200),
     ],
 )
 async def test_gateway_forwards_project_routes(gateway_client, method, path, body, status):

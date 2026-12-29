@@ -2,12 +2,13 @@
 Описания таблиц разработки
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Final
 from uuid import UUID
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -97,6 +98,24 @@ class TaskMark(Base):
 
     task_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     queue: Mapped[str] = mapped_column(String(16))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class TaskDay(Base):
+    """
+    Свой день работы над задачей Битрикс24: хранится только в Octopus
+    """
+
+    __tablename__ = "task_days"
+    __table_args__ = (
+        CheckConstraint("task_id > 0", name="ck_task_days_task_id_positive"),
+        {"schema": "development"},
+    )
+
+    task_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    day: Mapped[date] = mapped_column(Date)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
