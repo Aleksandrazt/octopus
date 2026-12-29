@@ -8,6 +8,7 @@ import { NotFoundPage } from "@/pages/NotFoundPage";
 import { AppShell } from "./AppShell";
 import { MovedToTab } from "./MovedToTab";
 import { RequireServices } from "./RequireServices";
+import { RouteError } from "./RouteError";
 import { RouteFallback } from "./RouteFallback";
 // Встраивания между разделами регистрируются вместе с маршрутами: их видят и приложение, и тесты
 import "./extensions";
@@ -17,7 +18,12 @@ import "./extensions";
  * объясняет, что раздел не установлен
  */
 function requires(services: ReadonlyArray<ServiceName>, children: RouteObject[]): RouteObject {
-  return { element: <RequireServices services={services} />, children };
+  return {
+    element: <RequireServices services={services} />,
+    // Сбой раздела виден на его месте, меню остаётся рабочим
+    errorElement: <RouteError />,
+    children,
+  };
 }
 
 /** Маршруты приложения; новый раздел — ещё один маршрут с lazy под requires своих сервисов */
@@ -26,6 +32,7 @@ export const routes: RouteObject[] = [
     element: <AppShell />,
     // Пока при первом открытии грузится чанк раздела, видна заглушка, а не пустой экран
     hydrateFallbackElement: <RouteFallback />,
+    errorElement: <RouteError />,
     children: [
       { index: true, element: <HomePage /> },
       // Витрина библиотеки компонентов: в меню её нет, открывается по адресу /kit
@@ -57,6 +64,12 @@ export const routes: RouteObject[] = [
           },
           // Убранные «Запуски» ведут к задачам: оттуда текст копируется в Claude
           { path: "development/runs/*", element: <Navigate replace to="/development/tasks" /> },
+          {
+            path: "development/plan/:date?",
+            lazy: async () => ({
+              Component: (await import("@/features/development/PlanPage")).PlanPage,
+            }),
+          },
           {
             path: "development/git/:projectId?",
             lazy: async () => ({
@@ -237,6 +250,7 @@ export const routes: RouteObject[] = [
       ),
       {
         path: "media/:tool?",
+        errorElement: <RouteError />,
         lazy: async () => ({
           Component: (await import("@/features/media/MediaPage")).MediaPage,
         }),
@@ -305,6 +319,7 @@ export const routes: RouteObject[] = [
       ),
       {
         path: "center/:tab?",
+        errorElement: <RouteError />,
         lazy: async () => ({
           Component: (await import("@/features/center/CenterPage")).CenterPage,
         }),

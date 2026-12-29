@@ -19,6 +19,8 @@ export interface MockTask {
   tags: string[];
   /** Роли владельца вебхука, по которым задача попадает в выборку */
   roles: string[];
+  /** Задача разложена в колонку «Сделаю на неделе» личного плана */
+  planned?: boolean;
 }
 
 interface MockComment {
@@ -95,13 +97,14 @@ function demoTasks(): MockTask[] {
       group: BACKEND,
       deadline: fromNow(4),
     }),
-    mockTask({ id: 104, title: "Обновить зависимости", priority: 0 }),
+    mockTask({ id: 104, title: "Обновить зависимости", priority: 0, planned: true }),
     mockTask({ id: 105, title: "Ревью миграций", status: 2, group_id: BACKEND.id, group: BACKEND }),
     mockTask({ id: 106, title: "Закрытая задача", status: 5, group_id: SITE.id, group: SITE }),
     mockTask({
       id: 107,
       title: "Проверить отчёт коллеги",
       roles: ["auditor"],
+      responsible: LEAD,
       group_id: SITE.id,
       group: SITE,
     }),
@@ -162,17 +165,25 @@ let comments = demoComments();
 let projects = demoProjects();
 /** Свои отметки очерёдности по номеру задачи в формате ReadTaskMark */
 let taskMarks = new Map<number, string>();
+/** Своя раскладка: номер задачи → день YYYY-MM-DD */
+let taskDays = new Map<number, string>();
 
 /** Возвращает демо-данные раздела; тесты передают свои задачи, репозитории и отметки */
 export function resetDevelopment(
   options: { tasks?: MockTask[]; projects?: MockProject[]; marks?: Record<number, string> } = {},
 ) {
+  taskDays = new Map();
   tasks = options.tasks ?? demoTasks();
   comments = demoComments();
   projects = options.projects ?? demoProjects();
   taskMarks = new Map(
     Object.entries(options.marks ?? {}).map(([id, queue]) => [Number(id), queue]),
   );
+}
+
+/** Раскладка по дням для проверок в тестах */
+export function developmentTaskDays(): ReadonlyMap<number, string> {
+  return taskDays;
 }
 
 /** Отметки очерёдности для проверок в тестах */
@@ -197,7 +208,7 @@ function groupSummary(items: MockTask[]) {
   );
 }
 
-const publicTask = ({ roles: _roles, ...task }: MockTask) => task;
+const publicTask = ({ roles: _roles, planned: _planned, ...task }: MockTask) => task;
 const notFound = (detail: string) => HttpResponse.json({ detail }, { status: 404 });
 
 export const developmentHandlers = [
@@ -215,6 +226,20 @@ export const developmentHandlers = [
     return HttpResponse.json({
       items: items.map(publicTask),
       groups: groupSummary(items),
+      truncated: false,
+    });
+  }),
+  http.get(apiUrl("/bitrix/plan"), () => {
+    const open = tasks.filter((task) => task.status !== 5);
+    const stage = (id: number, title: string, planned: boolean) => ({
+      id,
+      title,
+      unplanned: !planned,
+      items: open.filter((task) => Boolean(task.planned) === planned).map(publicTask),
+    });
+    return HttpResponse.json({
+      owner_id: ME.id,
+      stages: [stage(433, "Не спланированы", false), stage(435, "Сделаю на неделе", true)],
       truncated: false,
     });
   }),
@@ -283,6 +308,24 @@ export const developmentHandlers = [
   }),
   http.delete(apiUrl("/task-marks/:id"), ({ params }) => {
     taskMarks.delete(Number(params.id));
+    return HttpResponse.json({ status: "ok" });
+  }),
+  http.get(apiUrl("/task-days"), () =>
+    HttpResponse.json({
+      items: [...taskDays].map(([task_id, day]) => ({
+        task_id,
+        day,
+        updated_at: new Date().toISOString(),
+      })),
+    }),
+  ),
+  http.put(apiUrl("/task-days/:id"), async ({ params, request }) => {
+    const { day } = (await request.json()) as { day: string };
+    taskDays.set(Number(params.id), day);
+    return HttpResponse.json({ status: "ok" });
+  }),
+  http.delete(apiUrl("/task-days/:id"), ({ params }) => {
+    taskDays.delete(Number(params.id));
     return HttpResponse.json({ status: "ok" });
   }),
 ];

@@ -1,12 +1,13 @@
-import { FileCode2, FolderGit2, GitBranch, ListTodo } from "lucide-react";
+import { CalendarRange, FileCode2, FolderGit2, GitBranch, ListTodo } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { type HeaderTab, HeaderTabs, SectionHeader } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 
-/** Вкладки раздела: задачи, Git, наборы env и репозитории */
+/** Вкладки раздела: задачи, план недели, Git, наборы env и репозитории */
 const TABS = [
   { to: "/development/tasks", label: "Задачи", icon: ListTodo },
+  { to: "/development/plan", label: "План", icon: CalendarRange },
   { to: "/development/git", label: "Git", icon: GitBranch },
   { to: "/development/env", label: "Env", icon: FileCode2 },
   { to: "/development/repos", label: "Репозитории", icon: FolderGit2 },

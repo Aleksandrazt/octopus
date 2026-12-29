@@ -1,8 +1,18 @@
-import { ArrowDown, ArrowUp, Check, ChevronsUp, GripVertical, Pencil, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronsUp,
+  Copy,
+  GripVertical,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
 
 import { Confirm, IconButton } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { copyWithNotice } from "@/lib/notify";
 
 import { pastedImages, type Area, type Task, type TaskChanges } from "./api";
 import { useBoard } from "./board";
@@ -30,7 +40,7 @@ interface TaskRowProps {
 
 /**
  * Запись плана или бага: флажок, текст с правкой на месте, перетаскивание и панель
- * при наведении — наверх, выше, ниже, в другой сервис и удаление
+ * при наведении — копирование текста, правка, наверх, выше, ниже, в другой сервис и удаление
  */
 export function TaskRow({
   task,
@@ -158,6 +168,15 @@ function RowActions({
         "group-hover/row:pointer-events-auto group-hover/row:opacity-100",
       )}
     >
+      <IconButton
+        label="Скопировать текст"
+        size="sm"
+        onClick={() =>
+          copyWithNotice(task.text, "Текст скопирован", "Не удалось скопировать текст")
+        }
+      >
+        <Copy className="size-3.5" />
+      </IconButton>
       <IconButton label="Изменить текст" size="sm" onClick={onEdit}>
         <Pencil className="size-3.5" />
       </IconButton>

@@ -286,3 +286,38 @@ async def test_task_marks_are_idempotent(migrated_postgres):
             assert (await client.delete(url)).status_code == 200
         assert (await client.delete(url)).status_code == 200
         assert await current_mark() == []
+
+
+async def test_task_days_are_idempotent(migrated_postgres):
+    """
+    Задача ставится на день, переносится на другой и убирается, даже если её нет в раскладке
+    """
+    transport = httpx.ASGITransport(app=app)
+    async with (
+        httpx.AsyncClient(transport=transport, base_url="http://test") as client,
+        app.router.lifespan_context(app),
+    ):
+        task_id = 900_000 + uuid4().int % 100_000
+        url = f"/task-days/{task_id}"
+
+        async def current_day() -> list[dict[str, object]]:
+            """
+            Прочитать запись проверяемой задачи из полной раскладки
+            """
+            items = (await client.get("/task-days")).json()["items"]
+            return [item for item in items if item["task_id"] == task_id]
+
+        try:
+            assert (await client.put(url, json={"day": "2026-12-16"})).status_code == 200
+            first = await current_day()
+            assert [item["day"] for item in first] == ["2026-12-16"]
+            assert (await client.put(url, json={"day": "2026-12-16"})).status_code == 200
+            # Повтор того же дня не меняет время изменения
+            assert await current_day() == first
+            assert (await client.put(url, json={"day": "2026-12-18"})).status_code == 200
+            assert [item["day"] for item in await current_day()] == ["2026-12-18"]
+            assert (await client.put(url, json={"day": "2026-02-30"})).status_code == 422
+        finally:
+            assert (await client.delete(url)).status_code == 200
+        assert (await client.delete(url)).status_code == 200
+        assert await current_day() == []

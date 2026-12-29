@@ -8,6 +8,7 @@ import {
   developmentApi,
   projectsApi,
   type ProjectDraft,
+  type TaskDays,
   type TaskMarks,
   type TaskQueue,
 } from "./api";
@@ -17,9 +18,11 @@ export const developmentKeys = {
   board: (filter: BoardFilter) => [...developmentKeys.all, "board", filter] as const,
   task: (id: number) => [...developmentKeys.all, "task", id] as const,
   comments: (id: number) => [...developmentKeys.all, "comments", id] as const,
+  plan: () => [...developmentKeys.all, "plan"] as const,
   bitrixGroups: () => [...developmentKeys.all, "bitrix-groups"] as const,
   projects: () => [...developmentKeys.all, "projects"] as const,
   taskMarks: () => [...developmentKeys.all, "task-marks"] as const,
+  taskDays: () => [...developmentKeys.all, "task-days"] as const,
 };
 
 /** Задачи в Битрикс24 меняются не из приложения: перечитываем при возврате в окно */
@@ -30,6 +33,15 @@ export function useTaskBoard(filter: BoardFilter) {
   return useQuery({
     queryKey: developmentKeys.board(filter),
     queryFn: ({ signal }) => developmentApi.board(filter, signal),
+    ...BITRIX_FRESHNESS,
+  });
+}
+
+/** Личный план Битрикс24 по колонкам */
+export function useTaskPlan() {
+  return useQuery({
+    queryKey: developmentKeys.plan(),
+    queryFn: ({ signal }) => developmentApi.plan(signal),
     ...BITRIX_FRESHNESS,
   });
 }
@@ -132,5 +144,35 @@ function markTask(marks: TaskMarks | undefined, { taskId, queue }: TaskMarkChang
   const next = new Map(marks);
   if (queue === null) next.delete(taskId);
   else next.set(taskId, queue);
+  return next;
+}
+
+/** Своя раскладка задач по дням */
+export function useTaskDays() {
+  return useQuery({
+    queryKey: developmentKeys.taskDays(),
+    queryFn: ({ signal }) => developmentApi.taskDays(signal),
+  });
+}
+
+/** Задача переезжает на день сразу, при ошибке возвращается на прежнее место */
+export function useSetTaskDay() {
+  const key = developmentKeys.taskDays();
+  return useSectionMutation(
+    ({ taskId, day }: TaskDayChange) => developmentApi.setTaskDay(taskId, day),
+    { invalidate: key, optimistic: { queryKey: key, update: placeTask } },
+  );
+}
+
+interface TaskDayChange {
+  readonly taskId: number;
+  readonly day: string | null;
+}
+
+/** Раскладка после переноса задачи; day = null убирает задачу из неё */
+function placeTask(days: TaskDays | undefined, { taskId, day }: TaskDayChange): TaskDays {
+  const next = new Map(days);
+  if (day === null) next.delete(taskId);
+  else next.set(taskId, day);
   return next;
 }

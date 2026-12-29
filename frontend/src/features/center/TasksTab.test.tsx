@@ -14,6 +14,12 @@ const tasksOf = (area: string, kind = "plan") =>
     .tasks.filter((task) => task.area === area && task.kind === kind)
     .map((task) => task.text);
 
+/** Несделанные записи вида: сделанные в списке скрыты */
+const openTasks = (kind: string) =>
+  mockRoadmap()
+    .tasks.filter((task) => task.kind === kind && !task.done)
+    .map((task) => task.text);
+
 const FIRST = "Перенос между папками перетаскиванием";
 const LAST = "Экспорт в `Markdown`";
 
@@ -199,6 +205,28 @@ describe("командный центр: правка записей", () => {
     expect(writeText).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole("button", { name: "Копировать в Markdown" }));
+    expect(await screen.findByText(/браузер запретил доступ/)).toBeVisible();
+  });
+
+  it.each([
+    ["план", "/center/plans", "plan"],
+    ["баг", "/center/bugs", "bug"],
+  ])("копирует текст записи: %s", async (_name, path, kind) => {
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("нет"));
+    const { user } = renderApp(path);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const [text = ""] = openTasks(kind);
+    await user.type(await screen.findByRole("textbox", { name: "Поиск" }), text);
+    const row = await screen.findByRole("listitem", { name: text });
+
+    await user.click(within(row).getByRole("button", { name: "Скопировать текст" }));
+    expect(await screen.findByText("Текст скопирован")).toBeVisible();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(text);
+
+    await user.click(within(row).getByRole("button", { name: "Скопировать текст" }));
     expect(await screen.findByText(/браузер запретил доступ/)).toBeVisible();
   });
 

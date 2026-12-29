@@ -10,6 +10,8 @@ from services.development.bitrix_models import BitrixGroup, BitrixTask
 
 # Доска собирает выборку целиком, но не больше этого числа задач (10 страниц Битрикс24)
 BOARD_LIMIT: Final = 500
+# Колонка личного плана — не больше этого числа задач (4 страницы Битрикс24)
+PLAN_STAGE_LIMIT: Final = 200
 NO_GROUP_NAME: Final = "Без проекта"
 # Роли sonet_group: A — владелец, E — модератор, K — участник; Z — заявка или приглашение
 MEMBER_ROLES: Final = frozenset({"A", "E", "K"})

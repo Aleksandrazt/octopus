@@ -1,5 +1,5 @@
 """
-Маршруты Gateway для Development: проекты, задачи Битрикс24 и отметки очерёдности
+Маршруты Gateway для Development: проекты, задачи Битрикс24, отметки очерёдности и дни
 """
 
 from typing import Final
@@ -55,10 +55,15 @@ router = service_router(
         Route("/bitrix/tasks/{task_id}/comments", GET, timeout=bitrix_budget),
         Route("/bitrix/files/{file_id}/content", GET, timeout=bitrix_file_budget, stream=True),
         Route("/bitrix/groups", GET, timeout=bitrix_budget),
+        # Колонки, затем до четырёх страниц каждой: укладывается в бюджет доски
+        Route("/bitrix/plan", GET, timeout=bitrix_board_budget),
         *crud_routes("/projects"),
         Route("/projects/{project_id}/bitrix-groups", PUT),
         Route("/task-marks", GET),
         Route("/task-marks/{task_id}", PUT),
         Route("/task-marks/{task_id}", DELETE),
+        Route("/task-days", GET),
+        Route("/task-days/{task_id}", PUT),
+        Route("/task-days/{task_id}", DELETE),
     ],
 )

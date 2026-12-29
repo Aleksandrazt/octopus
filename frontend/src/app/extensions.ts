@@ -85,6 +85,13 @@ registerSlotFill(
   "tracker",
 );
 
+// Разработка: рабочий план недели из задач Битрикс24
+registerSlotFill(
+  "plannerWorkWeek",
+  lazy(async () => ({ default: (await import("@/features/development/WorkWeek")).WorkWeek })),
+  "development",
+);
+
 // Telegram: отправка плана дня и позиции трекера, состояние бота у журнала сервиса
 registerSlotFill(
   "plannerDayActions",

@@ -35,7 +35,7 @@
 | --- | --- |
 | `care.py` | `/care/...` |
 | `credentials.py` | `/credentials`, `/credentials/env-sets`, экспорт и импорт |
-| `development.py` | `/projects`, `/bitrix/...`, `/task-marks` |
+| `development.py` | `/projects`, `/bitrix/...`, `/task-marks`, `/task-days` |
 | `diary.py` | `/diary/...` |
 | `exporter.py` | `/exporter/...` |
 | `museum.py` | `/museum/...` |

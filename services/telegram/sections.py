@@ -10,6 +10,7 @@ from typing import Final
 from services.telegram.contracts import (
     Care,
     Diary,
+    Moodboards,
     Museum,
     Notes,
     Planner,
@@ -36,6 +37,7 @@ class SectionKey(StrEnum):
     MUSEUM = "museum"
     CARE = "care"
     PUBLICATIONS = "publications"
+    MOODBOARDS = "moodboards"
     WORKOUT = "workout"
 
 
@@ -50,6 +52,7 @@ NOT_CONNECTED: Final[Mapping[SectionKey, str]] = {
     SectionKey.MUSEUM: "Музей не подключён к боту",
     SectionKey.CARE: "Раздел «Здоровье и уход» не подключён к боту",
     SectionKey.PUBLICATIONS: "Публикации не подключены к боту",
+    SectionKey.MOODBOARDS: "Мудборды не подключены к боту",
     SectionKey.WORKOUT: "Дневник не подключён: тренировку некуда записать",
 }
 
@@ -78,6 +81,7 @@ class Sections:
     museum: Museum | None = None
     care: Care | None = None
     publications: Publications | None = None
+    moodboards: Moodboards | None = None
     # Тренировка пишет в дневник; при сборке сервиса это тот же клиент Diary
     workout: WorkoutDiary | None = None
 

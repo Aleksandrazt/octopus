@@ -1,7 +1,7 @@
 # Telegram — бот и просмотр по ссылке
 
 Один бот Telegram на все разделы: план дня, трекер, заметки, покупки, дневник, планы, музей,
-уход, публикации и тренировки. Бот принимает быструю запись с телефона и сообщения из Web UI и
+мудборды, уход, публикации и тренировки. Бот принимает быструю запись с телефона и сообщения из Web UI и
 других сервисов. Процесс `telegram-watch` из того же образа отдаёт большие файлы трекера на
 телефон по подписанной ссылке. Пользовательская сторона описана в
 [инструкции пользователя](../user-guide.md#бот-telegram).
@@ -90,6 +90,7 @@
 | `/diary` | Дневник | `DIARY_URL` |
 | `/plans` | Командный центр и проекты | `ROADMAP_URL` |
 | `/museum` | Личный музей | `MUSEUM_URL` |
+| `/moodboards` | Мудборды | `MOODBOARDS_URL` |
 | `/care`, `/recipes`, `/prescriptions` | Уход, рецепты и назначения врача | `CARE_URL` |
 | `/posts` | Публикации | `PUBLICATIONS_URL` |
 | `/gym` | Тренировка (пишет в дневник) | `DIARY_URL` |
@@ -120,6 +121,11 @@
 фотографиями описывает только поля записи, запросы и подписи. Альбом Telegram приходит по одному сообщению на файл; бот запоминает цель первого
 файла, и альбом становится одной записью дневника, кадрами одной позиции, изображениями одной
 работы или фото одного назначения.
+
+Мудборд — это одна картинка, поэтому `moodboard_inputs.py` кладёт каждое фото альбома отдельным
+мудбордом одной папки. Одинаковые картинки отсеивает сам Moodboards, и повтор после сбоя безопасен.
+Картинки папки приходят альбомами по десять; GIF, файлы тяжелее 10 МБ и отклонённый Telegram альбом
+уходят файлами.
 
 Карточка назначения приходит текстом, а фото — следом: текст виден, даже если фото не загрузились.
 Фото тяжелее 10 МБ отправляется файлом, как требует Bot API.
@@ -152,7 +158,7 @@ Credentials нет.
 | `TELEGRAM_POLL_SECONDS` | 25 | Длительность длинного опроса |
 | `TELEGRAM_STATE_DIR` | `/var/lib/octopus/files` | Где хранится выбор «бот выключен» |
 | `TELEGRAM_API_URL` | `https://api.telegram.org` | Адрес Bot API |
-| `PLANNER_URL`, `TRACKER_URL`, `NOTES_URL`, `WISHLIST_URL`, `DIARY_URL`, `ROADMAP_URL`, `MUSEUM_URL`, `CARE_URL`, `PUBLICATIONS_URL` | адреса сервисов | Разделы бота |
+| `PLANNER_URL`, `TRACKER_URL`, `NOTES_URL`, `WISHLIST_URL`, `DIARY_URL`, `ROADMAP_URL`, `MUSEUM_URL`, `MOODBOARDS_URL`, `CARE_URL`, `PUBLICATIONS_URL` | адреса сервисов | Разделы бота |
 | `WATCH_BIND`, `WATCH_PORT` (корневой `.env`) | `127.0.0.1`, `8090` | Где слушает `telegram-watch` |
 
 Ожидания ввода, альбомы и журнал живут в памяти процесса и сбрасываются при перезапуске.
@@ -160,5 +166,5 @@ Credentials нет.
 ## Тесты
 
 `tests/test_telegram.py`, `test_telegram_capture.py`, `test_telegram_sections.py`,
-`test_telegram_museum.py`, `test_telegram_care.py`, `test_telegram_publications.py`,
+`test_telegram_museum.py`, `test_telegram_moodboards.py`, `test_telegram_care.py`, `test_telegram_publications.py`,
 `test_telegram_workout.py`, `test_telegram_watch.py`, `test_telegram_audiobooks.py`.

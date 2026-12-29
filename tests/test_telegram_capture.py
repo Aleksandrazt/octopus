@@ -333,6 +333,8 @@ class World:
     museum: FakeMuseum = field(default_factory=FakeMuseum)
     care: FakeCare = field(default_factory=FakeCare)
     publications: FakePublications = field(default_factory=FakePublications)
+    # Мудборды подключают только их собственные проверки
+    moodboards: object | None = None
 
     today: list = field(default_factory=lambda: [TODAY])
 
@@ -350,6 +352,7 @@ class World:
             self.museum,
             self.care,
             self.publications,
+            self.moodboards,
         )
         registry = destinations(sections, lambda: self.today[0], "Europe/Moscow")
         return bot(
@@ -363,6 +366,7 @@ class World:
             museum=self.museum,
             care=self.care,
             publications=self.publications,
+            moodboards=self.moodboards,
         )
 
 

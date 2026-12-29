@@ -19,6 +19,7 @@ __all__ = [
     "BitrixTask",
     "BitrixTaskBoard",
     "BitrixTaskPage",
+    "BitrixTaskPlan",
     "TaskQuery",
     "TaskRole",
     "TaskSortField",
@@ -84,6 +85,27 @@ class BitrixTaskBoard(BaseModel):
 
     items: list[BitrixTask]
     groups: list[BitrixGroupSummary]
+    truncated: bool
+
+
+class BitrixPlanStage(BaseModel):
+    """
+    Колонка личного плана с незавершёнными задачами; unplanned — ещё не разложенные
+    """
+
+    id: int
+    title: str
+    unplanned: bool
+    items: list[BitrixTask]
+
+
+class BitrixTaskPlan(BaseModel):
+    """
+    Личный план владельца вебхука owner_id по колонкам и признак обрезки по лимиту
+    """
+
+    owner_id: int
+    stages: list[BitrixPlanStage]
     truncated: bool
 
 

@@ -12,7 +12,7 @@
 | Сети | `apps`, `database` |
 | Тома | `moodboards_files` (картинки, входит в копию и экспорт), `secrets-moodboards` |
 | Данные | Схема `moodboards`: `folders`, `boards` |
-| Вызывают | Gateway |
+| Вызывают | Gateway, [Telegram](telegram.md) |
 | Вызывает | — |
 
 ## API

@@ -37,6 +37,7 @@ from services.telegram.contracts import (
 from services.telegram.destinations import destinations
 from services.telegram.diary_client import HttpDiary
 from services.telegram.journal import BotJournal
+from services.telegram.moodboards_client import HttpMoodboards
 from services.telegram.museum_client import HttpMuseum
 from services.telegram.notes_client import HttpNotes
 from services.telegram.planner_client import HttpPlanner
@@ -77,6 +78,7 @@ SECTION_CLIENTS: Final[Mapping[SectionKey, tuple[str, SectionClientFactory]]] = 
     SectionKey.MUSEUM: ("MUSEUM_URL", HttpMuseum),
     SectionKey.CARE: ("CARE_URL", HttpCare),
     SectionKey.PUBLICATIONS: ("PUBLICATIONS_URL", HttpPublications),
+    SectionKey.MOODBOARDS: ("MOODBOARDS_URL", HttpMoodboards),
     SectionKey.WORKOUT: ("DIARY_URL", HttpDiary),
 }
 

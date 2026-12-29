@@ -7,7 +7,7 @@ test.describe("разработка", () => {
     await expect(page).toHaveURL(/\/development\/tasks$/);
     await expect(
       page.getByRole("navigation", { name: "Вкладки раздела" }).getByRole("link"),
-    ).toHaveText(["Задачи", "Git", "Env", "Репозитории"]);
+    ).toHaveText(["Задачи", "План", "Git", "Env", "Репозитории"]);
 
     const folders = page.getByRole("navigation", { name: "Проекты Битрикс24" });
     await folders.getByRole("button", { name: /Сайт/ }).click();

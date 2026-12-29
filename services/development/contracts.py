@@ -3,7 +3,7 @@
 """
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -13,6 +13,7 @@ from services.development.bitrix_models import (
     BitrixGroup,
     BitrixTask,
     FileContent,
+    PlanStage,
     TaskPage,
 )
 from services.development.enums import TaskQueue
@@ -96,6 +97,40 @@ class TaskMarks(Protocol):
         ...
 
 
+class TaskDayData(Protocol):
+    """
+    День работы над задачей независимо от способа хранения
+    """
+
+    task_id: int
+    day: date
+    updated_at: datetime
+
+
+class TaskDays(Protocol):
+    """
+    Хранение своей раскладки задач по дням
+    """
+
+    async def all(self) -> Sequence[TaskDayData]:
+        """
+        Читает всю раскладку
+        """
+        ...
+
+    async def put(self, task_id: int, day: date) -> None:
+        """
+        Ставит задачу на день или переносит её
+        """
+        ...
+
+    async def remove(self, task_id: int) -> None:
+        """
+        Убирает задачу из раскладки, если она там была
+        """
+        ...
+
+
 class BitrixTasks(Protocol):
     """
     Чтение задач, комментариев и проектов Битрикс24 от имени владельца вебхука
@@ -104,6 +139,24 @@ class BitrixTasks(Protocol):
     async def fetch_page(self, query: TaskQuery) -> TaskPage:
         """
         Читает страницу задач с фильтрами и сортировкой
+        """
+        ...
+
+    async def owner_id(self) -> int:
+        """
+        Возвращает ID владельца вебхука
+        """
+        ...
+
+    async def plan_stages(self) -> list[PlanStage]:
+        """
+        Читает колонки личного плана
+        """
+        ...
+
+    async def plan_page(self, stage_id: int, start: int) -> TaskPage:
+        """
+        Читает страницу незавершённых задач колонки личного плана
         """
         ...
 
