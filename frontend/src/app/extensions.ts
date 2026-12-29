@@ -46,6 +46,45 @@ registerSlotFill(
   "tracker",
 );
 
+// Мудборды: вкладка дневника, перенос фото из него и мудборды позиции трекера
+registerSlotFill(
+  "diaryMoodboards",
+  lazy(async () => ({
+    default: (await import("@/features/moodboards/MoodboardsPage")).MoodboardsTab,
+  })),
+  "moodboards",
+);
+registerSlotFill(
+  "diaryTaggedPhotosActions",
+  lazy(async () => ({
+    default: (await import("@/features/moodboards/FromDiary")).FromDiaryButton,
+  })),
+  "moodboards",
+);
+registerSlotFill(
+  "trackerItemGallery",
+  lazy(async () => ({
+    default: (await import("@/features/moodboards/ItemMoodboards")).ItemMoodboards,
+  })),
+  "moodboards",
+);
+
+// Трекер: позиция, по которой собран мудборд
+registerSlotFill(
+  "moodboardTrackerLink",
+  lazy(async () => ({
+    default: (await import("@/features/tracker/MoodboardLink")).MoodboardTrackerLink,
+  })),
+  "tracker",
+);
+registerSlotFill(
+  "moodboardTrackerPicker",
+  lazy(async () => ({
+    default: (await import("@/features/tracker/MoodboardLink")).MoodboardTrackerPicker,
+  })),
+  "tracker",
+);
+
 // Telegram: отправка плана дня и позиции трекера, состояние бота у журнала сервиса
 registerSlotFill(
   "plannerDayActions",
@@ -97,6 +136,13 @@ registerImageSource({
   service: "museum",
   load: async (signal) =>
     (await import("@/features/museum/sharedImages")).recentMuseumImages(signal),
+});
+registerImageSource({
+  key: "moodboards",
+  label: "Мудборды",
+  service: "moodboards",
+  load: async (signal) =>
+    (await import("@/features/moodboards/sharedImages")).recentMoodboards(signal),
 });
 registerImageSource({
   key: "tracker",

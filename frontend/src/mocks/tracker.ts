@@ -404,12 +404,14 @@ function compare(a: string | number, b: string | number): number {
 
 function filtered(request: Request): MockItem[] {
   const params = new URL(request.url).searchParams;
+  const ids = params.getAll("ids");
   const kinds = params.getAll("kind");
   const statuses = params.getAll("status");
   const search = params.get("search")?.toLowerCase();
   const creator = params.get("creator");
   return trackerItems().filter(
     (item) =>
+      (!ids.length || ids.includes(item.id_)) &&
       (!kinds.length || kinds.includes(item.kind)) &&
       (!statuses.length || statuses.includes(item.status)) &&
       (!creator || item.creator === creator) &&

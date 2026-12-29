@@ -28,6 +28,7 @@ STAND_SERVICES = (
     "diary",
     "execution-worker",
     "gateway",
+    "moodboards",
     "museum",
     "notes",
     "planner",

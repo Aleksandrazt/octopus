@@ -22,7 +22,7 @@
 | Метод и путь | Результат |
 | --- | --- |
 | `POST /tracker/items` | Позиция, обязательны `kind` и `title` |
-| `GET /tracker/items` | Фильтры `kind`, `status` (можно повторять), `genre`, `creator`, `search`; сортировка `title`, `created_at`, `updated_at`, `rating`, `creator`, `finished_at` |
+| `GET /tracker/items` | Фильтры `ids` (до 100), `kind`, `status` (можно повторять), `genre`, `creator`, `search`; сортировка `title`, `created_at`, `updated_at`, `rating`, `creator`, `finished_at` |
 | `GET`, `PATCH /tracker/items/{id}` | Позиция с кадрами, цитатами, заметками, файлами и прошлыми разами `passes`; частичное изменение |
 | `POST /tracker/items/bulk-delete` | Удаление вместе с файлами; записи в дневнике остаются |
 | `POST /tracker/items/{id}/images` | Кадр: multipart `file` и `caption`, JPEG, PNG, GIF или WebP |

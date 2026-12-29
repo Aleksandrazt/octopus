@@ -46,6 +46,7 @@
 | `wishlist` | `wishlist` | — |
 | `notes` | `notes` | — |
 | `museum` | `museum` | `museum_files` |
+| `moodboards` | `moodboards` | `moodboards_files` |
 | `care` | `care` | `care_files` |
 | `roadmap` | `roadmap` | `roadmap_files` |
 

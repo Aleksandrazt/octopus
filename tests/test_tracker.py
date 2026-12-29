@@ -716,6 +716,24 @@ async def test_creators_for_suggestions(client):
 
 
 @pytest.mark.anyio
+async def test_items_by_ids(client):
+    """
+    По списку UUID приходят только эти позиции, удалённых нет, лишнее число UUID отклоняется
+    """
+    ids = [
+        (await client.post("/tracker/items", json={"kind": "book", "title": title})).json()["id"]
+        for title in ("QA Бесы", "QA Идиот", "QA Подросток")
+    ]
+    try:
+        found = await client.get("/tracker/items", params={"ids": [*ids[:2], str(uuid4())]})
+        assert {item["id_"] for item in found.json()["items"]} == set(ids[:2])
+        excess = await client.get("/tracker/items", params={"ids": [str(uuid4())] * 101})
+        assert excess.status_code == 422
+    finally:
+        await client.post("/tracker/items/bulk-delete", json=ids)
+
+
+@pytest.mark.anyio
 async def test_sort_by_creator_puts_unknown_last(client):
     """
     По автору сначала идут позиции с автором по алфавиту, без автора — в конце

@@ -8,6 +8,7 @@ const SERVICE_TITLES: Readonly<Record<string, string>> = {
   wishlist: "Покупки",
   notes: "Заметки",
   museum: "Личный музей",
+  moodboards: "Мудборды",
   care: "Здоровье и уход",
   tracker: "Трекер",
   credentials: "Учётные данные",

@@ -1,0 +1,3 @@
+"""
+ORM-модели Moodboards
+"""

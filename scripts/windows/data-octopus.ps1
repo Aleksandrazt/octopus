@@ -26,8 +26,8 @@
 
 .PARAMETER Blocks
     Блоки данных через запятую: credentials, development, workflow, diary, tracker,
-    publications, planner, wishlist, notes, museum, care, roadmap, achievements. По умолчанию все установленные (выгрузка) или все
-    из архива (импорт).
+    publications, planner, wishlist, notes, museum, moodboards, care, roadmap, achievements.
+    По умолчанию все установленные (выгрузка) или все из архива (импорт).
 
 .PARAMETER DryRun
     При импорте посчитать, что добавится, и ничего не менять.

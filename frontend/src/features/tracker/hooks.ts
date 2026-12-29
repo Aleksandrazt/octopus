@@ -22,6 +22,7 @@ import {
   type TrackedMedia,
   type TrackedPass,
 } from "./api";
+import { loadLinkedItem } from "./linkedItems";
 import { byFileName } from "./media";
 
 /** Как часто перечитывать список, пока видео готовится к просмотру */
@@ -43,6 +44,7 @@ const trackerKeys = {
   all: ["tracker"] as const,
   list: (filter: ItemFilter, sort: ItemSort) => [...trackerKeys.all, "list", filter, sort] as const,
   item: (id: string) => [...trackerKeys.all, "item", id] as const,
+  linked: (id: string) => [...trackerKeys.all, "linked", id] as const,
   similar: (kinds: ReadonlyArray<TitleKind>, title: string) =>
     [...trackerKeys.all, "similar", kinds, title] as const,
   top: (kinds: ReadonlyArray<TitleKind>) => [...trackerKeys.all, "top", kinds] as const,
@@ -86,6 +88,11 @@ export function useItem(id: string) {
     refetchInterval: ({ state }) =>
       state.data && isPreparing(state.data) ? PREPARING_REFRESH_MS : false,
   });
+}
+
+/** Позиция для ссылки из другого раздела; null — её уже нет. Соседние ссылки идут одним запросом */
+export function useLinkedItem(id: string) {
+  return useQuery({ queryKey: trackerKeys.linked(id), queryFn: () => loadLinkedItem(id) });
 }
 
 /**

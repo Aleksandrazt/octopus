@@ -51,6 +51,16 @@ describe("сервисы, отмеченные Gateway отключёнными"
     ).toBeInTheDocument();
   });
 
+  it("возвращают мудбордам свой раздел, если нет дневника", async () => {
+    server.use(healthDisabling("diary"));
+    const { router } = renderApp("/moodboards");
+
+    expect(await screen.findByRole("button", { name: "Добавить мудборды" })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/moodboards");
+    const sidebar = screen.getByRole("complementary");
+    expect(within(sidebar).getByRole("link", { name: "Мудборды" })).toBeInTheDocument();
+  });
+
   it("оставляют командный центр с логами без планов и переноса данных", async () => {
     server.use(healthDisabling("roadmap", "exporter"));
     const { router } = renderApp("/center");

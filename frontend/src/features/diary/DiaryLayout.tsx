@@ -1,4 +1,4 @@
-import { Activity, CalendarDays, CalendarPlus, Tags, Trophy } from "lucide-react";
+import { Activity, CalendarDays, CalendarPlus, Palette, Tags, Trophy } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
@@ -13,7 +13,14 @@ const TABS = [
   { to: "/diary/progress", label: "Прогресс", icon: Activity, end: false },
 ] as const satisfies ReadonlyArray<HeaderTab>;
 
-/** Ачивки ведёт отдельный сервис и раздел: без них на стенде вкладки нет */
+/** Мудборды и ачивки ведут отдельные сервисы: без них на стенде вкладок нет */
+const MOODBOARDS_TAB = {
+  to: "/diary/moodboards",
+  label: "Мудборды",
+  icon: Palette,
+  end: false,
+} as const satisfies HeaderTab;
+
 const ACHIEVEMENTS_TAB = {
   to: "/diary/achievements",
   label: "Ачивки",
@@ -23,8 +30,13 @@ const ACHIEVEMENTS_TAB = {
 
 /** Шапка дневника с вкладками и общая прокручиваемая область содержимого */
 export function DiaryLayout({ children }: { readonly children: ReactNode }) {
+  const moodboards = useSlotFills("diaryMoodboards").length > 0;
   const achievements = useSlotFills("diaryAchievements").length > 0;
-  const tabs = achievements ? [...TABS, ACHIEVEMENTS_TAB] : TABS;
+  const tabs = [
+    ...TABS,
+    ...(moodboards ? [MOODBOARDS_TAB] : []),
+    ...(achievements ? [ACHIEVEMENTS_TAB] : []),
+  ];
   return (
     <div className="flex h-full flex-col">
       <SectionHeader

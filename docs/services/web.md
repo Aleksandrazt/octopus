@@ -35,6 +35,7 @@
 | Заметки и публикации | `/notes`, `/publications` | notes, publications |
 | Дневник | `/diary`, `/diary/day/:date`, `/diary/photos`, `/diary/progress` | diary |
 | Личный музей | `/museum`, `/museum/works/:id`, `/museum/halls` | museum |
+| Мудборды | `/diary/moodboards`, `/diary/moodboards/:folderId` — вкладка дневника; `/moodboards` ведёт на неё, а без Diary открывает отдельный раздел | moodboards |
 | Здоровье и уход | `/care`, `/care/skin`, `/care/medicines`, `/care/prescriptions`, `/care/recipes` | care |
 | Фото и видео | `/media/:tool?` | — |
 | Трекер | `/tracker/:shelfId?` | tracker |

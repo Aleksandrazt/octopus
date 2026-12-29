@@ -10,6 +10,7 @@ import {
   HeartPulse,
   Landmark,
   type LucideIcon,
+  Palette,
   ShoppingBag,
   StickyNote,
 } from "lucide-react";
@@ -25,6 +26,7 @@ export const SECTION_IDS = [
   "notes",
   "diary",
   "museum",
+  "moodboards",
   "care",
   "media",
   "tracker",
@@ -53,6 +55,11 @@ export interface Section {
    * Gateway помечен «нет связи»
    */
   readonly usesGateway?: boolean;
+  /**
+   * Сервис раздела, у которого этот раздел открыт вкладкой: пока он подключён, своего пункта
+   * в меню нет, а без него раздел остаётся отдельным
+   */
+  readonly tabOf?: ServiceName;
   /** Адреса вкладок вне /<id>, при которых пункт меню тоже подсвечен */
   readonly paths?: ReadonlyArray<string>;
   /** Куда ведёт пункт меню, если первой открывается не /<id> */
@@ -123,6 +130,17 @@ export const SECTIONS = {
     tone: "from-section-museum to-section-museum-deep",
     glow: "shadow-section-museum-deep/30",
     services: ["museum"],
+  },
+  moodboards: {
+    id: "moodboards",
+    title: "Мудборды",
+    description: "Мудборды по темам в папках, связанные с книгами, фильмами и играми трекера",
+    icon: Palette,
+    tone: "from-section-moodboards to-section-moodboards-deep",
+    glow: "shadow-section-moodboards-deep/30",
+    services: ["moodboards"],
+    // Вкладка дневника; отдельный раздел нужен только стенду без него
+    tabOf: "diary",
   },
   care: {
     id: "care",

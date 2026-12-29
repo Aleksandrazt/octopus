@@ -13,6 +13,7 @@ const BLOCK_TITLES: Readonly<Record<string, string>> = {
   notes: "Заметки",
   care: "Здоровье и уход",
   museum: "Личный музей",
+  moodboards: "Мудборды",
   roadmap: "Командный центр",
   achievements: "Ачивки",
 };

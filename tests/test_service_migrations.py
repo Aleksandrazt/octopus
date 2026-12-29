@@ -31,6 +31,7 @@ MIGRATIONS = [
         "museum.hall_works",
         ["DROP TYPE museum.work_kind"],
     ),
+    ("moodboards", "0001_create_moodboards", "moodboards.boards", []),
     (
         "care",
         "0001_create_care",

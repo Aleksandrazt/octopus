@@ -36,6 +36,12 @@ export interface SharedPicture {
   readonly images: ReadonlyArray<SharedImage>;
 }
 
+/** Фото дневника вместе с днём записи, в которой оно лежит */
+export interface DatedImage extends SharedImage {
+  /** День записи, YYYY-MM-DD */
+  readonly day: string;
+}
+
 /** Слот без данных: компоненту хватает своего раздела */
 type NoSlotProps = Readonly<Record<never, never>>;
 
@@ -45,10 +51,30 @@ export interface SlotContracts {
   readonly diaryCalendarAside: NoSlotProps;
   /** Вкладка «Ачивки» дневника */
   readonly diaryAchievements: NoSlotProps;
+  /** Вкладка «Мудборды» дневника; папки открываются под адресом вкладки */
+  readonly diaryMoodboards: { readonly basePath: string };
+  /** Кнопки у фото дневника с выбранным тегом; видео сюда не попадают */
+  readonly diaryTaggedPhotosActions: {
+    readonly tag: string;
+    readonly photos: ReadonlyArray<DatedImage>;
+    /** Удалить фото из записи дневника, не перечитывая страницу */
+    readonly removePhoto: (photoId: string) => Promise<void>;
+    /** Перечитать дневник после удаления фото */
+    readonly refresh: () => Promise<void>;
+  };
   /** Кнопки в шапке дня плана */
   readonly plannerDayActions: { readonly day: string };
   /** Кнопки в форме позиции трекера */
   readonly trackerItemActions: { readonly itemId: string };
+  /** Картинки других разделов под кадрами позиции трекера */
+  readonly trackerItemGallery: { readonly itemId: string; readonly title: string };
+  /** Ссылка с мудборда или папки мудбордов на её позицию трекера */
+  readonly moodboardTrackerLink: { readonly itemId: string };
+  /** Поле выбора позиции трекера в окне мудборда или папки */
+  readonly moodboardTrackerPicker: {
+    readonly itemId: string | null;
+    readonly onChange: (itemId: string | null) => void;
+  };
   /** Кнопки у ссылки на источник публикации; гость сам узнаёт свой источник по ключу */
   readonly publicationSourceActions: {
     readonly publicationId: string;
@@ -87,8 +113,13 @@ function emptyFills(): SlotFills {
   return {
     diaryCalendarAside: [],
     diaryAchievements: [],
+    diaryMoodboards: [],
+    diaryTaggedPhotosActions: [],
     plannerDayActions: [],
     trackerItemActions: [],
+    trackerItemGallery: [],
+    moodboardTrackerLink: [],
+    moodboardTrackerPicker: [],
     publicationSourceActions: [],
     museumWorkActions: [],
     centerTransfer: [],

@@ -408,6 +408,8 @@ export interface ItemDraft {
 }
 
 const PAGE_SIZE = 60;
+/** Совпадает с MAX_IDS_PER_LIST в services/tracker/schema/item.py */
+export const MAX_IDS_PER_LIST = 100;
 const BASE_PATH = "/tracker";
 
 /** Фильтр списка в параметрах адреса: списки уходят повторяющимися параметрами */
@@ -480,6 +482,11 @@ class TrackerApi extends CrudClient<TrackedItem, ItemDraft> {
       },
       signal,
     );
+  }
+
+  /** Позиции по UUID одним запросом, не больше MAX_IDS_PER_LIST; удалённых в ответе нет */
+  async byIds(ids: ReadonlyArray<string>): Promise<ReadonlyArray<TrackedItem>> {
+    return (await this.page({ ids, limit: MAX_IDS_PER_LIST })).items;
   }
 
   protected override toPayload(fields: Partial<ItemDraft>): Record<string, unknown> {

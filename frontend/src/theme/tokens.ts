@@ -47,6 +47,7 @@ export const SECTION_ACCENTS = [
   "notes",
   "diary",
   "museum",
+  "moodboards",
   "care",
   "media",
   "tracker",

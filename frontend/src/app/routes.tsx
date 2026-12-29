@@ -6,6 +6,7 @@ import { HomePage } from "@/pages/HomePage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 
 import { AppShell } from "./AppShell";
+import { MovedToTab } from "./MovedToTab";
 import { RequireServices } from "./RequireServices";
 import { RouteFallback } from "./RouteFallback";
 // Встраивания между разделами регистрируются вместе с маршрутами: их видят и приложение, и тесты
@@ -132,6 +133,17 @@ export const routes: RouteObject[] = [
         ],
       ),
       requires(
+        ["diary", "moodboards"],
+        [
+          {
+            path: "diary/moodboards/:folderId?",
+            lazy: async () => ({
+              Component: (await import("@/features/diary/MoodboardsTab")).MoodboardsTab,
+            }),
+          },
+        ],
+      ),
+      requires(
         ["museum"],
         [
           {
@@ -157,6 +169,22 @@ export const routes: RouteObject[] = [
             lazy: async () => ({
               Component: (await import("@/features/museum/HallPage")).HallPage,
             }),
+          },
+        ],
+      ),
+      requires(
+        ["moodboards"],
+        [
+          {
+            element: <MovedToTab service="diary" base="/diary" />,
+            children: [
+              {
+                path: "moodboards/:folderId?",
+                lazy: async () => ({
+                  Component: (await import("@/features/moodboards/MoodboardsPage")).MoodboardsPage,
+                }),
+              },
+            ],
           },
         ],
       ),

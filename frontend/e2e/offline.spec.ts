@@ -9,7 +9,9 @@ test.describe("без Gateway", () => {
 
     await expect(page.getByRole("button", { name: "Сервисы: Gateway недоступен" })).toBeVisible();
     // Разделы, которые работают целиком в браузере, от Gateway не зависят
-    const dependent = SECTION_LIST.filter((section) => section.services.length > 0);
+    const dependent = SECTION_LIST.filter(
+      (section) => section.services.length > 0 && !section.tabOf,
+    );
     await expect(page.getByText("нет связи")).toHaveCount(dependent.length);
   });
 

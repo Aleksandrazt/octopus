@@ -1,6 +1,8 @@
 import { NotebookPen, Tags } from "lucide-react";
 import { Link, useParams } from "react-router";
 
+import { Slot } from "@/app/Slot";
+import type { DatedImage } from "@/app/slotRegistry";
 import {
   EmptyState,
   ImageLink,
@@ -13,9 +15,9 @@ import { cn } from "@/lib/cn";
 import { entryLink } from "@/lib/diaryEntryLink";
 import { formatShortDay } from "@/lib/dates";
 
-import type { FoundPhoto } from "./api";
+import { diaryApi, type FoundPhoto } from "./api";
 import { DiaryLayout } from "./DiaryLayout";
-import { usePhotosWithTag, useTags } from "./hooks";
+import { usePhotosWithTag, useRefreshDiary, useTags } from "./hooks";
 import { MediaPreview } from "./MediaPreview";
 import { photoSlides } from "./photoSlides";
 
@@ -73,8 +75,23 @@ function TagCloud({ selected }: { readonly selected: string | undefined }) {
   );
 }
 
+/** Фото для других разделов: видео они не принимают */
+function sharedPhotos(photos: ReadonlyArray<FoundPhoto>): DatedImage[] {
+  return photos
+    .filter((photo) => photo.kind === "photo")
+    .map((photo) => ({
+      id: photo.id,
+      src: photo.src,
+      contentType: photo.contentType,
+      caption: photo.caption ?? "",
+      sourceKey: `diary:${photo.id}`,
+      day: photo.entryDate,
+    }));
+}
+
 function TaggedPhotos({ tag }: { readonly tag: string }) {
   const { data: photos, isPending, isError, error } = usePhotosWithTag(tag);
+  const refresh = useRefreshDiary();
   if (isPending) {
     return <LoadingNote />;
   }
@@ -86,35 +103,48 @@ function TaggedPhotos({ tag }: { readonly tag: string }) {
   }
   const slides = photoSlides(photos, (photo) => <EntryPhotoLink photo={photo} />);
   return (
-    <ul
-      aria-label={`Фото с тегом ${tag}`}
-      className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
-    >
-      {photos.map((photo, index) => (
-        <li key={photo.id}>
-          <ImageLink
-            href={photo.src}
-            slides={slides}
-            index={index}
-            title="Открыть"
-            aria-label={`${formatShortDay(photo.entryDate)}: ${photo.caption ?? (photo.kind === "video" ? "видео" : "фото")}`}
-            className="group overflow-hidden rounded-xl border border-line bg-panel hover:border-section-diary/60"
-          >
-            <MediaPreview
-              media={photo}
-              alt={photo.caption ?? ""}
-              className="aspect-square w-full"
-            />
-            <span className="block p-2 text-xs">
-              <span className="block text-section-diary">{formatShortDay(photo.entryDate)}</span>
-              {photo.caption ? (
-                <span className="line-clamp-1 text-ink">{photo.caption}</span>
-              ) : null}
-            </span>
-          </ImageLink>
-        </li>
-      ))}
-    </ul>
+    <>
+      <div className="flex flex-wrap gap-2 empty:hidden">
+        <Slot
+          name="diaryTaggedPhotosActions"
+          props={{
+            tag,
+            photos: sharedPhotos(photos),
+            removePhoto: (id) => diaryApi.deletePhoto(id),
+            refresh,
+          }}
+        />
+      </div>
+      <ul
+        aria-label={`Фото с тегом ${tag}`}
+        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+      >
+        {photos.map((photo, index) => (
+          <li key={photo.id}>
+            <ImageLink
+              href={photo.src}
+              slides={slides}
+              index={index}
+              title="Открыть"
+              aria-label={`${formatShortDay(photo.entryDate)}: ${photo.caption ?? (photo.kind === "video" ? "видео" : "фото")}`}
+              className="group overflow-hidden rounded-xl border border-line bg-panel hover:border-section-diary/60"
+            >
+              <MediaPreview
+                media={photo}
+                alt={photo.caption ?? ""}
+                className="aspect-square w-full"
+              />
+              <span className="block p-2 text-xs">
+                <span className="block text-section-diary">{formatShortDay(photo.entryDate)}</span>
+                {photo.caption ? (
+                  <span className="line-clamp-1 text-ink">{photo.caption}</span>
+                ) : null}
+              </span>
+            </ImageLink>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
