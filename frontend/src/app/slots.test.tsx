@@ -86,6 +86,7 @@ describe("встраивания разделов", () => {
       "diaryMoodboards",
       "museumWorkActions",
       "diaryTaggedPhotosActions",
+      "trackerItemLinks",
       "trackerItemGallery",
       "moodboardTrackerLink",
       "moodboardTrackerPicker",

@@ -46,7 +46,7 @@ registerSlotFill(
   "tracker",
 );
 
-// Мудборды: вкладка дневника, перенос фото из него и мудборды позиции трекера
+// Мудборды: вкладка дневника, перенос фото из него, мудборды позиции трекера и ссылки на них
 registerSlotFill(
   "diaryMoodboards",
   lazy(async () => ({
@@ -58,6 +58,13 @@ registerSlotFill(
   "diaryTaggedPhotosActions",
   lazy(async () => ({
     default: (await import("@/features/moodboards/FromDiary")).FromDiaryButton,
+  })),
+  "moodboards",
+);
+registerSlotFill(
+  "trackerItemLinks",
+  lazy(async () => ({
+    default: (await import("@/features/moodboards/ItemMoodboardLinks")).ItemMoodboardLinks,
   })),
   "moodboards",
 );
