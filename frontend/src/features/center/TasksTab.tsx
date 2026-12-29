@@ -1,6 +1,5 @@
 import { Copy } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 
 import {
   Chip,
@@ -10,8 +9,7 @@ import {
   ProgressBar,
   SearchInput,
 } from "@/components/ui";
-import { copyText } from "@/lib/clipboard";
-import { errorText } from "@/lib/errors";
+import { copyWithNotice } from "@/lib/notify";
 import { useStoredFlag } from "@/lib/useStoredFlag";
 
 import type { Roadmap, TaskKind } from "./api";
@@ -109,14 +107,8 @@ function ExportButton() {
       disabled={exportMarkdown.isPending}
       onClick={() =>
         exportMarkdown.mutate(undefined, {
-          onSuccess: async (markdown) => {
-            try {
-              await copyText(markdown);
-              toast.success("Markdown скопирован");
-            } catch (error) {
-              toast.error(errorText(error, "Не удалось скопировать Markdown"));
-            }
-          },
+          onSuccess: (markdown) =>
+            copyWithNotice(markdown, "Markdown скопирован", "Не удалось скопировать Markdown"),
         })
       }
     >
