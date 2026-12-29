@@ -68,6 +68,8 @@ export interface SlotContracts {
   readonly plannerWorkWeek: { readonly day: string };
   /** Кнопки в форме позиции трекера */
   readonly trackerItemActions: { readonly itemId: string };
+  /** Ссылки на записи других разделов о позиции трекера, одной строкой в шапке её окна */
+  readonly trackerItemLinks: { readonly itemId: string };
   /** Картинки других разделов под кадрами позиции трекера */
   readonly trackerItemGallery: { readonly itemId: string; readonly title: string };
   /** Ссылка с мудборда или папки мудбордов на её позицию трекера */
@@ -120,6 +122,7 @@ function emptyFills(): SlotFills {
     plannerDayActions: [],
     plannerWorkWeek: [],
     trackerItemActions: [],
+    trackerItemLinks: [],
     trackerItemGallery: [],
     moodboardTrackerLink: [],
     moodboardTrackerPicker: [],

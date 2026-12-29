@@ -1,4 +1,4 @@
-import { createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -323,6 +323,116 @@ describe("вкладка дневника", () => {
 });
 
 describe("мудборды в трекере", () => {
+  it("ведёт из окна позиции в папки её мудбордов без повторов", async () => {
+    const demons = mockItem({ title: "Бесы", kind: "book" });
+    const linked = { tracker_item_id: demons.id_ };
+    resetTracker([demons]);
+    resetMoodboards(
+      [
+        { ...stavrogin, ...linked },
+        { ...ivan, ...linked },
+        mockBoard({ title: "Бакалавр", folder_id: games.id_, ...linked }),
+        { ...oblomov, ...linked },
+      ],
+      [{ ...novels, ...linked }, games],
+    );
+    const { user, router } = renderApp(`/tracker/books?item=${demons.id_}`);
+    const links = await screen.findByRole("navigation", { name: "Мудборды позиции" });
+    expect(
+      within(links)
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([
+      ["Достоевский", `/moodboards/${novels.id_}`],
+      // Сама папка с позицией не связана: ссылку даёт её мудборд
+      ["Мор", `/moodboards/${games.id_}`],
+      ["Без папки", "/moodboards"],
+    ]);
+    await user.click(within(links).getByRole("link", { name: "Достоевский" }));
+    expect(await screen.findByRole("listitem", { name: "Ставрогин" })).toBeVisible();
+    expect(router.state.location.pathname).toBe(`/diary/moodboards/${novels.id_}`);
+  });
+
+  it("показывает ссылку на связанную папку, даже если в ней нет мудбордов позиции", async () => {
+    const demons = mockItem({ title: "Бесы", kind: "book" });
+    resetTracker([demons]);
+    resetMoodboards([oblomov], [{ ...novels, tracker_item_id: demons.id_ }, games]);
+    renderApp(`/tracker/books?item=${demons.id_}`);
+    const links = await screen.findByRole("navigation", { name: "Мудборды позиции" });
+    expect(within(links).getAllByRole("link")).toHaveLength(1);
+    expect(within(links).getByRole("link", { name: "Достоевский" })).toBeVisible();
+  });
+
+  it("не показывает ссылок у позиции без мудбордов", async () => {
+    const demons = mockItem({ title: "Бесы", kind: "book" });
+    resetTracker([demons]);
+    resetMoodboards([stavrogin, oblomov], [novels]);
+    // Папки уже загружены страницей мудбордов, поэтому ссылкам не хватает только мудбордов позиции
+    const { user, router } = renderApp("/moodboards");
+    expect(await screen.findByRole("link", { name: /^Достоевский/ })).toBeVisible();
+    await act(() => router.navigate(`/tracker/books?item=${demons.id_}`));
+    await user.click(await screen.findByRole("tab", { name: /Кадры/ }));
+    // Раздел «Мудборды» появляется после ответа о них, значит, и ссылки уже решены
+    expect(await screen.findByRole("region", { name: "Мудборды" })).toBeVisible();
+    expect(screen.queryByRole("navigation", { name: "Мудборды позиции" })).toBeNull();
+  });
+
+  /** Первая страница мудбордов позиции — «Ставрогин», за следующей отвечает nextPage */
+  function openPaged(nextPage: () => Response) {
+    const demons = mockItem({ title: "Бесы", kind: "book" });
+    resetTracker([demons]);
+    resetMoodboards([], [novels, games]);
+    const cursors: Array<string | null> = [];
+    server.use(
+      http.get(apiUrl("/moodboards/boards"), ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        cursors.push(cursor);
+        return cursor
+          ? nextPage()
+          : HttpResponse.json({ items: [stavrogin], next_cursor: "дальше" });
+      }),
+    );
+    return { ...renderApp(`/tracker/books?item=${demons.id_}`), cursors };
+  }
+
+  it("учитывает папки мудбордов со следующих страниц", async () => {
+    const bachelor = mockBoard({ title: "Бакалавр", folder_id: games.id_ });
+    const { cursors } = openPaged(() =>
+      HttpResponse.json({ items: [bachelor], next_cursor: null }),
+    );
+    const links = await screen.findByRole("navigation", { name: "Мудборды позиции" });
+    expect(await within(links).findByRole("link", { name: "Мор" })).toBeVisible();
+    expect(within(links).getByRole("link", { name: "Достоевский" })).toBeVisible();
+    expect(cursors).toEqual([null, "дальше"]);
+  });
+
+  it("сохраняет ссылки и мудборды, если следующая страница не загрузилась", async () => {
+    const { user, cursors } = openPaged(() =>
+      HttpResponse.json({ detail: "Нет страницы" }, { status: 404 }),
+    );
+    await waitFor(() => expect(cursors).toEqual([null, "дальше"]));
+    await user.click(await screen.findByRole("tab", { name: /Кадры/ }));
+    const section = await screen.findByRole("region", { name: "Мудборды" });
+    expect(within(section).getByText("Ставрогин")).toBeVisible();
+    const links = screen.getByRole("navigation", { name: "Мудборды позиции" });
+    expect(within(links).getByRole("link", { name: "Достоевский" })).toBeVisible();
+    expect(cursors).toHaveLength(2);
+  });
+
+  it("ведёт к мудбордам без папки, даже если папки не загрузились", async () => {
+    const demons = mockItem({ title: "Бесы", kind: "book" });
+    resetTracker([demons]);
+    resetMoodboards([{ ...oblomov, tracker_item_id: demons.id_ }], [novels]);
+    server.use(
+      http.get(apiUrl("/moodboards/folders"), () =>
+        HttpResponse.json({ detail: "Сбой" }, { status: 404 }),
+      ),
+    );
+    renderApp(`/tracker/books?item=${demons.id_}`);
+    const links = await screen.findByRole("navigation", { name: "Мудборды позиции" });
+    expect(within(links).getByRole("link", { name: "Без папки" })).toBeVisible();
+  });
+
   it("показывает папку, связанную с позицией", async () => {
     const demons = mockItem({ title: "Бесы", kind: "book" });
     resetTracker([demons]);

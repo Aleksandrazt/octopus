@@ -36,6 +36,11 @@ interface DialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly title: string;
   readonly description?: string;
+  /**
+   * Ссылки справа от описания. Они в одну строку и прокручиваются вбок, поэтому, загрузившись
+   * позже окна, не сдвигают его содержимое
+   */
+  readonly links?: ReactNode;
   /** Закрывать кликом мимо окна: только для просмотра, где нечего потерять */
   readonly closeOnOutsideClick?: boolean;
   /** Сведения рядом с крестиком, например состояние автосохранения */
@@ -79,6 +84,7 @@ export function Dialog({
   onOpenChange,
   title,
   description,
+  links,
   closeOnOutsideClick = false,
   status,
   size = "form",
@@ -106,9 +112,16 @@ export function Dialog({
             <div className="min-w-0 break-words">
               <RadixDialog.Title className="text-lg font-semibold">{title}</RadixDialog.Title>
               {description ? (
-                <RadixDialog.Description className="mt-1 text-sm text-muted">
-                  {description}
-                </RadixDialog.Description>
+                <div className="mt-1 flex items-center gap-4">
+                  <RadixDialog.Description className="text-sm text-muted">
+                    {description}
+                  </RadixDialog.Description>
+                  {links ? (
+                    <div className="min-w-0 flex-1 [scrollbar-width:none] overflow-x-auto overflow-y-hidden">
+                      {links}
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
             </div>
             <div className="flex shrink-0 items-center gap-3">

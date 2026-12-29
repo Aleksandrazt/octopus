@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { toast } from "sonner";
 
 import { useSectionMutation } from "@/api/mutations";
@@ -25,6 +26,23 @@ export function useBoards(filter: BoardFilter) {
     moodboardsApi.boards(filter, cursor, signal),
   );
   return { ...list, boards: list.items };
+}
+
+/**
+ * Все мудборды позиции трекера: следующие страницы догружаются сами. После сбоя страницы
+ * загрузка останавливается, а уже полученные мудборды остаются
+ */
+export function useItemBoards(trackerItemId: string) {
+  const list = useBoards({ trackerItemId });
+  const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = list;
+  const canLoadMore = hasNextPage && !isFetching && !isFetchNextPageError;
+  useEffect(() => {
+    if (canLoadMore) {
+      // Список читают сразу два места окна: второй вызов ждёт загрузку первого, а не отменяет её
+      void fetchNextPage({ cancelRefetch: false });
+    }
+  }, [canLoadMore, fetchNextPage]);
+  return list;
 }
 
 export function useFolders() {

@@ -6,15 +6,15 @@ import { buttonClassName, ImageLink } from "@/components/ui";
 import { imagesOnly } from "@/lib/files";
 
 import { boardSrc } from "./api";
-import { useAddBoards, useBoards, useFolders } from "./hooks";
-import { boardsWord, IMAGE_TYPE_LIST, IMAGE_TYPES } from "./options";
+import { useAddBoards, useFolders, useItemBoards } from "./hooks";
+import { boardsWord, folderPath, IMAGE_TYPE_LIST, IMAGE_TYPES } from "./options";
 
 /** Папки и мудборды позиции трекера: ссылки на папки, миниатюры и добавление новых сразу со связью */
 export function ItemMoodboards({ itemId, title }: SlotContracts["trackerItemGallery"]) {
-  const { boards, isPending, isError } = useBoards({ trackerItemId: itemId });
+  const { boards, isPending, isLoadingError } = useItemBoards(itemId);
   const folders = useFolders().data?.folders.filter((folder) => folder.trackerItemId === itemId);
   const add = useAddBoards();
-  if (isPending || isError) {
+  if (isPending || isLoadingError) {
     return null;
   }
   const slides = boards.map((board) => ({
@@ -37,7 +37,7 @@ export function ItemMoodboards({ itemId, title }: SlotContracts["trackerItemGall
           {folders.map((folder) => (
             <li key={folder.id} className="max-w-full">
               <Link
-                to={`/moodboards/${folder.id}`}
+                to={folderPath(folder.id)}
                 className="flex items-center gap-2 rounded-lg border border-line bg-panel p-2 text-sm hover:border-section-moodboards/60"
               >
                 {folder.coverBoardId ? (
@@ -79,7 +79,7 @@ export function ItemMoodboards({ itemId, title }: SlotContracts["trackerItemGall
                 />
               </ImageLink>
               <Link
-                to={board.folderId ? `/moodboards/${board.folderId}` : "/moodboards"}
+                to={folderPath(board.folderId)}
                 title="Открыть папку мудборда"
                 className="truncate text-xs text-muted hover:text-ink"
               >

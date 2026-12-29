@@ -216,6 +216,7 @@ export function EditItemDialog({
       size="tabs"
       title={item.title}
       description={KIND_LABELS[item.kind]}
+      links={<Slot name="trackerItemLinks" props={{ itemId: item.id }} />}
       status={
         <SaveState
           saving={update.isPending || addImages.isPending}

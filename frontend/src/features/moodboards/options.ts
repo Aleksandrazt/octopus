@@ -8,6 +8,11 @@ export const FOLDER_DESCRIPTION_MAX = 5000;
 export const IMAGE_TYPE_LIST = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
 export const IMAGE_TYPES = IMAGE_TYPE_LIST.join(",");
 
+/** Адрес папки мудбордов; мудборды без папки лежат на главной */
+export function folderPath(folderId: string | null): string {
+  return folderId ? `/moodboards/${folderId}` : "/moodboards";
+}
+
 /** «мудборд», «мудборда», «мудбордов» по числу */
 export function boardsWord(count: number): string {
   const lastTwo = count % 100;
