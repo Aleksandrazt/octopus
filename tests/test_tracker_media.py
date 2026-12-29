@@ -18,18 +18,26 @@ from services.common.db.config import database_url
 from services.common.db.engine import DatabaseEngine
 from services.common.files import LocalFileStorage, VideoType
 from services.tracker import main as tracker_main
+from services.tracker.chapters import ChapterNumber, parse_chapter
 from services.tracker.episodes import EpisodeNumber, parse_episode
-from services.tracker.ffmpeg import FfmpegTools, VideoToolError, parse_probe, remux_args
+from services.tracker.ffmpeg import FfmpegTools, VideoToolError, parse_probe, parse_tags, remux_args
 from services.tracker.main import app
-from services.tracker.media_formats import BookType, MovieType, media_rules
+from services.tracker.media_formats import AudioType, BookType, MovieType, media_rules
 from services.tracker.models.item import TrackedImage
 from services.tracker.playback import PlaybackPlan, playback_plan
-from services.tracker.schema.media import AudioTrack, ProbedVideo, SubtitleTrack, VideoStream
+from services.tracker.schema.media import (
+    AudioTags,
+    AudioTrack,
+    ProbedVideo,
+    SubtitleTrack,
+    VideoStream,
+)
 from tests.postgres import migrate_service
 
 MKV_HEAD = b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\xf7\x81\x01\x42\x82\x88matroska"
 WEBM_HEAD = b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\xf7\x81\x01\x42\x82\x84webm"
 MP4_HEAD = b"\x00\x00\x00\x20ftypisom\x00\x00\x02\x00"
+MP3 = b"ID3\x04\x00\x00"
 PDF = b"%PDF-1.7\n" + b"0" * 64
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 VTT = b"WEBVTT\n\n00:00.000 --> 00:01.000\n\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82\n"
@@ -80,6 +88,13 @@ def test_parse_episode(file_name, expected):
         (MP4_HEAD, VideoType.MP4),
         (b"RIFF\x00\x00\x00\x00AVI LIST", MovieType.AVI),
         (b"G" + b"\x00" * 187 + b"G" + b"\x00" * 10, MovieType.MPEG_TS),
+        (MP3, AudioType.MP3),
+        (b"\xff\xfb\x90\x64", AudioType.MP3),
+        (b"\xff\xf1\x50\x80", AudioType.AAC),
+        (b"\x00\x00\x00\x20ftypM4B ", AudioType.MP4),
+        (b"OggS\x00\x02", AudioType.OGG),
+        (b"fLaC\x00\x00", AudioType.FLAC),
+        (b"RIFF\x00\x00\x00\x00WAVEfmt ", AudioType.WAV),
         (PDF, BookType.PDF),
         (b"PK\x03\x04" + b"\x00" * 26 + b"mimetypeapplication/epub+zip", BookType.EPUB),
         (b'<?xml version="1.0"?>\n<FictionBook xmlns="x">', BookType.FB2),
@@ -100,6 +115,78 @@ def test_media_rules_limit_video_and_books_apart():
     """
     rules = media_rules(100, 5)
     assert rules.limit(MovieType.MATROSKA) == 100 and rules.limit(BookType.PDF) == 5
+
+
+@pytest.mark.parametrize(
+    ("file_name", "expected"),
+    [
+        ("Глава 05.mp3", ChapterNumber(None, 5)),
+        ("Глава 12. Чёрная магия.mp3", ChapterNumber(None, 12)),
+        ("07 Глава 5.mp3", ChapterNumber(None, 5)),
+        ("1-я глава.mp3", ChapterNumber(None, 1)),
+        ("Глава 5 часть 2.mp3", ChapterNumber(None, 5, 2)),
+        ("Глава 5 (10).mp3", ChapterNumber(None, 5, 10)),
+        ("Chapter 03 Part 2.mp3", ChapterNumber(None, 3, 2)),
+        ("Часть 2 Глава 5.mp3", ChapterNumber(2, 5)),
+        ("Том 2 - 05.mp3", ChapterNumber(2, 5)),
+        ("CD1 Track 05.mp3", ChapterNumber(1, 5)),
+        ("01_02.mp3", ChapterNumber(None, 1, 2)),
+        ("001.mp3", ChapterNumber(None, 1)),
+        ("Мастер_и_Маргарита_012.mp3", ChapterNumber(None, 12)),
+        ("1984 - 01.mp3", ChapterNumber(None, 1)),
+        ("01 Предисловие автора.mp3", ChapterNumber(None, 0)),
+        ("Введение в психоанализ 07.mp3", ChapterNumber(None, 7)),
+        ("Воланд.mp3", ChapterNumber()),
+        ("12 стульев 03.mp3", ChapterNumber(None, 3)),
+        ("12 стульев 10.mp3", ChapterNumber(None, 10)),
+        ("100 лет одиночества - 05.mp3", ChapterNumber(None, 5)),
+        ("03 Палата 6.mp3", ChapterNumber(None, 3)),
+        ("12. Палата 6.mp3", ChapterNumber(None, 12)),
+        ("Дюна 1 из 20.mp3", ChapterNumber(None, 1)),
+        ("01 of 20.mp3", ChapterNumber(None, 1)),
+        ("Часть 1 - 02.mp3", ChapterNumber(1, 2)),
+        ("Часть 2_03.mp3", ChapterNumber(2, 3)),
+        ("Часть 3.mp3", ChapterNumber(None, 3)),
+        ("Часть 3 (2).mp3", ChapterNumber(None, 3, 2)),
+        ("03 часть 2.mp3", ChapterNumber(None, 3, 2)),
+        ("Том 1 Часть 2 - 03.mp3", ChapterNumber(1, 2, 3)),
+    ],
+)
+def test_parse_chapter(file_name, expected):
+    """
+    Найти том, главу и фрагмент в именах файлов аудиокниг и не принять год за главу
+    """
+    assert parse_chapter(file_name) == expected
+
+
+def test_parse_chapter_from_tags():
+    """
+    Названная в теге глава точнее номера файла, а номер дорожки — запасной вариант
+    """
+    assert parse_chapter("007.mp3", AudioTags(title="Глава 5", track=7)).chapter == 5
+    assert parse_chapter("Воланд.mp3", AudioTags(track=9, disc=2)) == ChapterNumber(2, 9)
+    assert parse_chapter("03.mp3", AudioTags(title="Дюна", track=9)).chapter == 3
+    # Из двух чисел в имени номер — то, что совпало с дорожкой
+    assert parse_chapter("12 Палата 6.mp3").chapter == 6
+    assert parse_chapter("12 Палата 6.mp3", AudioTags(track=12)).chapter == 12
+
+
+@pytest.mark.parametrize("track", ["100001", "99999999999", "9" * 5000, "A1", ""])
+def test_unusable_track_tag_is_ignored(track):
+    """
+    Номер дорожки, который не поместится в базу, не роняет загрузку
+    """
+    assert parse_tags({"format": {"tags": {"track": track}}}).track is None
+
+
+def test_parse_audio_tags():
+    """
+    Прочитать теги файла MP3 и потока OGG; имена тегов в любом регистре
+    """
+    mp3 = {"format": {"tags": {"TITLE": "Глава 1", "track": "3/20", "disc": "1"}}}
+    assert parse_probe(mp3).tags == AudioTags(title="Глава 1", track=3, disc=1)
+    ogg = {"streams": [{"index": 0, "codec_type": "audio", "tags": {"track": "x"}}]}
+    assert parse_probe(ogg).tags == AudioTags()
 
 
 def test_playback_plan():
@@ -192,12 +279,13 @@ class FakeTools:
         Начать без вызовов перепаковки
         """
         self.remuxed: list[PlaybackPlan] = []
+        self.probed: dict[bytes, ProbedVideo] = {}
 
     async def probe(self, source: Path) -> ProbedVideo:
         """
-        Описать любое видео как фильм с двумя дорожками и двумя субтитрами
+        Описать файл заданными дорожками, а без них — как фильм с двумя дорожками
         """
-        return MOVIE
+        return self.probed.get(await asyncio.to_thread(source.read_bytes), MOVIE)
 
     async def extract_subtitle(self, source: Path, stream: int, target: Path) -> None:
         """
@@ -577,3 +665,193 @@ async def check_real_ffmpeg(movie: Path, tmp_path: Path) -> None:
     playlist.write_text("#EXTM3U\n#EXTINF:1,\nhttp://127.0.0.1:9/x.ts\n#EXT-X-ENDLIST\n")
     with pytest.raises(VideoToolError):
         await tools.probe(playlist)
+
+
+SOUND = ProbedVideo(duration=600, audio=[AudioTrack(index=0, codec="mp3")])
+
+
+async def new_item(client: httpx.AsyncClient, **fields) -> str:
+    """
+    Создать позицию и вернуть её UUID
+    """
+    return (await client.post("/tracker/items", json=fields)).json()["id"]
+
+
+async def upload_audio(client: httpx.AsyncClient, item_id: str, name: str, **tags) -> dict:
+    """
+    Загрузить аудиофайл с заданными тегами; содержимое своё у каждого имени
+    """
+    content = MP3 + name.encode()
+    client.tools.probed[content] = SOUND.model_copy(update={"tags": AudioTags(**tags)})
+    return (await upload(client, item_id, name, content)).json()
+
+
+@pytest.mark.anyio
+async def test_audiobook_files_sort_by_chapter_whatever_the_upload_order(client):
+    """
+    Файлы, загруженные вперемешку, идут по главам и фрагментам, а «2» раньше «10»
+    """
+    item_id = await new_item(client, kind="audiobook", title="Мастер и Маргарита")
+    names = [
+        "12 Глава 10.mp3",
+        "10 Глава 9.mp3",
+        "9 Глава 9.mp3",
+        "Глава 2 (10).mp3",
+        "Глава 2 (2).mp3",
+        "01 Предисловие.mp3",
+        "Глава 1.mp3",
+    ]
+    for name in names:
+        body = await upload_audio(client, item_id, name)
+        assert (body["kind"], body["playback"]) == ("audio", "ready")
+    tail = await upload_audio(client, item_id, "Эпилог.mp3")
+    assert tail["episode"] == 11
+
+    media = await media_of(client, item_id)
+    assert [entry["file_name"] for entry in media] == [
+        "01 Предисловие.mp3",
+        "Глава 1.mp3",
+        "Глава 2 (2).mp3",
+        "Глава 2 (10).mp3",
+        "9 Глава 9.mp3",
+        "10 Глава 9.mp3",
+        "12 Глава 10.mp3",
+        "Эпилог.mp3",
+    ]
+    sound = await client.get(media[0]["content_url"], headers={"Range": "bytes=0-2"})
+    assert sound.status_code == 206 and sound.content == b"ID3"
+    assert sound.headers["content-type"] == "audio/mpeg"
+
+
+@pytest.mark.anyio
+async def test_mp4_without_video_is_audio(client):
+    """
+    M4B с брендом обычного MP4 узнаётся как звук по дорожкам, а не считается фильмом
+    """
+    item_id = await new_item(client, kind="audiobook", title="Дюна")
+    client.tools.probed[MP4_HEAD + b"book"] = SOUND
+    body = (await upload(client, item_id, "Дюна.m4b", MP4_HEAD + b"book")).json()
+    assert (body["kind"], body["content_type"], body["episode"]) == ("audio", "audio/mp4", 1)
+
+
+@pytest.mark.anyio
+async def test_audiobook_bookmark(client):
+    """
+    Закладка двигает прогресс и начинает книгу, а правка прогресса и повтор её снимают
+    """
+    item_id = await new_item(client, kind="audiobook", title="Пикник на обочине")
+    files = [
+        await upload_audio(client, item_id, name)
+        for name in ("01_01.mp3", "01_02.mp3", "02_01.mp3", "03_01.mp3")
+    ]
+    ids = [entry["id_"] for entry in files]
+
+    async def state() -> tuple:
+        """
+        Статус, глава, последний прослушанный файл и следующий
+        """
+        item = (await client.get(f"/tracker/items/{item_id}")).json()
+        last, following = item["last_listened_id"], item["next_listen_id"]
+        return item["status"], item["progress"], last, following
+
+    assert await state() == ("planned", None, None, ids[0])
+    for _ in range(2):
+        assert (await client.post(f"/tracker/media/{ids[0]}/listened")).status_code == 200
+        assert await state() == ("in_progress", 1, ids[0], ids[1])
+    await client.post(f"/tracker/media/{ids[2]}/listened")
+    assert await state() == ("in_progress", 2, ids[2], ids[3])
+    # Отметка более раннего файла возвращает закладку назад
+    await client.post(f"/tracker/media/{ids[1]}/listened")
+    assert await state() == ("in_progress", 1, ids[1], ids[2])
+
+    await client.patch(f"/tracker/items/{item_id}", json={"progress": 2})
+    assert await state() == ("in_progress", 2, None, ids[3])
+    await client.post(f"/tracker/media/{ids[3]}/listened")
+    assert await state() == ("in_progress", 3, ids[3], None)
+
+    await client.patch(f"/tracker/items/{item_id}", json={"status": "completed"})
+    await client.post(f"/tracker/items/{item_id}/restart")
+    assert await state() == ("in_progress", None, None, ids[0])
+
+
+@pytest.mark.anyio
+async def test_bookmark_only_for_numbered_audiobook_files(client):
+    """
+    У бумажной книги прогресс в страницах, поэтому закладка файла её не трогает
+    """
+    book = await new_item(client, kind="book", title="Дюна", progress=120)
+    sound = await upload_audio(client, book, "Глава 1.mp3")
+    refused = await client.post(f"/tracker/media/{sound['id_']}/listened")
+    assert refused.status_code == 409
+    item = (await client.get(f"/tracker/items/{book}")).json()
+    assert (item["progress"], item["next_listen_id"]) == (120, None)
+
+    audiobook = await new_item(client, kind="audiobook", title="Дюна")
+    chapter = await upload_audio(client, audiobook, "Глава 1.mp3")
+    await client.patch(f"/tracker/media/{chapter['id_']}", json={"episode": None})
+    unnumbered = await client.post(f"/tracker/media/{chapter['id_']}/listened")
+    assert unnumbered.status_code == 409 and "номер главы" in unnumbered.json()["detail"]
+    assert (await client.post(f"/tracker/media/{uuid4()}/listened")).status_code == 404
+
+
+@pytest.mark.anyio
+async def test_bookmark_survives_renumbering(client):
+    """
+    Новый номер файла с закладкой становится прогрессом, правка соседних его не трогает
+    """
+    item_id = await new_item(client, kind="audiobook", title="Дюна")
+    ids = [
+        (await upload_audio(client, item_id, name))["id_"]
+        for name in ("01.mp3", "02_01.mp3", "02_02.mp3", "03.mp3")
+    ]
+
+    async def state() -> tuple:
+        """
+        Том, глава, последний прослушанный файл и следующий
+        """
+        item = (await client.get(f"/tracker/items/{item_id}")).json()
+        return tuple(
+            item[key] for key in ("season", "progress", "last_listened_id", "next_listen_id")
+        )
+
+    await client.post(f"/tracker/media/{ids[1]}/listened")
+    # Том, вписанный в карточку, закладку не снимает, а отметка файла без тома его не стирает
+    await client.patch(f"/tracker/items/{item_id}", json={"season": 1})
+    assert await state() == (1, 2, ids[1], ids[2])
+    await client.post(f"/tracker/media/{ids[1]}/listened")
+    assert await state() == (1, 2, ids[1], ids[2])
+
+    await client.patch(f"/tracker/media/{ids[3]}", json={"episode": 5})
+    await client.patch(f"/tracker/media/{ids[1]}", json={"title": "Арракис"})
+    assert await state() == (1, 2, ids[1], ids[2])
+    changed = await client.patch(f"/tracker/media/{ids[1]}", json={"episode": 4, "part": None})
+    assert changed.status_code == 200 and changed.json()["episode"] == 4
+    assert await state() == (1, 4, ids[1], ids[3])
+    await client.patch(f"/tracker/media/{ids[1]}", json={"season": 2})
+    assert await state() == (2, 4, ids[1], None)
+
+
+@pytest.mark.anyio
+async def test_soundtrack_does_not_take_episode_number(client):
+    """
+    MP3 у сериала остаётся без номера, и следующая серия идёт по порядку
+    """
+    item_id = await new_item(client, kind="series", title="Тьма")
+    await upload(client, item_id, "S01E01.mkv", MKV_HEAD + b"1")
+    sound = await upload_audio(client, item_id, "07 - Тема.mp3")
+    assert (sound["season"], sound["episode"], sound["part"]) == (None, None, None)
+    following = (await upload(client, item_id, "Без номера.mkv", MKV_HEAD + b"2")).json()
+    assert (following["season"], following["episode"]) == (1, 2)
+
+
+@pytest.mark.anyio
+async def test_unnumbered_file_is_not_next(client):
+    """
+    Файл без главы нельзя отметить, поэтому книга начинается с первой главы
+    """
+    item_id = await new_item(client, kind="audiobook", title="Дюна")
+    extra = await upload_audio(client, item_id, "01.mp3")
+    first = await upload_audio(client, item_id, "02.mp3")
+    await client.patch(f"/tracker/media/{extra['id_']}", json={"episode": None})
+    item = (await client.get(f"/tracker/items/{item_id}")).json()
+    assert item["next_listen_id"] == first["id_"]

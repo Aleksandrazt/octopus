@@ -73,10 +73,11 @@ KIND_WORDING: Final[Mapping[str, KindWording]] = {
     "series": KindWording(*WATCHING, "Посмотреть", "серия"),
     "anime": KindWording(*WATCHING, "Посмотреть", "серия"),
     "playlist": KindWording(*WATCHING, "Посмотреть", "ролик"),
+    "audiobook": KindWording("listening", "Слушаю", "Послушать", "глава"),
 }
 DEFAULT_WORDING: Final = KindWording(*WATCHING, "Посмотреть")
 # Порядок групп «сейчас» в подсказках
-CURRENT_GROUPS: Final = ("reading", "watching", "playing")
+CURRENT_GROUPS: Final = ("reading", "listening", "watching", "playing")
 WANTED_GROUP: Final = ("wanted", "Хочу")
 
 

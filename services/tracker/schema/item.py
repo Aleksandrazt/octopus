@@ -23,6 +23,7 @@ from pydantic import (
 from services.common.schemas.schema import BaseObject, FilteredQuery, SortedPagination
 from services.common.schemas.sorting import SortField
 from services.tracker.enums import TitleKind, TrackStatus
+from services.tracker.listening import bookmark
 from services.tracker.schema.media import ReadMedia
 
 HTTP_URL = TypeAdapter(AnyHttpUrl)
@@ -290,6 +291,24 @@ class ReadItem(BaseObject):
         Позиция пришла из импорта: это прошлое, в дневник её не предлагают
         """
         return self.import_key is not None
+
+    @computed_field
+    @property
+    def last_listened_id(self) -> UUID | None:
+        """
+        Последний прослушанный файл аудиокниги
+        """
+        last, _ = bookmark(self.kind, self.media, self.season, self.progress)
+        return last.id_ if last else None
+
+    @computed_field
+    @property
+    def next_listen_id(self) -> UUID | None:
+        """
+        Файл, с которого слушать аудиокнигу дальше
+        """
+        _, following = bookmark(self.kind, self.media, self.season, self.progress)
+        return following.id_ if following else None
 
 
 class ItemPage(BaseModel):

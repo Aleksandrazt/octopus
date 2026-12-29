@@ -64,6 +64,8 @@ class MediaData(Protocol):
     title: str | None
     season: int | None
     episode: int | None
+    part: int | None
+    listened_at: datetime | None
     duration: float | None
     probe: dict[str, Any] | None
     main_audio: int | None
@@ -326,6 +328,12 @@ class MediaStore(Protocol):
     async def last_episode(self, item_id: UUID, season: int | None) -> EpisodeNumber | None:
         """
         Возвращает последнюю по порядку серию позиции или указанного сезона
+        """
+        ...
+
+    async def mark_listened(self, record_id: UUID) -> None:
+        """
+        Отмечает файл последним прослушанным
         """
         ...
 

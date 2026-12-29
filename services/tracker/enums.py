@@ -8,7 +8,8 @@ from typing import Final
 
 class TitleKind(StrEnum):
     """
-    Вид отслеживаемого: фильм, сериал, аниме, мультфильм, игра, книга или плейлист
+    Вид отслеживаемого: фильм, сериал, аниме, мультфильм, игра, книга, плейлист
+    или аудиокнига
 
     Плейлист — серия роликов на YouTube: лекции, прохождения.
     """
@@ -20,6 +21,7 @@ class TitleKind(StrEnum):
     GAME = "game"
     BOOK = "book"
     PLAYLIST = "playlist"
+    AUDIOBOOK = "audiobook"
 
 
 class TrackStatus(StrEnum):
@@ -39,11 +41,12 @@ FINISHED_STATUSES: Final = frozenset({TrackStatus.COMPLETED, TrackStatus.DROPPED
 
 class MediaKind(StrEnum):
     """
-    Вид файла позиции: видео для просмотра или документ, например книга
+    Вид файла позиции: видео для просмотра, аудио для прослушивания или документ
     """
 
     VIDEO = "video"
     DOCUMENT = "document"
+    AUDIO = "audio"
 
 
 class PlaybackState(StrEnum):
@@ -59,6 +62,8 @@ class PlaybackState(StrEnum):
     FAILED = "failed"
 
 
+# Виды, у которых аудиофайлы — главы; у фильма или сериала это саундтрек без номера
+CHAPTER_KINDS: Final = frozenset({TitleKind.BOOK, TitleKind.AUDIOBOOK})
 # Виды позиций из серий: номер серии без явной разметки в имени файла назначается по порядку
 EPISODIC_KINDS: Final = frozenset(
     {TitleKind.SERIES, TitleKind.ANIME, TitleKind.CARTOON, TitleKind.PLAYLIST}

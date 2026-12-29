@@ -453,6 +453,7 @@ async def test_plain_text_waits_in_inbox_and_buttons_move_it_to_sections():
         "🍥 Аниме",
         "🧸 Мультфильм",
         "📚 Книга",
+        "🎧 Аудиокнига",
         "🎮 Игра",
         "💡 Идея",
         "🎯 Цель",

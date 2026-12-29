@@ -34,6 +34,7 @@ TRACKER_ADDS: Final = (
     Destination.ANIME,
     Destination.CARTOON,
     Destination.BOOK,
+    Destination.AUDIOBOOK,
     Destination.GAME,
 )
 NOTES_ADDS: Final = (Destination.IDEA, Destination.GOAL)
@@ -59,7 +60,7 @@ class SectionScreens:
 
     async def tracker(self) -> Reply:
         """
-        Что сейчас читаю, смотрю и играю, с кнопками «➕ Фильм», «➕ Книга» и другими
+        Что сейчас читаю, слушаю, смотрю и играю, с кнопками «➕ Фильм», «➕ Книга» и другими
         """
         tracker = require(self._sections.tracker, SectionKey.TRACKER)
         reply = tracker_reply(await tracker.in_progress(), self._today())

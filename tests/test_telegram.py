@@ -180,6 +180,19 @@ class FakeTracker:
         self.items[item_id]["progress"] = progress
         return True
 
+    async def mark_listened(self, media_id):
+        """
+        Поставить закладку, как это делает трекер
+        """
+        for item in self.items.values():
+            ids = [media["id_"] for media in item.get("media") or []]
+            if media_id in ids:
+                index = ids.index(media_id)
+                item["last_listened_id"] = media_id
+                item["next_listen_id"] = next(iter(ids[index + 1 :]), None)
+                return True
+        return False
+
     async def add(self, fields):
         item_id = str(uuid4())
         self.items[item_id] = {"id_": item_id, **fields}

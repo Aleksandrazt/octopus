@@ -293,6 +293,19 @@ class MediaRepository(Repository[TrackedMedia, UUID, MediaSlot, UpdateMedia, Bas
         row = (await self._session.execute(statement)).first()
         return EpisodeNumber(season=row.season, episode=row.episode) if row else None
 
+    async def mark_listened(self, record_id: UUID) -> None:
+        """
+        Отметить файл последним прослушанным
+
+        Время берётся на момент запроса, а не начала транзакции: из двух отметок подряд
+        поздней должна остаться вторая.
+        """
+        await self._session.execute(
+            update(self.table)
+            .where(self.table.id_ == record_id)
+            .values(listened_at=func.clock_timestamp())
+        )
+
     async def request_preparation(self, record_id: UUID) -> TrackedMedia | None:
         """
         Поставить видео в очередь подготовки; новая ревизия отменяет итог текущей

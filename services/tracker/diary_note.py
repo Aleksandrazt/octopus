@@ -20,6 +20,7 @@ DONE_VERBS: Final[Mapping[TitleKind, str]] = {
     TitleKind.GAME: "Прошла игру",
     TitleKind.BOOK: "Прочитала книгу",
     TitleKind.PLAYLIST: "Досмотрела плейлист",
+    TitleKind.AUDIOBOOK: "Прослушала аудиокнигу",
 }
 
 CREATOR_LABELS: Final[Mapping[TitleKind, str]] = {
@@ -30,6 +31,7 @@ CREATOR_LABELS: Final[Mapping[TitleKind, str]] = {
     TitleKind.GAME: "Разработчик",
     TitleKind.BOOK: "Автор",
     TitleKind.PLAYLIST: "Канал",
+    TitleKind.AUDIOBOOK: "Автор",
 }
 
 

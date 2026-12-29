@@ -56,6 +56,12 @@ class HttpTracker(SectionClient):
             "PATCH", f"{ITEMS_PATH}/{item_id}", json={"progress": progress}
         )
 
+    async def mark_listened(self, media_id: str) -> bool:
+        """
+        Отметить файл последним прослушанным; False, если файла нет
+        """
+        return await self._exists_after("POST", f"/tracker/media/{media_id}/listened")
+
     async def add(self, fields: Mapping[str, Any]) -> str:
         """
         Добавить позицию и вернуть её id

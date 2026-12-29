@@ -106,18 +106,28 @@ def player_html(file_url: str, script_urls: Sequence[str]) -> str:
     )
 
 
+def audio_html(file_url: str) -> str:
+    """
+    Встроенный плеер браузера для аудио: звуку не нужен запас, который держит видеоплеер
+    """
+    return f'<audio src="{file_url}" controls autoplay style="width:100%"></audio>'
+
+
 def watch_page(
     file_url: str, grant: WatchGrant, zone: ZoneInfo, script_urls: Sequence[str] = ()
 ) -> str:
     """
-    Страница с плеером для видео или ссылкой на скачивание для остальных файлов
+    Страница с плеером для видео и аудио или ссылкой на скачивание для остальных файлов
 
     Ссылка на файл полная, с адресом компьютера: её копируют в VLC на телефоне.
     file_url и script_urls уже экранированы для атрибута, название экранируется здесь.
     """
     title = attribute_safe(grant.title)
     until = grant.expires_at.astimezone(zone).strftime("%d.%m %H:%M")
-    player = player_html(file_url, script_urls) if grant.video else ""
+    if grant.video:
+        player = player_html(file_url, script_urls)
+    else:
+        player = audio_html(file_url) if grant.audio else ""
     return f"""<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -130,7 +140,7 @@ def watch_page(
 <a style="color:#7cc4ff" href="{file_url}" download>Скачать файл</a> ·
 ссылка на файл для VLC или другого плеера: <code style="word-break:break-all">{file_url}</code>
 </p>
-<p style="font-size:.8rem;color:#888">Ссылка действует до {until}. Видео идёт с компьютера:
+<p style="font-size:.8rem;color:#888">Ссылка действует до {until}. Файл идёт с компьютера:
 он должен быть включён, а телефон — в той же сети или в общем VPN.</p>
 </body></html>"""
 

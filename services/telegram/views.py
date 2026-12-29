@@ -9,7 +9,16 @@ from html import escape
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
-from services.telegram.callbacks import Action, Callback, pack_day, pack_id
+from services.telegram.audiobook_views import (
+    AUDIO_KIND,
+    AUDIOBOOK_KIND,
+    bookmark_line,
+    chapter_label,
+    keeps_bookmark,
+    listen_rows,
+)
+from services.telegram.buttons import button
+from services.telegram.callbacks import Action, pack_day, pack_id
 from services.telegram.contracts import Button, Reply
 from services.telegram.pending import Target
 from services.telegram.text import bold, html, short
@@ -70,22 +79,16 @@ KIND_VIEWS: Final[Mapping[str, KindView]] = {
     "series": KindView("📺", "Сериал", WATCHING, "серия"),
     "anime": KindView("📺", "Аниме", WATCHING, "серия"),
     "playlist": KindView("▶️", "Плейлист", WATCHING, "ролик"),
+    AUDIOBOOK_KIND: KindView("🎧", "Аудиокнига", "Слушаю", "глава"),
 }
 DEFAULT_KIND: Final = KindView("•", "Позиция", WATCHING)
-GROUP_ORDER: Final = ("Читаю", WATCHING, "Играю")
+GROUP_ORDER: Final = ("Читаю", "Слушаю", WATCHING, "Играю")
 STATUS_LABELS: Final[Mapping[str, str]] = {
     "planned": "хочу",
     "in_progress": "в процессе",
     "completed": "завершено",
     "dropped": "брошено",
 }
-
-
-def button(text: str, action: Action, *args: str) -> Button:
-    """
-    Кнопка с действием
-    """
-    return Button(short(text), Callback(action, args).pack())
 
 
 def day_title(day: date) -> str:
@@ -209,7 +212,7 @@ def tracker_reply(items: Sequence[Mapping[str, Any]], today: date) -> Reply:
     """
     to_plan = [button("📅 План на сегодня", Action.DAY, pack_day(today))]
     if not items:
-        return Reply("Сейчас ничего не читаю, не смотрю и не играю", [to_plan])
+        return Reply("Сейчас ничего не читаю, не слушаю, не смотрю и не играю", [to_plan])
     groups: dict[str, list[Mapping[str, Any]]] = {}
     for item in items:
         groups.setdefault(kind_view(item).group, []).append(item)
@@ -241,9 +244,11 @@ def item_text(item: Mapping[str, Any]) -> str:
         f"Статус: {html(STATUS_LABELS.get(item.get('status', ''), item.get('status', '')))}",
     ]
     if item.get("season") is not None:
-        lines.append(f"Сезон {item['season']}")
+        lines.append(f"{'Том' if keeps_bookmark(item) else 'Сезон'} {item['season']}")
     if progress := progress_text(item, view.unit):
         lines.append(html(progress.capitalize()))
+    if place := bookmark_line(item):
+        lines.append(html(place))
     if item.get("rating") is not None:
         lines.append(f"Оценка: {item['rating']}/10")
     if item.get("genres"):
@@ -257,19 +262,24 @@ def item_text(item: Mapping[str, Any]) -> str:
 
 def media_label(media: Mapping[str, Any]) -> str:
     """
-    Подпись файла: сезон и серия, название и размер
+    Подпись файла: сезон и серия или глава, название и размер
     """
+    size = f"({media.get('size', 0) / MEGABYTE:.0f} МБ)"
+    if media.get("kind") == AUDIO_KIND:
+        return f"{chapter_label(media)} {size}"
     number = ""
     if media.get("episode") is not None:
         season = media.get("season")
         number = f"S{season}E{media['episode']} " if season is not None else f"#{media['episode']} "
     name = media.get("title") or media.get("file_name") or "файл"
-    return f"{number}{name} ({media.get('size', 0) / MEGABYTE:.0f} МБ)"
+    return f"{number}{name} {size}"
 
 
 def item_reply(item: Mapping[str, Any], navigation: bool = True) -> Reply:
     """
     Карточка позиции с кнопками прогресса, цитат, кадров, добавления и файлов
+
+    Аудиофайлов бывают сотни, поэтому они открываются отдельным списком глав.
     """
     view = kind_view(item)
     item_id = pack_id(item["id_"])
@@ -281,7 +291,7 @@ def item_reply(item: Mapping[str, Any], navigation: bool = True) -> Reply:
         actions.append(button(f"💬 Цитаты ({len(quotes)})", Action.QUOTES, item_id))
     if images := item.get("images"):
         actions.append(button(f"🖼 Кадры ({len(images)})", Action.FRAMES, item_id))
-    buttons: list[list[Button]] = [actions] if actions else []
+    buttons: list[list[Button]] = [*listen_rows(item), *([actions] if actions else [])]
     buttons.append(
         [
             button("➕ Цитата", Action.ASK, Target.QUOTE, item_id),
@@ -289,9 +299,10 @@ def item_reply(item: Mapping[str, Any], navigation: bool = True) -> Reply:
             button("➕ Кадр", Action.ASK, Target.FRAME, item_id),
         ]
     )
+    files = [media for media in item.get("media") or [] if media.get("kind") != AUDIO_KIND]
     buttons += [
         [button(f"📎 {media_label(media)}", Action.MEDIA, item_id, pack_id(media["id_"]))]
-        for media in (item.get("media") or [])[:MEDIA_BUTTONS_LIMIT]
+        for media in files[:MEDIA_BUTTONS_LIMIT]
     ]
     if navigation:
         buttons.append([button("⬅️ Что сейчас", Action.TRACKER)])
@@ -310,21 +321,30 @@ def quotes_reply(item: Mapping[str, Any]) -> Reply:
     return Reply("\n".join(lines) if quotes else "Цитат пока нет")
 
 
-def watch_reply(item: Mapping[str, Any], label: str, link: WatchLink, zone: ZoneInfo) -> Reply:
+def watch_reply(
+    item: Mapping[str, Any],
+    label: str,
+    link: WatchLink,
+    zone: ZoneInfo,
+    audio: bool = False,
+    buttons: Sequence[Sequence[Button]] = (),
+) -> Reply:
     """
-    Ссылка на просмотр файла, который не пролезает в Telegram
+    Ссылка на просмотр или прослушивание файла, который не пролезает в Telegram
     """
+    icon, verb = ("🎧", "Слушать") if audio else ("🎬", "Смотреть")
     until = link.expires_at.astimezone(zone).strftime("%d.%m %H:%M")
     return Reply(
         "\n".join(
             (
-                f"🎬 {bold(item['title'])}",
+                f"{icon} {bold(item['title'])}",
                 html(label),
                 "",
-                f'<a href="{escape(link.url, quote=True)}">▶️ Смотреть с компьютера</a>',
+                f'<a href="{escape(link.url, quote=True)}">▶️ {verb} с компьютера</a>',
                 "",
                 f"Файл больше 50 МБ, поэтому идёт ссылкой. Она действует до {until}."
                 " Компьютер должен быть включён, телефон — в той же сети или в общем VPN.",
             )
-        )
+        ),
+        buttons,
     )

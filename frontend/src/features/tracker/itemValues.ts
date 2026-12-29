@@ -4,10 +4,10 @@ import { REQUIRED } from "@/components/ui/Field";
 
 import { TITLE_KINDS, TRACK_STATUSES, type ItemDraft, type TrackedItem } from "./api";
 import {
-  EPISODIC_KINDS,
   isFinished,
   MAX_RATING,
   PROGRESS_LABELS,
+  SEASON_LABELS,
   type TrackerShelf,
 } from "./options";
 
@@ -98,7 +98,7 @@ const numberOrNull = (value: string) => (value.trim() ? Number(value) : null);
 
 /** Пустые поля уходят как null; поля чужого вида (серии у фильма) очищаются */
 export function toDraft(values: FormValues): ItemDraft {
-  const episodic = EPISODIC_KINDS.has(values.kind);
+  const seasoned = SEASON_LABELS[values.kind] !== undefined;
   const counted = PROGRESS_LABELS[values.kind] !== undefined;
   const finished = isFinished(values.status);
   return {
@@ -109,7 +109,7 @@ export function toDraft(values: FormValues): ItemDraft {
     creator: orNull(values.creator),
     year: numberOrNull(values.year),
     platform: values.kind === "game" ? orNull(values.platform) : null,
-    season: episodic ? numberOrNull(values.season) : null,
+    season: seasoned ? numberOrNull(values.season) : null,
     progress: counted ? numberOrNull(values.progress) : null,
     progressTotal: counted ? numberOrNull(values.progressTotal) : null,
     comment: orNull(values.comment),

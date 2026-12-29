@@ -90,6 +90,7 @@ from services.tracker.media_service import (
     MediaNotFoundError,
     MediaPreparer,
     MediaService,
+    NotListenableError,
     UnknownTrackError,
 )
 from services.tracker.note_service import NoteService
@@ -220,6 +221,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         media_rules(config.max_video_bytes, config.max_document_bytes),
         tools,
         preparer.wake,
+        today,
     )
     app.state.quote_service = QuoteService(engine, items_factory, quotes_factory)
     app.state.note_service = NoteService(
@@ -459,7 +461,7 @@ async def add_media(
     name: Annotated[str, Query(min_length=1, max_length=MAX_FILE_NAME_QUERY)],
 ) -> AddedMedia:
     """
-    Прикрепить фильм, серию или книгу; тело запроса — сам файл без multipart
+    Прикрепить фильм, серию, аудиофайл или книгу; тело запроса — сам файл без multipart
 
     Файл идёт потоком прямо в хранилище: фильмы весят гигабайты. Ответ описывает
     звуковые дорожки и субтитры, чтобы сразу выбрать основные. Такой же файл,
@@ -487,6 +489,20 @@ async def update_media(media_id: UUID, record: UpdateMedia, service: MediaDepend
         raise HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from None
 
 
+@media.post("/{media_id}/listened")
+async def mark_listened(media_id: UUID, service: MediaDependency) -> OperationStatus:
+    """
+    Отметить аудиофайл последним прослушанным: его глава становится прогрессом позиции
+    """
+    try:
+        await service.mark_listened(media_id)
+    except MediaNotFoundError:
+        raise not_found(MEDIA_NOT_FOUND) from None
+    except NotListenableError as error:
+        raise HTTPException(HTTPStatus.CONFLICT, str(error)) from None
+    return ok()
+
+
 @media.delete("/{media_id}")
 async def delete_media(media_id: UUID, service: MediaDependency) -> OperationStatus:
     """
@@ -501,7 +517,7 @@ def file_response(content: StoredContent | None, detail: str) -> FileResponse:
     """
     Отдать файл позиции с поддержкой перемотки (Range) или ответить 404
 
-    Видео, PDF и субтитры открываются в браузере, остальные книги скачиваются.
+    Видео, звук, PDF и субтитры открываются в браузере, остальные книги скачиваются.
     """
     return stored_file_response(content, detail, INLINE_MEDIA_TYPES)
 

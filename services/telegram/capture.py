@@ -32,6 +32,7 @@ class Destination(StrEnum):
     CARTOON = "ct"
     BOOK = "bk"
     GAME = "gm"
+    AUDIOBOOK = "ab"
     IDEA = "id"
     GOAL = "gl"
     PURCHASE = "by"
@@ -58,6 +59,9 @@ FIRST_WORDS: Final[Mapping[str, Destination]] = {
     "книжка": Destination.BOOK,
     "почитать": Destination.BOOK,
     "прочитать": Destination.BOOK,
+    "аудиокнига": Destination.AUDIOBOOK,
+    "аудиокнигу": Destination.AUDIOBOOK,
+    "послушать": Destination.AUDIOBOOK,
     "игра": Destination.GAME,
     "игру": Destination.GAME,
     "поиграть": Destination.GAME,
