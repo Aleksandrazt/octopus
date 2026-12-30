@@ -24,10 +24,12 @@
 
 | Метод и путь | Результат |
 | --- | --- |
-| `POST /publications` | Заготовка: `title`, `text` (HTML редактора), `plan` (пункты `{text, done}`), `kind`, `tags`, `source_key`; с тем же `source_key` возвращает уже созданную |
-| `GET /publications` | Список с картинками и цитатами; фильтры `status` (можно повторять), `kind`, `source` (`tracker`, `notes`, `none`), `tag`; сортировка `created_at` или `updated_at` |
+| `POST /publications` | Заготовка: `title`, `text` (HTML редактора), `plan` (пункты `{text, done}`), `kind`, `tags`, `source_key`, `source_type`; с тем же `source_key` возвращает уже созданную |
+| `GET /publications` | Список с картинками и цитатами; фильтры `status` (можно повторять), `kind`, `source` (`tracker`, `notes`, `none`), `source_type`, `tag`; сортировка `created_at` или `updated_at` |
 | `GET`, `PATCH /publications/{id}` | Чтение и изменение `title`, `text`, `plan`, `kind`, `tags`, `status` (`draft`, `in_progress`), `post_url`; `plan` и `tags` заменяются целиком |
 | `GET /publications/tags` | Теги с числом публикаций `{name, count}`, частые первыми |
+| `GET /publications/source-types` | Типы источников с числом публикаций `{name, count}`, частые первыми |
+| `POST /publications/source-types` | Записать типы источников: `{<id публикации>: <тип>}`, до 1000 за запрос; ответ `{changed}`. Только для сервисов, в Gateway маршрута нет |
 | `POST /publications/bulk-delete` | Удаление вместе с картинками, цитатами и версиями |
 | `POST /publications/existing` | Какие из переданных UUID ещё есть (для сверки у Tracker и Notes) |
 | `POST /publications/{id}/publish` | «Выложено»: необязательные `post_url` и `published_on`; ответ `{diary_entry_id, diary_error}` |
@@ -49,6 +51,9 @@
   Отбор `source` смотрит на начало `source_key`: `none` — все, что не из трекера и не из
   заметок. Web UI по `source_key` ведёт к источнику: `/tracker?item=<id>` (у повтора
   `<id>:<N>`) открывает позицию на том разе, о котором пост, `/notes?note=<id>` — запись.
+- `source_type` — тип источника со слов его сервиса: Tracker передаёт вид позиции (`movie`,
+  `book`, `game` и другие) при создании заготовки и при сверке ссылок. Запись типа не меняет
+  `updated_at`. У публикаций из заметок и своих типа нет.
 - Создание с `source_key` идемпотентно, гонка двух запросов разбирается по нарушению
   уникальности. Источники: `tracker:<id позиции>`, `notes:<id записи>`; у картинок —
   `museum:<id изображения>` и ключи кадров трекера.

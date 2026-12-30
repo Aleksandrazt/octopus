@@ -24,6 +24,7 @@ export {
   type ControlProps,
 } from "./Field";
 export { DropHint, FileDropZone } from "./FileDropZone";
+export { FilterBar, FilterGroup, FilterMenu, FilterOption } from "./FilterBar";
 export { ImageLink, ZoomLink } from "./ImageLink";
 export { Lightbox, type LightboxSlide } from "./Lightbox";
 export { InlineNotice, StatePanel } from "./Notice";
@@ -42,10 +43,11 @@ export { LoadingNote, Spinner } from "./Spinner";
 export { SuggestInput } from "./SuggestInput";
 export { Switch } from "./Switch";
 export { PanelTabs, TabLink } from "./Tabs";
-export { TagRow, type TagCount } from "./TagRow";
+export { TagMenu, type TagCount } from "./TagMenu";
 export {
   buttonClassName,
   CHIP_STRIP_CLASS,
+  filterControlClassName,
   FOCUS_RING,
   iconButtonClassName,
   optionClassName,

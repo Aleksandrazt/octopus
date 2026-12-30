@@ -2,7 +2,8 @@
 Операции с публикациями, иллюстрациями, цитатами, версиями в PostgreSQL
 """
 
-from collections.abc import Collection, Sequence
+from collections import defaultdict
+from collections.abc import Collection, Mapping, Sequence
 from typing import Final, override
 from uuid import UUID
 
@@ -176,12 +177,45 @@ class PublicationRepository(
         )
         return [(name, total) for name, total in await self._session.execute(statement)]
 
+    async def source_types(self) -> list[tuple[str, int]]:
+        """
+        Посчитать публикации каждого типа источника: частые типы первыми
+        """
+        count = func.count().label("count")
+        statement = (
+            select(self.table.source_type, count)
+            .where(self.table.source_type.is_not(None))
+            .group_by(self.table.source_type)
+            .order_by(count.desc(), self.table.source_type)
+        )
+        return [(name, total) for name, total in await self._session.execute(statement)]
+
+    async def set_source_types(self, types: Mapping[UUID, str]) -> int:
+        """
+        Записать типы источников, не трогая время изменения; вернуть число изменённых публикаций
+        """
+        by_type: defaultdict[str, list[UUID]] = defaultdict(list)
+        for publication_id, source_type in types.items():
+            by_type[source_type].append(publication_id)
+        changed = 0
+        for source_type, publication_ids in by_type.items():
+            result = await self._session.execute(
+                update(self.table)
+                .where(
+                    self.table.id_.in_(publication_ids),
+                    self.table.source_type.is_distinct_from(source_type),
+                )
+                .values(source_type=source_type, updated_at=self.table.updated_at)
+            )
+            changed += result.rowcount
+        return changed
+
     @override
     def _apply_filters(
         self, statement: Select[Publication], filters: PublicationFilter
     ) -> Select[Publication]:
         """
-        Отобрать публикации по стадиям, виду, источнику и тегу
+        Отобрать публикации по стадиям, виду, источнику, его типу и тегу
         """
         if filters.status:
             statement = statement.where(self.table.status.in_(filters.status))
@@ -189,6 +223,8 @@ class PublicationRepository(
             statement = statement.where(self.table.kind == filters.kind)
         if filters.source is not None:
             statement = statement.where(SOURCE_CONDITIONS[filters.source])
+        if filters.source_type is not None:
+            statement = statement.where(self.table.source_type == filters.source_type)
         if filters.tag is not None:
             statement = statement.where(self.table.tags.contains([filters.tag]))
         return statement

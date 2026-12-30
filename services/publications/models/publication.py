@@ -89,6 +89,8 @@ class Publication(Base):
     diary_entry_id: Mapped[UUID | None] = mapped_column(Uuid)
     # Источник заготовки: «tracker:<id позиции>» или «notes:<id записи>»
     source_key: Mapped[str | None] = mapped_column(String(100))
+    # Тип источника со слов его сервиса, например вид позиции трекера: movie, book
+    source_type: Mapped[str | None] = mapped_column(String(50))
     tags: Mapped[list[str]] = mapped_column(
         ARRAY(String(TAG_LENGTH)), server_default=sql_text("'{}'")
     )

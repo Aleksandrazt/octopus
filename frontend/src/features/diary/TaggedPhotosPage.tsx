@@ -8,8 +8,9 @@ import {
   ImageLink,
   InlineNotice,
   PageTitle,
-  TagRow,
+  TagMenu,
   LoadingNote,
+  type TagCount,
 } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { entryLink } from "@/lib/diaryEntryLink";
@@ -20,6 +21,14 @@ import { DiaryLayout } from "./DiaryLayout";
 import { usePhotosWithTag, useRefreshDiary, useTags } from "./hooks";
 import { MediaPreview } from "./MediaPreview";
 import { photoSlides } from "./photoSlides";
+
+/** Сколько частых тегов видно в облаке; остальные — в меню поверх страницы */
+const FREQUENT_TAGS = 20;
+
+/** Таблетка облака: тег или кнопка «Ещё» */
+const TAG_PILL =
+  "inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-sm text-muted hover:border-section-diary/60 hover:text-ink";
+const TAG_CURRENT = "border-section-diary bg-section-diary-deep/15 text-ink";
 
 /**
  * Облако тегов и фото выбранной темы. Фото открывается в просмотрщике, а уже оттуда
@@ -41,7 +50,7 @@ export function TaggedPhotosPage() {
 function TagCloud({ selected }: { readonly selected: string | undefined }) {
   const { data: tags, isPending, isError, error } = useTags();
   if (isPending) {
-    return <LoadingNote />;
+    return <LoadingNote className="h-9" />;
   }
   if (isError) {
     return <InlineNotice>Не удалось загрузить теги: {error.message}</InlineNotice>;
@@ -53,25 +62,47 @@ function TagCloud({ selected }: { readonly selected: string | undefined }) {
       </EmptyState>
     );
   }
+  const frequent = tags.slice(0, FREQUENT_TAGS);
+  const rest = tags.slice(FREQUENT_TAGS);
+  const rare = rest.find(({ name }) => name === selected);
   return (
-    <TagRow
-      label="Теги"
-      tags={tags}
-      selected={selected}
-      renderTag={({ name, count }, current) => (
-        <Link
-          to={`/diary/photos/${encodeURIComponent(name)}`}
-          aria-current={current ? "page" : undefined}
-          className={cn(
-            "inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-sm text-muted hover:border-section-diary/60 hover:text-ink",
-            current && "border-section-diary bg-section-diary-deep/15 text-ink",
-          )}
-        >
-          #{name}
-          <span className="text-xs text-faint">{count}</span>
-        </Link>
-      )}
-    />
+    <ul aria-label="Теги" className="flex flex-wrap items-center gap-1.5">
+      {frequent.map((tag) => (
+        <li key={tag.name}>
+          <TagLink tag={tag} current={tag.name === selected} />
+        </li>
+      ))}
+      {rest.length ? (
+        <li>
+          {/* Редкий выбранный тег виден на самой кнопке: строки облака не перестраиваются */}
+          <TagMenu
+            label={`Ещё ${rest.length}`}
+            triggerClassName={cn(
+              TAG_PILL,
+              "h-auto flex-none bg-transparent @2xl:w-auto",
+              rare && TAG_CURRENT,
+            )}
+            tags={rest}
+            selected={rare?.name}
+            renderTag={(tag, current) => <TagLink tag={tag} current={current} />}
+          />
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
+/** Тег облака; повторное нажатие на выбранный снимает отбор */
+function TagLink({ tag, current }: { readonly tag: TagCount; readonly current: boolean }) {
+  return (
+    <Link
+      to={current ? "/diary/photos" : `/diary/photos/${encodeURIComponent(tag.name)}`}
+      aria-current={current ? "page" : undefined}
+      className={cn(TAG_PILL, current && TAG_CURRENT)}
+    >
+      #{tag.name}
+      <span className="text-xs text-faint">{tag.count}</span>
+    </Link>
   );
 }
 

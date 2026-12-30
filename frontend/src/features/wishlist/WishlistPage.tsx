@@ -7,6 +7,10 @@ import {
   Button,
   Chip,
   EmptyState,
+  FilterBar,
+  FilterGroup,
+  FilterMenu,
+  FilterOption,
   InlineNotice,
   NoResults,
   SearchInput,
@@ -14,6 +18,7 @@ import {
   Select,
   LoadingNote,
   CHIP_STRIP_CLASS,
+  filterControlClassName,
 } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
 import { keysOf } from "@/lib/choices";
@@ -99,6 +104,8 @@ export function WishlistPage() {
     update({ priority: next.join(",") });
   };
 
+  const resetFilter = () => update({ category: "", priority: "" });
+
   return (
     <div className="flex h-full flex-col">
       <SectionHeader
@@ -112,7 +119,7 @@ export function WishlistPage() {
           />
         }
       />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6 md:px-8">
           <nav ref={statuses} aria-label="Статус" className={CHIP_STRIP_CLASS}>
             {keysOf(STATUS_TABS).map((key) => (
@@ -127,17 +134,22 @@ export function WishlistPage() {
               </Chip>
             ))}
           </nav>
-          <div className="flex flex-wrap items-center gap-2">
-            <SearchInput
-              value={search}
-              onValueChange={setSearch}
-              placeholder="Поиск по названию, ссылке, заметке"
-              aria-label="Поиск"
-              className="min-w-48 flex-1"
-            />
+          <FilterBar
+            active={Boolean(category) || priorities.length > 0}
+            onReset={resetFilter}
+            lead={
+              <SearchInput
+                value={search}
+                onValueChange={setSearch}
+                clearable
+                placeholder="Поиск по названию, ссылке, заметке"
+                aria-label="Поиск"
+              />
+            }
+          >
             <Select
               aria-label="Категория"
-              className="w-auto"
+              className={filterControlClassName(Boolean(category))}
               value={category}
               onChange={(event) => update({ category: event.target.value })}
             >
@@ -148,9 +160,28 @@ export function WishlistPage() {
                 </option>
               ))}
             </Select>
+            <FilterMenu
+              label="Приоритет"
+              chosen={PRIORITY_ORDER.filter((priority) => priorities.includes(priority))
+                .map((priority) => PRIORITY_VIEWS[priority].label)
+                .join(", ")}
+            >
+              <FilterGroup label="Приоритет">
+                {PRIORITY_ORDER.map((priority) => (
+                  <FilterOption
+                    key={priority}
+                    selected={priorities.includes(priority)}
+                    onSelect={() => togglePriority(priority)}
+                  >
+                    <span className={cn("size-2 rounded-full", PRIORITY_VIEWS[priority].tone)} />
+                    {PRIORITY_VIEWS[priority].label}
+                  </FilterOption>
+                ))}
+              </FilterGroup>
+            </FilterMenu>
             <Select
               aria-label="Сортировка"
-              className="w-auto"
+              className={filterControlClassName(false)}
               value={sort}
               onChange={(event) => update({ sort: event.target.value })}
             >
@@ -160,29 +191,18 @@ export function WishlistPage() {
                 </option>
               ))}
             </Select>
+          </FilterBar>
+          {/* Место под сумму занято и до её загрузки, чтобы список не сдвигался */}
+          <div className="min-h-5">
+            <Totals filter={filter} />
           </div>
-          <div role="group" aria-label="Приоритет" className={CHIP_STRIP_CLASS}>
-            {PRIORITY_ORDER.map((priority) => (
-              <Chip
-                size="md"
-                tone="success"
-                key={priority}
-                pressed={priorities.includes(priority)}
-                onClick={() => togglePriority(priority)}
-              >
-                <span className={cn("size-2 rounded-full", PRIORITY_VIEWS[priority].tone)} />
-                {PRIORITY_VIEWS[priority].label}
-              </Chip>
-            ))}
-          </div>
-          <Totals filter={filter} />
           <WishList
             filter={filter}
             sortKey={sort}
             onCreate={() => setCreating(true)}
             onReset={() => {
               setSearch("");
-              update({ category: "", priority: "" });
+              resetFilter();
             }}
           />
         </div>

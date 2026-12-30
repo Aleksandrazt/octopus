@@ -2,7 +2,7 @@
 Сценарии заготовок публикаций: текст, иллюстрации, цитаты и версии текста
 """
 
-from collections.abc import AsyncIterable, Callable, Sequence
+from collections.abc import AsyncIterable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import override
 from uuid import UUID, uuid4
@@ -181,6 +181,20 @@ class PublicationService[Session](
         """
         async with self._stores() as stores:
             return await stores.publications.tags()
+
+    async def source_types(self) -> list[tuple[str, int]]:
+        """
+        Вернуть типы источников с числом публикаций, частые первыми
+        """
+        async with self._stores() as stores:
+            return await stores.publications.source_types()
+
+    async def set_source_types(self, types: Mapping[UUID, str]) -> int:
+        """
+        Записать типы источников публикаций и вернуть число изменённых
+        """
+        async with self._stores() as stores:
+            return await stores.publications.set_source_types(types)
 
     async def add_illustration(
         self,

@@ -88,6 +88,20 @@ export interface SlotContracts {
     /** Показать в редакторе то, что гость добавил в публикацию на сервере */
     readonly refresh: () => Promise<void>;
   };
+  /** Отбор публикаций из трекера по виду позиции: фильм, книга, игра */
+  readonly publicationTypeFilter: {
+    /** Типы, которые есть у публикаций */
+    readonly types: ReadonlyArray<string>;
+    readonly selected: string | undefined;
+    readonly onChoose: (type: string | undefined) => void;
+    /** Перечитать публикации после того, как гость сверил их типы на сервере */
+    readonly refresh: () => Promise<void>;
+  };
+  /** Название выбранного типа на кнопке отбора публикаций; без выбора — пустая строка */
+  readonly publicationTypeName: {
+    readonly selected: string;
+    readonly refresh: () => Promise<void>;
+  };
   /** Кнопки на странице работы музея */
   readonly museumWorkActions: { readonly picture: SharedPicture };
   /** Вкладка «Перенос данных» командного центра */
@@ -127,6 +141,8 @@ function emptyFills(): SlotFills {
     moodboardTrackerLink: [],
     moodboardTrackerPicker: [],
     publicationSourceActions: [],
+    publicationTypeFilter: [],
+    publicationTypeName: [],
     museumWorkActions: [],
     centerTransfer: [],
     centerHeader: [],

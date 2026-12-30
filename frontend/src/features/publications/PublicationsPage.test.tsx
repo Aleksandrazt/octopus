@@ -12,6 +12,7 @@ import {
   mockVersions,
   publicationItems,
   resetPublications,
+  setSourceTypes,
 } from "@/mocks/publications";
 import { renderApp } from "@/test/renderApp";
 
@@ -803,6 +804,12 @@ describe("публикации: источники и теги", () => {
     return renderApp(path);
   }
 
+  async function chooseSource(user: ReturnType<typeof renderApp>["user"], name: string) {
+    await user.click(screen.getByRole("button", { name: /^Источник/ }));
+    const menu = await screen.findByRole("dialog", { name: "Источник" });
+    await user.click(await within(menu).findByRole("button", { name }));
+  }
+
   it("раскладывает публикации по источникам", async () => {
     openSources();
     const tracker = await screen.findByRole("region", { name: "Из трекера" });
@@ -816,14 +823,15 @@ describe("публикации: источники и теги", () => {
 
   it("отбирает по источнику и тегу и хранит отбор в адресе", async () => {
     const { user, router } = openSources();
-    const sources = await screen.findByRole("radiogroup", { name: "Источник" });
-    await user.click(within(sources).getByRole("radio", { name: "Свои" }));
+    await screen.findByRole("listitem", { name: "Своя заготовка" });
+    await chooseSource(user, "Свои");
     expect(await screen.findByRole("listitem", { name: "Своя заготовка" })).toBeVisible();
     await waitFor(() => expect(screen.queryByRole("listitem", { name: "Солярис" })).toBeNull());
     expect(router.state.location.search).toContain("source=none");
 
-    await user.click(within(sources).getByRole("radio", { name: "Все" }));
-    const tags = await screen.findByRole("list", { name: "Теги" });
+    await chooseSource(user, "Все источники");
+    await user.click(screen.getByRole("button", { name: "Теги" }));
+    const tags = await screen.findByRole("list", { name: "Все теги" });
     await user.click(within(tags).getByRole("button", { name: "#кино" }));
     await waitFor(() =>
       expect(screen.queryByRole("listitem", { name: "Мысли о море" })).toBeNull(),
@@ -832,13 +840,100 @@ describe("публикации: источники и теги", () => {
     expect(screen.getByRole("listitem", { name: "Своя заготовка" })).toBeVisible();
     expect(router.state.location.search).toContain("tag=");
 
-    await user.click(within(sources).getByRole("radio", { name: "Из заметок" }));
+    await chooseSource(user, "Из заметок");
     expect(
       await screen.findByText("По выбранному источнику с тегом #кино публикаций нет."),
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Сбросить отбор" }));
     expect(await screen.findByRole("listitem", { name: "Мысли о море" })).toBeVisible();
     expect(router.state.location.search).not.toMatch(/source=|tag=/);
+  });
+
+  it("отбирает публикации из трекера по типу источника", async () => {
+    const film = mockPublication({ title: "Зеркало", source_key: "tracker:film" });
+    const novel = mockPublication({
+      title: "Бесы",
+      source_key: "tracker:novel",
+      source_type: "book",
+    });
+    resetPublications([film, novel, own]);
+    // Пост о фильме создан до появления типов: тип сообщает сверка с трекером
+    resetTracker([
+      mockItem({ kind: "movie", title: "Зеркало", publication_id: film.id_ }),
+      mockItem({ kind: "book", title: "Бесы", publication_id: novel.id_ }),
+    ]);
+    const { user, router } = renderApp("/publications");
+    await screen.findByRole("listitem", { name: "Своя заготовка" });
+
+    // Тип сразу отбирает и по источнику
+    await chooseSource(user, "Фильм");
+    await waitFor(() => expect(screen.queryByRole("listitem", { name: "Бесы" })).toBeNull());
+    expect(await screen.findByRole("listitem", { name: "Зеркало" })).toBeVisible();
+    expect(router.state.location.search).toContain("type=movie");
+    expect(router.state.location.search).toContain("source=tracker");
+    expect(await screen.findByRole("button", { name: "Источник: Фильм" })).toBeVisible();
+    // Видов, о которых постов нет, в отборе тоже нет
+    await user.click(screen.getByRole("button", { name: "Источник: Фильм" }));
+    const types = await screen.findByRole("group", { name: "Тип из трекера" });
+    expect(within(types).queryByRole("button", { name: "Игра" })).toBeNull();
+    // Тип — часть источника: «Из трекера» тоже отмечен
+    expect(screen.getByRole("button", { name: "Из трекера" })).toHaveAttribute(
+      "aria-pressed",
+      "mixed",
+    );
+    await user.click(within(types).getByRole("button", { name: "Книга" }));
+    expect(await screen.findByRole("listitem", { name: "Бесы" })).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("listitem", { name: "Зеркало" })).toBeNull());
+
+    await chooseSource(user, "Свои");
+    expect(await screen.findByRole("listitem", { name: "Своя заготовка" })).toBeVisible();
+    expect(router.state.location.search).not.toContain("type=");
+  });
+
+  it("показывает типы, которые трекер исправил после прошлого открытия отбора", async () => {
+    const film = mockPublication({ title: "Зеркало", source_key: "tracker:film" });
+    resetPublications([film, own]);
+    resetTracker([]);
+    const { user } = renderApp("/publications?source=tracker");
+    expect(await screen.findByRole("listitem", { name: "Зеркало" })).toBeVisible();
+    await chooseSource(user, "Свои");
+    expect(await screen.findByRole("listitem", { name: "Своя заготовка" })).toBeVisible();
+    expect(setSourceTypes(new Map([[film.id_, "movie"]]))).toBe(1);
+
+    await user.click(screen.getByRole("button", { name: "Источник: Свои" }));
+    expect(await screen.findByRole("button", { name: "Фильм" })).toBeVisible();
+  });
+
+  it("убирает в трекере ссылку на удалённый пост, когда её нашла сверка отбора", async () => {
+    const post = mockPublication({ title: "Зеркало", source_key: "tracker:film" });
+    resetPublications([post, own]);
+    const film = { kind: "movie", title: "Зеркало", status: "completed" } as const;
+    resetTracker([mockItem({ ...film, publication_id: post.id_ })]);
+    const { router } = renderApp("/tracker/movies?status=all");
+    const link = { name: "Открыть заготовку поста: Зеркало" };
+    expect(await screen.findByRole("link", link)).toBeVisible();
+
+    resetPublications([own]);
+    await act(() => router.navigate("/publications?source=tracker"));
+    await waitFor(() => expect(trackerItems()[0]?.publication_id).toBeNull());
+    await act(() => router.navigate("/tracker/movies?status=all"));
+    expect(
+      await screen.findByRole("button", { name: "Создать заготовку поста: Зеркало" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("link", link)).toBeNull();
+  });
+
+  it("не применяет неверный тип источника из адреса", async () => {
+    openSources(`/publications?source=tracker&type=${encodeURIComponent("Фильм")}`);
+    expect(await screen.findByRole("listitem", { name: "Солярис" })).toBeVisible();
+  });
+
+  it("предлагает сбросить отбор, если по типу источника публикаций нет", async () => {
+    const { user, router } = openSources("/publications?source=tracker&type=game");
+    expect(await screen.findByText("По выбранному типу источника публикаций нет.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Сбросить отбор" }));
+    expect(await screen.findByRole("listitem", { name: "Солярис" })).toBeVisible();
+    expect(router.state.location.search).not.toMatch(/source=|type=/);
   });
 
   it("добавляет и убирает теги на странице публикации", async () => {

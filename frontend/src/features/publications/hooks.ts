@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
 import { toast } from "sonner";
 
 import { several, useSectionMutation } from "@/api/mutations";
@@ -23,6 +24,7 @@ export const publicationKeys = {
   versions: (id: string) => [...publicationKeys.all, "versions", id] as const,
   features: () => [...publicationKeys.all, "features"] as const,
   tags: () => [...publicationKeys.all, "tags"] as const,
+  sourceTypes: () => [...publicationKeys.all, "source-types"] as const,
 };
 
 export function usePublicationList(filter: PublicationFilter) {
@@ -38,6 +40,25 @@ export function usePublicationTags() {
     queryKey: publicationKeys.tags(),
     queryFn: ({ signal }) => publicationsApi.tags(signal),
   });
+}
+
+/** Типы источников, которые есть у публикаций */
+export function useSourceTypes() {
+  return useQuery({
+    queryKey: publicationKeys.sourceTypes(),
+    queryFn: ({ signal }) => publicationsApi.sourceTypes(signal),
+  });
+}
+
+/** Перечитать списки и типы источников, после того как другой раздел сверил их на сервере */
+export function useRefreshSourceTypes() {
+  const queryClient = useQueryClient();
+  return useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: publicationKeys.lists() }),
+      queryClient.invalidateQueries({ queryKey: publicationKeys.sourceTypes() }),
+    ]);
+  }, [queryClient]);
 }
 
 export function usePublication(id: string) {

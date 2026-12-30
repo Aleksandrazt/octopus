@@ -151,6 +151,7 @@ def upstream_response(status: int, body: bytes, headers: dict[str, str]) -> http
         ("GET", "/credentials/export", "credentials.test"),
         ("POST", "/credentials/import", "credentials.test"),
         ("GET", "/publications/features", "publications.test"),
+        ("GET", "/publications/source-types", "publications.test"),
         ("POST", f"/publications/{RECORD}/publish", "publications.test"),
         ("POST", f"/publications/{RECORD}/diary-entry", "publications.test"),
         ("GET", f"/publications/illustrations/{RECORD}/content", "publications.test"),

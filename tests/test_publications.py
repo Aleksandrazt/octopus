@@ -332,6 +332,49 @@ async def test_publications_are_filtered_by_source_and_tag(harness):
 
 
 @pytest.mark.anyio
+async def test_publications_are_filtered_by_source_type(harness):
+    """
+    Отбирать публикации по типу источника, менять тип без смены времени изменения
+    """
+    client = harness.client
+    movie_type, book_type = (f"{name}_{uuid4().hex[:8]}" for name in ("movie", "book"))
+    movie = await create_publication(
+        client, source_key=f"tracker:{uuid4()}", source_type=movie_type
+    )
+    untyped = await create_publication(client, source_key=f"tracker:{uuid4()}")
+
+    async def listed(source_type: str) -> list[str]:
+        page = await client.get("/publications", params={"source_type": source_type})
+        assert page.status_code == 200
+        return [item["id_"] for item in page.json()["items"]]
+
+    async def share(types: dict[str, str]) -> httpx.Response:
+        return await client.post("/publications/source-types", json=types)
+
+    try:
+        before = (await client.get(f"/publications/{untyped}")).json()
+        assert before["source_type"] is None
+        assert await listed(movie_type) == [movie]
+        # Удалённая публикация пропускается, повтор ничего не меняет
+        types = {movie: movie_type, untyped: book_type, str(uuid4()): book_type}
+        assert (await share(types)).json() == {"changed": 1}
+        assert (await share(types)).json() == {"changed": 0}
+        after = (await client.get(f"/publications/{untyped}")).json()
+        assert after["source_type"] == book_type and after["updated_at"] == before["updated_at"]
+        assert await listed(book_type) == [untyped]
+        known = {
+            item["name"]: item["count"]
+            for item in (await client.get("/publications/source-types")).json()
+        }
+        assert known[movie_type] == known[book_type] == 1
+        assert (await share({})).json() == {"changed": 0}
+        assert (await share({movie: "Не тип"})).status_code == 422
+        assert (await share({"не-uuid": "movie"})).status_code == 422
+    finally:
+        await client.post("/publications/bulk-delete", json=[movie, untyped])
+
+
+@pytest.mark.anyio
 async def test_illustrations_and_quotes(harness, tmp_path):
     """
     Добавить картинки с подписью, не дублировать источник, принять больше альбома; править цитаты

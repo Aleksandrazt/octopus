@@ -99,9 +99,12 @@ describe("раздел заметок", () => {
     expect(within(goal).getByText("Шаги 1/2")).toBeVisible();
     expect(within(goal).getByText("На год")).toBeVisible();
 
+    await user.click(screen.getByRole("button", { name: "Отбор" }));
     await user.click(screen.getByRole("button", { name: "Цели" }));
     await waitFor(() => expect(headings()).toEqual(["Выучить испанский"]));
+    expect(screen.getByRole("button", { name: "Отбор: Цели" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Цели" }));
+    await user.keyboard("{Escape}");
 
     await user.click(
       within(screen.getByRole("listitem", { name: "Купить краски" })).getByRole("button", {
@@ -109,7 +112,10 @@ describe("раздел заметок", () => {
       }),
     );
     await waitFor(() => expect(headings()).toEqual(["Купить краски"]));
-    await user.click(screen.getByRole("button", { name: "#покупки ✕" }));
+    await user.click(screen.getByRole("button", { name: "Отбор: #покупки" }));
+    const menu = screen.getByRole("dialog", { name: "Отбор" });
+    await user.click(within(menu).getByRole("button", { name: "#покупки" }));
+    await user.keyboard("{Escape}");
 
     const folders = await screen.findByRole("navigation", { name: "Папки" });
     await user.click(await within(folders).findByRole("button", { name: /^Путешествия/ }));
@@ -120,8 +126,11 @@ describe("раздел заметок", () => {
     await user.click(inbox);
     await waitFor(() => expect(headings()).toEqual(["Пост про осьминогов", "Купить краски"]));
 
+    await user.click(screen.getByRole("button", { name: "Отбор" }));
     await user.click(screen.getByRole("button", { name: "Архив" }));
     await waitFor(() => expect(headings()).toEqual(["Старая мысль"]));
+    await user.click(screen.getByRole("button", { name: "Очистить отбор" }));
+    await waitFor(() => expect(headings()).toEqual(["Пост про осьминогов", "Купить краски"]));
   });
 
   it("ищет по тексту и предлагает сбросить отбор, если ничего нет", async () => {

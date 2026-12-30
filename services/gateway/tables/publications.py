@@ -21,6 +21,7 @@ router = service_router(
         # Постоянные пути идут раньше /publications/{record_id}, иначе их перехватит чтение
         Route("/publications/features", GET),
         Route("/publications/tags", GET),
+        Route("/publications/source-types", GET),
         Route("/publications/diary-links/sync", POST),
         *crud_routes("/publications"),
         Route("/publications/{publication_id}/publish", POST),

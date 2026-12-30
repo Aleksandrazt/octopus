@@ -1,7 +1,13 @@
 import { useSearchParams } from "react-router";
 
 import { Slot } from "@/app/Slot";
-import { Chip, InlineNotice, SearchInput } from "@/components/ui";
+import {
+  FilterBar,
+  InlineNotice,
+  SearchInput,
+  Select,
+  filterControlClassName,
+} from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { LOG_KINDS, LOG_LEVELS, type LogKind, type LogLevel, type ServiceState } from "./api";
@@ -12,12 +18,12 @@ import { Journal } from "./LogJournal";
 const DEFAULT_SERVICE = "gateway";
 
 const KIND_FILTERS: ReadonlyArray<{ readonly key?: LogKind; readonly label: string }> = [
-  { label: "Всё" },
+  { label: "Все записи" },
   { key: "request", label: "Запросы" },
   { key: "event", label: "События" },
 ];
 const LEVEL_FILTERS: ReadonlyArray<{ readonly key?: LogLevel; readonly label: string }> = [
-  { label: "Любые" },
+  { label: "Любая важность" },
   { key: "warning", label: "Предупреждения и ошибки" },
   { key: "error", label: "Только ошибки" },
 ];
@@ -54,12 +60,13 @@ export function LogsTab() {
   const level = pick(LOG_LEVELS, params.get("level"));
   const query = params.get("q") ?? "";
 
-  function set(name: string, value: string | undefined) {
+  function set(changes: Record<string, string | undefined>) {
     setParams(
       (current) => {
         const next = new URLSearchParams(current);
-        if (value) next.set(name, value);
-        else next.delete(name);
+        Object.entries(changes).forEach(([name, value]) =>
+          value ? next.set(name, value) : next.delete(name),
+        );
         return next;
       },
       { replace: true },
@@ -85,7 +92,7 @@ export function LogsTab() {
             key={state.service}
             state={state}
             selected={state.service === service}
-            onSelect={() => set("service", state.service)}
+            onSelect={() => set({ service: state.service })}
           />
         ))}
       </ul>
@@ -95,44 +102,62 @@ export function LogsTab() {
         <Slot name="centerServiceLog" props={{ service }} />
         {hasJournal ? (
           <>
-            <div className="flex flex-col gap-2">
-              <div role="group" aria-label="Вид записей" className="flex flex-wrap gap-1">
-                {KIND_FILTERS.map((filter) => (
-                  <Chip
-                    key={filter.label}
-                    size="md"
-                    pressed={kind === filter.key}
-                    onClick={() => set("kind", filter.key)}
-                  >
-                    {filter.label}
-                  </Chip>
-                ))}
-                <span className="mx-1 hidden w-px self-stretch bg-line sm:block" aria-hidden />
-                {LEVEL_FILTERS.map((filter) => (
-                  <Chip
-                    key={filter.label}
-                    size="md"
-                    tone={filter.key === "error" ? "danger" : "accent"}
-                    pressed={level === filter.key}
-                    onClick={() => set("level", filter.key)}
-                  >
-                    {filter.label}
-                  </Chip>
-                ))}
-              </div>
-              <SearchInput
-                aria-label="Поиск по журналу"
-                placeholder="Путь, код ответа или текст, например /notes или 500"
-                value={query}
-                onValueChange={(value) => set("q", value)}
-                clearable
+            <FilterBar
+              active={Boolean(kind ?? level)}
+              onReset={() => set({ kind: undefined, level: undefined })}
+              lead={
+                <SearchInput
+                  aria-label="Поиск по журналу"
+                  placeholder="Путь, код ответа или текст, например /notes или 500"
+                  value={query}
+                  onValueChange={(value) => set({ q: value })}
+                  clearable
+                />
+              }
+            >
+              <LogSelect
+                label="Вид записей"
+                options={KIND_FILTERS}
+                value={kind}
+                onChoose={(value) => set({ kind: value })}
               />
-            </div>
+              <LogSelect
+                label="Важность"
+                options={LEVEL_FILTERS}
+                value={level}
+                onChoose={(value) => set({ level: value })}
+              />
+            </FilterBar>
             <Journal service={service} kind={kind} level={level} query={query} />
           </>
         ) : null}
       </section>
     </div>
+  );
+}
+
+interface LogSelectProps {
+  readonly label: string;
+  /** Вариант без ключа снимает отбор */
+  readonly options: ReadonlyArray<{ readonly key?: string; readonly label: string }>;
+  readonly value: string | undefined;
+  readonly onChoose: (value: string) => void;
+}
+
+function LogSelect({ label, options, value, onChoose }: LogSelectProps) {
+  return (
+    <Select
+      aria-label={label}
+      className={filterControlClassName(Boolean(value))}
+      value={value ?? ""}
+      onChange={(event) => onChoose(event.target.value)}
+    >
+      {options.map((option) => (
+        <option key={option.label} value={option.key ?? ""}>
+          {option.label}
+        </option>
+      ))}
+    </Select>
   );
 }
 

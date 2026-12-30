@@ -77,6 +77,7 @@ from services.publications.publish_service import DiaryDisabledError, PublishSer
 from services.publications.schema.publication import (
     AddedPlanPoint,
     Caption,
+    ChangedSourceTypes,
     CreatePublication,
     CreateQuote,
     ForgottenDiaryEntries,
@@ -89,6 +90,7 @@ from services.publications.schema.publication import (
     ReadPublication,
     ReadVersion,
     SourceKey,
+    SourceType,
     UpdateIllustration,
     UpdatePublication,
     UpdateQuote,
@@ -160,6 +162,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 # Сколько UUID принимает один запрос удаления или сверки
 MAX_IDS_PER_REQUEST: Final = 1000
 IdBatch = Annotated[list[UUID], Body(max_length=MAX_IDS_PER_REQUEST)]
+SourceTypeBatch = Annotated[dict[UUID, SourceType], Body(max_length=MAX_IDS_PER_REQUEST)]
 get_publication_service = state_dependency("publication_service", PublicationService)
 PublicationDependency = Annotated[PublicationService, Depends(get_publication_service)]
 PublishDependency = Annotated[
@@ -183,6 +186,24 @@ async def tags(service: PublicationDependency) -> list[TagUsage]:
     Перечислить теги публикаций: частые первыми, для подсказок и отбора
     """
     return [TagUsage(name=name, count=count) for name, count in await service.tags()]
+
+
+@router.get("/source-types")
+async def source_types(service: PublicationDependency) -> list[TagUsage]:
+    """
+    Перечислить типы источников публикаций: частые первыми, для отбора
+    """
+    return [TagUsage(name=name, count=count) for name, count in await service.source_types()]
+
+
+@router.post("/source-types")
+async def set_source_types(
+    types: SourceTypeBatch, service: PublicationDependency
+) -> ChangedSourceTypes:
+    """
+    Записать типы источников публикаций по их UUID; удалённые публикации пропускаются
+    """
+    return ChangedSourceTypes(changed=await service.set_source_types(types))
 
 
 @router.post("/existing")

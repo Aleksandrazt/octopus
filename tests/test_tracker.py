@@ -897,7 +897,7 @@ class RecordingDrafts:
     added: list[str | None] = field(default_factory=list)
     quotes: list[str] = field(default_factory=list)
 
-    async def create_draft(self, title: str, plan, source_key: str) -> UUID:
+    async def create_draft(self, title: str, plan, source_key: str, *, source_type: str) -> UUID:
         """
         Вернуть одну и ту же заготовку
         """
@@ -1090,6 +1090,7 @@ async def test_publication_draft_from_item(client, publications_http, tmp_path):
         drafts.append(first.json()["id"])
         draft = (await publications_http.get(f"/publications/{drafts[0]}")).json()
         assert draft["title"] == "Пикник на обочине" and draft["status"] == "draft"
+        assert draft["source_type"] == "book"
         # Сведения и заметки уходят в план, а текст поста остаётся автору
         assert draft["text"] == ""
         assert draft["plan"] == [
@@ -1112,8 +1113,20 @@ async def test_publication_draft_from_item(client, publications_http, tmp_path):
         kept = (await publications_http.get(f"/publications/{drafts[0]}")).json()
         assert len(kept["illustrations"]) == 1 and len(kept["quotes"]) == 2
 
+        # Вид позиции сменили: сверка исправляет его у поста, не поднимая пост в списке
+        await client.patch(f"/tracker/items/{item_id}", json={"kind": "audiobook"})
+        for retyped in (1, 0):
+            synced = await client.post("/tracker/publication-links/sync")
+            assert synced.json() == {"cleared": 0, "retyped": retyped}
+        relabelled = (await publications_http.get(f"/publications/{drafts[0]}")).json()
+        assert relabelled["source_type"] == "audiobook"
+        assert relabelled["updated_at"] == kept["updated_at"]
+
         await publications_http.post("/publications/bulk-delete", json=drafts)
-        assert (await client.post("/tracker/publication-links/sync")).json() == {"cleared": 1}
+        assert (await client.post("/tracker/publication-links/sync")).json() == {
+            "cleared": 1,
+            "retyped": 0,
+        }
         assert (await client.get(f"/tracker/items/{item_id}")).json()["publication_id"] is None
         renewed = await client.post(f"/tracker/items/{item_id}/publication-draft")
         drafts.append(renewed.json()["id"])
@@ -1121,7 +1134,10 @@ async def test_publication_draft_from_item(client, publications_http, tmp_path):
         fresh = (await publications_http.get(f"/publications/{drafts[1]}")).json()
         assert len(fresh["illustrations"]) == 2 and len(fresh["quotes"]) == 2
 
+        attempts: list[str] = []
+
         def refuse(request: httpx.Request) -> httpx.Response:
+            attempts.append(request.url.path)
             raise httpx.ConnectError("нет связи", request=request)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(refuse)) as offline:
@@ -1135,9 +1151,12 @@ async def test_publication_draft_from_item(client, publications_http, tmp_path):
             assert refused.status_code == 503
             missing = await client.post(f"/tracker/items/{uuid4()}/publication-draft")
             assert missing.status_code == 404
-            # Фоновая сверка при недоступных публикациях не падает и не теряет ссылку
+            # Фоновая сверка при недоступных публикациях не падает, не теряет ссылку
+            # и не обращается к ним второй раз
+            attempts.clear()
             postponed = await client.post("/tracker/publication-links/sync")
-            assert postponed.status_code == 200 and postponed.json() == {"cleared": 0}
+            assert postponed.status_code == 200 and postponed.json() == {"cleared": 0, "retyped": 0}
+            assert attempts == ["/publications/existing"]
             linked = (await client.get(f"/tracker/items/{item_id}")).json()["publication_id"]
             assert linked == drafts[1]
         app.state.post_drafter = None
@@ -1249,8 +1268,21 @@ async def test_restart_keeps_diary_entry_and_post(client, diary_http, publicatio
         # Сверка чистит ссылки прошлых разов на удалённое в дневнике и публикациях
         await diary_http.post("/diary/entries/bulk-delete", json=[entries[0]])
         assert (await client.post("/tracker/diary-links/sync")).json() == {"cleared": 1}
+        # Вид получают посты и о нынешнем, и о прошлом разе
+        await publications_http.post(
+            "/publications/source-types", json=dict.fromkeys(drafts, "movie")
+        )
+        await client.patch(f"/tracker/items/{item_id}", json={"kind": "cartoon"})
+        assert (await client.post("/tracker/publication-links/sync")).json() == {
+            "cleared": 0,
+            "retyped": len(drafts),
+        }
+
         await publications_http.post("/publications/bulk-delete", json=[drafts[0]])
-        assert (await client.post("/tracker/publication-links/sync")).json() == {"cleared": 1}
+        assert (await client.post("/tracker/publication-links/sync")).json() == {
+            "cleared": 1,
+            "retyped": 0,
+        }
         item = (await client.get(f"/tracker/items/{item_id}")).json()
         assert [(p["diary_entry_id"], p["publication_id"]) for p in item["passes"]] == [
             (None, None),

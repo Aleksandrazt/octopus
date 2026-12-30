@@ -14,10 +14,7 @@ interface TopCreatorsProps {
 export function TopCreators({ shelf, onPick }: TopCreatorsProps) {
   const { data, isPending, isError, error } = useTopCreators(shelf.kinds, true);
   return (
-    <section
-      aria-label={`Топ ${shelf.creators}`}
-      className="rounded-xl border border-line bg-panel p-4"
-    >
+    <section aria-label={`Топ ${shelf.creators}`}>
       <h2 className="text-sm font-semibold">Топ {shelf.creators}</h2>
       <p className="mt-1 text-xs text-muted">
         Взвешенная оценка учитывает, сколько работ ты оценила: пока их мало, она ближе к средней по

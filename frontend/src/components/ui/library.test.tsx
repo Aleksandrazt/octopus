@@ -14,6 +14,9 @@ import {
   Chip,
   Dialog,
   EmptyState,
+  FilterBar,
+  FilterGroup,
+  FilterMenu,
   HeaderTabs,
   ImageLink,
   Lightbox,
@@ -23,7 +26,7 @@ import {
   Segmented,
   SideFilters,
   SidebarSection,
-  TagRow,
+  TagMenu,
   type SectionLook,
 } from ".";
 
@@ -410,80 +413,89 @@ describe("ImageLink", () => {
   });
 });
 
-describe("TagRow", () => {
-  const tags = Array.from({ length: 15 }, (_, index) => ({
-    name: `тег${index + 1}`,
-    count: 15 - index,
-  }));
+describe("TagMenu", () => {
+  const tags = Array.from({ length: 15 }, (_, index) => ({ name: `тег${index + 1}` }));
 
-  function renderRow(selected?: string) {
-    return render(
-      <TagRow
-        label="Теги"
-        tags={tags}
+  function Controlled({ known = tags }: { readonly known?: typeof tags }) {
+    const [selected, setSelected] = useState<string>();
+    return (
+      <TagMenu
+        tags={known}
         selected={selected}
         renderTag={({ name }, current) => (
-          <button type="button" aria-pressed={current}>
+          <button type="button" aria-pressed={current} onClick={() => setSelected(name)}>
             #{name}
           </button>
         )}
-      />,
+      />
     );
   }
 
-  const shownTags = () =>
-    within(screen.getByRole("list", { name: "Теги" }))
-      .queryAllByRole("button", { pressed: false })
-      .concat(
-        within(screen.getByRole("list", { name: "Теги" })).queryAllByRole("button", {
-          pressed: true,
-        }),
-      )
-      .map((button) => button.textContent);
-
-  it("показывает частые теги одной строкой, а остальные прячет за «Ещё»", () => {
-    renderRow();
-    expect(shownTags()).toHaveLength(12);
-    expect(screen.queryByRole("button", { name: "#тег13" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Ещё 3" })).toHaveAttribute("aria-expanded", "false");
-  });
-
-  it("держит редкий выбранный тег на виду в свёрнутой строке", () => {
-    renderRow("тег15");
-    expect(screen.getByRole("button", { name: "#тег15" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Ещё 2" })).toBeInTheDocument();
-  });
-
-  it("раскрывает все теги с поиском и сворачивает обратно", async () => {
+  it("ищет тег в меню, а после выбора закрывается и показывает тег на кнопке", async () => {
     const user = userEvent.setup();
-    renderRow();
+    render(<Controlled />);
+    expect(screen.queryByRole("list", { name: "Все теги" })).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "Ещё 3" }));
-    expect(shownTags()).toHaveLength(15);
+    await user.click(screen.getByRole("button", { name: "Теги" }));
+    const list = screen.getByRole("list", { name: "Все теги" });
+    expect(within(list).getAllByRole("button")).toHaveLength(15);
     const search = screen.getByRole("textbox", { name: "Найти тег" });
     expect(search).toHaveFocus();
-
-    await user.type(search, "тег1");
-    expect(screen.getByRole("button", { name: "#тег15" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "#тег2" })).toBeNull();
-    await user.clear(search);
     await user.type(search, "нет такого");
     expect(screen.getByText("Такого тега нет")).toBeInTheDocument();
+    await user.clear(search);
+    await user.type(search, "ТЕГ15");
+    expect(within(list).getAllByRole("button")).toHaveLength(1);
 
-    await user.click(screen.getByRole("button", { name: "Свернуть" }));
-    expect(screen.queryByRole("textbox", { name: "Найти тег" })).toBeNull();
-    expect(shownTags()).toHaveLength(12);
+    await user.click(within(list).getByRole("button", { name: "#тег15" }));
+    expect(screen.queryByRole("list", { name: "Все теги" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Теги: #тег15" })).toHaveFocus();
   });
 
-  it("не показывает кнопку, когда все теги помещаются", () => {
-    render(
-      <TagRow
-        label="Теги"
-        tags={tags.slice(0, 5)}
-        renderTag={({ name }) => <span>#{name}</span>}
-      />,
+  it("объясняет, что тегов ещё нет", async () => {
+    const user = userEvent.setup();
+    render(<Controlled known={[]} />);
+    await user.click(screen.getByRole("button", { name: "Теги" }));
+    expect(screen.getByText("Тегов пока нет")).toBeInTheDocument();
+  });
+});
+
+describe("FilterBar", () => {
+  function Controlled() {
+    const [chosen, setChosen] = useState<ReadonlyArray<string>>([]);
+    return (
+      <FilterBar lead={<p>Поиск</p>} active={chosen.length > 0} onReset={() => setChosen([])}>
+        <FilterMenu label="Приоритет" chosen={chosen.join(", ")}>
+          <FilterGroup label="Приоритет">
+            {["Высокий", "Низкий"].map((name) => (
+              <button key={name} type="button" onClick={() => setChosen([...chosen, name])}>
+                {name}
+              </button>
+            ))}
+          </FilterGroup>
+        </FilterMenu>
+      </FilterBar>
     );
-    expect(screen.queryByRole("button", { name: /Ещё/ })).toBeNull();
+  }
+
+  it("даёт выбрать несколько вариантов подряд и сбрасывает их, не теряя фокус", async () => {
+    const user = userEvent.setup();
+    render(<Controlled />);
+    const reset = screen.getByLabelText("Очистить отбор");
+    // Место под кнопку занято и без отбора, поэтому она скрыта, а не убрана
+    expect(reset).not.toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Приоритет" }));
+    await user.click(screen.getByRole("button", { name: "Высокий" }));
+    await user.click(screen.getByRole("button", { name: "Низкий" }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Приоритет: Высокий, Низкий" })).toHaveFocus();
+    expect(reset).toBeVisible();
+
+    await user.click(reset);
+    expect(screen.getByRole("button", { name: "Приоритет" })).toBeInTheDocument();
+    expect(reset).not.toBeVisible();
+    expect(document.body).not.toHaveFocus();
   });
 });
 
