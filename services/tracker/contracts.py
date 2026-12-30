@@ -2,7 +2,7 @@
 Контракты хранения и внешних инструментов, нужные сценариям Tracker
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -214,6 +214,12 @@ class Items(CrudStore[ItemData, CreateItem, UpdateItem, ItemFilter], Protocol):
     async def publications(self) -> list[UUID]:
         """
         Возвращает заготовки постов, на которые ссылаются позиции и их прошлые разы
+        """
+        ...
+
+    async def publication_kinds(self) -> dict[UUID, TitleKind]:
+        """
+        Возвращает виды позиций по заготовкам постов о них и об их прошлых разах
         """
         ...
 
@@ -571,7 +577,9 @@ class PublicationDrafts(Protocol):
     недоступность — PublicationsUnavailableError из контракта Publications.
     """
 
-    async def create_draft(self, title: str, plan: Sequence[str], source_key: str) -> UUID:
+    async def create_draft(
+        self, title: str, plan: Sequence[str], source_key: str, *, source_type: str
+    ) -> UUID:
         """
         Создаёт заготовку с планом или возвращает уже созданную из того же источника
         """
@@ -596,6 +604,12 @@ class PublicationDrafts(Protocol):
     async def existing(self, publication_ids: Sequence[UUID]) -> set[UUID]:
         """
         Возвращает те из заготовок, которые ещё есть
+        """
+        ...
+
+    async def set_source_types(self, types: Mapping[UUID, str]) -> int:
+        """
+        Сообщает типы источников заготовок и возвращает число изменённых
         """
         ...
 

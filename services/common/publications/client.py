@@ -2,7 +2,7 @@
 Адаптер HTTP API сервиса Publications для заготовок постов из других сервисов
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from http import HTTPStatus
 from typing import Any, Final
 from uuid import UUID
@@ -57,7 +57,12 @@ class HttpPublications(ServiceClient):
     unavailable_error = PublicationsUnavailableError
 
     async def create_draft(
-        self, title: str, plan: Sequence[str], source_key: str, text: str | None = None
+        self,
+        title: str,
+        plan: Sequence[str],
+        source_key: str,
+        text: str | None = None,
+        source_type: str | None = None,
     ) -> UUID:
         """
         Создать заготовку с планом и текстом или получить уже созданную из того же источника
@@ -69,6 +74,8 @@ class HttpPublications(ServiceClient):
         }
         if text is not None:
             body["text"] = text
+        if source_type is not None:
+            body["source_type"] = source_type
         response = await self._send("POST", PUBLICATIONS_PATH, json=body)
         return self._created_id(response)
 
@@ -137,6 +144,20 @@ class HttpPublications(ServiceClient):
         try:
             return {UUID(publication_id) for publication_id in response.json()}
         except (ValueError, TypeError, AttributeError):
+            raise self._malformed() from None
+
+    async def set_source_types(self, types: Mapping[UUID, str]) -> int:
+        """
+        Сообщить типы источников публикаций и вернуть число изменённых
+        """
+        response = await self._send(
+            "POST",
+            f"{PUBLICATIONS_PATH}/source-types",
+            json={str(publication_id): name for publication_id, name in types.items()},
+        )
+        try:
+            return int(response.json()["changed"])
+        except (KeyError, TypeError, ValueError):
             raise self._malformed() from None
 
     async def materials(self, publication_id: UUID) -> PublicationMaterials:

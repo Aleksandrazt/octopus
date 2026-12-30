@@ -9,10 +9,10 @@ from uuid import UUID
 
 from services.common.publications.contracts import ExistingPublications
 
-__all__ = ["PUBLICATIONS_CHECK_BATCH", "gone_publications"]
+__all__ = ["PUBLICATIONS_BATCH", "gone_publications"]
 
-# Сколько заготовок сверяется с Publications за один запрос; совпадает с пределом Publications
-PUBLICATIONS_CHECK_BATCH: Final = 1000
+# Сколько заготовок передаётся в Publications за один запрос; совпадает с пределом Publications
+PUBLICATIONS_BATCH: Final = 1000
 
 
 async def gone_publications(
@@ -24,6 +24,6 @@ async def gone_publications(
     Недоступность Publications передаётся вызывающему как PublicationsUnavailableError.
     """
     existing: set[UUID] = set()
-    for batch in batched(linked, PUBLICATIONS_CHECK_BATCH, strict=False):
+    for batch in batched(linked, PUBLICATIONS_BATCH, strict=False):
         existing |= await publications.existing(batch)
     return set(linked) - existing

@@ -65,7 +65,9 @@ export function CollectionPage() {
   const debouncedSearch = useDebouncedValue(search.trim(), SEARCH_DELAY_MS);
   const fullFilter: WorkFilter = { ...filter, search: debouncedSearch || undefined };
   const filtered = Object.values(fullFilter).some((value) => value !== undefined);
-  const hasWorks = Boolean(useOverview().data?.total);
+  const overview = useOverview();
+  // Пока число работ неизвестно, место под навигацию занято: иначе сетка потом сдвинется
+  const hasNav = overview.isPending || Boolean(overview.data?.total);
 
   return (
     <MuseumLayout
@@ -82,10 +84,10 @@ export function CollectionPage() {
         className={cn(
           "mx-auto grid max-w-7xl gap-6 px-4 py-6 md:px-8",
           // Без работ навигации нет: колонка под неё сжала бы пустое состояние
-          hasWorks && "lg:grid-cols-[240px_minmax(0,1fr)]",
+          hasNav && "lg:grid-cols-[240px_minmax(0,1fr)]",
         )}
       >
-        {hasWorks ? (
+        {hasNav ? (
           <SideFilters label="Авторы, эпохи и теги" sideFrom="lg" choice={JSON.stringify(filter)}>
             <CollectionNav filter={filter} onChoose={choose} />
           </SideFilters>

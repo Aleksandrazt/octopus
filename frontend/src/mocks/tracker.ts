@@ -8,6 +8,7 @@ import {
   existingPublications,
   extendFromTracker,
   publicationItems,
+  setSourceTypes,
 } from "./publications";
 import { apiUrl } from "./url";
 
@@ -577,6 +578,7 @@ export const trackerHandlers = [
     }
     const publicationId = createDraftFromTracker({
       sourceKey: `tracker:${item.id_}`,
+      sourceType: item.kind,
       title: item.title,
       plan: draftPlan(item),
       images: item.images,
@@ -669,7 +671,10 @@ export const trackerHandlers = [
         cleared += 1;
       }
     });
-    return HttpResponse.json({ cleared });
+    const kinds = trackerItems().flatMap(({ publication_id, kind }) =>
+      publication_id ? [[publication_id, kind] as const] : [],
+    );
+    return HttpResponse.json({ cleared, retyped: setSourceTypes(new Map(kinds)) });
   }),
   http.post(url("/items/:id/diary-entry"), ({ params }) => {
     const item = store.get(String(params.id));

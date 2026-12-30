@@ -37,6 +37,7 @@ interface MockPublication {
   published_at: string | null;
   diary_entry_id: string | null;
   source_key: string | null;
+  source_type: string | null;
   tags: string[];
   illustrations: MockIllustration[];
   quotes: MockQuote[];
@@ -70,6 +71,7 @@ export function mockPublication(fields: Partial<MockPublication> = {}): MockPubl
     published_at: null,
     diary_entry_id: null,
     source_key: null,
+    source_type: null,
     tags: [],
     illustrations: [],
     quotes: [],
@@ -109,6 +111,7 @@ function demoPublications(): MockPublication[] {
         { text: "Почему осенью смотрится иначе", done: false },
       ],
       source_key: "tracker:demo",
+      source_type: "movie",
       tags: ["кино", "рецензия"],
       quotes: [
         {
@@ -175,6 +178,7 @@ export function existingPublications(ids: ReadonlyArray<string>): string[] {
 
 interface TrackerDraft {
   readonly sourceKey: string;
+  readonly sourceType: string;
   readonly title: string;
   readonly plan: ReadonlyArray<string>;
   readonly images: ReadonlyArray<{ readonly caption: string | null }>;
@@ -184,6 +188,7 @@ interface TrackerDraft {
 /** Заготовка из трекера: повтор с тем же ключом возвращает ту же публикацию */
 export function createDraftFromTracker({
   sourceKey,
+  sourceType,
   title,
   plan,
   images,
@@ -197,6 +202,7 @@ export function createDraftFromTracker({
     title,
     plan: plan.map((point) => ({ text: point, done: false })),
     source_key: sourceKey,
+    source_type: sourceType,
     illustrations: images.map((image, index) => mockIllustration(image.caption, index)),
     quotes: quotes.map((quote, position) => ({
       id_: crypto.randomUUID(),
@@ -208,6 +214,17 @@ export function createDraftFromTracker({
   });
   store.set(publication.id_, publication);
   return publication.id_;
+}
+
+/** Записать типы источников, не меняя время изменения; вернуть число изменённых публикаций */
+export function setSourceTypes(types: ReadonlyMap<string, string>): number {
+  const changed = publicationItems().filter(
+    ({ id_, source_type }) => types.has(id_) && types.get(id_) !== source_type,
+  );
+  changed.forEach((item) =>
+    store.set(item.id_, { ...item, source_type: types.get(item.id_) ?? null }),
+  );
+  return changed.length;
 }
 
 interface TrackerAddition {
@@ -291,11 +308,13 @@ const SOURCE_MATCHES: Readonly<Record<string, (sourceKey: string | null) => bool
   none: (sourceKey) => sourceKey === null,
 };
 
-/** Теги с числом публикаций: частые первыми, при равенстве по алфавиту */
-function tagUsage(): { name: string; count: number }[] {
+/** Имена с числом публикаций: частые первыми, при равенстве по алфавиту */
+function usage(
+  namesOf: (item: MockPublication) => ReadonlyArray<string>,
+): { name: string; count: number }[] {
   const counts = new Map<string, number>();
-  publicationItems().forEach(({ tags }) =>
-    tags.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)),
+  publicationItems().forEach((item) =>
+    namesOf(item).forEach((name) => counts.set(name, (counts.get(name) ?? 0) + 1)),
   );
   return [...counts]
     .map(([name, count]) => ({ name, count }))
@@ -308,18 +327,23 @@ const byPosition = <T extends { position: number }>(items: T[]) =>
 /** Поддельный Publications API; форматы ответов совпадают с services/publications/main.py */
 export const publicationsHandlers = [
   http.get(url("/features"), () => HttpResponse.json({ diary: diaryConnected })),
-  http.get(url("/tags"), () => HttpResponse.json(tagUsage())),
+  http.get(url("/tags"), () => HttpResponse.json(usage(({ tags }) => tags))),
+  http.get(url("/source-types"), () =>
+    HttpResponse.json(usage(({ source_type }) => (source_type ? [source_type] : []))),
+  ),
   http.get(url(""), ({ request }) => {
     const search = new URL(request.url).searchParams;
     const statuses = search.getAll("status");
     const kind = search.get("kind");
     const source = search.get("source");
+    const sourceType = search.get("source_type");
     const tag = search.get("tag");
     const sourceMatches = source ? SOURCE_MATCHES[source] : undefined;
     const items = publicationItems()
       .filter((item) => !statuses.length || statuses.includes(item.status))
       .filter((item) => !kind || item.kind === kind)
       .filter((item) => !sourceMatches || sourceMatches(item.source_key))
+      .filter((item) => !sourceType || item.source_type === sourceType)
       .filter((item) => !tag || item.tags.includes(tag))
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     return HttpResponse.json({ items, next_cursor: null });
@@ -338,6 +362,7 @@ export const publicationsHandlers = [
       plan: (body.plan ?? []).map((point) => ({ text: point.text, done: point.done ?? false })),
       kind: body.kind ?? "post",
       source_key: body.source_key ?? null,
+      source_type: body.source_type ?? null,
       tags: body.tags ?? [],
     });
     store.set(publication.id_, publication);

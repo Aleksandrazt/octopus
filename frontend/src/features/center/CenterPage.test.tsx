@@ -155,7 +155,7 @@ describe("командный центр", () => {
     // Адрес раскодирован для чтения, битая цепочка %E0%A4 осталась как есть
     expect(screen.getByText("GET /notes?search=Мех%E0%A4 → 200 · 9 мс")).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: "Только ошибки" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Важность" }), "Только ошибки");
     await waitFor(() => expect(screen.queryByText("GET /roadmap → 200 · 12 мс")).toBeNull());
     expect(screen.getByText("GET /notes/broken → 502 · 31 мс")).toBeVisible();
     expect(screen.getByText("95% ответов быстрее")).toBeVisible();

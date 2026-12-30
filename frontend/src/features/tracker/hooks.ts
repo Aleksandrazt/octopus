@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 
@@ -353,19 +353,42 @@ export function useCreatePublicationDraft() {
   });
 }
 
+/** Сверить посты с публикациями и перечитать трекер, если ссылки на удалённые убраны */
+async function syncPublicationLinks(queryClient: QueryClient): Promise<number> {
+  const cleared = await trackerApi.syncPublicationLinks();
+  if (cleared) {
+    await queryClient.invalidateQueries({ queryKey: trackerKeys.all });
+  }
+  return cleared;
+}
+
 /** Сверить ссылки на заготовки постов: заготовку могли удалить в разделе «Публикации» */
 export function useSyncPublicationLinks(enabled: boolean) {
   const queryClient = useQueryClient();
   useQuery({
     queryKey: ["tracker-publication-links"],
+    queryFn: () => syncPublicationLinks(queryClient),
+    enabled,
+    retry: false,
+  });
+}
+
+/**
+ * Сообщить публикациям виды их позиций: у старых постов вида нет, а у позиции его могли
+ * сменить. Публикации перечитываются после каждой сверки: виды мог исправить и сам трекер
+ */
+export function useSyncPublicationKinds(enabled: boolean, refresh: () => Promise<void>) {
+  const queryClient = useQueryClient();
+  useQuery({
+    queryKey: ["tracker-publication-kinds"],
     queryFn: async () => {
-      const cleared = await trackerApi.syncPublicationLinks();
-      if (cleared) {
-        await queryClient.invalidateQueries({ queryKey: trackerKeys.all });
-      }
+      const cleared = await syncPublicationLinks(queryClient);
+      await refresh();
       return cleared;
     },
     enabled,
+    // Вид могли сменить только что: сверка идёт при каждом открытии отбора
+    staleTime: 0,
     retry: false,
   });
 }

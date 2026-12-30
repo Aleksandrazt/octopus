@@ -160,6 +160,21 @@ class ItemRepository(Repository[TrackedItem, UUID, CreateItem, UpdateItem, ItemF
         """
         return await self._publications.linked() + await self._pass_publications.linked()
 
+    async def publication_kinds(self) -> dict[UUID, TitleKind]:
+        """
+        Виды позиций по заготовкам постов о них и об их прошлых разах
+        """
+        current = select(TrackedItem.publication_id, TrackedItem.kind).where(
+            TrackedItem.publication_id.is_not(None)
+        )
+        past = (
+            select(TrackedPass.publication_id, TrackedItem.kind)
+            .join(TrackedItem, TrackedItem.id_ == TrackedPass.item_id)
+            .where(TrackedPass.publication_id.is_not(None))
+        )
+        rows = await self._session.execute(current.union_all(past))
+        return {publication_id: TitleKind(kind) for publication_id, kind in rows}
+
     async def forget_publications(self, publication_ids: Collection[UUID]) -> int:
         """
         Убрать ссылки позиций и прошлых разов на удалённые заготовки постов

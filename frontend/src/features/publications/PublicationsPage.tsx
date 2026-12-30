@@ -1,4 +1,5 @@
 import { ExternalLink, FileText, Megaphone, Plus, Trash2 } from "lucide-react";
+import { Fragment } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import {
@@ -7,16 +8,21 @@ import {
   Chip,
   Confirm,
   EmptyState,
+  FilterBar,
+  FilterGroup,
+  FilterMenu,
+  FilterOption,
   IconButton,
   InlineNotice,
   SectionHeader,
   Segmented,
-  TagRow,
+  TagMenu,
   LoadingNote,
   TAB_TRACK_CLASS,
   tabClassName,
 } from "@/components/ui";
 import { SECTIONS } from "@/app/sections";
+import { Slot } from "@/app/Slot";
 import { WritingTabs } from "@/components/layout/WritingTabs";
 import { keysOf } from "@/lib/choices";
 import { cn } from "@/lib/cn";
@@ -37,6 +43,8 @@ import {
   useDeletePublication,
   usePublicationList,
   usePublicationTags,
+  useRefreshSourceTypes,
+  useSourceTypes,
 } from "./hooks";
 import {
   DEFAULT_KIND,
@@ -55,23 +63,21 @@ import { publicationSource, SOURCE_LABELS } from "./sources";
 import { htmlToPlain } from "./text";
 
 const PREVIEW_LENGTH = 220;
-/** Значение переключателя источника, когда отбора по источнику нет */
-const ALL_SOURCES = "all";
+/** Источник, публикации которого делятся на типы: фильм, книга, игра */
+const TYPED_SOURCE: SourceKind = "tracker";
+/** Вид типа источника; совпадает с SourceType в services/publications/schema/publication.py */
+const SOURCE_TYPE_PATTERN = /^[a-z][a-z0-9_]{0,49}$/;
 const STATUS_OPTIONS = keysOf(LIST_TABS).map((key) => ({
   value: key,
   label: LIST_TABS[key].label,
 }));
-const SOURCE_OPTIONS: ReadonlyArray<{ value: SourceKind | typeof ALL_SOURCES; label: string }> = [
-  { value: ALL_SOURCES, label: "Все" },
-  ...SOURCE_KINDS.map((key) => ({ value: key, label: SOURCE_LABELS[key] })),
-];
 
 function isSourceKind(value: string | null): value is SourceKind {
   return value !== null && (SOURCE_KINDS as ReadonlyArray<string>).includes(value);
 }
 
 /**
- * Список заготовок, постов в работе и выложенных; вкладка, источник и тег хранятся в
+ * Список заготовок, постов в работе и выложенных; вкладка, источник, его тип и тег хранятся в
  * адресе. Без отбора по источнику публикации разложены по группам источников
  */
 export function PublicationsPage() {
@@ -82,13 +88,18 @@ export function PublicationsPage() {
   const kind: PublicationKind = isPublicationKind(kindParam) ? kindParam : DEFAULT_KIND;
   const sourceParam = params.get("source");
   const source = isSourceKind(sourceParam) ? sourceParam : undefined;
+  // Типы есть только у позиций трекера: без отбора «Из трекера» тип из адреса не действует
+  const typeParam = params.get("type") ?? "";
+  const sourceType =
+    source === TYPED_SOURCE && SOURCE_TYPE_PATTERN.test(typeParam) ? typeParam : undefined;
   const tag = params.get("tag") || undefined;
   const choose = (changes: Record<string, string | undefined>) => {
-    const next = Object.entries({ tab, kind, source, tag, ...changes }).filter(
+    const next = Object.entries({ tab, kind, source, type: sourceType, tag, ...changes }).filter(
       (entry): entry is [string, string] => Boolean(entry[1]),
     );
     setParams(next, { replace: true });
   };
+  const resetFilter = () => choose({ source: undefined, type: undefined, tag: undefined });
   const navigate = useNavigate();
   const create = useCreatePublication();
 
@@ -112,7 +123,7 @@ export function PublicationsPage() {
           />
         }
       />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6 md:px-8">
           <nav aria-label="Вид" className={cn(TAB_TRACK_CLASS, "self-start")}>
             {PUBLICATION_KINDS.map((key) => (
@@ -127,27 +138,30 @@ export function PublicationsPage() {
               </button>
             ))}
           </nav>
-          {/* Статус и источник — два компактных переключателя в одну строку */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Segmented
-              label="Статус"
-              value={tab}
-              options={STATUS_OPTIONS}
-              onChange={(next) => choose({ tab: next })}
+          <FilterBar
+            active={Boolean(source ?? tag)}
+            onReset={resetFilter}
+            lead={
+              <Segmented
+                label="Статус"
+                value={tab}
+                options={STATUS_OPTIONS}
+                onChange={(next) => choose({ tab: next })}
+              />
+            }
+          >
+            <SourceFilter
+              source={source}
+              sourceType={sourceType}
+              onChoose={(next, type) => choose({ source: next, type })}
             />
-            <Segmented
-              label="Источник"
-              value={source ?? ALL_SOURCES}
-              options={SOURCE_OPTIONS}
-              onChange={(next) => choose({ source: next === ALL_SOURCES ? undefined : next })}
-            />
-          </div>
-          <TagFilter tag={tag} onChoose={(next) => choose({ tag: next })} />
+            <TagFilter tag={tag} onChoose={(next) => choose({ tag: next })} />
+          </FilterBar>
           <PublicationList
             tab={tab}
-            filter={{ statuses: LIST_TABS[tab].statuses, kind, source, tag }}
+            filter={{ statuses: LIST_TABS[tab].statuses, kind, source, sourceType, tag }}
             onTag={(next) => choose({ tag: next })}
-            onResetFilter={() => choose({ source: undefined, tag: undefined })}
+            onResetFilter={resetFilter}
             onCreate={() => ignoreHandled(createDraft())}
           />
         </div>
@@ -157,14 +171,76 @@ export function PublicationsPage() {
 }
 
 /** Текст пустого списка называет только те отборы, что выбраны */
-function emptyFilterText({ source, tag }: PublicationFilter): string {
+function emptyFilterText({ source, sourceType, tag }: PublicationFilter): string {
+  const chosen = sourceType ? "По выбранному типу источника" : "По выбранному источнику";
   if (source && tag) {
-    return `По выбранному источнику с тегом #${tag} публикаций нет.`;
+    return `${chosen} с тегом #${tag} публикаций нет.`;
   }
-  return tag ? `С тегом #${tag} публикаций нет.` : "По выбранному источнику публикаций нет.";
+  return tag ? `С тегом #${tag} публикаций нет.` : `${chosen} публикаций нет.`;
 }
 
-/** Отбор по тегу; без тегов у публикаций строки нет */
+interface SourceFilterProps {
+  readonly source: SourceKind | undefined;
+  readonly sourceType: string | undefined;
+  readonly onChoose: (source: SourceKind | undefined, type?: string) => void;
+}
+
+/**
+ * Отбор по источнику и его типу. Названия типов знает раздел-источник, он их и рисует;
+ * выбор типа сразу отбирает и по источнику
+ */
+function SourceFilter({ source, sourceType, onChoose }: SourceFilterProps) {
+  const { data: known = [] } = useSourceTypes();
+  const refresh = useRefreshSourceTypes();
+  const typeName = (
+    <Slot name="publicationTypeName" props={{ selected: sourceType ?? "", refresh }} />
+  );
+  return (
+    <FilterMenu
+      label="Источник"
+      choice={`${source ?? ""}:${sourceType ?? ""}`}
+      chosen={
+        source ? (
+          <>
+            {sourceType ? null : SOURCE_LABELS[source]}
+            {/* Без выбранного типа имя пустое, но раздел-источник сверяет типы постов */}
+            {source === TYPED_SOURCE ? typeName : null}
+          </>
+        ) : null
+      }
+    >
+      <FilterGroup label="Источник">
+        <FilterOption selected={!source} onSelect={() => onChoose(undefined)}>
+          Все источники
+        </FilterOption>
+        {SOURCE_KINDS.map((key) => (
+          <Fragment key={key}>
+            <FilterOption
+              selected={source === key && !sourceType}
+              partial={source === key && Boolean(sourceType)}
+              onSelect={() => onChoose(key)}
+            >
+              {SOURCE_LABELS[key]}
+            </FilterOption>
+            {key === TYPED_SOURCE ? (
+              <Slot
+                name="publicationTypeFilter"
+                props={{
+                  types: known.map(({ name }) => name),
+                  selected: sourceType,
+                  onChoose: (type) => onChoose(TYPED_SOURCE, type),
+                  refresh,
+                }}
+              />
+            ) : null}
+          </Fragment>
+        ))}
+      </FilterGroup>
+    </FilterMenu>
+  );
+}
+
+/** Отбор по тегу */
 function TagFilter({
   tag,
   onChoose,
@@ -175,12 +251,8 @@ function TagFilter({
   const { data: known = [] } = usePublicationTags();
   // Выбранный тег виден, даже если его уже сняли со всех публикаций
   const tags = tag && !known.some(({ name }) => name === tag) ? [{ name: tag }, ...known] : known;
-  if (!tags.length) {
-    return null;
-  }
   return (
-    <TagRow
-      label="Теги"
+    <TagMenu
       tags={tags}
       selected={tag}
       renderTag={({ name }, selected) => (
@@ -248,10 +320,7 @@ function PublicationList({
       </EmptyState>
     );
   }
-  // Отобранные по источнику уже из одной группы: заголовок над ними не нужен
-  const groups = filter.source
-    ? [{ kind: filter.source, publications }]
-    : groupBySource(publications);
+  const groups = groupBySource(publications);
   return (
     <>
       {groups.map((group) => (
@@ -260,13 +329,11 @@ function PublicationList({
           aria-label={SOURCE_LABELS[group.kind]}
           className="flex flex-col gap-2"
         >
-          {filter.source ? null : (
-            <h2 className="text-sm font-medium text-muted">
-              {/* Пока загружено не всё, число — нижняя граница */}
-              {SOURCE_LABELS[group.kind]} · {group.publications.length}
-              {hasNextPage ? "+" : ""}
-            </h2>
-          )}
+          <h2 className="text-sm font-medium text-muted">
+            {/* Пока загружено не всё, число — нижняя граница */}
+            {SOURCE_LABELS[group.kind]} · {group.publications.length}
+            {hasNextPage ? "+" : ""}
+          </h2>
           <ul className="flex flex-col gap-2">
             {group.publications.map((publication) => (
               <PublicationRow key={publication.id} publication={publication} onTag={onTag} />

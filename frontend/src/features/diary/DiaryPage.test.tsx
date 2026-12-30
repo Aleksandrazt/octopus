@@ -788,6 +788,24 @@ describe("фото по тегам", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/diary/day/2024-12-15"));
   });
 
+  it("прячет редкие теги под «Ещё» и снимает отбор повторным нажатием", async () => {
+    const names = Array.from({ length: 22 }, (_, index) => `т${String(index + 10)}`);
+    resetDiary([mockEntry({ entry_date: TODAY, photos: [mockPhoto({ tags: names })] })]);
+    const { user, router } = renderApp("/diary/photos");
+
+    const cloud = await screen.findByRole("list", { name: "Теги" });
+    expect(within(cloud).getAllByRole("link")).toHaveLength(20);
+    await user.click(within(cloud).getByRole("button", { name: "Ещё 2" }));
+    await user.click(screen.getByRole("link", { name: /#т31/ }));
+    expect(await screen.findByRole("heading", { name: "#т31" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Все теги" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Ещё 2: #т31" })).toBeInTheDocument();
+
+    await user.click(within(cloud).getByRole("link", { name: /#т10/ }));
+    await user.click(await within(cloud).findByRole("link", { name: /#т10/, current: "page" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/diary/photos"));
+  });
+
   it("прокручивает день к записи с фото и открывает карусель на нём", async () => {
     const scrolled: Element[] = [];
     Element.prototype.scrollIntoView = function scrollIntoView() {

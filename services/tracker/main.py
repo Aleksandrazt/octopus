@@ -103,12 +103,12 @@ from services.tracker.schema.item import (
     CreateQuote,
     CreatorsQuery,
     ForgottenDiaryEntries,
-    ForgottenPublications,
     ImportResult,
     ItemListQuery,
     ItemPage,
     NoteBody,
     ReadItem,
+    SyncedPublications,
     TopCreator,
     TopCreatorsQuery,
     TrackerFeatures,
@@ -364,11 +364,14 @@ def require_drafter(drafter: PostDrafter | None) -> PostDrafter:
 
 
 @overview.post("/publication-links/sync")
-async def sync_publication_links(drafter: PostDrafterDependency) -> ForgottenPublications:
+async def sync_publication_links(drafter: PostDrafterDependency) -> SyncedPublications:
     """
-    Убрать ссылки на удалённые заготовки: после этого заготовку можно создать снова
+    Убрать ссылки на удалённые заготовки и сообщить остальным вид их позиции
+
+    После этого удалённую заготовку можно создать снова, а посты — отбирать по виду.
     """
-    return ForgottenPublications(cleared=await require_drafter(drafter).forget_deleted())
+    outcome = await require_drafter(drafter).sync()
+    return SyncedPublications(cleared=outcome.cleared, retyped=outcome.retyped)
 
 
 @overview.post("/diary-links/sync")

@@ -83,6 +83,17 @@ export function optionClassName(active: boolean, className?: string) {
   );
 }
 
+/**
+ * Кнопка или список выбора в строке отбора FilterBar. Ширина постоянная, чтобы выбранное
+ * не раздвигало соседей; если отбор действует, подпись подкрашена
+ */
+export function filterControlClassName(active: boolean) {
+  return cn(
+    "w-auto min-w-0 flex-1 basis-32 bg-raised/50 font-normal @2xl:w-40 @2xl:flex-none",
+    active ? "text-accent" : "text-muted hover:text-ink",
+  );
+}
+
 /** Квадратная кнопка со значком, которая открывает всплывающее окно: подсвечена, пока оно открыто */
 export const POPOVER_TRIGGER_CLASS = "data-[state=open]:bg-raised data-[state=open]:text-ink";
 

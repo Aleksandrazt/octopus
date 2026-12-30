@@ -140,6 +140,7 @@ describe("раздел покупок", () => {
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Категория" }), "Дом (2)");
     await waitFor(() => expect(titles()).toEqual(["Кофемашина", "Плед"]));
+    await user.click(screen.getByRole("button", { name: "Приоритет" }));
     await user.click(screen.getByRole("button", { name: "Низкий" }));
     await waitFor(() => expect(titles()).toEqual(["Плед"]));
     expect(router.state.location.search).toContain("priority=low");
@@ -153,6 +154,7 @@ describe("раздел покупок", () => {
   it("на пустой поиск предлагает сбросить поиск и фильтры, вкладка остаётся", async () => {
     const { user, router } = open();
     await screen.findByRole("listitem", { name: "Кроссовки" });
+    await user.click(screen.getByRole("button", { name: "Приоритет" }));
     await user.click(screen.getByRole("button", { name: "Низкий" }));
     await user.type(screen.getByRole("textbox", { name: "Поиск" }), "нет такой покупки");
     expect(await screen.findByText(/Ничего не нашлось/)).toBeInTheDocument();

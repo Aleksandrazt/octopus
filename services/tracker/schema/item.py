@@ -407,12 +407,13 @@ class ForgottenDiaryEntries(BaseModel):
     cleared: int
 
 
-class ForgottenPublications(BaseModel):
+class SyncedPublications(BaseModel):
     """
-    Сколько позиций потеряли ссылку на удалённую заготовку поста
+    Сколько позиций потеряли ссылку на удалённую заготовку и у скольких постов исправлен вид
     """
 
     cleared: int
+    retyped: int
 
 
 class TrackerFeatures(BaseModel):

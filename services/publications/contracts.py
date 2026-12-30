@@ -67,6 +67,7 @@ class PublicationData(Protocol):
     published_at: datetime | None
     diary_entry_id: UUID | None
     source_key: str | None
+    source_type: str | None
     tags: Sequence[str]
     illustrations: Sequence[IllustrationData]
     quotes: Sequence[QuoteData]
@@ -144,6 +145,18 @@ class Publications(
     async def tags(self) -> list[tuple[str, int]]:
         """
         Возвращает теги публикаций и число публикаций с каждым, частые первыми
+        """
+        ...
+
+    async def source_types(self) -> list[tuple[str, int]]:
+        """
+        Возвращает типы источников с числом публикаций, частые первыми
+        """
+        ...
+
+    async def set_source_types(self, types: Mapping[UUID, str]) -> int:
+        """
+        Записывает типы источников, не меняя время изменения, и возвращает число изменённых
         """
         ...
 

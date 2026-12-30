@@ -1,4 +1,4 @@
-import { Plus, Trophy, Upload } from "lucide-react";
+import { Plus, Upload } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
@@ -7,6 +7,8 @@ import {
   Button,
   Chip,
   EmptyState,
+  FilterBar,
+  FilterMenu,
   InlineNotice,
   NoResults,
   SearchInput,
@@ -14,6 +16,7 @@ import {
   Select,
   LoadingNote,
   CHIP_STRIP_CLASS,
+  filterControlClassName,
   TAB_TRACK_CLASS,
   tabClassName,
 } from "@/components/ui";
@@ -110,7 +113,6 @@ export function TrackerPage() {
     (id: ShelfId) => void navigate(`/tracker/${id}${query}`, { replace: true }),
     [navigate, query],
   );
-  const [showTop, setShowTop] = useState(false);
   const debouncedSearch = useDebouncedValue(search.trim(), SEARCH_DELAY_MS);
   useSyncDiaryLinks(useDiaryConnected());
   useSyncPublicationLinks(usePublicationsConnected());
@@ -137,53 +139,71 @@ export function TrackerPage() {
           </>
         }
       />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 md:px-8">
-          <nav
-            ref={shelves}
-            aria-label="Разделы трекера"
-            className={cn(TAB_TRACK_CLASS, "self-start")}
-          >
-            {SHELF_IDS.map((id) => {
-              const Icon = SHELVES[id].icon;
-              return (
-                <NavLink
-                  key={id}
-                  to={`/tracker/${id}`}
-                  className={({ isActive }) =>
-                    tabClassName(isActive || (id === DEFAULT_SHELF && !shelfId))
-                  }
-                >
-                  <Icon className="size-4" />
-                  {SHELVES[id].title}
-                </NavLink>
-              );
-            })}
-          </nav>
-          <div ref={statuses} role="group" aria-label="Статус" className={CHIP_STRIP_CLASS}>
-            {STATUS_FILTERS.map((key) => (
-              <Chip
-                size="md"
-                tone="accent"
-                key={key}
-                pressed={status === key}
-                onClick={() => update({ status: key })}
+          {/* Полка и статус в один ряд, если помещаются целиком */}
+          <div className="@container">
+            <div className="flex flex-col gap-3 @5xl:flex-row @5xl:justify-between">
+              <nav
+                ref={shelves}
+                aria-label="Разделы трекера"
+                className={cn(TAB_TRACK_CLASS, "self-start")}
               >
-                {key === "all" ? "Все" : shelf.statuses[key]}
-              </Chip>
-            ))}
+                {SHELF_IDS.map((id) => {
+                  const Icon = SHELVES[id].icon;
+                  return (
+                    <NavLink
+                      key={id}
+                      to={`/tracker/${id}`}
+                      className={({ isActive }) =>
+                        tabClassName(isActive || (id === DEFAULT_SHELF && !shelfId))
+                      }
+                    >
+                      <Icon className="size-4" />
+                      {SHELVES[id].title}
+                    </NavLink>
+                  );
+                })}
+              </nav>
+              <div ref={statuses} role="group" aria-label="Статус" className={CHIP_STRIP_CLASS}>
+                {STATUS_FILTERS.map((key) => (
+                  <Chip
+                    size="md"
+                    tone="accent"
+                    key={key}
+                    pressed={status === key}
+                    onClick={() => update({ status: key })}
+                  >
+                    {key === "all" ? "Все" : shelf.statuses[key]}
+                  </Chip>
+                ))}
+              </div>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <SearchInput
-              value={search}
-              onValueChange={setSearch}
-              placeholder="Поиск по названию, автору, заметкам"
-              aria-label="Поиск"
-              className="min-w-48 flex-1"
-            />
+          <FilterBar
+            active={Boolean(creator)}
+            onReset={() => update({ creator: "" })}
+            lead={
+              <SearchInput
+                value={search}
+                onValueChange={setSearch}
+                clearable
+                placeholder="Поиск по названию, автору, заметкам"
+                aria-label="Поиск"
+              />
+            }
+          >
+            <FilterMenu
+              label={`Топ ${shelf.creators}`}
+              chosen={creator}
+              choice={creator}
+              className="w-96 p-3"
+            >
+              <TopCreators shelf={shelf} onPick={(name) => update({ creator: name })} />
+            </FilterMenu>
             <Select
               aria-label="Сортировка"
-              className="w-auto"
+              className={filterControlClassName(false)}
               value={sort}
               onChange={(event) => update({ sort: event.target.value })}
             >
@@ -193,28 +213,7 @@ export function TrackerPage() {
                 </option>
               ))}
             </Select>
-            <ActionButton
-              icon={Trophy}
-              label={`Топ ${shelf.creators}`}
-              pressed={showTop}
-              onClick={() => setShowTop((value) => !value)}
-            />
-          </div>
-          {creator ? (
-            <p className="text-sm text-muted">
-              Только «{creator}» ·{" "}
-              <button
-                type="button"
-                className="text-accent hover:underline"
-                onClick={() => update({ creator: "" })}
-              >
-                показать всех
-              </button>
-            </p>
-          ) : null}
-          {showTop ? (
-            <TopCreators shelf={shelf} onPick={(name) => update({ creator: name })} />
-          ) : null}
+          </FilterBar>
           <ItemGrid
             shelf={shelf}
             filter={filter}

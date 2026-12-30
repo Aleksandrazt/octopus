@@ -46,6 +46,24 @@ registerSlotFill(
   "tracker",
 );
 
+// Трекер: отбор публикаций по виду позиции
+registerSlotFill(
+  "publicationTypeFilter",
+  lazy(async () => ({
+    default: (await import("@/features/tracker/PublicationTypeFilter")).PublicationTypeFilter,
+  })),
+  "tracker",
+);
+
+// Трекер: название выбранного вида на кнопке отбора публикаций
+registerSlotFill(
+  "publicationTypeName",
+  lazy(async () => ({
+    default: (await import("@/features/tracker/PublicationTypeName")).PublicationTypeName,
+  })),
+  "tracker",
+);
+
 // Мудборды: вкладка дневника, перенос фото из него, мудборды позиции трекера и ссылки на них
 registerSlotFill(
   "diaryMoodboards",

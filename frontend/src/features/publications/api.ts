@@ -78,6 +78,8 @@ const publicationSchema = z
     published_at: timestampSchema.nullable(),
     diary_entry_id: z.uuid().nullable(),
     source_key: z.string().nullable(),
+    // Сервис до типов источника его не отдаёт
+    source_type: z.string().nullable().default(null),
     // Сервис до тегов их не отдаёт
     tags: z.array(z.string()).default([]),
     illustrations: z.array(illustrationSchema),
@@ -92,6 +94,7 @@ const publicationSchema = z
       published_at,
       diary_entry_id,
       source_key,
+      source_type,
       created_at,
       updated_at,
       ...rest
@@ -102,6 +105,7 @@ const publicationSchema = z
       publishedAt: published_at ? new Date(published_at) : null,
       diaryEntryId: diary_entry_id,
       sourceKey: source_key,
+      sourceType: source_type,
       createdAt: new Date(created_at),
       updatedAt: new Date(updated_at),
     }),
@@ -162,11 +166,13 @@ export interface PublicationChanges {
   readonly postUrl?: string | null;
 }
 
-/** Отбор списка: стадии и вид обязательны, источник и тег — по желанию */
+/** Отбор списка: стадии и вид обязательны, источник, его тип и тег — по желанию */
 export interface PublicationFilter {
   readonly statuses: ReadonlyArray<PublicationStatus>;
   readonly kind: PublicationKind;
   readonly source?: SourceKind;
+  /** Тип источника со слов его раздела, например вид позиции трекера */
+  readonly sourceType?: string;
   readonly tag?: string;
 }
 
@@ -193,12 +199,17 @@ class PublicationsApi extends CrudClient<Publication, NewPublication, Publicatio
     super(client, BASE_PATH, publicationSchema);
   }
 
-  list({ statuses, kind, source, tag }: PublicationFilter, cursor?: string, signal?: AbortSignal) {
+  list(
+    { statuses, kind, source, sourceType, tag }: PublicationFilter,
+    cursor?: string,
+    signal?: AbortSignal,
+  ) {
     return this.page(
       {
         status: statuses,
         kind,
         source,
+        source_type: sourceType,
         tag,
         sort_by: "updated_at",
         direction: "desc",
@@ -219,6 +230,10 @@ class PublicationsApi extends CrudClient<Publication, NewPublication, Publicatio
 
   tags(signal?: AbortSignal): Promise<TagUsage[]> {
     return this.client.get(`${BASE_PATH}/tags`, tagsSchema, { signal });
+  }
+
+  sourceTypes(signal?: AbortSignal): Promise<TagUsage[]> {
+    return this.client.get(`${BASE_PATH}/source-types`, tagsSchema, { signal });
   }
 
   publish(id: string, { postUrl, publishedOn }: PublishRequest): Promise<PublishResult> {

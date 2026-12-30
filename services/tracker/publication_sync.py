@@ -4,6 +4,8 @@
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
+from itertools import batched
 from typing import Final
 from uuid import UUID
 
@@ -14,7 +16,7 @@ from services.common.publications.contracts import (
     PublicationsUnavailableError,
     QuoteRejectedError,
 )
-from services.common.publications.links import gone_publications
+from services.common.publications.links import PUBLICATIONS_BATCH, gone_publications
 from services.tracker.contracts import FileContents, ItemData, Items, PublicationDrafts
 from services.tracker.diary_sync import finished_item
 from services.tracker.post_draft import draft_plan, draft_title
@@ -49,6 +51,16 @@ def image_source(image_id: UUID) -> str:
     Источник картинки: по нему Publications не переносит один кадр дважды
     """
     return f"tracker-image:{image_id}"
+
+
+@dataclass(frozen=True, slots=True)
+class SyncOutcome:
+    """
+    Итог сверки: у скольких позиций убрана ссылка и у скольких постов исправлен вид
+    """
+
+    cleared: int = 0
+    retyped: int = 0
 
 
 class PostDrafter[Session]:
@@ -87,7 +99,10 @@ class PostDrafter[Session]:
             raise ItemNotFoundError(item_id)
         source = finished_item(item)
         publication_id = await self._publications.create_draft(
-            draft_title(source), draft_plan(source), item_source(item.id_, len(item.passes))
+            draft_title(source),
+            draft_plan(source),
+            item_source(item.id_, len(item.passes)),
+            source_type=item.kind.value,
         )
         if publication_id != item.publication_id:
             await self._transfer_images(publication_id, item)
@@ -96,25 +111,50 @@ class PostDrafter[Session]:
                 await items.set_publication(item.id_, publication_id)
         return publication_id
 
-    async def forget_deleted(self) -> int:
+    async def sync(self) -> SyncOutcome:
         """
-        Убрать у позиций ссылки на удалённые заготовки и вернуть их число
+        Убрать ссылки на удалённые заготовки и сообщить Publications виды позиций остальных
 
         Сверка фоновая и идёт при каждом открытии трекера: пока Publications недоступен
-        (например, ещё запускается вместе со стендом), ссылки остаются до следующей сверки,
-        а недоступность не считается ошибкой запроса.
+        (например, ещё запускается вместе со стендом), она откладывается до следующего раза,
+        а недоступность не считается ошибкой запроса. После первого сбоя сверка
+        останавливается, чтобы не ждать недоступный сервис дважды.
+        """
+        cleared = retyped = 0
+        try:
+            cleared = await self._forget_deleted()
+            retyped = await self._share_kinds()
+        except PublicationsUnavailableError as error:
+            logger.warning("Сверка заготовок отложена: %s", error)
+        return SyncOutcome(cleared=cleared, retyped=retyped)
+
+    async def _forget_deleted(self) -> int:
+        """
+        Убрать у позиций ссылки на удалённые заготовки и вернуть их число
         """
         async with self._items() as items:
             linked = await items.publications()
-        try:
-            gone = await gone_publications(self._publications, linked)
-        except PublicationsUnavailableError as error:
-            logger.warning("Сверка заготовок отложена: %s", error)
-            return 0
+        gone = await gone_publications(self._publications, linked)
         if not gone:
             return 0
         async with self._items() as items:
             return await items.forget_publications(gone)
+
+    async def _share_kinds(self) -> int:
+        """
+        Сообщить Publications виды позиций, о которых посты, и вернуть число исправленных постов
+
+        Так вид получают посты, созданные до его появления, и посты позиций, у которых вид
+        сменили.
+        """
+        async with self._items() as items:
+            kinds = await items.publication_kinds()
+        changed = 0
+        for batch in batched(kinds.items(), PUBLICATIONS_BATCH, strict=False):
+            changed += await self._publications.set_source_types(
+                {publication_id: kind.value for publication_id, kind in batch}
+            )
+        return changed
 
     async def _transfer_images(self, publication_id: UUID, item: ItemData) -> None:
         """

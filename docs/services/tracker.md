@@ -40,7 +40,7 @@
 | `POST /tracker/quotes/{id}/diary-entry` | Цитата отдельной записью типа «Цитата» за сегодня |
 | `POST /tracker/diary-links/sync` | Убрать ссылки на записи, удалённые в дневнике: `{"cleared": N}` |
 | `POST /tracker/items/{id}/publication-draft` | Заготовка поста о позиции в Publications |
-| `POST /tracker/publication-links/sync` | Убрать ссылки на удалённые заготовки |
+| `POST /tracker/publication-links/sync` | Убрать ссылки на удалённые заготовки и передать остальным вид позиции; ответ `{cleared, retyped}`. Web UI вызывает и при отборе публикаций «Из трекера» |
 | `GET /tracker/publications/{id}/materials` | Картинки, цитаты и пункты плана публикации, которых нет у её позиции: `item_id`, `item_title`, `past_pass` (номер прошлого раза с единицы, если пост о нём), `images`, `quotes`, `notes` |
 | `POST /tracker/publications/{id}/materials` | Перенести выбранное: `images` и `quotes` — UUID, `notes` — тексты пунктов; ответ — число добавленных и `rejected` |
 | `GET`, `POST /tracker/publications/{id}/item-materials` | То же в обратную сторону: кадры, цитаты и строки заметок позиции, которых нет в публикации, и перенос выбранного в неё |

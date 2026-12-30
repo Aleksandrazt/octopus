@@ -1,12 +1,15 @@
-import { Archive, CalendarCheck, NotebookPen } from "lucide-react";
+import { Archive, CalendarCheck, NotebookPen, Tag } from "lucide-react";
 import { useState } from "react";
 
 import { SECTIONS } from "@/app/sections";
 import { WritingTabs } from "@/components/layout/WritingTabs";
 import {
   Button,
-  Chip,
   EmptyState,
+  FilterBar,
+  FilterGroup,
+  FilterMenu,
+  FilterOption,
   InlineNotice,
   NoResults,
   SearchInput,
@@ -43,13 +46,19 @@ export function NotesPage() {
     const next = kinds.includes(kind) ? kinds.filter((item) => item !== kind) : [...kinds, kind];
     update({ kind: next.join(",") });
   };
+  const chosen = [
+    ...NOTE_KINDS.filter((kind) => kinds.includes(kind)).map((kind) => KIND_VIEWS[kind].plural),
+    filter.dayPlan && "В плане дня",
+    filter.archived && "Архив",
+    filter.tag && `#${filter.tag}`,
+  ].filter(Boolean);
   const openNote = (id: string) => update({ note: id });
   const showTag = (tag: string | undefined) => update({ tag: tag ?? "" });
 
   return (
     <div className="flex h-full flex-col">
       <SectionHeader section={SECTIONS.notes} tabs={<WritingTabs />} />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:grid-cols-[13rem_1fr] md:px-8">
           <aside className="md:sticky md:top-0 md:self-start">
             <SideFilters
@@ -68,54 +77,55 @@ export function NotesPage() {
           </aside>
           <div className="flex min-w-0 flex-col gap-4">
             <QuickCapture place={filter.place} />
-            <div className="flex flex-wrap items-center gap-2">
-              <SearchInput
-                value={search}
-                onValueChange={setSearch}
-                clearable
-                placeholder="Поиск по словам, началу слова и шагам целей"
-                aria-label="Поиск"
-                className="min-w-48 flex-1"
-              />
-            </div>
-            <div role="group" aria-label="Отбор" className="flex flex-wrap items-center gap-1">
-              {NOTE_KINDS.map((kind) => {
-                const { plural, icon: Icon } = KIND_VIEWS[kind];
-                return (
-                  <Chip
-                    size="md"
-                    key={kind}
-                    pressed={kinds.includes(kind)}
-                    onClick={() => toggleKind(kind)}
+            <FilterBar
+              active={chosen.length > 0}
+              onReset={() => update({ kind: "", tag: "", day: "", archived: "" })}
+              lead={
+                <SearchInput
+                  value={search}
+                  onValueChange={setSearch}
+                  clearable
+                  placeholder="Поиск по словам, началу слова и шагам целей"
+                  aria-label="Поиск"
+                />
+              }
+            >
+              <FilterMenu label="Отбор" chosen={chosen.join(", ")}>
+                <FilterGroup label="Показать">
+                  {NOTE_KINDS.map((kind) => {
+                    const { plural, icon: Icon } = KIND_VIEWS[kind];
+                    return (
+                      <FilterOption
+                        key={kind}
+                        selected={kinds.includes(kind)}
+                        onSelect={() => toggleKind(kind)}
+                      >
+                        <Icon className="size-3.5" />
+                        {plural}
+                      </FilterOption>
+                    );
+                  })}
+                  <FilterOption
+                    selected={Boolean(filter.dayPlan)}
+                    onSelect={() => update({ day: filter.dayPlan ? "" : "1" })}
                   >
-                    <Icon className="size-3.5" />
-                    {plural}
-                  </Chip>
-                );
-              })}
-              <Chip
-                size="md"
-                tone="warning"
-                pressed={Boolean(filter.dayPlan)}
-                onClick={() => update({ day: filter.dayPlan ? "" : "1" })}
-              >
-                <CalendarCheck className="size-3.5" />В плане дня
-              </Chip>
-              <Chip
-                size="md"
-                tone="neutral"
-                pressed={Boolean(filter.archived)}
-                onClick={() => update({ archived: filter.archived ? "" : "1" })}
-              >
-                <Archive className="size-3.5" />
-                Архив
-              </Chip>
-              {filter.tag ? (
-                <Chip size="md" pressed onClick={() => showTag(undefined)}>
-                  #{filter.tag} ✕
-                </Chip>
-              ) : null}
-            </div>
+                    <CalendarCheck className="size-3.5" />В плане дня
+                  </FilterOption>
+                  <FilterOption
+                    selected={Boolean(filter.archived)}
+                    onSelect={() => update({ archived: filter.archived ? "" : "1" })}
+                  >
+                    <Archive className="size-3.5" />
+                    Архив
+                  </FilterOption>
+                  {filter.tag ? (
+                    <FilterOption selected onSelect={() => showTag(undefined)}>
+                      <Tag className="size-3.5" />#{filter.tag}
+                    </FilterOption>
+                  ) : null}
+                </FilterGroup>
+              </FilterMenu>
+            </FilterBar>
             <NoteList
               filter={filter}
               onOpen={openNote}

@@ -35,10 +35,15 @@ QUOTE_LIMIT: Final = 5000
 PLAN_POINTS_LIMIT: Final = 200
 PLAN_POINT_LIMIT: Final = 1000
 MAX_TAGS: Final = 20
+SOURCE_TYPE_LENGTH: Final = 50
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 PublicationText = Annotated[str, StringConstraints(max_length=TEXT_LIMIT)]
 SourceKey = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+# Тип источника задаёт сервис-источник, например вид позиции трекера: movie, book
+SourceType = Annotated[
+    str, StringConstraints(max_length=SOURCE_TYPE_LENGTH, pattern=r"^[a-z][a-z0-9_]*$")
+]
 Caption = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 QuoteText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=QUOTE_LIMIT)
@@ -88,6 +93,7 @@ class CreatePublication(BaseModel):
     kind: PublicationKind = PublicationKind.POST
     tags: Tags = []
     source_key: SourceKey | None = None
+    source_type: SourceType | None = None
 
 
 class UpdatePublication(BaseModel):
@@ -163,12 +169,13 @@ class UpdateQuote(BaseModel):
 
 class PublicationFilter(BaseModel):
     """
-    Отбор публикаций по стадии, виду, источнику и тегу
+    Отбор публикаций по стадии, виду, источнику, его типу и тегу
     """
 
     status: list[PublicationStatus] | None = None
     kind: PublicationKind | None = None
     source: SourceKind | None = None
+    source_type: SourceType | None = None
     tag: Tag | None = None
 
 
@@ -243,6 +250,7 @@ class ReadPublication(BaseObject):
     published_at: datetime | None
     diary_entry_id: UUID | None
     source_key: str | None
+    source_type: str | None
     tags: list[str]
     illustrations: list[ReadIllustration]
     quotes: list[ReadQuote]
@@ -282,6 +290,14 @@ class ForgottenDiaryEntries(BaseModel):
     """
 
     cleared: int
+
+
+class ChangedSourceTypes(BaseModel):
+    """
+    У скольких публикаций изменился тип источника
+    """
+
+    changed: int
 
 
 class ReadVersion(BaseObject):

@@ -555,7 +555,10 @@ class TrackerApi extends CrudClient<TrackedItem, ItemDraft> {
     return this.client.post(`${BASE_PATH}/items/${id}/publication-draft`, createdRecordSchema);
   }
 
-  /** Убрать ссылки на заготовки, удалённые в публикациях; вернуть число исправленных позиций */
+  /**
+   * Убрать ссылки на заготовки, удалённые в публикациях, и сообщить остальным вид позиции;
+   * вернуть число исправленных позиций
+   */
   async syncPublicationLinks(): Promise<number> {
     const { cleared } = await this.client.post(
       `${BASE_PATH}/publication-links/sync`,

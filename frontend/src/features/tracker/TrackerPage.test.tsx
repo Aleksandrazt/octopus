@@ -983,11 +983,10 @@ describe("трекер: страница", () => {
   it("ищет, сортирует и сбрасывает отбор по автору", async () => {
     const user = userEvent.setup();
     open("/tracker/movies?creator=Андрей Тарковский");
-    expect(await screen.findByText(/Только «Андрей Тарковский»/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "показать всех" }));
-    await waitFor(() =>
-      expect(screen.queryByText(/Только «Андрей Тарковский»/)).not.toBeInTheDocument(),
-    );
+    const chosen = { name: "Топ режиссёров: Андрей Тарковский" };
+    expect(await screen.findByRole("button", chosen)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Очистить отбор" }));
+    await waitFor(() => expect(screen.queryByRole("button", chosen)).not.toBeInTheDocument());
     await user.selectOptions(screen.getByLabelText("Сортировка"), "По названию");
     const cards = await screen.findAllByRole("listitem", { name: /Зеркало|Сталкер/ });
     expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual(["Зеркало", "Сталкер"]);
