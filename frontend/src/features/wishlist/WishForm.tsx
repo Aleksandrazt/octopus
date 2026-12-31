@@ -10,8 +10,9 @@ import { Field, Input, REQUIRED, Select, Textarea } from "@/components/ui/Field"
 import { optionClassName } from "@/components/ui/styles";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/errors";
+import { changedFields } from "@/lib/changes";
 
-import { changedFields, WISH_PRIORITIES, WISH_STATUSES, type Wish, type WishDraft } from "./api";
+import { WISH_PRIORITIES, WISH_STATUSES, type Wish, type WishDraft } from "./api";
 import { useCategories, useCreateWish, useUpdateWish } from "./hooks";
 import {
   CURRENCIES,

@@ -55,7 +55,7 @@ function WorkView({ work }: { readonly work: Work }) {
       aria-label={work.title}
       className="grid grid-cols-1 gap-6 [overflow-wrap:anywhere] lg:grid-cols-[minmax(0,1fr)_360px]"
     >
-      <Gallery work={work} />
+      <Gallery work={work} pasteDisabled={editing} />
       <div className="flex min-w-0 flex-col gap-5">
         <header className="flex items-start gap-2">
           <div className="min-w-0 flex-1">

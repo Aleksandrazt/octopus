@@ -3,7 +3,6 @@ import { z } from "zod";
 import { CrudClient } from "@/api/crud";
 import { gateway } from "@/api/gateway";
 import type { HttpClient, Query } from "@/api/http";
-import { hasKey } from "@/lib/choices";
 
 /** Совпадают с WishPriority и WishStatus в services/wishlist/enums.py */
 export const WISH_PRIORITIES = ["low", "medium", "high"] as const;
@@ -133,18 +132,6 @@ class WishlistApi extends CrudClient<Wish, WishDraft> {
 /** Тело запроса в формате CreateWish и UpdateWish: пропущенные поля не отправляются */
 export function toPayload({ targetDate, ...rest }: Partial<WishDraft>) {
   return { ...rest, ...(targetDate === undefined ? {} : { target_date: targetDate }) };
-}
-
-/**
- * Поля, которые пользователь поменял. Неизменённый статус не отправляем: иначе сервис
- * сочтёт его переходом в «куплено» и заменит дату покупки сегодняшней
- */
-export function changedFields(initial: WishDraft, draft: WishDraft): Partial<WishDraft> {
-  return Object.fromEntries(
-    Object.entries(draft).filter(
-      ([key, value]) => (hasKey(initial, key) ? initial[key] : undefined) !== value,
-    ),
-  );
 }
 
 export const wishlistApi = new WishlistApi(gateway);

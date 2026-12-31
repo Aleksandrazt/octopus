@@ -13,10 +13,11 @@ import {
 } from "@/mocks/tracker";
 import { mockPublication, resetPublications } from "@/mocks/publications";
 import { apiUrl } from "@/mocks/url";
+import { changedFields } from "@/lib/changes";
 import { renderApp } from "@/test/renderApp";
 import { server } from "@/test/server";
 
-import { changedFields, toPayload, type ItemDraft } from "./api";
+import { toPayload, type ItemDraft } from "./api";
 import { findDuplicates, linkHint, repeatedTitles } from "./duplicates";
 import { progressText } from "./options";
 

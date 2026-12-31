@@ -31,6 +31,13 @@ function pastedFiles(event: { target: EventTarget | null; clipboardData: DataTra
   return clipboardFiles(data);
 }
 
+/** Вставка в окне, открытом поверх зоны: картинка предназначена ему, а не странице под ним */
+function inOtherDialog(target: EventTarget | null, zone: Node | null): boolean {
+  const dialog =
+    target instanceof Element ? target.closest('[role="dialog"], [role="alertdialog"]') : null;
+  return dialog !== null && !dialog.contains(zone);
+}
+
 /** Перетаскивают файлы, а не выделенный текст или ссылку со страницы */
 function hasFiles(event: DragEvent): boolean {
   return Array.from(event.dataTransfer.types).includes("Files");
@@ -41,7 +48,8 @@ interface FileDropZoneProps {
   readonly onFiles: (files: File[]) => void;
   readonly disabled?: boolean;
   /**
-   * Принимать вставку из буфера в любом месте страницы, а не только внутри зоны.
+   * Принимать вставку из буфера в любом месте страницы, а не только внутри зоны, кроме
+   * окон поверх неё.
    * Для страниц и окон с одной зоной загрузки
    */
   readonly pasteAnywhere?: boolean;
@@ -79,7 +87,7 @@ export function FileDropZone({
     }
     const handlePaste = (event: ClipboardEvent) => {
       const insideZone = event.target instanceof Node && zone.current?.contains(event.target);
-      if (latest.current.disabled || insideZone) {
+      if (latest.current.disabled || insideZone || inOtherDialog(event.target, zone.current)) {
         return;
       }
       const files = pastedFiles(event);
@@ -93,6 +101,10 @@ export function FileDropZone({
   }, [pasteAnywhere]);
 
   const handlePaste = (event: ReactClipboardEvent) => {
+    // События React всплывают и из порталов: окно, открытое из зоны, на странице лежит вне её
+    if (event.target instanceof Node && !zone.current?.contains(event.target)) {
+      return;
+    }
     const files = pastedFiles(event);
     if (disabled || !files.length) {
       return;

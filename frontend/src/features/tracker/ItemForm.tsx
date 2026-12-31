@@ -10,10 +10,11 @@ import { QuoteList } from "@/components/ui/QuoteList";
 import { SaveState } from "@/components/ui/SaveState";
 import { PanelTabs } from "@/components/ui/Tabs";
 import { useAutosave, useLeaveWarning } from "@/lib/autosave";
+import { changedFields } from "@/lib/changes";
 import { errorText } from "@/lib/errors";
 import { ignoreHandled } from "@/lib/promises";
 
-import { changedFields, trackerApi, type ItemDraft, type TrackedItem } from "./api";
+import { trackerApi, type ItemDraft, type TrackedItem } from "./api";
 import { DuplicateNotice } from "./DuplicateNotice";
 import {
   useAddImages,
@@ -162,7 +163,7 @@ export function EditItemDialog({
   const sent = useRef(initialKey);
   const save = useCallback(
     async (next: string) => {
-      const changes = changedFields(JSON.parse(sent.current), JSON.parse(next));
+      const changes = changedFields<ItemDraft>(JSON.parse(sent.current), JSON.parse(next));
       await update.mutateAsync(changes);
       sent.current = next;
     },
