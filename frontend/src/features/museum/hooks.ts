@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { several, useSectionMutation } from "@/api/mutations";
 import { useCursorList } from "@/api/useCursorList";
 import { errorText } from "@/lib/errors";
+import { imagesOnly } from "@/lib/files";
 
 import {
   museumApi,
@@ -12,6 +13,7 @@ import {
   type WorkDraft,
   type WorkFilter,
 } from "./api";
+import { IMAGE_TYPES } from "./options";
 
 const museumKeys = {
   all: ["museum"] as const,
@@ -102,32 +104,49 @@ function useMuseumMutation<T, R>(mutationFn: (variables: T) => Promise<R>) {
 interface NewWork {
   readonly draft: WorkDraft;
   readonly files: ReadonlyArray<File>;
+  /** Зал, куда работа попадёт сразу; null — только в коллекцию */
+  readonly hallId: string | null;
 }
 
 /**
- * Создать работу и загрузить изображения по порядку: первое станет обложкой.
- * Если файл не принят, работа остаётся, а ошибка видна в уведомлении
+ * Создать работу, повесить её в выбранный зал и загрузить изображения по порядку: первое
+ * станет обложкой. Если зал или файл не приняты, работа остаётся, а ошибка видна в уведомлении
  */
 export function useCreateWork() {
-  return useMuseumMutation(async ({ draft, files }: NewWork) => {
+  return useMuseumMutation(async ({ draft, files, hallId }: NewWork) => {
     const id = await museumApi.create(draft);
+    if (hallId) {
+      await hangCreated(hallId, id);
+    }
     await uploadEach(id, files);
     return id;
   });
 }
 
+/** Работа уже создана: сбой развески не должен оставлять форму открытой и плодить дубли */
+async function hangCreated(hallId: string, workId: string) {
+  try {
+    await museumApi.hang(hallId, workId);
+  } catch (error) {
+    toast.error(`Работа сохранена, но не попала в зал: ${errorText(error, "неизвестная ошибка")}`);
+  }
+}
+
 /**
  * Загрузить изображения по порядку. Отклонённый файл не прерывает остальные: работа уже
- * сохранена, и повторное сохранение создало бы её второй раз
+ * сохранена, и повторное сохранение создало бы её второй раз. Возвращает число загруженных
  */
-async function uploadEach(workId: string, files: ReadonlyArray<File>) {
+async function uploadEach(workId: string, files: ReadonlyArray<File>): Promise<number> {
+  let uploaded = 0;
   for (const file of files) {
     try {
       await museumApi.addImage(workId, file);
+      uploaded += 1;
     } catch (error) {
       toast.error(`${file.name}: ${errorText(error, "изображение не загрузилось")}`);
     }
   }
+  return uploaded;
 }
 
 export function useUpdateWork(id: string) {
@@ -141,8 +160,28 @@ export function useDeleteWork() {
   });
 }
 
-export function useAddImages(workId: string) {
-  return useMuseumMutation((files: ReadonlyArray<File>) => uploadEach(workId, files));
+/**
+ * Добавить изображения к работе; файлы других типов пропускаются с сообщением.
+ * announce сообщает об успехе там, где новых миниатюр не видно
+ */
+export function useAddImages(workId: string, { announce = false } = {}) {
+  const { mutate, isPending } = useSectionMutation(
+    (files: ReadonlyArray<File>) => uploadEach(workId, files),
+    {
+      invalidate: museumKeys.all,
+      // Общая очередь: вставленное во время загрузки ждёт её конца и сохраняет порядок
+      scope: { id: `museum-images-${workId}` },
+      success: (_files, uploaded) =>
+        announce && uploaded ? `Добавлено изображений: ${uploaded}` : null,
+    },
+  );
+  const addFiles = (files: ReadonlyArray<File>) => {
+    const images = imagesOnly(files, IMAGE_TYPES);
+    if (images.length) {
+      mutate(images);
+    }
+  };
+  return { addFiles, isPending };
 }
 
 export function useMakeCover() {

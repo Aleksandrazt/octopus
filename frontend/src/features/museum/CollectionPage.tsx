@@ -1,6 +1,6 @@
 import { Landmark, Plus } from "lucide-react";
 import { useState } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 
 import {
   ActionButton,
@@ -60,6 +60,7 @@ function useCollectionParams() {
 /** Коллекция: навигация по авторам, видам, векам, тегам и местам и сетка работ */
 export function CollectionPage() {
   const { filter, choose, reset } = useCollectionParams();
+  const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
   const debouncedSearch = useDebouncedValue(search.trim(), SEARCH_DELAY_MS);
@@ -114,7 +115,13 @@ export function CollectionPage() {
           />
         </section>
       </div>
-      {creating ? <CreateWorkDialog open onOpenChange={setCreating} /> : null}
+      {creating ? (
+        <CreateWorkDialog
+          open
+          onOpenChange={setCreating}
+          onCreated={(id) => void navigate(`/museum/works/${id}`)}
+        />
+      ) : null}
     </MuseumLayout>
   );
 }

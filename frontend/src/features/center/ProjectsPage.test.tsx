@@ -158,6 +158,7 @@ describe("проекты", () => {
     await router.navigate(`/projects/${missing}/constructor`);
     await waitFor(() => expect(router.state.location.pathname).toBe(`/projects/${missing}`));
     expect(router.state.location.pathname).toBe(`/projects/${missing}`);
-    expect(screen.getByRole("link", { name: "Все проекты" })).toHaveAttribute("href", "/projects");
+    const back = await screen.findByRole("link", { name: "Все проекты" });
+    expect(back).toHaveAttribute("href", "/projects");
   });
 });

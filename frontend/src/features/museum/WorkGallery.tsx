@@ -2,14 +2,26 @@ import { ImagePlus, Star, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 
 import { buttonClassName, IconButton, ImageLink } from "@/components/ui";
+import { DropHint, FileDropZone } from "@/components/ui/FileDropZone";
 import { cn } from "@/lib/cn";
 
 import { imageSrc, type Work, type WorkImage } from "./api";
 import { ArtworkImage } from "./Artwork";
 import { useAddImages, useDeleteImage, useMakeCover } from "./hooks";
+import { IMAGE_TYPES } from "./options";
 
-/** Изображение крупно и полоса миниатюр: обложка, детали, табличка */
-export function Gallery({ work }: { readonly work: Work }) {
+interface GalleryProps {
+  readonly work: Work;
+  /** Открыто окно правки: вставку принимает оно, иначе картинка загрузилась бы дважды */
+  readonly pasteDisabled: boolean;
+}
+
+/**
+ * Изображение крупно и полоса миниатюр: обложка, детали, табличка. Новые изображения
+ * выбираются кнопкой, перетаскиваются на галерею или вставляются из буфера
+ */
+export function Gallery({ work, pasteDisabled }: GalleryProps) {
+  const { addFiles, isPending } = useAddImages(work.id);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = work.images.find((image) => image.id === selectedId) ?? work.images[0];
   const slides = work.images.map((image) => ({
@@ -27,40 +39,49 @@ export function Gallery({ work }: { readonly work: Work }) {
     />
   );
   return (
-    <section aria-label="Изображения" className="flex flex-col gap-3">
-      <figure className="rounded-xl border border-line bg-black/40 p-4">
-        {/* Изображение открывается в просмотрщике во весь размер; пустая рамка — нет */}
-        {selected ? (
-          <ImageLink
-            href={imageSrc(selected.id)}
-            slides={slides}
-            index={work.images.indexOf(selected)}
-          >
-            {shown}
-          </ImageLink>
-        ) : (
-          shown
-        )}
-        {selected?.caption ? (
-          <figcaption className="mt-2 text-center text-sm text-muted">
-            {selected.caption}
-          </figcaption>
-        ) : null}
-      </figure>
-      <ul className="flex flex-wrap gap-2">
-        {work.images.map((image, index) => (
-          <Thumbnail
-            key={image.id}
-            image={image}
-            isCover={index === 0}
-            selected={image.id === selected?.id}
-            onSelect={() => setSelectedId(image.id)}
-          />
-        ))}
-        <li>
-          <AddImages workId={work.id} />
-        </li>
-      </ul>
+    <section aria-label="Изображения">
+      <FileDropZone
+        pasteAnywhere
+        disabled={pasteDisabled}
+        dropLabel="Отпусти, чтобы добавить изображения"
+        className="flex flex-col gap-3"
+        onFiles={addFiles}
+      >
+        <figure className="rounded-xl border border-line bg-black/40 p-4">
+          {/* Изображение открывается в просмотрщике во весь размер; пустая рамка — нет */}
+          {selected ? (
+            <ImageLink
+              href={imageSrc(selected.id)}
+              slides={slides}
+              index={work.images.indexOf(selected)}
+            >
+              {shown}
+            </ImageLink>
+          ) : (
+            shown
+          )}
+          {selected?.caption ? (
+            <figcaption className="mt-2 text-center text-sm text-muted">
+              {selected.caption}
+            </figcaption>
+          ) : null}
+        </figure>
+        <ul className="flex flex-wrap gap-2">
+          {work.images.map((image, index) => (
+            <Thumbnail
+              key={image.id}
+              image={image}
+              isCover={index === 0}
+              selected={image.id === selected?.id}
+              onSelect={() => setSelectedId(image.id)}
+            />
+          ))}
+          <li>
+            <AddImages pending={isPending} onFiles={addFiles} />
+          </li>
+        </ul>
+        <DropHint />
+      </FileDropZone>
     </section>
   );
 }
@@ -114,34 +135,35 @@ function Thumbnail({ image, isCover, selected, onSelect }: ThumbnailProps) {
   );
 }
 
-function AddImages({ workId }: { readonly workId: string }) {
+interface AddImagesProps {
+  readonly pending: boolean;
+  readonly onFiles: (files: File[]) => void;
+}
+
+function AddImages({ pending, onFiles }: AddImagesProps) {
   const inputId = useId();
-  const add = useAddImages(workId);
   return (
     <label
       htmlFor={inputId}
       className={cn(
         buttonClassName({}),
         "size-20 cursor-pointer flex-col justify-center text-xs",
-        add.isPending && "opacity-60",
+        pending && "opacity-60",
       )}
     >
       <ImagePlus className="size-5" />
-      {add.isPending ? "Загрузка…" : "Добавить"}
+      {pending ? "Загрузка…" : "Добавить"}
       <input
         id={inputId}
         type="file"
-        accept="image/jpeg,image/png,image/gif,image/webp"
+        accept={IMAGE_TYPES.join(",")}
         multiple
         className="sr-only"
         aria-label="Добавить изображения"
-        disabled={add.isPending}
         onChange={(event) => {
           const files = Array.from(event.target.files ?? []);
           event.target.value = "";
-          if (files.length) {
-            add.mutate(files);
-          }
+          onFiles(files);
         }}
       />
     </label>

@@ -449,22 +449,6 @@ export function toPayload(draft: Partial<ItemDraft>): Record<string, unknown> {
   );
 }
 
-function sameValue(a: unknown, b: unknown): boolean {
-  return Array.isArray(a) && Array.isArray(b) ? a.join("\n") === b.join("\n") : a === b;
-}
-
-/**
- * Поля, которые пользователь поменял. Неизменённый статус не отправляем: иначе сервис
- * сочтёт его переходом и перезапишет даты
- */
-export function changedFields(initial: ItemDraft, draft: ItemDraft): Partial<ItemDraft> {
-  return Object.fromEntries(
-    Object.entries(draft).filter(
-      ([key, value]) => !sameValue(hasKey(initial, key) ? initial[key] : undefined, value),
-    ),
-  );
-}
-
 /** Клиент маршрутов /tracker в Gateway: позиции через общий CRUD и свои маршруты */
 class TrackerApi extends CrudClient<TrackedItem, ItemDraft> {
   constructor(client: HttpClient) {

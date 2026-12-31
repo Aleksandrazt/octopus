@@ -31,23 +31,28 @@ import { HallForm } from "./HallForm";
 import { useDeleteHall, useHall, useUnhang, useUpdateExhibit, useUpdateHall } from "./hooks";
 import { MuseumLayout } from "./MuseumLayout";
 import { worksWord } from "./options";
+import { CreateWorkDialog } from "./WorkForm";
 
 /** Зал: работы по порядку развески с подписями этого зала */
 export function HallPage() {
   const { hallId = "" } = useParams();
   const { data: hall, isPending, isError, error } = useHall(hallId);
   const [adding, setAdding] = useState(false);
+  const [creating, setCreating] = useState(false);
 
   return (
     <MuseumLayout
       actions={
         hall ? (
-          <ActionButton
-            variant="primary"
-            icon={Plus}
-            label="Добавить работы"
-            onClick={() => setAdding(true)}
-          />
+          <>
+            <ActionButton icon={ImagePlus} label="Новая работа" onClick={() => setCreating(true)} />
+            <ActionButton
+              variant="primary"
+              icon={Plus}
+              label="Добавить работы"
+              onClick={() => setAdding(true)}
+            />
+          </>
         ) : null
       }
     >
@@ -64,6 +69,9 @@ export function HallPage() {
         {hall ? <HallView hall={hall} onAdd={() => setAdding(true)} /> : null}
       </div>
       {hall && adding ? <AddWorksDialog hall={hall} onClose={() => setAdding(false)} /> : null}
+      {hall && creating ? (
+        <CreateWorkDialog open onOpenChange={setCreating} initialHallId={hall.id} />
+      ) : null}
     </MuseumLayout>
   );
 }

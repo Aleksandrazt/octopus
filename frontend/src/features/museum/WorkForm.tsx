@@ -1,8 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ImagePlus, X } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
-import { useForm } from "react-hook-form";
-import { useNavigate } from "react-router";
+import { useCallback, useId, useRef, useState } from "react";
+import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -10,19 +9,23 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field, Input, REQUIRED, Select, Textarea } from "@/components/ui/Field";
 import { FileDropZone } from "@/components/ui/FileDropZone";
+import { SaveState } from "@/components/ui/SaveState";
+import { useAutosave, useLeaveWarning } from "@/lib/autosave";
+import { changedFields } from "@/lib/changes";
 import { today } from "@/lib/dates";
+import { imagesOnly } from "@/lib/files";
+import { ignoreHandled } from "@/lib/promises";
 import { parseTags } from "@/lib/tags";
 
 import { WORK_KINDS, type Work, type WorkDraft } from "./api";
-import { useCreateWork, useOverview, useUpdateWork } from "./hooks";
-import { KIND_LABELS } from "./options";
+import { useAddImages, useCreateWork, useHalls, useOverview, useUpdateWork } from "./hooks";
+import { IMAGE_TYPES, KIND_LABELS } from "./options";
 
 /** Ограничения совпадают с CreateWork в services/museum/schema/work.py */
 const TITLE_MAX = 300;
 const AUTHOR_MAX = 200;
 const ERA_MAX = 100;
 const PLACE_MAX = 300;
-const IMAGE_TYPES = "image/jpeg,image/png,image/gif,image/webp";
 /** Тот же текст, что FUTURE_SEEN_ON в services/museum/schema/work.py */
 const FUTURE_SEEN_ON = "Дата встречи с работой не может быть в будущем";
 
@@ -83,46 +86,154 @@ interface DialogProps {
   readonly onOpenChange: (open: boolean) => void;
 }
 
-/** Новая работа: поля и изображения; после сохранения открывается её страница */
-export function CreateWorkDialog({ open, onOpenChange }: DialogProps) {
+interface CreateWorkDialogProps extends DialogProps {
+  /** Зал, выбранный заранее: окно открыто из зала */
+  readonly initialHallId?: string;
+  /** Что сделать после добавления, например открыть страницу работы */
+  readonly onCreated?: (workId: string) => void;
+}
+
+/** Новая работа: поля, зал и изображения */
+export function CreateWorkDialog({
+  open,
+  onOpenChange,
+  initialHallId = "",
+  onCreated,
+}: CreateWorkDialogProps) {
   const create = useCreateWork();
-  const navigate = useNavigate();
   const [files, setFiles] = useState<File[]>([]);
+  const [hallId, setHallId] = useState(initialHallId);
+  const form = useForm<FormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: EMPTY_FORM,
+  });
+  const submit = form.handleSubmit(async (values) => {
+    try {
+      const id = await create.mutateAsync({
+        draft: toDraft(values),
+        files,
+        hallId: hallId || null,
+      });
+      onOpenChange(false);
+      onCreated?.(id);
+    } catch {
+      // Уведомление об ошибке уже показала мутация; форма остаётся открытой для правки
+    }
+  });
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Новая работа">
-      <WorkForm
-        initial={EMPTY_FORM}
-        submitLabel="Добавить в музей"
-        onCancel={() => onOpenChange(false)}
-        images={<ImagePicker files={files} onChange={setFiles} />}
-        onSubmit={async (draft) => {
-          const id = await create.mutateAsync({ draft, files });
-          onOpenChange(false);
-          void navigate(`/museum/works/${id}`);
-        }}
-      />
+      <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)} noValidate>
+        <WorkFields form={form} />
+        <HallField value={hallId} onChange={setHallId} />
+        <ImagePicker files={files} saving={form.formState.isSubmitting} onChange={setFiles} />
+        <div className="flex justify-end gap-2">
+          <Button onClick={() => onOpenChange(false)}>Отмена</Button>
+          <Button type="submit" variant="primary" disabled={form.formState.isSubmitting}>
+            Добавить в музей
+          </Button>
+        </div>
+      </form>
     </Dialog>
   );
 }
 
+/** Зал новой работы; пока залов нет, выбирать не из чего */
+function HallField({
+  value,
+  onChange,
+}: {
+  readonly value: string;
+  readonly onChange: (hallId: string) => void;
+}) {
+  const halls = useHalls().data;
+  if (!halls?.length) {
+    return null;
+  }
+  return (
+    <Field label="Зал">
+      {(control) => (
+        <Select {...control} value={value} onChange={(event) => onChange(event.target.value)}>
+          <option value="">Без зала</option>
+          {halls.map((hall) => (
+            <option key={hall.id} value={hall.id}>
+              {hall.title}
+            </option>
+          ))}
+        </Select>
+      )}
+    </Field>
+  );
+}
+
+/** Правка в виде строки: автосохранение сравнивает значения через === */
+const draftKey = (values: FormValues) => JSON.stringify(toDraft(values));
+
+/**
+ * Правка работы без кнопки «Сохранить»: поля сохраняются после паузы во вводе,
+ * а несохранённое досохраняется при закрытии окна. Вставленные изображения загружаются сразу
+ */
 export function EditWorkDialog({
   work,
   open,
   onOpenChange,
 }: DialogProps & { readonly work: Work }) {
-  const update = useUpdateWork(work.id);
+  const { mutateAsync, isPending } = useUpdateWork(work.id);
+  const images = useAddImages(work.id, { announce: true });
+  const form = useForm<FormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: toFormValues(work),
+    mode: "onChange",
+  });
+  const parsed = formSchema.safeParse(useWatch({ control: form.control }));
+  const key = parsed.success ? draftKey(parsed.data) : null;
+
+  const [initialKey] = useState(() => draftKey(toFormValues(work)));
+  // Пока в полях ошибка, сохраняется последнее верное состояние формы
+  const [validKey, setValidKey] = useState(initialKey);
+  if (key !== null && key !== validKey) {
+    setValidKey(key);
+  }
+  // Что уже на сервере: от него считается, какие поля изменились
+  const sent = useRef(initialKey);
+  const save = useCallback(
+    async (next: string) => {
+      await mutateAsync(changedFields<WorkDraft>(JSON.parse(sent.current), JSON.parse(next)));
+      sent.current = next;
+    },
+    [mutateAsync],
+  );
+  const autosave = useAutosave(validKey, initialKey, save);
+  useLeaveWarning(autosave.dirty || autosave.failed);
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Работа" description={work.title}>
-      <WorkForm
-        initial={toFormValues(work)}
-        submitLabel="Сохранить"
-        onCancel={() => onOpenChange(false)}
-        onSubmit={async (draft) => {
-          await update.mutateAsync(draft);
-          toast.success("Работа сохранена");
-          onOpenChange(false);
-        }}
-      />
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Работа"
+      description={work.title}
+      status={
+        <SaveState
+          saving={isPending || images.isPending}
+          failed={autosave.failed}
+          dirty={autosave.dirty}
+          note={key === null ? "Исправь поля, пока не сохраняется" : undefined}
+          onRetry={() => ignoreHandled(autosave.flush())}
+        />
+      }
+    >
+      <form className="flex flex-col gap-4" onSubmit={(event) => event.preventDefault()} noValidate>
+        <FileDropZone
+          pasteAnywhere
+          dropLabel="Отпусти, чтобы добавить изображения"
+          className="flex flex-col gap-4"
+          onFiles={images.addFiles}
+        >
+          <WorkFields form={form} />
+          <p className="text-xs text-muted">
+            Изображение можно перетащить сюда или вставить Ctrl+V
+          </p>
+        </FileDropZone>
+      </form>
     </Dialog>
   );
 }
@@ -130,16 +241,24 @@ export function EditWorkDialog({
 /** Выбор изображений новой работы: первое станет обложкой */
 function ImagePicker({
   files,
+  saving,
   onChange,
 }: {
   readonly files: ReadonlyArray<File>;
+  /** Работа уже сохраняется: новые изображения в неё не попадут */
+  readonly saving: boolean;
   readonly onChange: (files: File[]) => void;
 }) {
   const inputId = useId();
-  const add = (picked: File[]) =>
-    onChange([...files, ...picked.filter((file) => file.type.startsWith("image/"))]);
+  const add = (picked: File[]) => {
+    if (saving) {
+      toast.error("Работа уже сохраняется. Добавь изображение на её странице");
+      return;
+    }
+    onChange([...files, ...imagesOnly(picked, IMAGE_TYPES)]);
+  };
   return (
-    <FileDropZone onFiles={add} dropLabel="Отпусти, чтобы добавить изображения">
+    <FileDropZone pasteAnywhere onFiles={add} dropLabel="Отпусти, чтобы добавить изображения">
       <div className="flex flex-col gap-2 rounded-lg border border-dashed border-line p-3">
         <label
           htmlFor={inputId}
@@ -151,7 +270,7 @@ function ImagePicker({
         <input
           id={inputId}
           type="file"
-          accept={IMAGE_TYPES}
+          accept={IMAGE_TYPES.join(",")}
           multiple
           className="sr-only"
           aria-label="Изображения работы"
@@ -185,34 +304,18 @@ function ImagePicker({
   );
 }
 
-interface WorkFormProps {
-  readonly initial: FormValues;
-  readonly submitLabel: string;
-  readonly images?: ReactNode;
-  readonly onCancel: () => void;
-  readonly onSubmit: (draft: WorkDraft) => Promise<void>;
-}
-
-function WorkForm({ initial, submitLabel, images, onCancel, onSubmit }: WorkFormProps) {
+/** Поля работы: общие для добавления и правки */
+function WorkFields({ form }: { readonly form: UseFormReturn<FormValues> }) {
   const authorsId = useId();
   const placesId = useId();
   const overview = useOverview().data;
   const {
     register,
-    handleSubmit,
-    formState: { errors, isSubmitting },
-  } = useForm<FormValues>({ resolver: zodResolver(formSchema), defaultValues: initial });
-
-  const submit = handleSubmit(async (values) => {
-    try {
-      await onSubmit(toDraft(values));
-    } catch {
-      // Уведомление об ошибке уже показала мутация; форма остаётся открытой для правки
-    }
-  });
+    formState: { errors },
+  } = form;
 
   return (
-    <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)} noValidate>
+    <>
       <Field label="Название" required error={errors.title?.message}>
         {(control) => (
           <Input {...control} {...register("title")} placeholder="Звёздная ночь" autoFocus />
@@ -290,13 +393,6 @@ function WorkForm({ initial, submitLabel, images, onCancel, onSubmit }: WorkForm
           />
         )}
       </Field>
-      {images}
-      <div className="flex justify-end gap-2">
-        <Button onClick={onCancel}>Отмена</Button>
-        <Button type="submit" variant="primary" disabled={isSubmitting}>
-          {submitLabel}
-        </Button>
-      </div>
-    </form>
+    </>
   );
 }

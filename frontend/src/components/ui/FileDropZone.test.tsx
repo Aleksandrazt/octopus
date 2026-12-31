@@ -1,4 +1,5 @@
 import { createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import { imagesOnly } from "@/lib/files";
@@ -88,6 +89,42 @@ describe("FileDropZone", () => {
     paste(screen.getByLabelText("Заметка"), transfer([file]));
     expect(onFiles).toHaveBeenCalledTimes(2);
     expect(onFiles).toHaveBeenCalledWith([file]);
+  });
+
+  it("не берёт вставку из окна поверх зоны, даже если окно открыто из неё", () => {
+    const onFiles = vi.fn();
+    render(
+      <FileDropZone pasteAnywhere onFiles={onFiles}>
+        {createPortal(<div role="dialog" aria-label="Просмотр" />, document.body)}
+      </FileDropZone>,
+    );
+    paste(screen.getByRole("dialog"), transfer([png()]));
+    expect(onFiles).not.toHaveBeenCalled();
+  });
+
+  it("берёт вставку один раз из портала, который не окно", () => {
+    const onFiles = vi.fn();
+    render(
+      <FileDropZone pasteAnywhere onFiles={onFiles}>
+        {createPortal(<div data-testid="portal" />, document.body)}
+      </FileDropZone>,
+    );
+    paste(screen.getByTestId("portal"), transfer([png()]));
+    expect(onFiles).toHaveBeenCalledTimes(1);
+  });
+
+  it("берёт вставку в любом месте окна, внутри которого лежит", () => {
+    const onFiles = vi.fn();
+    render(
+      <div role="dialog">
+        <input aria-label="Название" />
+        <FileDropZone pasteAnywhere onFiles={onFiles}>
+          <span />
+        </FileDropZone>
+      </div>,
+    );
+    paste(screen.getByLabelText("Название"), transfer([png()]));
+    expect(onFiles).toHaveBeenCalledTimes(1);
   });
 
   it("выключенная зона ничего не принимает", () => {

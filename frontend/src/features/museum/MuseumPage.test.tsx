@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -46,6 +46,11 @@ function stored(id: string): MockWork {
     throw new Error(`нет работы ${id}`);
   }
   return work;
+}
+
+/** Вставить файл из буфера обмена (Ctrl+V) */
+function paste(file: File, target: Element = document.body) {
+  fireEvent.paste(target, { clipboardData: { files: [file], items: [], types: ["Files"] } });
 }
 
 /** Названия карточек работ в сетке по порядку */
@@ -247,6 +252,54 @@ describe("залы", () => {
   });
 });
 
+describe("новая работа сразу в зал", () => {
+  it("вешает работу в зал, выбранный при добавлении", async () => {
+    const hall = mockHall({ title: "Портреты" });
+    const { user, router } = open("/museum", [], [hall]);
+    await user.click(await screen.findByRole("button", { name: "Добавить работу" }));
+    const dialog = await screen.findByRole("dialog", { name: "Новая работа" });
+    await user.type(within(dialog).getByLabelText(/Название/), "Неизвестная");
+    await user.selectOptions(await within(dialog).findByLabelText("Зал"), "Портреты");
+    await user.click(within(dialog).getByRole("button", { name: "Добавить в музей" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/museum\/works\//));
+    expect(storedHalls()[0]?.exhibits.map((item) => item.work_id)).toEqual([storedWorks()[0]?.id_]);
+  });
+
+  it("создаёт работу прямо из зала и остаётся в нём", async () => {
+    const hall = mockHall({ title: "Портреты" });
+    const { user, router } = open(`/museum/halls/${hall.id_}`, [], [hall]);
+    await user.click(await screen.findByRole("button", { name: "Новая работа" }));
+    const dialog = await screen.findByRole("dialog", { name: "Новая работа" });
+    await waitFor(() => expect(within(dialog).getByLabelText("Зал")).toHaveValue(hall.id_));
+    await user.type(within(dialog).getByLabelText(/Название/), "Неизвестная");
+    await user.click(within(dialog).getByRole("button", { name: "Добавить в музей" }));
+
+    const view = screen.getByRole("region", { name: "Портреты", hidden: true });
+    await waitFor(() => expect(cardTitles(view)).toEqual(["Неизвестная"]));
+    expect(router.state.location.pathname).toBe(`/museum/halls/${hall.id_}`);
+  });
+
+  it("не создаёт дубль, если повесить в зал не вышло", async () => {
+    server.use(
+      http.post("/api/museum/halls/:id/works", () =>
+        HttpResponse.json({ detail: "Зал не найден" }, { status: 404 }),
+      ),
+    );
+    const hall = mockHall({ title: "Портреты" });
+    const { user } = open(`/museum/halls/${hall.id_}`, [], [hall]);
+    await user.click(await screen.findByRole("button", { name: "Новая работа" }));
+    const dialog = await screen.findByRole("dialog", { name: "Новая работа" });
+    await user.type(within(dialog).getByLabelText(/Название/), "Неизвестная");
+    await user.click(within(dialog).getByRole("button", { name: "Добавить в музей" }));
+    expect(
+      await screen.findByText("Работа сохранена, но не попала в зал: Зал не найден"),
+    ).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(storedWorks()).toHaveLength(1);
+  });
+});
+
 describe("правка коллекции", () => {
   it("меняет поля работы и очищает необязательные", async () => {
     const { user } = open(`/museum/works/${night.id_}`);
@@ -256,11 +309,14 @@ describe("правка коллекции", () => {
     await user.type(within(dialog).getByLabelText(/Год или эпоха/), "XVII век");
     await user.clear(within(dialog).getByLabelText("Автор"));
     await user.selectOptions(within(dialog).getByLabelText("Вид"), "drawing");
-    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    // Кнопки «Сохранить» нет: поля сохраняются сами после паузы во вводе
+    expect(within(dialog).queryByRole("button", { name: "Сохранить" })).toBeNull();
     await waitFor(() =>
       expect(stored(night.id_)).toMatchObject({ era: "XVII век", author: null, kind: "drawing" }),
     );
-    expect(await screen.findByText("Рисунок")).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+    const article = await screen.findByRole("article", { name: "Звёздная ночь" });
+    expect(await within(article).findByText("Рисунок")).toBeVisible();
   });
 
   it("не сохраняет работу без названия", async () => {
@@ -354,10 +410,58 @@ describe("правка коллекции", () => {
     const { user } = open(`/museum/works/${night.id_}`);
     await user.click(await screen.findByRole("button", { name: "Изменить работу" }));
     const dialog = await screen.findByRole("dialog", { name: "Работа" });
-    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    await user.type(within(dialog).getByLabelText("Заметки"), "!");
     expect(await screen.findByText("Работа изменилась")).toBeVisible();
     expect(screen.getAllByText("Работа изменилась")).toHaveLength(1);
-    expect(screen.getByRole("dialog", { name: "Работа" })).toBeVisible();
+    expect(within(dialog).getByText("Не сохранено")).toBeVisible();
+
+    server.resetHandlers();
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить ещё раз" }));
+    expect(await within(dialog).findByText("Сохранено")).toBeVisible();
+    expect(stored(night.id_).notes).toBe("!");
+  });
+
+  it("досохраняет правку, если окно закрыли раньше паузы во вводе", async () => {
+    const { user } = open(`/museum/works/${night.id_}`);
+    await user.click(await screen.findByRole("button", { name: "Изменить работу" }));
+    const dialog = await screen.findByRole("dialog", { name: "Работа" });
+    await user.type(within(dialog).getByLabelText("Заметки"), "Синее");
+    await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+    await waitFor(() => expect(stored(night.id_).notes).toBe("Синее"));
+  });
+
+  it("не возвращает старое значение, если окно открыли снова до конца сохранения", async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.patch("/api/museum/works/:id", async ({ request }) => {
+        sent.push(await request.json());
+        await delay(300);
+        return HttpResponse.json({ status: "ok" });
+      }),
+    );
+    const { user } = open(`/museum/works/${night.id_}`);
+    const change = async (label: string, value: string) => {
+      await user.click(await screen.findByRole("button", { name: "Изменить работу" }));
+      const dialog = await screen.findByRole("dialog", { name: "Работа" });
+      fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+      await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+    await change("Автор", "Ван Гог");
+    await change("Заметки", "Синее");
+    // Уходит только изменённое: устаревший автор из второго окна не отправляется
+    await waitFor(() => expect(sent).toEqual([{ author: "Ван Гог" }, { notes: "Синее" }]));
+  });
+
+  it("не сохраняет правку с пустым названием и объясняет почему", async () => {
+    const { user } = open(`/museum/works/${night.id_}`);
+    await user.click(await screen.findByRole("button", { name: "Изменить работу" }));
+    const dialog = await screen.findByRole("dialog", { name: "Работа" });
+    await user.clear(within(dialog).getByLabelText(/Название/));
+    expect(within(dialog).getByText("Исправь поля, пока не сохраняется")).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(stored(night.id_).title).toBe("Звёздная ночь");
   });
 
   it("удаляет работу и возвращает к коллекции", async () => {
@@ -404,6 +508,83 @@ describe("правка коллекции", () => {
     const [removeFirst] = within(gallery).getAllByRole("button", { name: "Удалить изображение" });
     await user.click(removeFirst as HTMLElement);
     await waitFor(() => expect(stored(irises.id_).images).toHaveLength(1));
+  });
+
+  it("добавляет на страницу работы изображение из буфера обмена", async () => {
+    const { user } = open(`/museum/works/${irises.id_}`);
+    await screen.findByRole("region", { name: "Изображения" });
+    paste(new File(["png"], "image.png", { type: "image/png" }));
+    await waitFor(() => expect(stored(irises.id_).images).toHaveLength(2));
+
+    // В окне правки картинку принимает само окно, а галерея под ним её не дублирует
+    await user.click(screen.getByRole("button", { name: "Изменить работу" }));
+    const dialog = await screen.findByRole("dialog", { name: "Работа" });
+    const uploads: string[] = [];
+    const listen = ({ request }: { request: Request }) => {
+      if (request.method === "POST") uploads.push(request.url);
+    };
+    server.events.on("request:start", listen);
+    try {
+      paste(
+        new File(["png"], "image.png", { type: "image/png" }),
+        within(dialog).getByLabelText("Заметки"),
+      );
+      expect(await screen.findByText("Добавлено изображений: 1")).toBeVisible();
+      expect(uploads).toHaveLength(1);
+      expect(stored(irises.id_).images).toHaveLength(3);
+    } finally {
+      server.events.removeListener("request:start", listen);
+    }
+  });
+
+  it("не теряет изображение, вставленное во время загрузки предыдущего", async () => {
+    let active = 0;
+    let most = 0;
+    let uploads = 0;
+    server.use(
+      http.post("/api/museum/works/:id/images", async () => {
+        active += 1;
+        most = Math.max(most, active);
+        await delay(50);
+        active -= 1;
+        uploads += 1;
+        return HttpResponse.json({ id: crypto.randomUUID() }, { status: 201 });
+      }),
+    );
+    open(`/museum/works/${irises.id_}`);
+    await screen.findByRole("region", { name: "Изображения" });
+    paste(new File(["a"], "a.png", { type: "image/png" }));
+    paste(new File(["b"], "b.png", { type: "image/png" }));
+    await waitFor(() => expect(uploads).toBe(2));
+    expect(most).toBe(1);
+  });
+
+  it("предупреждает, если изображение вставили, когда работа уже сохраняется", async () => {
+    server.use(
+      http.post("/api/museum/works", async () => {
+        await delay(300);
+        return HttpResponse.json({ detail: "Сбой" }, { status: 500 });
+      }),
+    );
+    const { user } = open("/museum", []);
+    await user.click(await screen.findByRole("button", { name: "Добавить работу" }));
+    const dialog = await screen.findByRole("dialog", { name: "Новая работа" });
+    await user.type(within(dialog).getByLabelText(/Название/), "Ночь");
+    await user.click(within(dialog).getByRole("button", { name: "Добавить в музей" }));
+    paste(new File(["png"], "late.png", { type: "image/png" }), dialog);
+    expect(await screen.findByText(/Работа уже сохраняется/)).toBeVisible();
+    expect(within(dialog).queryByText("late.png")).toBeNull();
+  });
+
+  it("принимает изображение из буфера в новую работу при фокусе в названии", async () => {
+    const { user } = open("/museum", []);
+    await user.click(await screen.findByRole("button", { name: "Добавить работу" }));
+    const dialog = await screen.findByRole("dialog", { name: "Новая работа" });
+    paste(
+      new File(["png"], "copied.png", { type: "image/png" }),
+      within(dialog).getByLabelText(/Название/),
+    );
+    expect(await within(dialog).findByText("copied.png")).toBeVisible();
   });
 
   it("показывает ошибку, если работы нет", async () => {

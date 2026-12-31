@@ -2,6 +2,14 @@ import type { SharedPicture } from "@/app/slotRegistry";
 
 import { imageSrc, type Work, type WorkKind } from "./api";
 
+/** Форматы изображений, которые принимает Museum; совпадают с services/common/files.py */
+export const IMAGE_TYPES: ReadonlyArray<string> = [
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+];
+
 /** Названия видов работ: в форме и в навигации коллекции */
 export const KIND_LABELS: Readonly<Record<WorkKind, string>> = {
   painting: "Картина",
